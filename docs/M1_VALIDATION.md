@@ -1,0 +1,254 @@
+# AntFieldBench — M1 Validation Report
+
+**Milestone M1 gate** (PLAN.md §6, M1 row): straight thin wires, one explicit
+EFIE formulation, basis/testing, PEC/free-space ground, defined feed, dense
+complex FP64 assembly and solve — confirmed by analytical references,
+self/near-term tests, convergence, power/reciprocity checks, tamper tests, a
+documented size envelope, and benchmark cards 001–003 within card tolerances.
+
+**Formulation:** `AFB-EFIE-PULSE-1.0` — MININEC/NEC pulse-class thin-wire EFIE
+(e^{+jωt} phasors, peak values, SI). Full specification, guards, and the
+refuted-variants register: `docs/NUMERICAL_CONVENTIONS.md` (v1 M1-freeze).
+Independent oracle: `validation/m1_frozen_v3.py` (frozen prototype, byte-identical
+vendor copy, sha256 `683e0e54…f1482`).
+
+**Measurement environment:** CPython 3.12.16 (uv venv), macOS 27.2.1 arm64
+(Apple Silicon), NumPy 2.5.5, dense LAPACK. CPU-only — M1 is strictly CPU FP64
+by design (PLAN.md: RTX 4090 work starts M3). All numbers below are
+reproducible with the commands in `validation/README.md`.
+
+---
+
+## 1. Gate checklist → evidence
+
+| M1 gate item | Evidence | Status |
+|---|---|---|
+| One explicit EFIE formulation, basis/testing | AFB-EFIE-PULSE-1.0, NUMERICAL_CONVENTIONS §4–§5 | ✅ FROZEN |
+| Straight thin wires, PEC/free ground | kernels + image theory; Z-symmetry incl. PEC ≤ 1e-12 Ω | ✅ §3 |
+| Defined feed (delta-gap) | V = 1 on centre segment, gap = centre-segment width | ✅ §3 |
+| Dense complex FP64 assembly + solve | `ReferenceDenseBackend`; residual gate ‖Zr·Jr−Vr‖/‖Vr‖ ≤ 1e-6 | ✅ §2 |
+| Analytical references | short-dipole oracle (6.6e-5 rel), quadrature Σw = 4π, self-term closed form | ✅ §4 |
+| Self/near-term tests | unified coincidence kernel; E0 ≡ B0 bit-identity; guards §7 | ✅ §6 |
+| Convergence | dipole ladder N = 41 → 2561, monotone | ✅ §5 |
+| Power / reciprocity checks | power balance ≤ 1.3e-4 Ω; Z-symmetry; monopole image identity | ✅ §3 |
+| Tamper tests | model_hash verify, duplicate-wire refusal, 4-GiB preflight refusal, M2 guards | ✅ §6 |
+| Documented size envelope | §5 table: N = 2561 ≈ 1 s, Z 100.1 MiB, peak 757.3 MiB | ✅ §5 |
+| Cards 001–003 within tolerance | v2 cards, `antfieldbench bench` rc 0, deltas 0.000e+00 | ✅ §7 |
+
+Test suite: **131 passed** (`uv run pytest -q`), of which
+`tests/test_m1_numerics.py` = 38 M1 numeric gates, `tests/test_cli.py` = 24,
+`tests/test_benchmark_cards.py` = 17, `tests/test_schema.py` = 33, plus
+constants/protocol/GUI. Lint clean: `uv run ruff check src tests`.
+
+---
+
+## 2. Structural fidelity: repo backend vs frozen prototype
+
+The repo `ReferenceDenseBackend` (modular: `formulation/`, `operators/`,
+`solver/reference_dense/`) must reproduce the **frozen prototype**
+`validation/m1_frozen_v3.py` — written during the formulation research phase
+and never refactored against repo code — on all three v2 cards.
+
+**Gate:** |Δ| ≤ 1e-8 Ω per complex component. **Measured (worst 3.962e-9 Ω): PASS.**
+
+| Card | Repo Zin [Ω] | Prototype Zin [Ω] | \|Δ\| [Ω] | Time repo/proto [s] |
+|---|---|---|---|---|
+| 001 half-wave dipole (N=1281, free, C0) | +79.795716877035 +46.454192619155j | +79.795716876828 +46.454192615199j | 3.962e-9 | 0.242 / 0.224 |
+| 002 λ/4 monopole, PEC (N=641, B0) | +39.877805257142 +23.238163098706j | +39.877805257113 +23.238163097684j | 1.023e-9 | 0.106 / 0.105 |
+| 003 square loop C=0.1λ (N=164, 4 junction rows) | +0.013631863218 +210.932229250989j | +0.013631863218 +210.932229251265j | 2.751e-10 | 0.004 / 0.004 |
+
+Re-run: `uv run python validation/fidelity_gate.py` (exit 0 = all gates pass).
+
+Residual differences are BLAS/kernel-order rounding at the 1e-9 Ω level — the
+two implementations share no code, only the frozen specification.
+
+**Vocabulary note:** the prototype's ground vocabulary is `"pec"`; the repo
+document vocabulary is `"perfect"`. The mapping lives only in
+`validation/fidelity_gate.py` (validation layer), never in repo code.
+
+---
+
+## 3. Physics checks: power, reciprocity, image theory
+
+### 3.1 Power balance (2·P_rad vs Re(Zin), feed V = 1 V)
+
+| Problem | N | 2P_rad [Ω] | Re(Zin) [Ω] | Residual [Ω] |
+|---|---|---|---|---|
+| Dipole, free space, C0 | 41 | 85.215997403 | 85.232938168 | 1.694e-2 |
+| Dipole, free space, C0 | 161 | 80.944271745 | 80.945323047 | 1.051e-3 |
+| Dipole, free space, C0 | 641 | 79.939850167 | 79.939915786 | 6.562e-5 |
+| Loop (junctions on) | 21/side | 0.013588047917 | 0.013588061396 | 1.348e-8 |
+| Loop (junctions on) | 41/side | 0.013631859663 | 0.013631863218 | 3.555e-9 |
+| Monopole arm+image, full sphere | 161 | 40.083016295 | 40.083146605 | 1.303e-4 |
+| Monopole arm+image, full sphere | 641 | 39.877797071 | 39.877805257 | 8.186e-6 |
+
+Dipole residual shrinks ~O(N^{-1.7}) with segmentation — radiation-integral
+quadrature error, not a kernel error. Test gates (in `test_m1_numerics.py`):
+dipole N=161 ≤ 1e-2; loop N=41 ≤ 1e-6; monopole N=161 ≤ 1e-3 — all pass.
+
+**Monopole gate semantics (frozen):** full-sphere integral over the combined
+arm+image = Re(Zin_mono), no factor 2; the upper-hemisphere-only variant is
+REFUTED (register §11 #10).
+
+### 3.2 Reciprocity / symmetry
+
+- Z symmetric to ≤ 1e-12 Ω in free space **and** with PEC image (measured
+  ~1e-16) — image construction preserves symmetry exactly.
+- PEC ground: position flip `[1,1,−1]`, tangent flip `[−1,−1,1]`, scalar image
+  term carries overall minus; guard refuses any wire point z < −1e-12.
+- Multi-source: each RHS column is the response to that source **alone**
+  (column 0 measured bit-identical to a solo feed-0 solve; `zin_per_source`
+  matches solo Zins exactly). `Solution.currents` exposes column 0 only.
+
+### 3.3 Image-theory identities
+
+- **Monopole = ½-dipole image identity** holds to ~0.05 % (gap-width mismatch
+  makes it approximate); test gate |Δ| ≤ 0.05 Ω — pass.
+- **Free-space monopole arm** (no ground) = 5.7776 − 48527.9j at N=641 B0 —
+  divergent capacitive, **non-physical reference, never gated** (register §11).
+- Textbook dipole 73 + 42.5j is the *induced-EMF* value; the delta-gap solve
+  carries a genuine ~+6.8 Re / ~+3.95 Im offset (documented, not a bug).
+- Loop Rr: pulse-basis delta-gap gives +12 % over the small-loop closed form
+  (0.013632 vs η₀k⁴A²/6π = 0.012168 Ω); momwire pulse anchor shows the same
+  ratio → genuine basis phenomenon, Rr gated, reactance spread recorded.
+  Card-003 v1 Rr = 1.973921 Ω is REFUTED (wrong exponent, register §11 #5).
+
+---
+
+## 4. Analytical kernel / quadrature checks
+
+| Check | Result | Gate |
+|---|---|---|
+| Short-dipole oracle (uniform current, L = 0.01λ): P_quad vs closed form | rel err 6.579e-5 | ≤ 1e-3 ✅ |
+| Quadrature weights Σw over sphere | = 4π exactly (weights NOT halved — register §11 #11 regression) | exact ✅ |
+| Coincident-segment self-term closed form | ψ_self = ln(ℓ/a)/(2πℓ) − jk/(4π), ℓ = √(L_a·L_b) | analytic ✅ |
+| Scalar self-term = [2·ψ_coinc − 2·ψ(Δ)]/(jωε₀) | four `psi_mat` calls, coincidence internal; NOT zero | analytic ✅ |
+| Pulse `E` offsets | M1 enforces offset 0 → E0 ≡ B0 bit-identical | exact ✅ |
+
+Delta-gap sensitivity note (why tolerances live on solved observables only):
+a 1.3e-6 relative kernel perturbation shifts Im(Zin) by ~12j through the
+1/I_feed² lever at the feed point. Kernel-level constants are gated
+analytically; solved observables are gated per card.
+
+---
+
+## 5. Convergence ladder + size/timing envelope
+
+Dipole, free space, C0 delta-gap, a = 1 mm (except N=2561 — see note), FREQ =
+14.05 MHz. Measured with `tracemalloc`; Z dense = 16·N² bytes (complex128).
+
+| N | a [mm] | Δ/a | Zin [Ω] | Solve [s] | Peak-traced [MiB] | Z dense [MiB] |
+|---|---|---|---|---|---|---|
+| 41 | 1.0 | 260.9 | +85.23294 +78.70487j | 0.001 | 0.2 | 0.03 |
+| 161 | 1.0 | 66.5 | +80.94532 +53.46646j | 0.005 | 3.0 | 0.4 |
+| 641 | 1.0 | 16.7 | +79.93992 +47.38668j | 0.060 | 47.5 | 6.3 |
+| 1281 | 1.0 | 8.33 | +79.79572 +46.45419j | 0.240 | 189.6 | 25.0 |
+| 2561 | 0.5 | 8.33 | +78.99343 +45.69003j | 0.956 | 757.3 | 100.1 |
+
+Convergence is monotone toward the pinned card-001 value (79.79572 +
+46.45419j) — the ladder's N=1281 row **is** card 001.
+
+**Envelope notes:**
+
+- **N=2561 radius:** the probe uses a = 0.5 mm because a = 1 mm at N=2561
+  gives Δ = λ/2562 → Δ/a = 4.17, violating the frozen Δ/a ≥ 8 kernel-validity
+  guard (NUMERICAL_CONVENTIONS §7). At a = 0.5 mm, Δ/a = 8.33 — guard-compliant.
+  The 41→1281 ladder at a = 1 mm is fully guard-compliant as pinned.
+- **Scaling:** time ~N^2.6, memory ~N^2 (dense) + assembly workspace — the
+  4× jump 1281→2561 costs ~4× time and ~4× memory, as expected for dense O(N³)
+  solve dominated by LAPACK at this size.
+- **Preflight policy (frozen):** memory estimate 16·N² bytes, refusal above
+  4 GiB (test: N=17000 refused, rc 2); N > 2561 emits a warning only.
+- **Dense ceiling:** N ≈ 2561 in ~1 s / <1 GiB is the documented M1 envelope.
+  Scalable MoM + GPU (MLFMM, iterative, RTX 4090) is M3+ per the revised plan.
+- Template smoke value (20 m dipole @ 10 m, seg=41, 14.05 MHz):
+  4020.736372230292 − 1271.3232416653523j; λ-mode bit-identical to m-mode.
+
+---
+
+## 6. Self/near-term, guards, tamper tests
+
+All enforced in code and covered by `tests/test_m1_numerics.py` (38 tests):
+
+- **Coincidence:** unified `psi_mat(A,B,La,Lb,aa,ab,k)` handles coincidence
+  internally (R < min(L)·1e-6 → analytic constant); naive pulse-window scalar
+  without it is REFUTED (register §11 #4).
+- **Hard guards:** Δ/a ≥ 8; C0-odd-N (feed must sit on a segment centre);
+  radius ≤ 0 → refusal M2; pulse offsets ≠ 0 → refusal M2; real ground /
+  `add_height` / `virtual_ground` / loads → refusal M2 (NotImplementedError →
+  rc 3). **Warnings only:** Δ < λ/1000 (fine segmentation, expected on all v2
+  cards); Δ > λ/4.
+- **Never silent:** singular solve → `ModelGuardError` (rc 2); `LinAlgError` →
+  `ModelGuardError`; residual gate ‖Zr·Jr−Vr‖/‖Vr‖ ≤ 1e-6 + isfinite;
+  duplicate-wire singularity refused; `problem.freq_hz` must equal
+  `doc.meta.freq_hz` exactly.
+- **Junctions (loop card):** endpoint clusters spanning ≥ 2 wires get KCL rows
+  (hi +1, lo −1); reduced solve via T with C·T = 0 runtime-asserted (atol 1e-12).
+  Measured corner current jumps = **exactly 0** at all four loop corners;
+  junction_rows = 4, reduced dofs = 160 of 164.
+- **Provenance:** every solution carries
+  `Provenance(solver="efie_mom", precision="fp64", backend="reference_dense",
+  model_hash, version, formulation)`; `model_hash` = sha256 of canonical JSON
+  (sorted keys, compact separators, UTF-8) of the card `problem` block.
+- **Precision policy (frozen §9):** M1 = FP64 only; FP32/FP64-mixed and GPU
+  paths arrive M3 with their own card gates.
+
+---
+
+## 7. Benchmark cards 001–003 (v2) — pinned and passing
+
+v2 cards pin values **measured by the repo `ReferenceDenseBackend`** (the M1
+reference), each with `size.model_hash` verified at run time (tamper → rc 2).
+Tolerance per component: |Δ| ≤ max(abs, rel·|expected|). v1 cards are
+**retired, not edited** (formulation status `TBD-M1` → honest refusal, rc 3).
+
+| Card | Pinned Zin [Ω] (repo backend) | N | Hash (sha256:…) |
+|---|---|---|---|
+| 001 half-wave dipole | 79.7957168770348 + 46.454192619155485j | 1281 | `723c1323…cf1bc8` |
+| 002 λ/4 monopole PEC | 39.877805257142306 + 23.23816309870573j | 641 (B0) | `040dc2cb…db22a3` |
+| 003 square loop | 0.013631863217900563 + 210.93222925098942j | 164, 4 junction rows | `fef83395…949bc1a` |
+
+Gates: 002/001 gate full complex Zin; 003 gates `zin_ohm_re` only (reactance
+spread is basis-class, recorded not gated). Lifecycle, runner semantics, and
+exit-code precedence: `benchmarks/README.md`.
+
+```bash
+uv run antfieldbench bench benchmarks/cards/*-v2.json   # v2: all passed, rc 0, deltas 0.000e+00
+uv run antfieldbench bench benchmarks/cards/bench-001-halfwave-dipole.json   # v1 → refused, rc 3
+```
+
+Note: a bare `antfieldbench bench` (default dir) also sweeps the retired v1
+cards, so it exits **3** — the refusal precedence is the retirement record,
+not a regression. Gate active cards with the `-v2` glob.
+
+---
+
+## 8. Refuted variants
+
+Full register with evidence: `docs/NUMERICAL_CONVENTIONS.md` §11 (12 entries,
+negative-results rule per PLAN.md §7). Highlights relevant to M1:
+
+1. Exact-1D-convolution vector kernel → +10.7…+11.7j Im bias — REFUTED.
+2. Card-003 v1 Rr = 1.973921 Ω ("20π²(C/λ)²") → wrong exponent — REFUTED.
+3. Upper-hemisphere-only monopole power integral → REFUTED (full sphere required).
+4. Free-space monopole arm as reference → non-physical, never gated.
+5. `E → n−1` ("end") reading of pulse `E<offset>` → REFUTED; E0 ≡ B0 ≡ segment 0.
+6. Radiation cosθ weights halved → REFUTED (Σw = 4π regression test).
+7. `float(np.dot)` on complex arrays → discards imaginary part — prototype bug
+   history, fixed, do not reintroduce (`validation/README.md`).
+
+---
+
+## 9. Known limitations (honest scope, M1)
+
+- Dense O(N³) solve: envelope documented in §5; scalable solvers are M3+.
+- Real ground / `add_height` / `virtual_ground` / loads: interface frozen
+  (NUMERICAL_CONVENTIONS §6), solver insertion M2 — refusal rc 3, never a
+  silent PEC approximation.
+- Tapered segmentation (`seg=−1`, `seg_expr`): guards frozen, solver M2.
+- Multi-source currents beyond column 0: per-source Zin computed and reported;
+  per-source current columns land M2/M8.
+- Fields (`.afb.nf.json`), sweeps, optimization: M2/M8 per PLAN.md.
+
+**M1 verdict: GATE PASSED.** All eleven checklist items (§1) have passing,
+re-runnable evidence; cards 001–003 v2 reproduce pinned values exactly.

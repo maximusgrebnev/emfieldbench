@@ -8,10 +8,14 @@ the proven engineering patterns of
 [FilterBench](https://github.com/maximusgrebnev/filterbench)
 (read-only reference — FilterBench is never modified).
 
-> **Status:** M0 scaffold landed — project schema v0 (`antfieldbench/project@0.1`),
-> CLI (`new`/`check`/`info`/`gui`) + GUI skeleton, benchmark-card format with three
-> starter cards, numerical-conventions spec, dependency inventory, CI. The solver
-> arrives at **M1** (dense CPU FP64 reference); no numerical results are claimed yet.
+> **Status:** **M1 landed** — formulation frozen as **AFB-EFIE-PULSE-1.0**
+> (MININEC/NEC pulse-class thin-wire EFIE); dense CPU FP64 reference solver
+> (`solve`), benchmark-card runner (`bench`), 131-test suite incl. 38 M1 numeric
+> gates; v2 cards 001–003 reproduce pinned reference values exactly. Evidence:
+> [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md). Next: **M2** (real ground,
+> loads, sweeps, far field). M0 scaffold: project schema v0
+> (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/`gui`), GUI skeleton,
+> CI.
 
 ## Reading order
 
@@ -27,14 +31,20 @@ the proven engineering patterns of
    module boundaries in PLAN §3.3 supersede the draft's §11 map (reconcile at M0).
 4. **[docs/FILE_FORMATS.md](docs/FILE_FORMATS.md)** — native `.afb.json` project
    format, `.maa` interoperability, result snapshots, CSV/Touchstone exports.
+5. **[docs/M1_VALIDATION.md](docs/M1_VALIDATION.md)** — M1 gate evidence:
+   fidelity vs the frozen prototype, convergence ladder, power/reciprocity
+   checks, size envelope, refuted-variant highlights.
 
-## Quick start (M0 scaffold)
+## Quick start (M1)
 
 ```bash
 uv sync --group dev          # Python 3.12 + numpy/scipy + pytest/ruff (CPU-only)
-uv run pytest -q             # schema/CLI/protocol/card gates
+uv run pytest -q             # 131 tests: schema/CLI/protocol/cards + M1 numerics
 uv run antfieldbench new dipole.afb.json
 uv run antfieldbench check dipole.afb.json
+uv run antfieldbench solve dipole.afb.json    # dense CPU FP64 reference solve
+uv run antfieldbench bench benchmarks/cards/*-v2.json   # card gates → rc 0
+uv run python validation/fidelity_gate.py     # M1 fidelity + envelope evidence
 uv run antfieldbench gui     # skeleton window (needs: uv sync --extra gui)
 ```
 

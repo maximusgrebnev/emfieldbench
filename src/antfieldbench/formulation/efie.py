@@ -1,0 +1,120 @@
+"""EFIE impedance-matrix assembly — formulation AFB-EFIE-PULSE-1.0 (M1 frozen).
+
+Port of the frozen prototype ``m1_frozen_v3.py::frozen_Z`` (structural
+fidelity ≤ 2e-9 ohm vs the validated reference, docs/M1_VALIDATION.md §2).
+Frozen structure (docs/NUMERICAL_CONVENTIONS.md §4):
+
+- **vector term** — midpoint-sampled reduced kernel, analytic pulse weighting::
+
+      Zv[m,n] = j w mu0 * (t_m . t_n) * L_m * L_n * psi(|mid_m - mid_n|)
+
+- **scalar term** — four-corner charge-route window difference, every corner
+  passing through the SAME unified coincidence kernel::
+
+      Zs[m,n] = [psi(hi_m,hi_n) - psi(lo_m,hi_n)
+                 - psi(hi_m,lo_n) + psi(lo_m,lo_n)] / (j w eps0)
+
+  (the self term therefore evaluates as
+  ``[2 psi_coincident - 2 psi(Delta)] / (j w eps0)`` — the analytic
+  coincidence limit is what keeps the pulse-class diagonal finite; the
+  "naive pulse-window scalar without the coincidence limit" variant is
+  refuted, NUMERICAL_CONVENTIONS.md §11 #4).
+
+- **PEC ground** (``ground.mode == "perfect"``) via image theory with the
+  frozen sign rules: position flip (x,y,z) -> (x,y,-z); image tangent
+  (tx,ty,tz) -> (-tx,-ty,tz); the vector image term uses the flipped image
+  tangent directly (parametrisation-direction and image-current sign flips
+  cancel); the scalar image term carries an overall MINUS sign (the mirrored
+  segment's parametrisation amplitude is -I). Validated against the analytic
+  half-dipole relation to ~0.05% and Z-symmetric to ~2e-16 (§4, M1_VALIDATION).
+
+Z is symmetric by construction in every ground mode (reciprocity).
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from ..constants import EPS0, MU0
+from ..discretization.segment import DiscretizedModel
+from .kernels import psi_mat
+
+#: formulation identifier recorded in every Solution's provenance/diagnostics
+FORMULATION_ID = "AFB-EFIE-PULSE-1.0"
+
+#: PEC image position flip and tangent flip (frozen sign rules, §4)
+_IMAGE_FLIP = np.array([1.0, 1.0, -1.0])
+_IMAGE_TANGENT_FLIP = np.array([-1.0, -1.0, 1.0])
+
+
+def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
+    """Complex FP64 impedance matrix Z [ohm] for a discretized model.
+
+    Dense (N x N, complex128) — Strategy A reference. Size envelope:
+    validated to N <= 2561 (~105 MB), docs/M1_VALIDATION.md §5.
+    """
+    los, his, mids = model.los, model.his, model.mids
+    tans, radii, lengths = model.tangents, model.radii, model.lengths
+    k, omega = model.k, model.omega
+
+    # --- vector (inductive) term -------------------------------------------
+    tan_dot = tans @ tans.T
+    zv = (
+        1j
+        * omega
+        * MU0
+        * np.outer(lengths, lengths)
+        * tan_dot
+        * psi_mat(mids, mids, lengths, lengths, radii, radii, k)
+    )
+
+    # --- scalar (capacitive) term: four-corner charge-route window ---------
+    # Validated sign: reproduces NEC-2-class published values, inductive
+    # reactance approach at resonance, and closes the power balance.
+    zs = (
+        psi_mat(his, his, lengths, lengths, radii, radii, k)
+        - psi_mat(los, his, lengths, lengths, radii, radii, k)
+        - psi_mat(his, los, lengths, lengths, radii, radii, k)
+        + psi_mat(los, los, lengths, lengths, radii, radii, k)
+    ) / (1j * omega * EPS0)
+
+    z = zv + zs
+
+    # --- PEC ground: image terms (frozen sign rules) -------------------------
+    if model.ground_mode == "perfect":
+        los_i = los * _IMAGE_FLIP
+        his_i = his * _IMAGE_FLIP
+        mids_i = mids * _IMAGE_FLIP
+        tans_i = tans * _IMAGE_TANGENT_FLIP
+        # Vector image term: physical image current direction tans_i. The
+        # parametrisation direction of the mirrored segment is -tans_i (the
+        # mirror flips z, the image rule flips x,y), so the basis amplitude
+        # in the parametrisation is -I; direction x amplitude -> the two sign
+        # flips cancel -> use tans_i directly.
+        zv_i = (
+            1j
+            * omega
+            * MU0
+            * np.outer(lengths, lengths)
+            * (tans @ tans_i.T)
+            * psi_mat(mids, mids_i, lengths, lengths, radii, radii, k)
+        )
+        # Scalar image term: routes through charges/continuity in the
+        # mirror-segment parametrisation, whose current amplitude is -I.
+        # Hence the overall MINUS sign relative to the direct-term bracket.
+        zs_i = -(
+            psi_mat(his, his_i, lengths, lengths, radii, radii, k)
+            - psi_mat(los, his_i, lengths, lengths, radii, radii, k)
+            - psi_mat(his, los_i, lengths, lengths, radii, radii, k)
+            + psi_mat(los, los_i, lengths, lengths, radii, radii, k)
+        ) / (1j * omega * EPS0)
+        z = z + zv_i + zs_i
+
+    finite = np.isfinite(z.view(np.float64)).all()
+    if not finite:
+        raise np.linalg.LinAlgError(
+            "impedance matrix contains non-finite entries — model or kernel failure"
+        )
+    return z
+
+
+__all__ = ["FORMULATION_ID", "assemble_impedance"]

@@ -1,0 +1,79 @@
+{
+  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "id": "bench-003-small-square-loop-v2",
+  "title": "Small square loop, perimeter C = 0.1λ (closed-form radiation resistance)",
+  "milestone": "M1",
+  "created": "2026-12-20",
+  "formulation": {
+    "status": "FROZEN",
+    "id": "AFB-EFIE-PULSE-1.0",
+    "note": "Free space; junction KCL rows at the four corner clusters (MININEC Report 516 §2.2 charge conservation), structured elimination C·T = 0; delta-gap feed at the centre of wire 1 (docs/NUMERICAL_CONVENTIONS.md §4, §6)."
+  },
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": { "mode": "free" },
+    "segmentation": { "mode": "uniform", "segments_per_wire": 41 },
+    "antennas": [
+      {
+        "name": "loop",
+        "wires": [
+          {
+            "id": 1,
+            "p1": { "x": -0.266719, "y": -0.266719, "z": 0.0 },
+            "p2": { "x": 0.266719, "y": -0.266719, "z": 0.0 },
+            "radius_mm": 1.0,
+            "seg": 41
+          },
+          {
+            "id": 2,
+            "p1": { "x": 0.266719, "y": -0.266719, "z": 0.0 },
+            "p2": { "x": 0.266719, "y": 0.266719, "z": 0.0 },
+            "radius_mm": 1.0,
+            "seg": 41
+          },
+          {
+            "id": 3,
+            "p1": { "x": 0.266719, "y": 0.266719, "z": 0.0 },
+            "p2": { "x": -0.266719, "y": 0.266719, "z": 0.0 },
+            "radius_mm": 1.0,
+            "seg": 41
+          },
+          {
+            "id": 4,
+            "p1": { "x": -0.266719, "y": 0.266719, "z": 0.0 },
+            "p2": { "x": -0.266719, "y": -0.266719, "z": 0.0 },
+            "radius_mm": 1.0,
+            "seg": 41
+          }
+        ],
+        "sources": [
+          { "wire": 1, "pulse": "C0", "voltage_v": 1.0, "phase_deg": 0.0 }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "zin_ohm_re",
+      "value_re": 0.013631863217900563,
+      "tolerance": { "abs": 1e-08, "rel": 1e-06 },
+      "reference": "Square-loop radiation resistance, closed form (C ≪ λ): Rr = η₀·k⁴·A²/(6π) = 0.012168 Ω for C = 0.1λ (A = (0.533438 m)², k = 0.294466 rad/m). See docs/NUMERICAL_CONVENTIONS.md §11 entry 5: the v1 card's '20π²(C/λ)² = 1.973921 Ω' used the wrong exponent and is REFUTED. The pinned delta-gap value 0.013632 Ω is +12.0% above the closed form — a genuine pulse-basis delta-gap phenomenon; the momwire pulse anchor (0.013662–0.013663 Ω) shows the same ratio, so it is not a kernel artifact."
+    }
+  ],
+  "provenance": {
+    "reference_sources": [
+      "Balanis, Antenna Theory: Analysis and Design, 3rd ed., loop antennas",
+      "MININEC Report 516 §2.2 — junction charge conservation",
+      "momwire.dev external anchor (pulse basis, same loop: Rr 0.013662–0.013663 Ω)",
+      "Frozen prototype m1_frozen_v3 (corner continuity |I₄₁/I₄₀ − 1| = 2.3e-21)"
+    ],
+    "tolerance_rationale": "Pinned-N regression gate on the immutable card, Rr component only: envelope |Δ| ≤ max(1e-8 Ω, 1e-6·|expected|). Reactance Im = +210.932229 Ω is RECORDED, NOT GATED — it varies across basis classes (pulse vs sinusoidal/sg/bs2) by design, and gating it would over-constrain the frozen formulation class. The +12.0% Rr excess over the square-loop closed form is pinned INTO the observable (externally anchored by the momwire pulse ratio), not tolerated by it; the gate detects any kernel/junction/segmentation regression at the 1e-8 Ω scale."
+  },
+  "size": {
+    "unknowns_estimate": 160,
+    "model_hash": "sha256:fef83395b4453dd520d486b0a1d4981b29881c42a8088b24e215eac8a949bc1a"
+  },
+  "tags": ["canonical", "closed-form", "loop", "junction", "m1-oracle", "v2", "pinned", "regression"]
+}

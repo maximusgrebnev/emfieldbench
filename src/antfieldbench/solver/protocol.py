@@ -57,20 +57,33 @@ class SolverOptions:
 
 @dataclass(frozen=True)
 class Provenance:
-    """Reproducibility metadata attached to every result (PLAN.md §9, §12.2)."""
+    """Reproducibility metadata attached to every result (PLAN.md §9, §12.2).
+
+    ``formulation`` (added M1, default "" for M0-era constructions) records
+    the frozen formulation id, e.g. ``AFB-EFIE-PULSE-1.0``
+    (docs/NUMERICAL_CONVENTIONS.md §4, §10). ``model_hash`` uses the
+    canonical-JSON sha256 recipe (docs/NUMERICAL_CONVENTIONS.md §10) in the
+    form ``sha256:<hex>``.
+    """
 
     solver: str
     precision: str
     backend: str
     model_hash: str
     antfieldbench_version: str
+    formulation: str = ""
 
 
 @dataclass
 class Solution:
     """Canonical solver output (PLAN.md §3.2).
 
-    ``currents``: complex segment/basis currents in solve order.
+    ``currents``: complex segment/basis currents in solve order. For
+    multi-source documents this is the response to the FIRST source alone
+    (column 0 of the multi-RHS solution, Z x_0 = e_feed0 V_0), consistent
+    with ``zin``; per-source input impedances for all sources are reported
+    in ``diagnostics["zin_per_source"]`` (per-source current columns beyond
+    the first land with M2/M8).
     ``zin``: feed-point input impedance [Ω] of the (first) source.
     """
 

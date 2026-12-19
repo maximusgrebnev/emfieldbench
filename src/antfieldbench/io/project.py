@@ -90,6 +90,12 @@ def new_default_project(
 
     Mirrors the example in docs/FILE_FORMATS.md §1 so the CLI ``new``
     command and the format documentation stay consistent.
+
+    M1 note: the template is *solvable* by the reference dense solver —
+    free-space ground and an explicit uniform ``seg`` count (41, odd for
+    the C0 center feed). MMANA-style defaults (real ground, ``seg: -1``
+    taper) are schema-legal but honestly refused at M1 (docs/
+    NUMERICAL_CONVENTIONS.md §6–§7).
     """
     if unit_mode not in ("m", "lambda"):
         raise ProjectFileError(f"unit_mode must be 'm' or 'lambda', got {unit_mode!r}")
@@ -99,22 +105,19 @@ def new_default_project(
         freq_hz=float(freq_hz),
         antfieldbench_version="",  # filled by caller if desired
     )
-    ground = GroundSpec(
-        mode="real",
-        layers=[{"eps": 5.0, "sigma_ms_per_m": 5.0}],
-        add_height_m=0.0,
-        virtual_ground=False,
-    )
+    ground = GroundSpec(mode="free", layers=[], add_height_m=0.0, virtual_ground=False)
     setup = SolveSetup()
     # Keep the template physically identical in both unit modes:
     # a 20 m dipole at 10 m height, expressed in the chosen unit system.
+    # In "lambda" mode every length — including the radius (§2 of
+    # docs/NUMERICAL_CONVENTIONS.md) — is expressed in wavelengths.
     if unit_mode == "m":
-        half, height = 10.0, 10.0
+        half, height, radius = 10.0, 10.0, 1.5
     else:
         from ..constants import lambda0
 
         lam = lambda0(float(freq_hz))
-        half, height = 10.0 / lam, 10.0 / lam
+        half, height, radius = 10.0 / lam, 10.0 / lam, 0.0015 / lam
     antenna = AntennaModel(
         name="A1",
         wires=[
@@ -122,7 +125,8 @@ def new_default_project(
                 id=1,
                 p1=Vec3(x=0.0, y=-half, z=height),
                 p2=Vec3(x=0.0, y=half, z=height),
-                radius_mm=1.5,
+                radius_mm=radius,
+                seg=41,
             )
         ],
         sources=[Source(wire=1, pulse="C0", voltage_v=1.0, phase_deg=0.0)],

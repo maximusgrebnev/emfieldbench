@@ -6,24 +6,30 @@ segmentation, formulation, frequency, ground, excitation — together with
 **independent expected results and tolerance rationale**, so every algorithm /
 precision / backend combination can be confirmed against it.
 
-Card schema: `antfieldbench/benchmark-card@0.1` (this file is the spec until
-a machine-readable schema lands with the M2 runner).
+Card schema: `antfieldbench/benchmark-card@0.1`, validated strictly by
+`src/antfieldbench/benchmarks/card.py` (load-time `ModelGuardError`, rc 2).
 
 ## Lifecycle rules
 
 1. **Cards are immutable once used.** Corrections create a new card version
    (new `id` suffix), never an edit — benchmark history must stay auditable.
+   Applied: the three M0 starter cards (`bench-001/002/003`, formulation
+   `TBD-M1`) are **retired**; the M1-freeze replacements carry `-v2` suffixes.
 2. **Never report a speedup without accuracy and memory data** (PLAN.md §5.4,
    AGENTS.md §1.5). Timing rows in reports must pair with the card's
    observables.
 3. **Environment is part of the record:** GPU model/VBIOS state, clocks,
    power limit, driver, CUDA toolkit, temperature, throttling; stock vs
    unlocked RTX 4090 profiles are reported separately (PLAN.md §5.6) and the
-   application never requires an unlocked profile.
+   application never requires an unlocked profile. (M1 is CPU-only; GPU
+   recording starts M3.)
 4. **Negative results are valuable:** an abandoned strategy gets a documented
-   benchmark report, not a silent deletion (PLAN.md §7).
-5. `size.model_hash` is computed by the M1 reference solver over the frozen
-   problem; until then it is `null` and the card is *draft* status.
+   benchmark report, not a silent deletion (PLAN.md §7; refuted-variants
+   register: `docs/NUMERICAL_CONVENTIONS.md` §11).
+5. **`size.model_hash`:** sha256 of the canonical JSON (sorted keys, compact
+   separators, UTF-8) of the card `problem` block, recorded as `sha256:<hex>`.
+   The runner verifies it before solving — a mismatch is a tamper signal
+   (rc 2). `null` = draft status: skipped with a warning, never silently run.
 
 ## Card structure
 
@@ -32,11 +38,11 @@ a machine-readable schema lands with the M2 runner).
 | `card_schema` | must be `antfieldbench/benchmark-card@0.1` |
 | `id` | unique, prefixed `bench-`, versioned |
 | `title` / `milestone` / `created` | human metadata; `milestone` = first milestone that must run this card |
-| `formulation` | EFIE formulation, basis/testing, kernel version — `status: "TBD-M1"` until PLAN.md §3.1 freeze |
+| `formulation` | `status: "FROZEN"` + `id: "AFB-EFIE-PULSE-1.0"` (NUMERICAL_CONVENTIONS §4–§5). Non-FROZEN → honest refusal (rc 3, "not implemented"); FROZEN but wrong id → `ModelGuardError` (rc 2) |
 | `problem` | `freq_hz`, `unit_mode`, `ground`, `segmentation`, `antennas[]` — same wire/source/load structure as `.afb.json` (docs/FILE_FORMATS.md §1), so cards load directly into the document IR |
-| `expected[]` | observables with `value_re`/`value_im`, `tolerance` (`abs`, optional `rel`), and a `reference` citation |
+| `expected[]` | observables with `value_re`/`value_im`, `tolerance` (`abs` required > 0, `rel` optional ≥ 0), and a `reference` citation (required) |
 | `provenance` | `reference_sources[]` + `tolerance_rationale` |
-| `size` | `unknowns_estimate`, `model_hash` (null until M1) |
+| `size` | `unknowns_estimate`, `model_hash` (`sha256:<hex>` or `null` = draft) |
 | `tags` | free-form classification (canonical, convergence, ill-conditioned, …) |
 
 ## Tolerance policy (PLAN.md §5.2)
@@ -44,21 +50,58 @@ a machine-readable schema lands with the M2 runner).
 - No single relative-error threshold on input impedance. Measure complex Zin,
   current vector (L2/L∞/phase), fields, powers, residual, convergence — each
   with observable-specific absolute/relative criteria.
-- Literature values (cited in each card) are *starting* expectations; the
-  validity envelope is confirmed — and the tolerance justified or revised —
-  when the M1 reference solver lands. Revisions create a new card version.
+- Per-component gate: `|Δ| ≤ max(abs, rel·|expected|)` against the pinned
+  value. Literature values are *starting* expectations; when the M1 reference
+  solver measured the true values, a new card version pinned them with the
+  measurement rationale (v2 cards). Further revisions create new versions.
 
-## Starter cards (M1 targets)
+## Card status — M1
 
-| Card | Problem | Expected (literature) |
-|---|---|---|
-| `bench-001-halfwave-dipole` | thin λ/2 dipole, free space | Zin ≈ 73 + j42.5 Ω (Balanis) |
-| `bench-002-quarterwave-monopole-pec` | λ/4 monopole over perfect ground | Zin ≈ 36.5 + j21.2 Ω (image theory) |
-| `bench-003-small-square-loop` | square loop, C = 0.1λ | Rr ≈ 1.974 Ω = 20π²(C/λ)² (small-loop) |
+**v2 cards (active).** Pinned values measured by the repo
+`ReferenceDenseBackend` (AFB-EFIE-PULSE-1.0, FP64); full evidence:
+`docs/M1_VALIDATION.md`.
 
-## Runner (planned M2)
+| Card | Problem | Pinned Zin [Ω] | Gate |
+|---|---|---|---|
+| `bench-001-halfwave-dipole-v2` | thin λ/2 dipole, free space, N=1281, C0 | 79.7957168770348 + 46.454192619155485j | full complex Zin |
+| `bench-002-quarterwave-monopole-pec-v2` | λ/4 monopole over PEC, N=641, B0 | 39.877805257142306 + 23.23816309870573j | full complex Zin |
+| `bench-003-small-square-loop-v2` | square loop C=0.1λ, N=164, 4 junction rows | 0.013631863217900563 + 210.93222925098942j | `zin_ohm_re` only (reactance spread is basis-class: recorded, not gated) |
 
-`antfieldbench bench benchmarks/cards/*.json --backend <name>` will assemble
-each card through the document IR, solve with the selected backend, compare
-against `expected[]` with the card tolerances, and emit a report pairing
-accuracy + runtime + memory + environment metadata.
+Delta-gap sensitivity note: the textbook induced-EMF dipole value
+73 + 42.5j differs from the delta-gap solve by a genuine ~+6.8 Re / ~+3.95 Im
+offset (documented, M1_VALIDATION §3.3); small-loop Rr shows a genuine +12 %
+pulse-basis excess vs the closed form (momwire-anchored). v1 literature pins
+(e.g. Rr = 1.974 Ω) were refuted — see NUMERICAL_CONVENTIONS §11.
+
+**v1 cards (retired).** `bench-001/002/003-*.json` (no `-v2`), formulation
+`TBD-M1`. Kept for audit history; the runner refuses them honestly (rc 3,
+"not implemented … pre-freeze cards are not runnable at M1"). Never edit or
+delete them — retirement is the record.
+
+## Runner (live at M1)
+
+`src/antfieldbench/benchmarks/runner.py` + CLI `antfieldbench bench`:
+
+```bash
+uv run antfieldbench bench                      # default dir: benchmarks/cards
+uv run antfieldbench bench path/to/card.json    # explicit cards
+uv run antfieldbench bench --dir DIR --json     # machine-readable report
+```
+
+Per-card statuses: `passed` / `failed` (tolerance or hash violation) /
+`refused` (NotImplementedError — pre-freeze card, or a feature the backend
+honestly does not implement) / `error` (`ModelGuardError` — corrupt/tampered
+card, schema violation).
+
+**Exit-code precedence (frozen):** any `failed`/`error` or empty result set →
+`2`; else any `refused` → `3`; else → `0`. A non-zero exit always carries the
+reason on stderr (`error:` / `not implemented:` prefixed lines); `--json`
+emits the full per-card report on stdout regardless.
+
+Note: the default card directory also contains the retired v1 cards, so a bare
+`antfieldbench bench` exits **3** (refusal precedence = the retirement record,
+not a regression). Gate the active cards explicitly:
+`antfieldbench bench benchmarks/cards/*-v2.json` → rc 0.
+
+Future backends (M3+ GPU, M2 real ground) add their own card gates; the
+pinned v2 values are the M1 FP64 reference contract.

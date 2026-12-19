@@ -60,16 +60,26 @@ def test_card_schema_conformance(path: Path):
             assert source["wire"] in wire_ids, f"{path.name}: dangling source wire"
     assert any(a.get("sources") for a in problem["antennas"]), "card needs a source"
 
-    # expected results: finite values, positive tolerances, citations
+    # expected results: finite values, positive tolerances, citations.
+    # Component requirement is observable-conditional (frozen M1 rule):
+    #   value_re required for zin_ohm / zin_ohm_re
+    #   value_im required for zin_ohm / zin_ohm_im
+    # (backward-compatible with v1 cards, which all use zin_ohm + both).
     assert data["expected"], "expected results required"
+    known_observables = ("zin_ohm", "zin_ohm_re", "zin_ohm_im")
     for exp in data["expected"]:
-        value_re = exp["value_re"]
-        assert isinstance(value_re, (int, float)) and math.isfinite(value_re)
-        if "value_im" in exp:
-            assert isinstance(exp["value_im"], (int, float)) and math.isfinite(exp["value_im"])
+        obs = exp["observable"]
+        assert obs in known_observables, f"{path.name}: unknown observable {obs!r}"
+        if obs in ("zin_ohm", "zin_ohm_re"):
+            value_re = exp["value_re"]
+            assert isinstance(value_re, (int, float)) and math.isfinite(value_re)
+        if obs in ("zin_ohm", "zin_ohm_im"):
+            assert "value_im" in exp, f"{path.name}: {obs} requires value_im"
+            value_im = exp["value_im"]
+            assert isinstance(value_im, (int, float)) and math.isfinite(value_im)
         assert exp["tolerance"]["abs"] > 0.0
         if "rel" in exp["tolerance"]:
-            assert exp["tolerance"]["rel"] > 0.0
+            assert exp["tolerance"]["rel"] >= 0.0
         assert exp.get("reference"), "literature citation required"
 
     prov = data["provenance"]
@@ -97,3 +107,49 @@ def test_card_loads_into_document_ir(path: Path):
     doc = AntennaDocument.from_dict(project)
     errors, _warnings = doc.audit()
     assert errors == [], f"{path.name}: card model fails structural audit: {errors}"
+
+
+# ---------------------------------------------------------------------------
+# M1: runner-facing card module (load + hash verification + formulation gate)
+# ---------------------------------------------------------------------------
+
+from antfieldbench.benchmarks.card import load_card  # noqa: E402
+from antfieldbench.model.errors import ModelGuardError  # noqa: E402
+
+
+def test_v2_cards_load_and_verify():
+    for path in sorted(CARDS_DIR.glob("*-v2.json")):
+        card = load_card(path)
+        card.verify_model_hash()
+        assert not card.draft_hash
+        assert card.data["formulation"]["id"] == "AFB-EFIE-PULSE-1.0"
+
+
+def test_retired_v1_cards_refuse_at_load():
+    for path in sorted(CARDS_DIR.glob("bench-00*.json")):
+        if path.stem.endswith("-v2"):
+            continue
+        with pytest.raises(NotImplementedError, match="TBD-M1"):
+            load_card(path)
+
+
+def test_tampered_problem_block_fails_hash(tmp_path):
+    src = CARDS_DIR / "bench-001-halfwave-dipole-v2.json"
+    data = json.loads(src.read_text(encoding="utf-8"))
+    data["problem"]["freq_hz"] = 14.06e6  # silent edit after pinning
+    bad = tmp_path / "tampered.json"
+    bad.write_text(json.dumps(data), encoding="utf-8")
+    card = load_card(bad)
+    with pytest.raises(ModelGuardError, match="model_hash mismatch"):
+        card.verify_model_hash()
+
+
+def test_null_hash_card_is_draft(tmp_path):
+    src = CARDS_DIR / "bench-001-halfwave-dipole-v2.json"
+    data = json.loads(src.read_text(encoding="utf-8"))
+    data["size"]["model_hash"] = None  # draft status
+    draft = tmp_path / "draft.json"
+    draft.write_text(json.dumps(data), encoding="utf-8")
+    card = load_card(draft)
+    card.verify_model_hash()  # must not raise
+    assert card.draft_hash

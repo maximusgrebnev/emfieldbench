@@ -107,6 +107,11 @@ def _tamper_real_ground_no_layers(d):
     d["ground"]["layers"] = []
 
 
+def _tamper_free_ground_with_layers(d):
+    d["ground"]["mode"] = "free"
+    d["ground"]["layers"] = [{"eps": 13.0, "sigma_ms_per_m": 5.0}]
+
+
 def _tamper_unknown_wire_key(d):
     d["antennas"][0]["wires"][0]["bogus"] = 1
 
@@ -154,6 +159,7 @@ TAMPERERS = [
     _tamper_negative_zref,
     _tamper_fb_sector_zero,
     _tamper_real_ground_no_layers,
+    _tamper_free_ground_with_layers,
     _tamper_unknown_wire_key,
     _tamper_negative_seg_expr,
     _tamper_trap_zero_l,

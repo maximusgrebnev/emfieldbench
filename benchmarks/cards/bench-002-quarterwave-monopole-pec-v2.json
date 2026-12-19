@@ -1,0 +1,59 @@
+{
+  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "id": "bench-002-quarterwave-monopole-pec-v2",
+  "title": "Quarter-wave monopole over perfect ground (image-theory oracle)",
+  "milestone": "M1",
+  "created": "2026-12-20",
+  "formulation": {
+    "status": "FROZEN",
+    "id": "AFB-EFIE-PULSE-1.0",
+    "note": "PEC ground via image theory (MININEC Z semantics: position flip [1,1,−1], tangent flip [−1,−1,1], scalar image term carries the overall mirror minus; docs/NUMERICAL_CONVENTIONS.md §4); base delta-gap feed B0."
+  },
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": { "mode": "perfect" },
+    "segmentation": { "mode": "uniform", "segments": 641 },
+    "antennas": [
+      {
+        "name": "monopole",
+        "wires": [
+          {
+            "id": 1,
+            "p1": { "x": 0.0, "y": 0.0, "z": 0.0 },
+            "p2": { "x": 0.0, "y": 0.0, "z": 5.334386 },
+            "radius_mm": 1.0,
+            "seg": 641
+          }
+        ],
+        "sources": [
+          { "wire": 1, "pulse": "B0", "voltage_v": 1.0, "phase_deg": 0.0 }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "zin_ohm",
+      "value_re": 39.877805257142306,
+      "value_im": 23.23816309870573,
+      "tolerance": { "abs": 1e-06, "rel": 1e-09 },
+      "reference": "Image theory: Zin(λ/4 monopole over PEC) = ½·Zin(λ/2 dipole) (Balanis, Antenna Theory, 3rd ed., §4.11/§5; NEC2 user-manual monopole examples). Pinned value is the base delta-gap (B0) AFB-EFIE-PULSE-1.0 reference at N=641; it matches ½ of the card-001 delta-gap dipole value (39.898 vs 39.878, 0.05%) at these segmentations. External anchor: momwire nec2 deck (GE 1 + GN 1, N=641) 39.734 + 22.77j — basis-class spread recorded, not gated."
+    }
+  ],
+  "provenance": {
+    "reference_sources": [
+      "Balanis, Antenna Theory: Analysis and Design, 3rd ed., ch. 4–5",
+      "NRL NEC2 release (public domain) — GN card, perfect ground",
+      "momwire.dev external anchor (nec2 GE 1 + GN 1, N=641: 39.734+22.77j)",
+      "Frozen prototype m1_frozen_v3 (M1 validation, PEC Z-symmetry ≤ 2e-16)"
+    ],
+    "tolerance_rationale": "Pinned-N regression gate on the immutable card: per-component envelope |Δ| ≤ max(1e-6 Ω, 1e-9·|expected|). Same justification class as bench-001-v2 (prototype-vs-repo ≤ 4e-9 Ω; cross-platform BLAS ≤ 1e-10 Ω; regressions ≥ 1e-3 Ω). The half-value image-theory identity is exact only for the ideal thin wire and the same current distribution; the 0.05% residual here is the N=641-vs-N=1281 discretization difference, pinned into the observable, not tolerated."
+  },
+  "size": {
+    "unknowns_estimate": 641,
+    "model_hash": "sha256:040dc2cb45fa4a46f62b23813595fa0b819c0e8f00789c17f171a33867db22a3"
+  },
+  "tags": ["canonical", "pec-ground", "zin", "m1-oracle", "v2", "pinned", "regression"]
+}

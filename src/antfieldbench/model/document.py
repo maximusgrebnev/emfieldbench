@@ -31,7 +31,9 @@ SCHEMA_MAJOR = 0
 SUPPORTED_SCHEMA_MAJORS = (0,)
 
 UNIT_MODES = ("m", "lambda")
-GROUND_MODES = ("perfect", "real")
+# "free" added at M1 (additive, major 0): free-space problems (dipole/loop)
+# must not claim a ground. Contradiction rule: "free" requires empty layers.
+GROUND_MODES = ("free", "perfect", "real")
 GROUND_IMPEDANCE_MODES = ("pec",)  # MININEC semantics; real-ground Z arrives M2
 SEG_MODES = ("uniform", "taper")
 SEG_EXPR_KEYS = ("dm1", "dm2", "sc", "ec")
@@ -158,7 +160,9 @@ class Wire:
     """Straight wire segment chain from ``p1`` to ``p2``.
 
     ``radius_mm`` follows MMANA semantics: ``0`` = insulated link,
-    negative = taper marker (absolute value used). ``seg`` stores the
+    negative = taper marker (absolute value used). Units follow the project
+    unit mode (docs/NUMERICAL_CONVENTIONS.md §2): millimetres in ``"m"``
+    mode, free-space wavelengths in ``"lambda"`` mode. ``seg`` stores the
     MMANA SEG code (``-1`` = default tapering segmentation).
     """
 
@@ -313,7 +317,13 @@ def _validate_load_params(name: str, kind: str, params: dict[str, Any]) -> None:
 
 @dataclass
 class GroundSpec:
-    """Ground model: perfect (image theory) or real half-space layers."""
+    """Ground model: ``free`` (no ground), ``perfect`` (PEC image theory),
+    or ``real`` (half-space layers, solver support M2).
+
+    ``free`` requires an empty ``layers`` list (contradiction guard, M1).
+    ``add_height_m`` / ``virtual_ground`` are schema-legal but not applied
+    by the M1 reference solver (honest refusal, M2).
+    """
 
     mode: str = "real"
     layers: list[dict[str, float]] = field(
@@ -353,6 +363,10 @@ class GroundSpec:
             )
         if mode == "real" and not layers:
             raise ProjectFileError(f"{name}: real-ground mode requires at least one layer")
+        if mode == "free" and layers:
+            raise ProjectFileError(
+                f"{name}: free-space ground mode requires an empty layers list"
+            )
         return GroundSpec(
             mode=mode,
             layers=layers,

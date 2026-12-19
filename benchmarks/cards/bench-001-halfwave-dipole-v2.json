@@ -1,0 +1,58 @@
+{
+  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "id": "bench-001-halfwave-dipole-v2",
+  "title": "Thin half-wave dipole in free space (canonical Zin oracle)",
+  "milestone": "M1",
+  "created": "2026-12-20",
+  "formulation": {
+    "status": "FROZEN",
+    "id": "AFB-EFIE-PULSE-1.0",
+    "note": "MININEC/NEC pulse-class thin-wire EFIE: unified analytic coincidence kernel, midpoint-sampled vector term, four-corner charge-route scalar term, delta-gap feed, free space (docs/NUMERICAL_CONVENTIONS.md §4–§5)."
+  },
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": { "mode": "free" },
+    "segmentation": { "mode": "uniform", "segments": 1281 },
+    "antennas": [
+      {
+        "name": "dipole",
+        "wires": [
+          {
+            "id": 1,
+            "p1": { "x": 0.0, "y": 0.0, "z": -5.334386 },
+            "p2": { "x": 0.0, "y": 0.0, "z": 5.334386 },
+            "radius_mm": 1.0,
+            "seg": 1281
+          }
+        ],
+        "sources": [
+          { "wire": 1, "pulse": "C0", "voltage_v": 1.0, "phase_deg": 0.0 }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "zin_ohm",
+      "value_re": 79.7957168770348,
+      "value_im": 46.454192619155485,
+      "tolerance": { "abs": 1e-06, "rel": 1e-09 },
+      "reference": "Balanis, Antenna Theory: Analysis and Design, 3rd ed., §4.11 — ideal thin (a→0) center-fed λ/2 dipole, induced-EMF formulation: Zin ≈ 73 + j42.5 Ω. The pinned value is the delta-gap AFB-EFIE-PULSE-1.0 reference at N=1281 (Δ = λ/2562); the documented delta-gap offset from the induced-EMF literature value is +6.796 Re / +3.954 Im — genuine and formulation-inherent (docs/NUMERICAL_CONVENTIONS.md §5), not a tolerance."
+    }
+  ],
+  "provenance": {
+    "reference_sources": [
+      "Balanis, Antenna Theory: Analysis and Design, 3rd ed., ch. 4",
+      "Frozen prototype m1_frozen_v3 (M1 validation, all three gates PASS)",
+      "momwire.dev external anchor (pulse basis, dipole N=641: 79.7797+47.1608j)"
+    ],
+    "tolerance_rationale": "Pinned-N regression gate on the immutable card: per-component envelope |Δ| ≤ max(1e-6 Ω, 1e-9·|expected|). Justification: (a) frozen-prototype vs repo-reference worst measured delta ≤ 4e-9 Ω; (b) cross-platform LAPACK/BLAS variation measured ≤ 1e-10 Ω; (c) any kernel/formulation regression moves Zin by ≥ 1e-3 Ω (documented delta-gap sensitivity: a 1.3e-6 relative kernel perturbation shifts Im through the 1/I_feed² lever). The +6.796/+3.954 Ω offset from the induced-EMF literature value is pinned INTO the observable, not tolerated by it."
+  },
+  "size": {
+    "unknowns_estimate": 1281,
+    "model_hash": "sha256:723c13230cc56b7946b5a42b24fc0ff0a878e853278bbf0c2efcc21c08cf1bc8"
+  },
+  "tags": ["canonical", "free-space", "zin", "m1-oracle", "v2", "pinned", "regression"]
+}
