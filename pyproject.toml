@@ -1,0 +1,72 @@
+[project]
+name = "antfieldbench"
+version = "0.1.0"
+description = "Open-source wire-antenna MoM modeling & analysis bench (GUI + CLI / headless core)"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+authors = [{ name = "Maxim Grebnev", email = "maxim.a.grebnev@gmail.com" }]
+keywords = ["antenna", "electromagnetics", "method-of-moments", "mom", "rf", "eda"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+]
+
+[project.optional-dependencies]
+# Desktop GUI (M8 workbench; M0 ships a skeleton). PyVista/VTK/pyvista-qt join at M8.
+gui = [
+    "pyside6>=6.6",
+]
+# Optional GPU acceleration experiments (M3+). CPU-only operation stays supported.
+gpu = [
+    "cupy-cuda12x>=13.0",
+]
+
+[project.scripts]
+antfieldbench = "antfieldbench.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.4",
+]
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/antfieldbench"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/antfieldbench",
+    "/benchmarks",
+    "/tests",
+    "/LICENSE",
+    "/NOTICE",
+    "/README.md",
+    "/AGENTS.md",
+    "/docs",
+    "/pyproject.toml",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]

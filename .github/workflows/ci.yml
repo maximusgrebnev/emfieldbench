@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: pytest (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+        python: ["3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: pip install uv
+      - name: Sync (core + dev, CPU-only)
+        run: uv sync --group dev
+      - name: Lint (ruff)
+        run: uv run ruff check src tests
+      - name: Test (headless, CPU-only)
+        env:
+          QT_QPA_PLATFORM: "offscreen"
+          MPLBACKEND: "Agg"
+        run: uv run pytest -q
+
+  gui-smoke:
+    name: GUI smoke (offscreen, ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: pip install uv
+      - name: Sync (with gui extra)
+        run: uv sync --group dev --extra gui
+      - name: GUI skeleton smoke test
+        env:
+          QT_QPA_PLATFORM: "offscreen"
+        run: uv run pytest tests/test_gui.py -q

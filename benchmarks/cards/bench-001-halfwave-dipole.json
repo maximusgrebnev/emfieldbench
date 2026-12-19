@@ -1,0 +1,54 @@
+{
+  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "id": "bench-001-halfwave-dipole",
+  "title": "Thin half-wave dipole in free space (canonical Zin oracle)",
+  "milestone": "M1",
+  "created": "2026-12-19",
+  "formulation": {
+    "status": "TBD-M1",
+    "note": "Thin-wire EFIE, pulse basis + sinusoidal Galerkin testing; exact kernel/quadrature frozen at M1 (PLAN.md §3.1, docs/NUMERICAL_CONVENTIONS.md)."
+  },
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": { "mode": "perfect" },
+    "segmentation": { "mode": "taper", "dm1": 200, "dm2": 20, "sc": 2.0, "ec": 1 },
+    "antennas": [
+      {
+        "name": "dipole",
+        "wires": [
+          {
+            "id": 1,
+            "p1": { "x": 0.0, "y": 0.0, "z": -5.334386 },
+            "p2": { "x": 0.0, "y": 0.0, "z": 5.334386 },
+            "radius_mm": 1.0,
+            "seg": -1
+          }
+        ],
+        "sources": [
+          { "wire": 1, "pulse": "C0", "voltage_v": 1.0, "phase_deg": 0.0 }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "zin_ohm",
+      "value_re": 73.0,
+      "value_im": 42.5,
+      "tolerance": { "abs": 5.0, "rel": 0.10 },
+      "reference": "Balanis, Antenna Theory: Analysis and Design, 3rd ed., §4.11 — thin (a→0) center-fed λ/2 dipole: Zin ≈ 73 + j42.5 Ω. Finite-radius and segmentation effects shift this; tolerance justified or revised when M1 reference lands."
+    }
+  ],
+  "provenance": {
+    "reference_sources": [
+      "Balanis, Antenna Theory: Analysis and Design, 3rd ed., ch. 4",
+      "MININEC public-domain algorithm description (PDS)",
+      "NRL NEC2 release (public domain)"
+    ],
+    "tolerance_rationale": "Literature ideal-vs-practical gap: radius 1 mm over λ≈21.3 m (a/λ≈4.7e-5) and MMANA-class taper segmentation are within a few percent of the ideal thin-wire value; 10% rel / 5 Ω abs is a deliberately loose M1 gate, tightened per observable at M1–M2 with convergence evidence."
+  },
+  "size": { "unknowns_estimate": null, "model_hash": null },
+  "tags": ["canonical", "free-space", "zin", "m1-oracle"]
+}

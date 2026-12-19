@@ -1,0 +1,73 @@
+{
+  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "id": "bench-003-small-square-loop",
+  "title": "Small square loop, perimeter C = 0.1λ (closed-form radiation resistance)",
+  "milestone": "M1",
+  "created": "2026-12-19",
+  "formulation": {
+    "status": "TBD-M1",
+    "note": "Free space; loop fed at the center of one side (delta-gap). Small-loop closed form is the perimeter-invariant leading term; polygonal approximation of a circle would converge to the same Rr."
+  },
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": { "mode": "perfect" },
+    "segmentation": { "mode": "taper", "dm1": 200, "dm2": 20, "sc": 2.0, "ec": 1 },
+    "antennas": [
+      {
+        "name": "loop",
+        "wires": [
+          {
+            "id": 1,
+            "p1": { "x": -0.266719, "y": -0.266719, "z": 0.0 },
+            "p2": { "x": 0.266719, "y": -0.266719, "z": 0.0 },
+            "radius_mm": 1.0,
+            "seg": -1
+          },
+          {
+            "id": 2,
+            "p1": { "x": 0.266719, "y": -0.266719, "z": 0.0 },
+            "p2": { "x": 0.266719, "y": 0.266719, "z": 0.0 },
+            "radius_mm": 1.0,
+            "seg": -1
+          },
+          {
+            "id": 3,
+            "p1": { "x": 0.266719, "y": 0.266719, "z": 0.0 },
+            "p2": { "x": -0.266719, "y": 0.266719, "z": 0.0 },
+            "radius_mm": 1.0,
+            "seg": -1
+          },
+          {
+            "id": 4,
+            "p1": { "x": -0.266719, "y": 0.266719, "z": 0.0 },
+            "p2": { "x": -0.266719, "y": -0.266719, "z": 0.0 },
+            "radius_mm": 1.0,
+            "seg": -1
+          }
+        ],
+        "sources": [
+          { "wire": 1, "pulse": "C0", "voltage_v": 1.0, "phase_deg": 0.0 }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "zin_ohm_re",
+      "value_re": 1.973921,
+      "tolerance": { "abs": 0.25, "rel": 0.15 },
+      "reference": "Small-loop radiation resistance Rr = 20·π²·(C/λ)²·N² (N=1, C≪λ) — e.g. Balanis, Antenna Theory, 3rd ed., §4-6 loop formulas; standard ham reference: C=0.1λ loop ≈ 2 Ω."
+    }
+  ],
+  "provenance": {
+    "reference_sources": [
+      "Balanis, Antenna Theory: Analysis and Design, 3rd ed., loop antennas",
+      "NRL NEC2 release (public domain)"
+    ],
+    "tolerance_rationale": "Leading-term closed form: ignores loop reactance (frequency-dependent, shape-dependent — recorded, not gated, until M1), finite-wire-radius correction, and the square-vs-ideal-loop difference (perimeter-invariant to leading order). 0.25 Ω abs / 15% rel is the M1 gate; reactance tolerance to be justified at M1–M2."
+  },
+  "size": { "unknowns_estimate": null, "model_hash": null },
+  "tags": ["canonical", "closed-form", "loop", "m1-oracle"]
+}

@@ -1,0 +1,61 @@
+# AntFieldBench — Dependency & License Inventory
+
+Policy (PLAN.md §11): the license and provenance of **every** dependency is
+verified before integration or redistribution; third-party and GPU library
+redistribution obligations are tracked here (software bill of materials
+input). Project license: **Apache-2.0** (LICENSE + NOTICE).
+
+## Core (always installed)
+
+| Package | Floor | License | Role |
+|---|---|---|---|
+| numpy | ≥1.26 | BSD-3-Clause | Array core — headless solver dependency |
+| scipy | ≥1.11 | BSD-3-Clause | Sparse/LAPACK solves, special functions |
+| matplotlib | (M2+) | Matplotlib license (PSF-based) | 2D plots, PDF figures |
+
+## `[gui]` extra (M0 skeleton → M8 workbench)
+
+| Package | Floor | License | Role / notes |
+|---|---|---|---|
+| PySide6 | ≥6.6 | LGPL-3.0 | Qt for Python. Compliance: dynamic linking only, no modification of the library; frozen builds must allow library replacement (documented in packaging notes at M8) |
+| PyVista | (M8) | MIT | Planned 3D visualization API |
+| pyvista-qt | (M8) | MIT | Planned Qt embedding |
+| VTK | (M8, via PyVista) | Apache-2.0 | Rendering engine; keep VTK objects out of solver/model (PLAN.md §9) |
+
+## `[gpu]` extra (M3+ experiments; optional, CPU-only stays supported)
+
+| Package | Floor | License | Role / notes |
+|---|---|---|---|
+| cupy-cuda12x | ≥13.0 | MIT | cuBLAS/cuSOLVER access. NVIDIA CUDA Toolkit/driver are separate — redistribution obligations tracked when bundling |
+
+## Dev / build (not shipped)
+
+| Package | License | Role |
+|---|---|---|
+| pytest (≥8.0) | MIT | Test runner |
+| ruff (≥0.4) | MIT | Lint/format |
+| hatchling (≥1.26) | Apache-2.0 | Build backend |
+| PyInstaller | (M8/M9) | GPL-3.0 **with bootloader exception** — permitted for frozen apps; re-verify at packaging time |
+
+## Algorithm & format references (not dependencies — studied, not linked)
+
+| Reference | Status | Use |
+|---|---|---|
+| MININEC (PDS) | Public domain | Algorithm family reference for the thin-wire MoM kernel |
+| NRL NEC2 | U.S. public domain | Kernel/ground/card semantics; NEC `.in` export dialect |
+| External NEC-family engines (M2 spike, Strategy H) | **Per-engine license verification required before integration** (PLAN.md §4 H, §11) | Independent comparison + optional backend |
+| FMM/MLFMA/H-matrix literature | Various — verify per library | Strategy E/F implementations (clean-room or licensed) |
+
+## Provenance rules
+
+1. **FilterBench** (Apache-2.0): modules adapted later (settings/runtime,
+   plotting, Smith chart, matching, Touchstone exports, PDF reports, i18n/
+   theme, packaging) keep their copyright/attribution and are listed here
+   with the source module. FilterBench itself is read-only.
+2. **MMANA-GAL**: proprietary. No code, binaries, help text, screenshots, or
+   ANT-library assets are used or distributed. `.maa` interop is a clean-room
+   implementation of a publicly documented text format (PLAN.md §11).
+3. Every copied/adapted file carries its license header; `NOTICE` is updated
+   in the same change (AGENTS.md §1.5).
+4. SBOM generation (CycloneDX via `uv`/pip-audit tooling) is added with the
+   M9 release process; until then this file is the inventory of record.

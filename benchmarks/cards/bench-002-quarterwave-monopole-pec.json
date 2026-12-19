@@ -1,0 +1,53 @@
+{
+  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "id": "bench-002-quarterwave-monopole-pec",
+  "title": "Quarter-wave monopole over perfect ground (image-theory oracle)",
+  "milestone": "M1",
+  "created": "2026-12-19",
+  "formulation": {
+    "status": "TBD-M1",
+    "note": "PEC ground via image theory (MININEC Z semantics, docs/NUMERICAL_CONVENTIONS.md §4); base delta-gap feed."
+  },
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": { "mode": "perfect" },
+    "segmentation": { "mode": "taper", "dm1": 200, "dm2": 20, "sc": 2.0, "ec": 1 },
+    "antennas": [
+      {
+        "name": "monopole",
+        "wires": [
+          {
+            "id": 1,
+            "p1": { "x": 0.0, "y": 0.0, "z": 0.0 },
+            "p2": { "x": 0.0, "y": 0.0, "z": 5.334386 },
+            "radius_mm": 1.0,
+            "seg": -1
+          }
+        ],
+        "sources": [
+          { "wire": 1, "pulse": "E0", "voltage_v": 1.0, "phase_deg": 0.0 }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "zin_ohm",
+      "value_re": 36.5,
+      "value_im": 21.2,
+      "tolerance": { "abs": 3.0, "rel": 0.10 },
+      "reference": "Image theory: Zin(λ/4 monopole over PEC) = ½·Zin(λ/2 dipole) ≈ 36.5 + j21.2 Ω (Balanis, Antenna Theory, 3rd ed., §4.11/§5; NEC2 user manual monopole examples)."
+    }
+  ],
+  "provenance": {
+    "reference_sources": [
+      "Balanis, Antenna Theory: Analysis and Design, 3rd ed., ch. 4–5",
+      "NRL NEC2 release (public domain) — GN card, perfect ground"
+    ],
+    "tolerance_rationale": "Exact halving of the dipole value holds for ideal thin wires; finite radius and base-segment discretization shift jX more than R. Loose M1 gate (10% rel / 3 Ω abs), tightened with convergence evidence at M1–M2."
+  },
+  "size": { "unknowns_estimate": null, "model_hash": null },
+  "tags": ["canonical", "pec-ground", "zin", "m1-oracle"]
+}

@@ -1,0 +1,134 @@
+# AntFieldBench — File Formats & Interoperability
+
+Status: **proposal** (M0 delivers schema v0). Native format first; MMANA-GAL
+interoperability is clean-room and best-effort (see PLAN §11 Legal).
+
+---
+
+## 1. `.afb.json` — native project format (primary)
+
+Schema-validated JSON (FilterBench `project.py` pattern: strict finite-number
+and schema validation, backward-compatible migrations). Single file replaces
+MMANA's `.maa` + `.mab` + `.mao` trio: model, setup, results snapshots,
+optimizer history.
+
+```jsonc
+{
+  "schema": "antfieldbench/project@0.1",
+  "meta":  { "name": "20m dipole", "unit_mode": "m",          // "m" | "lambda"
+             "freq_hz": 14.05e6, "created": "...", "antfieldbench_version": "0.1.0" },
+  "ground": { "mode": "real",                                 // "perfect" | "real"
+              "layers": [ {"eps": 5, "sigma_ms_per_m": 1.0} ], // first layer h=0
+              "add_height_m": 0.0, "virtual_ground": false },
+  "setup": { "zref_ohm": 50.0, "fb_rear_sector_deg": 120,
+             "seg_defaults": { "mode": "taper", "dm1": 200, "dm2": 20,
+                               "sc": 2.0, "ec": 1 },
+             "ground_impedance_mode": "pec" },                 // documents MININEC semantics
+  "antennas": [ {                                              // PRO merge = n entries
+      "name": "A1",
+      "wires": [ { "id": 1,
+                   "p1": {"x": 0, "y": -2.46, "z": 10},        // expr strings kept alongside
+                   "p2": {"x": 0, "y":  2.46, "z": 10},
+                   "radius_mm": 0.8, "seg": -1,
+                   "seg_expr": {"dm1": 200, "dm2": 20, "sc": 2.0, "ec": 1} } ],
+      "sources": [ { "wire": 1, "pulse": "C0",                 // W#C/B/E convention
+                     "voltage_v": 1.0, "phase_deg": 0.0 } ],
+      "loads":   [ { "kind": "trap", "wire": 2, "pulse": "B3",
+                     "l_uh": 0.05, "c_pf": 1.2, "q": 0.0 } ]   // rlc | rjx | laplace too
+  } ],
+  "results": [ { "id": "r1", "freq_hz": 14.05e6,
+                 "z_ohm": [71.5, -1.913], "swr": 1.43, "ga_dbi": 2.1,
+                 "provenance": {                                 // PLAN §9: every result
+                   "solver": "reference_dense", "precision": "fp64",
+                   "backend": "cpu", "convergence": {...},
+                   "env": {...}, "model_hash": "sha256:..." },
+                 "snapshot_ref": "snapshots/r1.npz" } ],        // heavy arrays sidecar
+  "optimizer_history": [ { "step": 1, "variables": {...}, "goals": {...}, "ts": "..." } ]
+}
+```
+
+Rules: all numbers finite (no NaN/Inf); expressions stored *and* resolved;
+unit mode explicit; results snapshots may live in a sibling `snapshots/` dir
+(npz) referenced by the project — large complex arrays are **never** base64 in
+JSON (PLAN §9); the container choice (project directory vs single-file ZIP vs
+JSON + sidecars) is finalized in M0 per PLAN §9; every result carries
+provenance (solver, precision, backend, convergence, environment, model hash);
+project loads are atomic + versioned.
+
+## 2. `.maa` — MMANA-GAL model interoperability (clean-room)
+
+Text format documented in MMANA's own manual; sections observed in the wild:
+
+```
+*    14.15    ***Comment***
+***Wires***
+1    0.0,  -2.46, 10.0,   0.0,   2.46, 10.0,   0.8,  -1
+***Source***
+1,   1     w1c,   0.0,    1.0
+***Load***
+1,   1     w2c,   0,      0.03,  0.0,  0.0
+***Segmentation***
+200,   20,   2.0,   1
+***G/H/M/R/AzEl/X***
+2,   0.0,   4,   50.0,   120,   60,   0.0
+```
+
+Semantics to support on **import**: wire rows (X1..Z2, R mm, SEG codes
++1/0/−1/−2/−3), negative R (taper marker), R=0 (insulated), source rows
+(`w<N><C|B|E><offset>`), load rows (LC with Q, R+jX, S-parameter),
+segmentation row (DM1, DM2, SC, EC), G/H/M/R/AzEl/X row (ground/polarization
+setup), comment lines, λ-mode files (dimensions in wavelengths).
+
+On **export**: emit canonical MMANA-compatible text so user models remain
+usable in MMANA-GAL. Parity gate: `convert in.maa → .afb.json → out.maa`
+round-trip must re-solve to identical Z (tolerance documented) before the
+writer is enabled by default.
+
+⚠️ Legal flag (PLAN §11): importer ships behind `--best-effort` until review;
+no MMANA binaries/assets distributed.
+
+## 3. NEC card export (`.in`) — cross-validation & ecosystem
+
+NEC2-style cards (GW/GN/GE/EM/GA…) exported from the IR so any open NEC-family
+solver can reproduce the model. Purpose: verification oracle (Level 5 of the
+verification pyramid, PLAN §6) + users' existing workflows + the optional
+external NEC adapter backend (PLAN §4 Strategy H). Not a guaranteed bit-exact
+NEC dialect — a documented subset with a conformance test suite.
+
+## 4. Result & data exports (mirror MMANA's CSV set + modern additions)
+
+| File | Content | MMANA analogue |
+|---|---|---|
+| `*_currents.csv` | wire, pulse, X, Y, Z, Re(I), Im(I), \|I\|, phase° | currents CSV (same columns) |
+| `*_farfield.csv` | zenith°, azimuth°, V dBi, H dBi, V+H dBi | far-field CSV (same columns) |
+| `*_nf.csv` | X, Y, Z, component, Re, Im, \|E\|/\|H\|, phase° | near-field CSV (same columns) |
+| `*_sweep.csv` | f, R, jX, SWR, Ga, F/B | frequency characteristics CSV |
+| `z.s1p` | Touchstone 1-port feed impedance | 🆕 (FilterBench `exports.py` reuse) |
+| `report.pdf` | bilingual vector dossier (model, setup, curves, patterns, diffs) | 🆕 (FilterBench `pdf_report.py` pattern) |
+| `*.png` / `*.svg` | figures (2D cuts, 3D views, geometry) | replaces bitmap copy |
+
+## 5. Near-field files
+
+- **Primary:** `.afb.nf.json` — documented grid metadata (box, steps, field
+  type, scale, `FieldDataset` provenance per PLAN §9) + binary float arrays in
+  sidecar files (`.npy`; never base64 in JSON). Payload encoding finalized M0.
+- **Compatibility:** `.nfd` writer as best-effort **later, only after format
+  evidence** (PLAN §9 interop policy; format not publicly documented — no
+  reverse engineering of proprietary code). GUI "viewer mode" opens both our
+  format and CSV.
+
+## 6. Settings & presets
+
+- `settings.json` — theme, language, defaults (Zref, seg defaults, F/B sector),
+  recent files — FilterBench `settings.py` pattern; portable beside-binary in
+  frozen builds, `~/.antfieldbench/` when installed (`runtime.py`).
+- `presets.json` / built-in presets — starter models (dipole, GP, Yagi, quad,
+  loop, traps) + optimization goal presets; EN/RU titles (FilterBench presets
+  pattern). Own designs only — no MMANA library files.
+
+## 7. Versioning & migration
+
+- `schema` field semver; loader supports N and N−1 with automatic migration
+  hooks; unknown-major → honest refusal (FilterBench contract).
+- `.afb.json` is git-friendly: stable key order, no timestamps in model
+  sections (timestamps live only in results/history).

@@ -1,0 +1,144 @@
+# AntFieldBench ↔ MMANA-GAL Feature Parity Map
+
+Source of truth for *what* to build: every MMANA-GAL basic/PRO capability from
+the official manuals (gal-ana.de) mapped to its AntFieldBench equivalent and the
+milestone that delivers it.
+
+**Milestone tags follow the revised roadmap in [PLAN.md §7](PLAN.md) (M0–M9).**
+Solver-research milestones M3–M7 (GPU baseline, Tensor Core / mixed precision,
+matrix-free iterative, FMM/MLFMA, hierarchical low-rank, algorithm bake-off) run
+in parallel with product work and feed integration in M8; hardening/release is
+M9.
+
+Legend: **M0–M9** = milestones · 🆕 = modern addition not in MMANA · ⚠️ = semantic
+difference to document · ❌ = deliberately not replicated (see notes).
+
+## 1. Engine & scale
+
+| MMANA-GAL | AntFieldBench | Milestone | Notes |
+|---|---|---|---|
+| MININEC-3-derived MoM engine (C++, proprietary) | Thin-wire MoM (pulse basis, Galerkin), public-domain algorithm family (MININEC PDS / NEC2 literature) | M1 | Clean-room; no MMANA code; formulation frozen & documented (PLAN §3.1) |
+| Basic: 10 000 segments / 600 wires / 100 sources / 100 loads | Reference CPU FP64 dense/oracle path; size envelope established from benchmarks | M1 | Documented validity envelope, not a headline number |
+| PRO: 45 000 segments / 10 000 wires / 600 sources / 500 loads | Strategy portfolio: GPU dense, mixed precision, matrix-free, FMM/MLFMA, hierarchical, NEC adapter — same `SolverBackend` protocol & canonical `Solution` | M3–M7 | Limits come from measured accuracy/memory/stability (PLAN §4, §5.5) |
+| PRO "150% calculation speed" | Algorithm bake-off + hybrid solver selection by problem class | M7 | Decision report per geometry/frequency/size class |
+| Max-pulses auto-detect from RAM | Preflight memory estimates + auto segment/memory budget advisor + hard guards | M2 | Honest refusal contract (PLAN §12) |
+
+## 2. Model definition
+
+| MMANA-GAL | AntFieldBench | Milestone | Notes |
+|---|---|---|---|
+| Geometry table: X1,Y1,Z1,X2,Y2,Z2,R(mm),SEG | Same IR (`model/` document), table editor | M8 | Identical column semantics |
+| Equations in cells: `+ - * / ( )`, constants `R`=λ, `I`=1", `F`=1 ft | Same equation engine, evaluated at edit time, stored as expression + value | M8 | `.afb.json` keeps both |
+| λ-mode vs metre-mode (radius mm) | Same two unit modes per project | M8 | Stored in project header |
+| Wire connection = exactly equal XYZ | Same connectivity rule + graph analysis | M2 | Auto-check builds on it |
+| R = 0 → insulated element; negative R → taper marker | Same semantics | M2 | ⚠️ document |
+| Tapering segmentation DM1/DM2/SC/EC (stored in model CSV) | Same parameters in `.afb.json` + `.maa` round-trip; modern auto-segmentation default (λ/10 + junction refinement) | M2 | Import fidelity depends on this |
+| Sources: pulse `W#C(n)/W#B(n)/W#E(n)`, phase°, voltage V | Same pulse-reference convention + phase/voltage | M1 | Multi-source (phased arrays) |
+| Loads: LC trap (L µH, C pF, Q; resonance-keeping), R+jX, Laplace S-parameter (A0..An/B0..Bn) | Same three load kinds; resonance-keeping UX; trap self-resonance display | M1–M2 | S-load = Z(s) rational load; passivity/frequency-dependence conventions frozen (PLAN §3.1) |
+| Ground: perfect / real (ε, σ mS/m, multi-type, add-height, virtual) | Same modes; multi-layer ground; image/Sommerfeld treatment documented | M2 | ⚠️ MININEC Z-with-PEC semantics kept & documented; NEC2-style real-ground Z as explicit option |
+| Add height offset | Same (`add_height` in setup) | M2 | |
+
+## 3. Calculation & results
+
+| MMANA-GAL | AntFieldBench | Milestone | Notes |
+|---|---|---|---|
+| Start → Z (R, jX), SWR@Zref, Ga, Gh, F/B, currents | CLI `solve` + GUI Calculate tab, same outputs | M1–M2 | Gh shown only w/o ground (same rule) |
+| F/B rear-sector angle configurable (Setup) | Same setting | M2 | |
+| SWR reference Z configurable (+hairpin/capacitive match helper) | Same + integrated HF-component tools | M2, M8 | |
+| Sweep modes: Speculation (linear approx), All-points (5), Detail (21), Resonance search | Same four modes + arbitrary user grid 🆕; GPU-resident sweeps evaluated as experiment | M2 | Speculation accuracy caveats documented |
+| Resonance button → fo written back to table | `antfieldbench sweep --resonance` + GUI action | M2 | |
+| Current distribution (per segment, real/imag/abs/phase) | Same + CSV export (MMANA currents-CSV columns) | M2 | |
+| Worst-case F/B search | Same | M2 | |
+
+## 4. Far field
+
+| MMANA-GAL | AntFieldBench | Milestone | Notes |
+|---|---|---|---|
+| 2D horizontal (az) + vertical (el) cuts, 1° az / 0.1° el resolution | Same default grids, configurable; canonical `FieldDataset` | M2 | Elevation-slice semantics (XZ plane) preserved |
+| Polarization: H / V / Total / Superposed (V+H) | Same four views | M2 | |
+| Elevation change → recompute F/B etc. | Same (live recompute) | M8 | |
+| Measurement vector (double-click, drag, right-click off) | Same interaction; 🆕 readout in dB/dBi + marker persistence | M8 | |
+| Auto 45°-el fallback when peak el > 87° | Same heuristic, documented | M2 | |
+| High-frequency sharp-lobe warning (> ~1.2 GHz) | Step-density advisor (auto-refine slices) 🆕 | M8 | |
+| Print / bitmap copy | PNG/SVG/PDF export (vector) | M8 | |
+| PRO 3D window: step 0.5–50°, ARRL/dB/linear, set-min-dB, mono gradient/color, reference grid (100), slices (el/az) w/ cursor gain readout, 2D coordinate "footprint" mode, antenna overlay (as-is/centered, min-height/center), line width, zoom, rotate/pan, save image | Same feature set — **PyVista + VTK + PyVistaQt** (PLAN §9 decision) | M8 | VTK objects kept out of solver/model |
+
+## 5. Near field (PRO)
+
+| MMANA-GAL | AntFieldBench | Milestone | Notes |
+|---|---|---|---|
+| Calc grid: start/stop/step X,Y,Z; field E/H/E+H; power list | CLI `nearfield` + GUI dialog, same params | M8 | Canonical `FieldDataset` (PLAN §9) |
+| Scales: dB / linear / dBµV; Normalized/Auto; Selected-slice auto-max | Same | M8 | |
+| X/Y/Z slice sliders + cursor, flat 2D view, 3D surface/grid | Same | M8 | |
+| `.nfd` save/open; CSV export (X,Y,Z,Re,Im,\|E\|,phase) | Own documented format first (`.afb.nf.json` + binary sidecars); `.nfd` compatibility later after format evidence; MMANA-column CSV now | M8 | PLAN §9 policy |
+| Standalone Near Field Viewer | GUI "open result file" mode (no calc) 🆕-simpler | M8 | One app, two modes |
+
+## 6. Editors & model tools
+
+| MMANA-GAL | AntFieldBench | Milestone | Notes |
+|---|---|---|---|
+| Wire editor: 3D + XY/XZ/YZ views, zoom, new wire/loop, edit, connect/disjoint-to-closest, split-into-N, grid step/origin, centering, shift/ctrl constraints, Len readout | Same toolset, modern viewport (PyVista) | M8 | |
+| Element editor: parametric forms (H-line, V-quad, triangle, loops…), width/length/perimeter/spacing, base element, add/delete/change-form, endpoints-only vs proportional, spacing vs from-first, λ checkbox, CSV save/print | Same generators + new parametric library (Yagi, quad, loop, fan, GP radials…) 🆕 | M8 | Generators emit IR wires |
+| Search & Replace (mirror-aware, axis swap) | Same | M8 | |
+| Wire Scale (rescale to freq, keep-connected, axis select) | Same | M8 | |
+| Round values (2–5 digits) | Same + global precision setting 🆕 | M8 | |
+| Make Stack: H×V ≤ 64, WL/m spacing, offset positions, V=1/N sources, "new antenna" commit | Same + non-destructive (stack = IR transform, undoable) 🆕 | M8 | MMANA's commit is irreversible — ours isn't |
+| Auto check wires (crossed/duplicate, error list, Tab-to-wire) | Same diagnostics + connectivity/insulation/ground-proximity checks 🆕 | M2 | Jump-to-wire in GUI |
+| Undo/Redo unlimited (PRO, disk-backed) | Command-stack undo/redo, memory-capped, unlimited by default | M8 | |
+| Merge up to 4 `.maa` (A1–A4 selector, per-antenna edit, combined solve) | Multi-antenna document (n antennas, no hard cap) | M8 | |
+| Antenna library (~400 `.maa`, thematic folders) | Own starter library + user folders + import own `.maa` | M8 | ❌ MMANA library not distributed (copyright) |
+
+## 7. Optimization
+
+| MMANA-GAL | AntFieldBench | Milestone | Notes |
+|---|---|---|---|
+| Goals: jX, SWR, gain, F/B, elevation, current, matching (hairpin/cap/Z-target) | Same goal set + arbitrary Z target w/ `*` ignore-markers | M8 | |
+| Priority sliders per goal; Advanced goals; multi-band + band-edge | Same (weighted scalarization, explicit) | M8 | |
+| Up to 128 variables: wire coords/radius, polar len/az/el, element params, loads, height, frequency, source V/phase, stack spacing | Same variable taxonomy, no hard 128 cap 🆕 | M8 | |
+| Association: 0 free / ±n linked / equations (`1*1.05`, `2-1.5`…) | Same expression-based association engine | M8 | |
+| Pitch (absolute/%), Min/Max (incl. `#var` refs), All-elements auto-register, element-selection registration (view click) | Same + bounds from element generator metadata 🆕 | M8 | |
+| Optimization log (128 steps), pick & restore a step, manual tuning after | Same + full history in `.afb.json` (unlimited) 🆕 | M8 | |
+| Live view during optimization | Same (worker thread/process, non-blocking GUI) | M8 | |
+| Element resonance trick (source on element, vary f, jX→0) | Same workflow + one-click "element resonance" tool 🆕 | M8 | |
+| `.mao` binary history file | Superseded by `.afb.json` history | M8 | |
+
+## 8. Results comparison & reporting
+
+| MMANA-GAL | AntFieldBench | Milestone | Notes |
+|---|---|---|---|
+| `.mab` result files; Compare tool overlays far fields (old vs new, different antennas) | Result snapshots in project + overlay comparison (2D cuts, 3D, Z/SWR curves) + metric diff table | M8 | Provenance per result: solver, precision, backend, convergence, env, model hash (PLAN §9) |
+| Frequency characteristics CSV (f, R, jX, SWR, Ga, F/B) | Same CSV + Touchstone `.s1p` 🆕 | M2 | |
+| Print single page Z/SWR/Ga/FB | Multi-page vector PDF dossier (EN/RU, FilterBench pattern) | M8 | |
+
+## 9. HF components (Tools)
+
+| MMANA-GAL | AntFieldBench | Milestone | Notes |
+|---|---|---|---|
+| Resonance L/C calculator (auto-filled from current Z) | Same, auto-filled | M8 | |
+| Single-layer air-core coil designer (dia, length, turns, wire dia/spacing → L) | Same + Wheeler/Nagaoka cross-check 🆕 | M8 | |
+| LC match / hairpin / capacitive match | Same + Smith-chart view | M8 | |
+| Line match (series-section transformers), Q-match section | Same (lossless-line assumption documented) | M8 | |
+| Line match 2 (shorted+open stub parallel) | Same | M8 | |
+| Stub match w/ twin-line & coax library (Vf, Z0 lookups, e.g. RG213) | Same + editable/extensible line library 🆕 | M8 | |
+| "Data file generator" | CSV/Touchstone/NEC-card export | M2 | |
+| Add-on utilities (run external programs) | Plugin/add-on system (Python API) 🆕 | post-1.0 | Not in revised roadmap; backlog |
+
+## 10. UX, language, setup
+
+| MMANA-GAL | AntFieldBench | Milestone | Notes |
+|---|---|---|---|
+| Windows-only | Win/macOS/Linux native | M8–M9 | Packaging smoke tests from M8; release artifacts M9 |
+| `.mmn` user language files (+FF labels) | JSON locale catalogs, EN/RU first, community packs later | M8, M9 | |
+| Setup: F/B rear range, Zref, hairpin helper, current direction, last-files count, max pulses | Same settings persisted (FilterBench `settings.py` pattern) | M2, M8 | |
+| Activation/licensing flow | ❌ none — Apache-2.0, zero telemetry, offline | — | Differentiator |
+| Tab-based main screen (Geometry/Calculate/View/Plots/FarField) | Same tab/dock workbench layout familiarity (PySide6 + PyVistaQt) | M8 | + Logs tab w/ CLI parity command |
+
+## 11. Explicit non-goals / deferred
+
+- ❌ Distributing MMANA-GAL's ANT library or any of its assets.
+- ❌ Email-activation/profit licensing model.
+- ❌ Surface/volume EM (FEM, surface MoM) in 1.x — thin-wire only; note that
+  FMM/MLFMA *for thin wires* **is** roadmap (M6, Strategy E).
+- ⚠️ MININEC PEC-ground impedance semantics for low antennas: kept for
+  compatibility, but real-ground-Z (NEC2-style) offered as explicit option and
+  the docs tell users when it matters (wires < 0.2λ above ground).
