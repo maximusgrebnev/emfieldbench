@@ -54,9 +54,11 @@ class GpuDenseBackend:
             )
         if options.precision != "fp64":
             raise NotImplementedError(
-                f"gpu_dense backend: precision {options.precision!r} is an M4 "
-                "experiment (TF32/Tensor Core + FP64 refinement, PLAN.md §4 C); "
-                "M3 is FP64 only"
+                f"gpu_dense backend: precision {options.precision!r} on the GPU "
+                "is a 4090-gated experiment (cuBLAS TF32/BF16 accumulation modes, "
+                "docs/MIXED_PRECISION.md §4); mixed-precision numerics with FP64 "
+                "refinement are delivered on CPU by the 'mixed_dense' backend "
+                "(M4, PLAN.md §4 C)"
             )
 
         xp = get_cupy()

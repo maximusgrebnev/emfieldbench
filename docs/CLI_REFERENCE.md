@@ -51,10 +51,14 @@ Launches the skeleton PySide6 window. Requires the `gui` extra
 (`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with install hint.
 Full workbench: M8.
 
-## `antfieldbench solve <path> [--json] [--backend reference_dense|nec2c]`  (M1; nec2c M2e)
+## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4)
 
 Dense CPU FP64 reference solve, formulation **AFB-EFIE-PULSE-1.0**
 (NUMERICAL_CONVENTIONS §4–§5; validation evidence: docs/M1_VALIDATION.md).
+`--backend mixed_dense --precision fp32|tf32|fp16|bf16|split_fp32` (M4,
+Strategy C): reduced-mode factorization + FP64 iterative refinement with
+the audit trail (`solver_extra`) and honest FP64 fallback outside the
+measured envelope (docs/MIXED_PRECISION.md).
 `--backend nec2c` (M2e, Strategy H) drives an externally installed nec2c
 binary (`ANTFIELDBENCH_NEC2C=/path/to/nec2c` or `nec2c` on PATH) — no
 engine installed → rc 3 refusal naming the env var; results carry

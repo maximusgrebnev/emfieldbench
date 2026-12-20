@@ -121,13 +121,7 @@ class ReferenceDenseBackend:
             z_op, rhs_op = z, rhs
 
         t0 = time.perf_counter()
-        try:
-            j_sol = np.linalg.solve(z_op, rhs_op)
-        except np.linalg.LinAlgError as exc:
-            raise ModelGuardError(
-                f"impedance matrix is singular or ill-conditioned ({exc}) — "
-                "check geometry, feeds and segmentation validity envelope (§7)"
-            ) from exc
+        j_sol, solver_extra = self._linear_solve(z_op, rhs_op, options)
         t_solve = time.perf_counter() - t0
 
         currents = t_mat @ j_sol if t_mat is not None else j_sol
@@ -178,6 +172,8 @@ class ReferenceDenseBackend:
                 "solve": t_solve,
             },
         }
+        if solver_extra:
+            diagnostics["solver_extra"] = solver_extra
         if n > _VALIDATED_ENVELOPE_SEGMENTS:
             diagnostics["warnings"].append(
                 f"N = {n} exceeds the validated dense envelope "
@@ -192,7 +188,7 @@ class ReferenceDenseBackend:
             diagnostics=diagnostics,
             provenance=Provenance(
                 solver="efie_mom",
-                precision="fp64",
+                precision=self._precision_label(options),
                 backend=self.name,
                 model_hash=f"sha256:{document_model_hash(doc)}",
                 antfieldbench_version=__version__,
@@ -201,6 +197,25 @@ class ReferenceDenseBackend:
         )
 
     # ------------------------------------------------------------------
+    def _linear_solve(self, z_op, rhs_op, options):
+        """The only strategy-dependent step: direct FP64 Lapack solve.
+
+        Returns ``(j_sol, solver_extra)``; ``solver_extra`` (a dict) is
+        merged into ``diagnostics['solver_extra']`` when non-empty —
+        mixed-precision strategies report their audit trail there
+        (:class:`~antfieldbench.solver.mixed_dense.MixedDenseBackend`).
+        """
+        try:
+            return np.linalg.solve(z_op, rhs_op), {}
+        except np.linalg.LinAlgError as exc:
+            raise ModelGuardError(
+                f"impedance matrix is singular or ill-conditioned ({exc}) — "
+                "check geometry, feeds and segmentation validity envelope (§7)"
+            ) from exc
+
+    def _precision_label(self, options) -> str:
+        return "fp64"
+
     @staticmethod
     def _preflight(problem: SolveProblem, options: SolverOptions) -> None:
         """M1 envelope preflight: precision, backend, outputs, frequency."""
@@ -212,10 +227,10 @@ class ReferenceDenseBackend:
             )
         if options.precision != "fp64":
             raise NotImplementedError(
-                f"precision {options.precision!r} is not implemented yet — the M1 "
-                "reference is CPU FP64 (planned: M3+ mixed-precision strategies "
-                "with FP64 residual verification, PLAN.md §7, "
-                "docs/NUMERICAL_CONVENTIONS.md §9)"
+                f"precision {options.precision!r} on reference_dense is refused — "
+                "this backend is CPU FP64 by definition; reduced-precision modes "
+                "(fp32/tf32/fp16/bf16/split_fp32 with FP64 residual verification) "
+                "are delivered by the 'mixed_dense' backend (M4, PLAN.md §4 C)"
             )
         unsupported = [o for o in problem.outputs if o not in _M1_OUTPUTS]
         if unsupported:

@@ -493,7 +493,9 @@ moment-level + engine-level cross-checks in docs/M1_VALIDATION.md.
   the benchmark confirmation matrix (PLAN.md §2.3, §5.3).
 - Mixed precision requires FP64 residual evaluation + iterative refinement or
   documented approximate mode; ill-conditioned cases must trigger fallback or
-  explicit failure.
+  explicit failure. *(Delivered M4: `mixed_dense` — refinement to 1e-12 rel
+  residual, measured deck×mode envelope + honest FP64 fallback, audit trail
+  in `diagnostics['solver_extra']`; docs/MIXED_PRECISION.md §2–§3.)*
 - Comparisons use observable-specific absolute/relative tolerances — never a
   single global threshold (PLAN.md §5.2).
 - Code-level rules: explicit `np.isfinite` checks; `math.isclose` for

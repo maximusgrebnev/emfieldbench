@@ -163,7 +163,7 @@ def cmd_solve(args: argparse.Namespace) -> int:
     if doc is None:
         return 2
     problem = SolveProblem(document=doc, freq_hz=doc.meta.freq_hz)
-    options = SolverOptions(backend=args.backend, precision="fp64")
+    options = SolverOptions(backend=args.backend, precision=args.precision)
     solution = get_backend(args.backend).solve(problem, options)
 
     if args.json:
@@ -584,8 +584,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_solve.add_argument(
         "--backend",
         default="reference_dense",
-        help="solver backend: reference_dense | gpu_dense (Strategy B, M3) | "
-        "nec2c (external NEC-2 engine, M2e)",
+        help="solver backend: reference_dense | mixed_dense (Strategy C, M4) | "
+        "gpu_dense (Strategy B, M3) | nec2c (external NEC-2 engine, M2e)",
+    )
+    p_solve.add_argument(
+        "--precision",
+        default="fp64",
+        help="solve precision: fp64 (reference) | fp32 | tf32 | fp16 | bf16 | "
+        "split_fp32 (mixed_dense: reduced factorization + FP64 refinement, M4)",
     )
     p_solve.set_defaults(func=cmd_solve)
 
