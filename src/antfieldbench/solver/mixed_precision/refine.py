@@ -11,6 +11,7 @@ Contract (PLAN.md §4 C confirmation tests):
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -85,19 +86,23 @@ def mixed_solve(
     z = np.asarray(z, dtype=np.complex128)
     b = np.asarray(rhs, dtype=np.complex128)
 
-    try:
-        low_solve = _low_factor(z, mode)
-    except sla.LinAlgError:
-        # singular reduced factorization: straight to the honest fallback
-        x = np.linalg.solve(z, b)
-        return RefineResult(x=x, mode=mode, used_fallback=True,
-                            history=[float("nan")])
-    except (FloatingPointError, ValueError):
-        x = np.linalg.solve(z, b)
-        return RefineResult(x=x, mode=mode, used_fallback=True,
-                            history=[float("nan")])
-
-    x = low_solve(b)
+    with warnings.catch_warnings():
+        # a singular reduced LU only WARNS (zgetrf info>0) before the
+        # triangular solve trips — the FALLBACK FLAG below is the contract,
+        # not a warning banner
+        warnings.simplefilter("ignore", sla.LinAlgWarning)
+        try:
+            low_solve = _low_factor(z, mode)
+            x = low_solve(b)
+        except (sla.LinAlgError, ValueError, FloatingPointError):
+            # the reduced-mode factorization/solve failed — e.g. an exactly
+            # singular factor, which FP32 LU only WARNS about and the
+            # triangular solve then trips on (inf/NaN). Honest FP64 fallback;
+            # a truly singular system raises LinAlgError from the FP64
+            # solve, exactly like the reference backend's contract.
+            x = np.linalg.solve(z, b)
+            return RefineResult(x=x, mode=mode, used_fallback=True,
+                                history=[float("nan")])
     scale = float(np.max(np.abs(b)))
     if scale == 0.0:
         return RefineResult(x=np.zeros_like(b), mode=mode)
@@ -113,7 +118,10 @@ def mixed_solve(
     best = res
     for _ in range(max_refine):
         r = b - z @ x  # FP64 residual — the refinement's whole point
-        dx = low_solve(r)
+        try:
+            dx = low_solve(r)
+        except (ValueError, FloatingPointError):
+            break  # reduced correction solve blew up: fall back below
         x = x + dx
         result.x = x
         res = rel_res(x)

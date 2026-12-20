@@ -19,8 +19,8 @@ this document is fabricated; the measurement protocol is a runbook.
 
 Frozen-formulation guarantee (the load-bearing part of M3): the GPU
 path does NOT re-implement the kernel. The M1 frozen composition was
-refactored into xp-parameterized block helpers (`_free_z_block` /
-`_image_z_block` in `formulation/efie.py`, `xp=` on `kernels.psi_mat`);
+refactored into xp-parameterized block helpers (`free_z_block` /
+`image_z_block` in `formulation/efie.py`, `xp=` on `kernels.psi_mat`);
 `xp=numpy` full-row output is **bit-identical** to the pre-M3
 implementation — pinned by the `FROZEN_Z_SHA256` raw-Z-byte checksum
 gate (`tests/test_m3_gpu_dense.py`, hashes captured from the pre-refactor

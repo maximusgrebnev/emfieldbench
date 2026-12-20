@@ -14,7 +14,6 @@ import pytest
 from antfieldbench.discretization.segment import discretize_document
 from antfieldbench.formulation.efie import assemble_impedance
 from antfieldbench.model.document import AntennaDocument
-from antfieldbench.model.errors import ModelGuardError
 from antfieldbench.solver import get_backend
 from antfieldbench.solver.mixed_precision import (
     MODES,
@@ -162,6 +161,28 @@ def test_hermetic_fallback_is_honest_and_correct():
     assert np.max(np.abs(res.x - xd)) / np.max(np.abs(xd)) < 1e-13
 
 
+def test_singular_system_falls_back_cleanly():
+    """Audit regression (2026-12-21): an exactly singular reduced-mode LU
+    makes scipy's complex64 lu_factor only WARN and the triangular solve
+    raise ValueError — that must be absorbed into the FP64 fallback path,
+    and a truly singular system must surface LinAlgError (backend contract:
+    ModelGuardError rc 2), never scipy internals."""
+    z = np.zeros((6, 6), dtype=np.complex128)
+    z[:3, :3] = np.eye(3)
+    b = np.ones(6, dtype=np.complex128)
+    with pytest.raises(np.linalg.LinAlgError):
+        mixed_solve(z, b, mode="fp32")
+
+    # solvable in FP64 but singular once quantized to FP32 (1e-50 underflows
+    # to an exact zero pivot): must fall back, honestly flagged and FP64-exact
+    z2 = np.eye(6, dtype=np.complex128)
+    z2[3, 3] = 1e-50
+    res = mixed_solve(z2, b, mode="fp32")
+    xd = np.linalg.solve(z2, b)
+    assert res.used_fallback
+    assert np.max(np.abs(res.x - xd)) / np.max(np.abs(xd)) < 1e-10
+
+
 # decks for the real-Z envelope
 _Z_DECKS = {
     "free_u41": (FREE, "pec", DIP41),
@@ -275,10 +296,10 @@ def test_reference_dense_points_at_mixed_dense():
 
 def test_backend_bad_frequency_guard():
     doc = _doc(FREE, "pec", DIP41)
+    # SolveProblem itself is the frequency contract (ValueError in
+    # __post_init__); _preflight's own guard is defense-in-depth for
+    # direct callers, not reachable through the public dataclass
     with pytest.raises(ValueError, match="freq_hz"):
         SolveProblem(document=doc, freq_hz=-1.0)
-    with pytest.raises(ModelGuardError, match="finite"):
-        get_backend("mixed_dense")._preflight(
-            type("P", (), {"outputs": ("zin",), "freq_hz": float("nan")})(),
-            SolverOptions(backend="mixed_dense", precision="fp32"),
-        )
+    with pytest.raises(ValueError, match="freq_hz"):
+        SolveProblem(document=doc, freq_hz=float("nan"))

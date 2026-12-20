@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from ...model.errors import ModelGuardError
 from ..mixed_precision import MODES, mixed_solve
 from ..protocol import SolveProblem, SolverOptions
@@ -57,13 +59,21 @@ class MixedDenseBackend(ReferenceDenseBackend):
         return f"{options.precision}+fp64_refine"
 
     def _linear_solve(self, z_op, rhs_op, options):
-        result = mixed_solve(
-            z_op,
-            rhs_op,
-            mode=options.precision,
-            max_refine=_MAX_REFINE,
-            residual_tol=_RESIDUAL_TOL,
-        )
+        try:
+            result = mixed_solve(
+                z_op,
+                rhs_op,
+                mode=options.precision,
+                max_refine=_MAX_REFINE,
+                residual_tol=_RESIDUAL_TOL,
+            )
+        except np.linalg.LinAlgError as exc:
+            # same contract as the reference backend: singular/ill-conditioned
+            # -> ModelGuardError (rc 2), never a traceback, never an answer
+            raise ModelGuardError(
+                f"impedance matrix is singular or ill-conditioned ({exc}) — "
+                "check geometry, feeds and segmentation validity envelope (§7)"
+            ) from exc
         extra = {
             "mode": options.precision,
             "refine_history_rel_residual": result.history,

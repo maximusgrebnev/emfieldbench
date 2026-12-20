@@ -121,7 +121,7 @@ oracle (0.078897 vs 0.078957) and the power-balance invariant.
 
 **Code structure (M3, 2026-12-20 — numerics unchanged):** the frozen
 composition above is assembled by the xp-parameterized block helpers
-`_free_z_block` / `_image_z_block` (`formulation/efie.py`; `psi_mat(...,
+`free_z_block` / `image_z_block` (`formulation/efie.py`; `psi_mat(...,
 xp=...)` in `formulation/kernels.py`), shared verbatim by the CPU
 reference (`xp=numpy`, full rows) and the Strategy B GPU backend
 (`xp=cupy`, row tiles). This is a refactor, not a formulation change:
@@ -564,6 +564,7 @@ docs/M1_VALIDATION.md and the M1 experiment logs.
 | 29 | "Compose PEC-limit residual is one height-independent constant" | **REFUTED (M2d-B)** | Measured rel residual vs 'perfect' ground: 9.964e-09 at h = 0.2λ but 7.03e-06 at h = 0.02λ (same N = 45 deck) — the residual is height-dependent (surface-integral quadrature resolution scales with electrical distance). The test gate is pinned at the frozen measurement geometry (h = 0.2λ, gate < 2e-8) with the h = 0.02 value documented honestly in the test docstring; a single global constant is never blindly tightened. The free limit stays bitwise at BOTH heights. |
 | 30 | Classic fixed-column NEC-2 card image (`0` comment prefix, `GW` with NDX slot, commands before `GE`) for the nec2c adapter | **REFUTED (M2e spike)** | nec2c 1.3.x/fork parses free-format: ints scanned before reals (a decimal point in an int slot aborts), `GW` = 2 ints + 7 reals (no NDX), comments must start `#`, `EX`/`GN`/`FR`/`RP` must come AFTER `GE`, execution triggers only on `RP`/`XQ`. A `GM` card one int short silently ROTATES instead of translating (structure left inside the ground, no error — first oracle runs looked "wrong" for exactly this reason). Frozen dialect + evidence: docs/NEC_ADAPTER.md §2, golden-card test `test_card_dialect_golden`. Same family: `-i/-o` paths overflow nec2c's `char[81]` buffers on deep macOS `$TMPDIR`. |
 | 31 | "nec2c NAN currents for the h = 0.02λ horizontal wire over perfect ground = AFB adapter bug" | **REFUTED (M2e) — engine capability limit** | Both local nec2c builds (1.3.1, KJ7LNW fork) produce NAN currents for `GN 0` + very low HORIZONTAL wires (singular banded LU; near-cancelling image term); PyNEC survives the same physics. The adapter converts NAN rows into `ModelGuardError` naming the limitation, never a silent NaN `Solution`; `GN 1` reproduces the PyNEC PEC literal to 0.02 Ω at the same height. Gate: `test_parse_punch_failures` + docs/NEC_ADAPTER.md §2. |
+| 32 | "`EX 0 w p 0 V phase` — last two reals = magnitude + phase (radians)" for the nec2c adapter | **REFUTED (M2e audit, 2026-12-21 — engine-verified)** | NEC-2 `EX` carries the REAL and IMAGINARY parts of the incident voltage (magnitude+phase belongs to `EZ`). Measured on nec2c: `EX 0 1 11 0 1. 90.` behaves as V = 1+90j (current magnitude ×90.0, rotation +89.36° = atan2(90,1), not a 90° rotation); every validated oracle deck had θ = 0, which masked it. Correct mapping: `V·cos φ  V·sin φ` from the AFB phasor (§5). Gates: `test_card_source_phase_is_real_imag_voltage` (card) + `test_live_source_phase_semantics` (live engine: Zin invariant, currents rotate ~90°). |
 
 ## 12. References
 

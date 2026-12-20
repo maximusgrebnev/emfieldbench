@@ -15,7 +15,6 @@ naming the milestone and the CPU fallback.
 """
 from __future__ import annotations
 
-import math
 import time
 
 import numpy as np
@@ -93,7 +92,6 @@ class GpuDenseBackend:
 
         n = model.n_segments
         acc = TransferAccounting()
-        self._vram_preflight(xp, report, n)
 
         mode = str(options.extra.get("assembly", "full"))
         if mode not in ("full", "tiled"):
@@ -102,6 +100,7 @@ class GpuDenseBackend:
             )
         tile_rows = int(options.extra.get("tile_rows", _DEFAULT_TILE_ROWS))
         block_rows = None if mode == "full" else max(1, tile_rows)
+        self._vram_preflight(xp, report, n, mode=mode, tile_rows=block_rows)
 
         t0 = time.perf_counter()
         z = assemble_impedance_device(
@@ -234,14 +233,17 @@ class GpuDenseBackend:
             ),
         )
 
-    def _vram_preflight(self, xp, report: dict, n: int) -> None:
+    def _vram_preflight(self, xp, report: dict, n: int, *, mode: str,
+                        tile_rows: int | None) -> None:
         """Refuse sizes that cannot fit before touching the device.
 
-        Accounts for Z (16 N^2), the symmetry-check temporaries (~32 N^2),
-        the tiled-assembly workspace (~64 * tile_rows * N bytes) and cuSOLVER
-        factorization workspace (16 N^2).
+        Accounts for Z (16 N^2), the symmetry-check temporaries (32 N^2),
+        the cuSOLVER factorization workspace (16 N^2) and the assembly
+        temporaries for the REQUESTED mode: tiled row blocks
+        (64 · min(n, tile_rows) · N bytes) or full-matrix blocks (64 N^2).
         """
-        need = 16 * n * n + 32 * n * n + 16 * n * n + 64 * _DEFAULT_TILE_ROWS * n
+        ws = 64 * min(n, tile_rows) * n if mode == "tiled" else 64 * n * n
+        need = 16 * n * n + 32 * n * n + 16 * n * n + ws
         free = report.get("vram_free_bytes_at_entry")
         if free is None:
             raise ModelGuardError(
@@ -254,9 +256,3 @@ class GpuDenseBackend:
                 f"{free / 1024**3:.1f} GiB free — outside this device; "
                 "matrix-free/hierarchical strategies are planned (M5/M6)"
             )
-
-    def estimated_workspace_bytes(self, n: int, tile_rows: int | None) -> int:
-        """Rough device workspace estimate (VRAM-curve bookkeeping, M3 gate)."""
-        blocks = 1 if tile_rows in (None, 0) else math.ceil(n / max(1, tile_rows))
-        per_block = 64 * min(n, tile_rows or n) * n if blocks > 1 else 16 * n * n * 5
-        return 16 * n * n + per_block

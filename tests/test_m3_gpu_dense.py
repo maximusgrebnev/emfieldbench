@@ -200,8 +200,22 @@ def test_vram_preflight_refuses_with_numbers():
     backend = get_backend("gpu_dense")
     with pytest.raises(ModelGuardError, match="device memory"):
         backend._vram_preflight(
-            None, {"vram_free_bytes_at_entry": 1024 * 1024}, 2000
+            None, {"vram_free_bytes_at_entry": 1024 * 1024}, 2000,
+            mode="full", tile_rows=None,
         )
+    # audit fix: the preflight must honor the requested assembly mode —
+    # a tiled request has smaller workspace than full at the same N
+    big_free = 4 * 1024**3
+    ok_tiled = 8000  # full would exceed, tiled fits (synthetic geometry)
+    with pytest.raises(ModelGuardError, match="device memory"):
+        backend._vram_preflight(
+            None, {"vram_free_bytes_at_entry": big_free}, 12000,
+            mode="full", tile_rows=None,
+        )
+    backend._vram_preflight(  # must NOT raise
+        None, {"vram_free_bytes_at_entry": big_free}, ok_tiled,
+        mode="tiled", tile_rows=256,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -37,7 +37,7 @@ established empirically (2026-12-20) and is pinned by
 | Comments | start with `#`; the classic `0` prefix parses as a geometry card → abort |
 | `GW` | 2 ints + 7 reals, **no NDX slot**: `GW n nseg x1 y1 z1 x2 y2 z2 rad` |
 | `GM` | 2 ints + 7 reals; BOTH a rotation triple *and* a translation triple: `GM 0 0 0 0 0 0 0 tx ty tz` — drop one int and a translation silently becomes a rotation (structure not lifted, no error) |
-| Command cards | 4 ints + 6 reals: `EX 0 w p 0 V phase_rad`, `GN iperf 0 0 0 eps sigma`, `FR 0 1 0 0 mhz` |
+| Command cards | 4 ints + 6 reals: `EX 0 w p 0 V_re V_im` (**real + imaginary parts** of the incident voltage — magnitude/phase is the `EZ` card; verified: `EX ... 1. 90.` behaves as V = 1+90j), `GN iperf 0 0 0 eps sigma`, `FR 0 1 0 0 mhz` |
 | Card order | structure before `GE`; `EX`/`GN`/`FR`/`RP` **after** `GE` |
 | Run trigger | nec2c 1.3.x executes + prints only on an `RP`/`XQ` card (newer nec2c runs at EOF); the adapter always emits a 1-sample `RP 0 1 1 0 0 0 0 0` |
 | File names | the `-i`/`-o` arguments land in `char[81]` buffers — macOS's default deep `$TMPDIR` overflows them ("Input file name too long"); the adapter shortens its scratch dir |

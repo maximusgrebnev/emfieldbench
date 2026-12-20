@@ -64,12 +64,14 @@ _IMAGE_FLIP = np.array([1.0, 1.0, -1.0])
 _IMAGE_TANGENT_FLIP = np.array([-1.0, -1.0, 1.0])
 
 
-def _free_z_block(xp, los, his, mids, tans, lengths, radii, k, omega, rows):
+def free_z_block(xp, los, his, mids, tans, lengths, radii, k, omega, rows):
     """Direct (free-space) impedance block for output ``rows``.
 
     Frozen composition (zv + zs, §4) — the SINGLE source of truth shared by
     the CPU reference (``xp=numpy``, full rows -> bit-identical to the M1
     frozen prototype port) and the M3 GPU assembly (``xp=cupy``, row blocks).
+    Public within the solver/formulation layer: the Strategy B tiled
+    assembler consumes exactly this function (no second kernel copy).
     """
     # --- vector (inductive) term -------------------------------------------
     tan_dot = tans[rows] @ tans.T
@@ -94,7 +96,7 @@ def _free_z_block(xp, los, his, mids, tans, lengths, radii, k, omega, rows):
     return zv, zs
 
 
-def _image_z_block(xp, los, his, mids, tans, lengths, radii, k, omega, rows):
+def image_z_block(xp, los, his, mids, tans, lengths, radii, k, omega, rows):
     """PEC-image impedance block for output ``rows`` (frozen sign rules, §4).
 
     Vector image term: physical image current direction ``tans_i``. The
@@ -136,8 +138,8 @@ def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
     Dense (N x N, complex128) — Strategy A reference. Size envelope:
     validated to N <= 2561 (~105 MB), docs/M1_VALIDATION.md §5.
 
-    M3 note: the frozen composition now lives in :func:`_free_z_block` /
-    :func:`_image_z_block` (also used by the GPU backend with ``xp=cupy``);
+    M3 note: the frozen composition now lives in :func:`free_z_block` /
+    :func:`image_z_block` (also used by the GPU backend with ``xp=cupy``);
     this function is ``xp=numpy`` with full rows — output bit-identical to
     the pre-M3 implementation, pinned by the Z-byte checksum gate
     (tests/test_m3_gpu_dense.py).
@@ -147,7 +149,7 @@ def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
     k, omega = model.k, model.omega
     full = slice(None)
 
-    zv, zs = _free_z_block(np, los, his, mids, tans, lengths, radii, k, omega, full)
+    zv, zs = free_z_block(np, los, his, mids, tans, lengths, radii, k, omega, full)
     z = zv + zs
 
     # --- PEC ground: image terms (frozen sign rules) -------------------------
@@ -162,7 +164,7 @@ def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
         and model.ground_impedance_mode == "sommerfeld"
     )
     if pec_image_ground or sommerfeld_ground:
-        zv_i, zs_i = _image_z_block(
+        zv_i, zs_i = image_z_block(
             np, los, his, mids, tans, lengths, radii, k, omega, full
         )
         if pec_image_ground:
@@ -197,4 +199,9 @@ def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
     return z
 
 
-__all__ = ["FORMULATION_ID", "assemble_impedance"]
+__all__ = [
+    "FORMULATION_ID",
+    "assemble_impedance",
+    "free_z_block",
+    "image_z_block",
+]

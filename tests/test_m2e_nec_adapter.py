@@ -15,7 +15,6 @@ import numpy as np
 import pytest
 
 from antfieldbench.model.document import AntennaDocument
-from antfieldbench.model.errors import ModelGuardError
 from antfieldbench.solver import get_backend
 from antfieldbench.solver.nec2c import (
     ENV_VAR,
@@ -166,6 +165,45 @@ def test_card_pulse_offsets():
     ex = next(line for line in card.splitlines() if line.startswith("EX"))
     # centre pulse (21+1)//2 = 11, E = +1, offset +1 -> 13
     assert ex == "EX 0 1 13 0 1.0 0.0"
+
+
+def test_card_source_phase_is_real_imag_voltage():
+    """Audit regression (2026-12-21): NEC-2 EX carries V_re V_im (real +
+    imaginary parts), NOT magnitude+phase. A source at phase 90 deg must
+    emit ~0 + 1j, i.e. EX ... 6.123e-17 1.0 — the old radians-in-phase-slot
+    form (1.0 1.5708) would encode V = 1 + 1.57j (verified engine behaviour).
+    """
+    project = {
+        "schema": "antfieldbench/project@0.1",
+        "meta": {"name": "t", "unit_mode": "m", "freq_hz": FREQ},
+        "ground": FREE_GROUND,
+        "setup": {"zref_ohm": 50.0},
+        "antennas": [
+            {
+                "name": "A1",
+                "wires": [
+                    {
+                        "id": 1,
+                        "p1": {"x": 0.0, "y": -1.0, "z": 0.0},
+                        "p2": {"x": 0.0, "y": 1.0, "z": 0.0},
+                        "radius_mm": 1.0,
+                        "seg": 21,
+                    }
+                ],
+                "sources": [
+                    {"wire": 1, "pulse": "C0", "voltage_v": 1.0, "phase_deg": 90.0}
+                ],
+                "loads": [],
+            }
+        ],
+    }
+    from antfieldbench.model.document import AntennaDocument
+
+    card = nec_card(AntennaDocument.from_dict(project))
+    ex = next(line for line in card.splitlines() if line.startswith("EX"))
+    toks = ex.split()
+    assert abs(float(toks[5])) < 1e-15  # V_re = cos(90 deg)
+    assert float(toks[6]) == pytest.approx(1.0)  # V_im = sin(90 deg)
 # ---------------------------------------------------------------------------
 # layer 2: honest refusals (spike envelope) + punch parsing
 # ---------------------------------------------------------------------------
@@ -287,7 +325,7 @@ def test_backend_preflight_refusals(monkeypatch, tmp_path):
             SolveProblem(document=doc, freq_hz=FREQ, outputs=("zin", "farfield")),
             SolverOptions(backend="nec2c"),
         )
-    with pytest.raises(ModelGuardError, match="fp64"):
+    with pytest.raises(NotImplementedError, match="fp64"):
         backend.solve(
             SolveProblem(document=doc, freq_hz=FREQ, outputs=("zin",)),
             SolverOptions(backend="nec2c", precision="fp32"),
@@ -353,10 +391,59 @@ def test_live_oracle_matrix(frac, eps, sigma, gr, gi):
     assert prov.solver == "nec2c"
     assert prov.formulation == "EXTERNAL-NEC2 (nec2c)"
     assert prov.formulation != "AFB-EFIE-PULSE-1.0"
+    assert prov.model_hash.startswith("sha256:")  # Provenance contract
 
 
 @LIVE
-def test_live_u45_cross_offset_family():
+def test_live_source_phase_semantics():
+    """Engine-verified phase contract (audit 2026-12-21): a 90-degree source
+    must rotate the currents by ~90 degrees leaving Zin invariant (Zin = V/I
+    is phase-independent). Guards the EX real/imaginary mapping end to end."""
+    import cmath
+
+    from antfieldbench.model.document import AntennaDocument
+
+    def doc_with_phase(ph: float):
+        project = {
+            "schema": "antfieldbench/project@0.1",
+            "meta": {"name": "t", "unit_mode": "m", "freq_hz": FREQ},
+            "ground": FREE_GROUND,
+            "setup": {"zref_ohm": 50.0},
+            "antennas": [
+                {
+                    "name": "A1",
+                    "wires": [
+                        {
+                            "id": 1,
+                            "p1": {"x": 0.0, "y": -Y, "z": 10.0},
+                            "p2": {"x": 0.0, "y": Y, "z": 10.0},
+                            "radius_mm": 0.5,
+                            "seg": 21,
+                        }
+                    ],
+                    "sources": [
+                        {"wire": 1, "pulse": "C0", "voltage_v": 1.0, "phase_deg": ph}
+                    ],
+                    "loads": [],
+                }
+            ],
+        }
+        return AntennaDocument.from_dict(project)
+
+    backend = get_backend("nec2c")
+    sols = {
+        ph: backend.solve(
+            SolveProblem(document=doc_with_phase(ph), freq_hz=FREQ,
+                         outputs=("zin", "currents")),
+            SolverOptions(backend="nec2c"),
+        )
+        for ph in (0.0, 90.0)
+    }
+    assert abs(sols[90.0].zin - sols[0.0].zin) < 2e-3
+    c0, c90 = sols[0.0].currents, sols[90.0].currents
+    k = c90[np.argmax(np.abs(c0))] / c0[np.argmax(np.abs(c0))]
+    assert abs(abs(k) - 1.0) < 1e-3
+    assert abs(cmath.phase(k) - cmath.phase(1j)) < 0.02  # ~90 degrees
     """Comparison metadata gate (docs/NEC_ADAPTER.md §3): on the identical
     uniform-45 deck (bench-009 geometry), the AFB-minus-nec2c impedance
     offset over lossy ground stays within 3 ohm per component of the

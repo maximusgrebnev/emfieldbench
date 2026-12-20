@@ -17,8 +17,11 @@ at printed precision (docs/M1_VALIDATION.md §12):
   verified: wire z stayed at 0 and an early card variant rotated the
   structure instead of lifting it);
 * command cards (``EX``/``GN``/``FR``) take 4 integers + 6 reals:
-  ``EX 0 wire pulse 0 V phase_rad``, ``GN iperf 0 0 0 eps sigma``
-  (``GN 0`` alone parses fine for perfect ground), ``FR 0 1 0 0 mhz``;
+  ``EX 0 wire pulse 0 V_re V_im`` (the two reals are the REAL and
+  IMAGINARY parts of the incident voltage — magnitude+phase belongs to
+  the ``EZ`` card; verified empirically 2026-12-21: ``EX 0 1 11 0 1. 90.``
+  behaves as V = 1+90j), ``GN iperf 0 0 0 eps sigma`` (``GN 0`` alone
+  parses fine for perfect ground), ``FR 0 1 0 0 mhz``;
 * geometry ends at ``GE``; source/ground/frequency cards come AFTER it;
 * nec2c 1.3.x executes and prints only when it reads an ``RP`` (or
   ``XQ``) card — a minimal one-sample ``RP`` is always emitted (newer
@@ -150,6 +153,15 @@ def nec_card(doc: AntennaDocument, freq_hz: float | None = None) -> str:
             f"(seg = {n_feed}, NEC pulse index {pulse_idx})"
         )
 
+    # NEC-2 EX card carries the REAL and IMAGINARY parts of the incident
+    # voltage (magnitude+phase is the EZ card) — verified empirically on
+    # nec2c 2026-12-21: `EX 0 1 11 0 1. 90.` behaves as V = 1+90j, NOT a
+    # 90-degree phase rotation. AFB's phasor V*exp(j*phi) (§5) therefore
+    # maps to V*cos(phi) V*sin(phi).
+    phi = math.radians(src.phase_deg)
+    v_re = src.voltage_v * math.cos(phi)
+    v_im = src.voltage_v * math.sin(phi)
+
     g = doc.ground
     ground_cards: list[str] = []
     if g.mode == "free":
@@ -183,7 +195,7 @@ def nec_card(doc: AntennaDocument, freq_hz: float | None = None) -> str:
         *ground_cards,
         "EX 0"
         f" {wire_numbers[src.wire]} {pulse_idx} 0"
-        f" {_num(src.voltage_v)} {_num(math.radians(src.phase_deg))}",
+        f" {_num(v_re)} {_num(v_im)}",
         f"FR 0 1 0 0 {_num(freq / 1.0e6)}",
         # one-sample far field: forces nec2c 1.3.x to execute and punch
         "RP 0 1 1 0 0 0 0 0",

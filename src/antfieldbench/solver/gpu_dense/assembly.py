@@ -1,8 +1,8 @@
 """GPU impedance assembly — full and tiled, with transfer accounting.
 
 The block algebra is the frozen M1 composition, reached through
-:func:`antfieldbench.formulation.efie._free_z_block` /
-:func:`antfieldbench.formulation.efie._image_z_block` with ``xp=cupy`` —
+:func:`antfieldbench.formulation.efie.free_z_block` /
+:func:`antfieldbench.formulation.efie.image_z_block` with ``xp=cupy`` —
 NEVER a second copy of the kernel (single source of truth; the CPU/GPU
 parity gate is only meaningful because both paths execute the same
 expressions).
@@ -22,7 +22,7 @@ import math
 from dataclasses import dataclass, field
 
 from ...discretization.segment import DiscretizedModel
-from ...formulation.efie import _free_z_block, _image_z_block
+from ...formulation.efie import free_z_block, image_z_block
 
 #: geometry arrays transferred host->device once (float64)
 _GEOM_ARRAYS = ("los", "his", "mids", "tangents", "radii", "lengths")
@@ -74,10 +74,10 @@ def assemble_impedance_device(
     step = n if block_rows is None or block_rows <= 0 else int(block_rows)
     for start in range(0, n, step):
         rows = slice(start, min(start + step, n))
-        zv, zs = _free_z_block(xp, los, his, mids, tans, lengths, radii, k, omega, rows)
+        zv, zs = free_z_block(xp, los, his, mids, tans, lengths, radii, k, omega, rows)
         block = zv + zs
         if pec_image_ground:
-            zv_i, zs_i = _image_z_block(
+            zv_i, zs_i = image_z_block(
                 xp, los, his, mids, tans, lengths, radii, k, omega, rows
             )
             block = block + zv_i + zs_i

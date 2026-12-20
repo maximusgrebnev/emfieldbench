@@ -92,7 +92,7 @@ class Nec2cBackend:
                 solver="nec2c",
                 precision="external (engine-fixed, NEC-2 double precision)",
                 backend=self.name,
-                model_hash=document_model_hash(doc),
+                model_hash=f"sha256:{document_model_hash(doc)}",
                 antfieldbench_version=__version__,
                 formulation=EXTERNAL_FORMULATION_ID,
             ),
@@ -107,7 +107,8 @@ class Nec2cBackend:
                 "punch mapping land after the spike"
             )
         if options.precision != "fp64":
-            raise ModelGuardError(
+            raise NotImplementedError(
                 f"nec2c adapter: precision must be 'fp64', got {options.precision!r} "
-                "(the external NEC-2 engine is fixed double precision)"
+                "(the external NEC-2 engine is fixed double precision; reduced "
+                "modes are an AFB-backend feature — see 'mixed_dense')"
             )
