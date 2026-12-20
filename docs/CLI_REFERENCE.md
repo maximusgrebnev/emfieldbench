@@ -69,9 +69,11 @@ silent answer; memory preflight refuses Z above 4 GiB (rc 2) and warns above
 N = 2561. Sources accept MMANA signed pulse offsets (`C/B/E` + offset, §5)
 and all four lumped-load kinds (`rlc`/`trap`/`rjx`/`laplace`, §6) as of M2b;
 resolved loads appear in `diagnostics` (`n_loads`, `load_segments`,
-`load_impedances_ohm`). Unimplemented physics (real ground, taper,
-insulated radii) → honest refusal rc 3 naming its milestone — never a PEC
-approximation.
+`load_impedances_ohm`). As of M2c the full MMANA SEG set solves (`>0` manual
+uniform, `0` auto uniform, `−1/−2/−3` tapering via the frozen recipe, §7);
+malformed codes (`seg < -3`), SC ≤ 1 and C0-on-even-N-taper are hard
+refusals (rc 2). Unimplemented physics (real ground, insulated radii) →
+honest refusal rc 3 naming its milestone — never a PEC approximation.
 
 **Multi-source currents semantics:** each RHS column is the response to that
 source *alone*; `currents` exposes column 0 (feed 0) only, consistent with

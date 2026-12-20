@@ -6,8 +6,9 @@ Two distinct failure classes, mapped by the CLI to different exit codes:
   validity envelope of the current milestone (bad segment length/radius
   ratios, ambiguous feed placement, memory preflight). CLI exit **2**.
 - ``NotImplementedError`` — a *feature* scheduled for a later milestone
-  (taper segmentation, real ground, loads, pulse offsets, mixed precision).
-  The message must name the milestone. CLI exit **3**.
+  (real ground, insulated links, mixed precision; loads, pulse offsets and
+  taper segmentation were delivered in M2b/M2c). The message must name the
+  milestone. CLI exit **3**.
 
 Nothing is silently approximated: every refusal names its reason.
 """

@@ -8,18 +8,21 @@ the proven engineering patterns of
 [FilterBench](https://github.com/maximusgrebnev/filterbench)
 (read-only reference — FilterBench is never modified).
 
-> **Status:** **M2b landed** — MMANA signed pulse offsets (`C/B/E` + offset,
-> E = last-segment base; out-of-range refused, not clamped) and all four
-> lumped-load kinds (`rlc`/`trap`/`rjx`/`laplace`) with diagonal insertion in
-> the dense backend; exact feed-segment load identity gated by new benchmark
-> card `bench-006-dipole-feed-load-v2` (analytic Sherman–Morrison expectation);
-> M1's mis-diagnosed "E-reading refuted" register entry corrected (§11 #17).
-> Prior: **M2a** field engine (far/near fields, sweeps, dataset exports,
-> cards 004/005). 186-test suite incl. 24 M2b load/offset gates. Evidence:
-> [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md), NUMERICAL_CONVENTIONS §5–§6
+> **Status:** **M2c landed** — MMANA tapering segmentation: full SEG set
+> (`>0` manual uniform, `0` auto uniform ≤ λ/DM2, `−1/−2/−3` taper both/start/
+> end) via the frozen OK1M recipe (DM1/DM2/SC/EC per wire, convergence-
+> validated); negative radius = taper marker delivered; exact tiling + mirror
+> symmetry gated by new benchmark card `bench-007-dipole-taper-seg-v2`
+> (canonical N=14 recipe oracle); per-end bookkeeping bug found+fixed and
+> recorded (§11 #19), wide-gap delta-gap sensitivity documented (§11 #20,
+> M1_VALIDATION §5.1).
+> Prior: **M2b** signed pulse offsets + four load kinds (card bench-006),
+> **M2a** field engine (cards 004/005). 217-test suite incl. 25 M2c taper
+> gates. Evidence:
+> [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md), NUMERICAL_CONVENTIONS §5–§7
 > (frozen), §8 (field conventions). M1: formulation **AFB-EFIE-PULSE-1.0** +
-> dense CPU FP64 reference solver. Next: **M2c–M2e** (taper segmentation,
-> real Sommerfeld ground, NEC adapter spike). M0 scaffold:
+> dense CPU FP64 reference solver. Next: **M2d–M2e** (real Sommerfeld ground,
+> NEC adapter spike). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
 > `gui`), GUI skeleton, CI.
 
@@ -41,18 +44,18 @@ the proven engineering patterns of
    fidelity vs the frozen prototype, convergence ladder, power/reciprocity
    checks, size envelope, refuted-variant highlights.
 
-## Quick start (M2a)
+## Quick start (M2c)
 
 ```bash
 uv sync --group dev          # Python 3.12 + numpy/scipy + pytest/ruff (CPU-only)
-uv run pytest -q             # 157 tests: schema/CLI/protocol/cards + M1 numerics + M2 fields
+uv run pytest -q             # 217 tests: schema/CLI/protocol/cards + M1 numerics + M2 fields + M2c taper
 uv run antfieldbench new dipole.afb.json
 uv run antfieldbench check dipole.afb.json
 uv run antfieldbench solve dipole.afb.json    # dense CPU FP64 reference solve
 uv run antfieldbench farfield dipole.afb.json --out out/ant   # pattern + §5 dataset
 uv run antfieldbench sweep dipole.afb.json --range 13e6 15e6 41 --out out/sweep.csv
 uv run antfieldbench export dipole.afb.json currents --out out/dipole
-uv run antfieldbench bench benchmarks/cards/*-v2.json   # 5 card gates → rc 0
+uv run antfieldbench bench benchmarks/cards/*-v2.json   # 7 card gates → rc 0
 uv run python validation/fidelity_gate.py     # M1 fidelity + envelope evidence
 uv run antfieldbench gui     # skeleton window (needs: uv sync --extra gui)
 ```

@@ -468,7 +468,10 @@ def test_out_of_range_pulse_offset_guard():
 # ---------------------------------------------------------------------------
 
 
-def test_taper_and_segexpr_refusals_m2():
+def test_taper_segexpr_guards_m2c():
+    """M2c: SEG -1 tapering is implemented; the surviving refusals are the
+    C0-on-even-N consequence of tapering and the seg_expr/manual-count
+    contradiction (§7 — both honest rc 2, never approximated)."""
     doc_dict = {
         "schema": "antfieldbench/project@0.1",
         "meta": {"name": "t", "unit_mode": "m", "freq_hz": FREQ},
@@ -493,18 +496,26 @@ def test_taper_and_segexpr_refusals_m2():
             }
         ],
     }
-    with pytest.raises(NotImplementedError, match="M2"):
+    # SEG -1 always yields even N → C0 centre feeds are refused (§5)
+    with pytest.raises(ModelGuardError, match="odd per-wire"):
         discretize_document(AntennaDocument.from_dict(doc_dict), FREQ)
+    # manual uniform count + seg_expr: no parameter space to override
     doc_dict["antennas"][0]["wires"][0]["seg"] = 41
     doc_dict["antennas"][0]["wires"][0]["seg_expr"] = {"dm1": 1.0}
-    with pytest.raises(NotImplementedError, match="M2"):
+    with pytest.raises(ModelGuardError, match="seg_expr"):
         discretize_document(AntennaDocument.from_dict(doc_dict), FREQ)
 
 
-def test_radius_nonpositive_refusals_m2():
-    for rad in (0.0, -1.0):
-        with pytest.raises(NotImplementedError, match="M2"):
-            discretize_document(_dipole_doc(41, radius_mm=rad), FREQ)
+def test_radius_zero_refusal_and_negative_marker_m2c():
+    """M2c: radius 0 (insulated link) stays an honest named refusal; a
+    NEGATIVE radius is the MMANA taper marker — |radius| is used and the
+    geometry is bit-identical to the positive marker."""
+    with pytest.raises(NotImplementedError, match="insulated"):
+        discretize_document(_dipole_doc(41, radius_mm=0.0), FREQ)
+    pos = discretize_document(_dipole_doc(41, radius_mm=1.0), FREQ)
+    neg = discretize_document(_dipole_doc(41, radius_mm=-1.0), FREQ)
+    assert np.array_equal(pos.wires[0].los, neg.wires[0].los)
+    assert np.array_equal(pos.wires[0].his, neg.wires[0].his)
 
 
 def test_real_ground_refusal_m2d():
@@ -524,8 +535,9 @@ def test_add_height_refusal_m2():
 
 
 def test_delta_over_a_hard_guard():
-    # N=41 dipole, a = 100 mm: Delta/a = 2.6 < 8 (NEC2 guideline, §7)
-    with pytest.raises(ModelGuardError, match=r"segment length / radius"):
+    # N=41 dipole, a = 100 mm: Delta/a = 2.6 < 8 (NEC2 guideline, §7).
+    # M2c rewording: the guard keys on the SHORTEST segment (taper-aware).
+    with pytest.raises(ModelGuardError, match=r"shortest segment / radius"):
         discretize_document(_dipole_doc(41, radius_mm=100.0), FREQ)
 
 

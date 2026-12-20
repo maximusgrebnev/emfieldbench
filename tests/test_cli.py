@@ -260,17 +260,53 @@ def test_solve_missing_file_rc2(tmp_path, capsys):
     assert "error:" in capsys.readouterr().err
 
 
-def test_solve_taper_seg_refusal_rc3(tmp_path, capsys):
-    """seg = -1 (MMANA default taper) is an honest M2 refusal, never approximated."""
+def test_solve_taper_seg_m2c(tmp_path, capsys):
+    """M2c: seg = -1 (MMANA taper) solves; the template's C0 feed is refused
+    on the resulting even-N taper (honest rc 2), an explicit B-offset works."""
     path = tmp_path / "taper.afb.json"
     assert cli.main(["new", str(path)]) == 0
     data = json.loads(path.read_text(encoding="utf-8"))
     data["antennas"][0]["wires"][0]["seg"] = -1
     path.write_text(json.dumps(data), encoding="utf-8")
-    assert cli.main(["solve", str(path)]) == 3
+    # 20 m wire, recipe defaults -> N = 22 (even) -> C0 refused, never clamped
+    assert cli.main(["solve", str(path)]) == 2
     err = capsys.readouterr().err
-    assert "not implemented" in err
-    assert "M2" in err
+    assert "error:" in err
+    assert "odd per-wire" in err
+    # B11 resolves inside the taper (segments 10/11 straddle the centre)
+    data["antennas"][0]["sources"][0]["pulse"] = "B11"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert cli.main(["solve", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "Zin =" in out
+    assert "N = 22 segments" in out
+
+
+def test_solve_malformed_seg_rc2(tmp_path, capsys):
+    """seg < -3 is malformed (MMANA SEG code set is -3..+inf, §7)."""
+    path = tmp_path / "badseg.afb.json"
+    assert cli.main(["new", str(path)]) == 0
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["antennas"][0]["wires"][0]["seg"] = -4
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert cli.main(["solve", str(path)]) == 2
+    err = capsys.readouterr().err
+    assert "error:" in err
+    assert "malformed" in err
+
+
+def test_solve_auto_uniform_seg_zero_rc0(tmp_path, capsys):
+    """seg = 0 (MMANA auto uniform, <= λ/DM2): 20 m wire -> N = 19 (odd),
+    the template C0 feed resolves; uniform path stays bit-identical to M1."""
+    path = tmp_path / "auto.afb.json"
+    assert cli.main(["new", str(path)]) == 0
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["antennas"][0]["wires"][0]["seg"] = 0
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert cli.main(["solve", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "Zin =" in out
+    assert "N = 19 segments" in out
 
 
 def test_solve_real_ground_refusal_rc3(tmp_path, capsys):
@@ -295,12 +331,12 @@ def test_bench_v2_cards_pass(capsys):
 
     card_dir = pathlib.Path(__file__).resolve().parents[1] / "benchmarks" / "cards"
     v2 = sorted(str(p) for p in card_dir.glob("*-v2.json"))
-    assert len(v2) == 6  # 001–003 Zin oracles + 004/005 far-field + 006 loads
+    assert len(v2) == 7  # 001–003 Zin oracles + 004/005 far-field + 006 loads + 007 taper
     rc = cli.main(["bench", *v2])
     assert rc == 0
     out = capsys.readouterr().out
-    assert out.count("[   PASS]") == 6
-    assert "6/6 cards passed" in out
+    assert out.count("[   PASS]") == 7
+    assert "7/7 cards passed" in out
 
 
 def test_bench_json_structure(tmp_path, capsys):

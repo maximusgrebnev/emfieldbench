@@ -1,0 +1,90 @@
+{
+  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "id": "bench-007-dipole-taper-seg-v2",
+  "title": "MMANA tapering segmentation on the canonical half-wave dipole (M2c recipe oracle)",
+  "milestone": "M2",
+  "created": "2026-12-20",
+  "formulation": {
+    "status": "FROZEN",
+    "id": "AFB-EFIE-PULSE-1.0",
+    "note": "Same frozen formulation as bench-001 with MMANA tapering segmentation (SEG -1, frozen OK1M recipe, docs/NUMERICAL_CONVENTIONS.md \u00a77) replacing the uniform N=1281 grid. Feed pulse B6 lands on the WHOLE lambda/17.14-wide middle segment — the documented wide-gap delta-gap consequence of whole-segment sources; the pinned value is a recipe oracle, not a physical feed-point impedance."
+  },
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": {
+      "mode": "free"
+    },
+    "segmentation": {
+      "mode": "taper",
+      "dm1": 200.0,
+      "dm2": 20.0,
+      "sc": 2.0,
+      "ec": 1
+    },
+    "antennas": [
+      {
+        "name": "dipole",
+        "wires": [
+          {
+            "id": 1,
+            "p1": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": -5.334386
+            },
+            "p2": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 5.334386
+            },
+            "radius_mm": 1.0,
+            "seg": -1
+          }
+        ],
+        "sources": [
+          {
+            "wire": 1,
+            "pulse": "B6",
+            "voltage_v": 1.0,
+            "phase_deg": 0.0
+          }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "zin_ohm",
+      "value_re": 177.34284784231514,
+      "value_im": 594.1603054013754,
+      "tolerance": {
+        "abs": 1e-06,
+        "rel": 1e-09
+      },
+      "reference": "M2c measured taper solve (ReferenceDenseBackend, this machine): canonical half-wave dipole (same wire as bench-001), SEG -1 with the recipe defaults (DM1=200, DM2=20, SC=2, EC=1) -> N=14: ends [lambda/200, lambda/100, lambda/50, lambda/25] x2 + 6 x lambda/17.14 middle; feed B6 (C0 is refused on the even-N taper, \u00a75). Recipe frozen from OK1M-PyminiNEC3 docs/engine.md \u00a72 — the only interpretation validated against MMANA-GAL pro current exports (identical pulse positions at 14.2/21.25/28.5 MHz). The value pins the per-end bookkeeping: the pre-fix variant double-counted the per-end sum and produced a wire covering only 70% of its length (docs/NUMERICAL_CONVENTIONS.md \u00a711 register); the tiling identity sum(lengths) == L to 0.0 relative error is the discriminating invariant."
+    }
+  ],
+  "provenance": {
+    "reference_sources": [
+      "OK1M-PyminiNEC3 docs/engine.md \u00a72 — frozen MMANA tapering recipe (validated: identical pulse positions at 14.2/21.25/28.5 MHz against MMANA-GAL pro exports)",
+      "bench-001-halfwave-dipole-v2 (same wire, uniform N=1281 C0 reference 79.7957168770348+46.454192619155485j)",
+      "M2c measured cross-check: ReferenceDenseBackend taper N=14 B6, diagnostics solve_residual_rel ~1e-13, z_symmetry_rel ~5e-17, mirror feeds B6/B7 identical to 2.6e-16"
+    ],
+    "tolerance_rationale": "Same envelope as bench-001 (|delta| <= max(1e-6 ohm, 1e-9*|expected|)): the pinned value is a direct measured solve of the frozen recipe, bit-reproducible on the reference dense backend; any break in the taper candidate sequence, the per-end bookkeeping, the middle even-parity rule, the feed resolution, or the kernel moves Zin by >= 1e-3 ohm and fails the gate. Documented wide-gap consequence: the B6 delta-gap spans one whole lambda/17.14-wide middle segment centred 0.62 m off the wire centre — see the convergence study in docs/M1_VALIDATION.md (taper series converges to the gap-matched uniform C0 solution, rel diff 1.507 -> 0.00249 over dm2 = 120 -> 1920)."
+  },
+  "size": {
+    "unknowns_estimate": 14,
+    "model_hash": "sha256:edcc433b9b903c96ed2538dbf3e5984be0adddad30b9e79b4be8379c944e27e9"
+  },
+  "tags": [
+    "taper",
+    "segmentation",
+    "m2c",
+    "v2",
+    "pinned",
+    "regression",
+    "delta-gap"
+  ]
+}

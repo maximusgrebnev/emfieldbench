@@ -165,10 +165,12 @@ class Wire:
     """Straight wire segment chain from ``p1`` to ``p2``.
 
     ``radius_mm`` follows MMANA semantics: ``0`` = insulated link,
-    negative = taper marker (absolute value used). Units follow the project
-    unit mode (docs/NUMERICAL_CONVENTIONS.md §2): millimetres in ``"m"``
-    mode, free-space wavelengths in ``"lambda"`` mode. ``seg`` stores the
-    MMANA SEG code (``-1`` = default tapering segmentation).
+    negative = taper marker (absolute value used, M2c). Units follow the
+    project unit mode (docs/NUMERICAL_CONVENTIONS.md §2): millimetres in
+    ``"m"`` mode, free-space wavelengths in ``"lambda"`` mode. ``seg``
+    stores the MMANA SEG code (full set, M2c: ``> 0`` manual uniform,
+    ``0`` automatic uniform ≤ λ/DM2, ``-1/-2/-3`` tapering both ends /
+    start / end; default ``-1`` = MMANA's recommended tapering).
     """
 
     id: int

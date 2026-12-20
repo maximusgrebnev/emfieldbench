@@ -161,8 +161,53 @@ Convergence is monotone toward the pinned card-001 value (79.79572 +
   4 GiB (test: N=17000 refused, rc 2); N > 2561 emits a warning only.
 - **Dense ceiling:** N ≈ 2561 in ~1 s / <1 GiB is the documented M1 envelope.
   Scalable MoM + GPU (MLFMM, iterative, RTX 4090) is M3+ per the revised plan.
+  Uniform-count cap at a = 1 mm: Δ/a ≥ 8 ⇒ Δ ≥ 8 mm ⇒ **N ≤ ⌊L/8 mm⌋ ≈ 1333**
+  for the canonical 10.67 m dipole (N=2161 and dm1=3200 tapers are refused by
+  the guard — honest, never clamped).
 - Template smoke value (20 m dipole @ 10 m, seg=41, 14.05 MHz):
   4020.736372230292 − 1271.3232416653523j; λ-mode bit-identical to m-mode.
+
+### 5.1 M2c taper convergence study (2026-12-20)
+
+Same canonical dipole (λ = 21.337541, L = 10.668772 m, a = 1 mm, free space,
+14.05 MHz). Taper series: SEG −1, **DM1 = 2400, SC = 1.2** (gentle growth so
+the middle segment shrinks steadily), DM2 ∈ {120, 240, 480, 960, 1920}. Feed
+on the segment containing the wire centre (one-sided gap — the documented
+whole-segment delta-gap consequence, NUMERICAL_CONVENTIONS §7). Reference
+column: **gap-matched uniform C0** — N_u = round(L/gap), +1 if even, so both
+grids carry the SAME delta-gap width (the fair comparison; NUMERICAL_CONVENTIONS
+§11 #20).
+
+| DM2 | N taper | feed | Zin taper [Ω] | rel diff vs gap-matched uniform | power balance rel |
+|---|---|---|---|---|---|
+| 120 | 82 | B40 | +110.084234 +228.416945j | 1.507 | 9.433e-05 |
+| 240 | 136 | B67 | +91.238177 +114.412682j | 0.596 | 2.309e-05 |
+| 480 | 248 | B123 | +83.606660 +69.042207j | 0.195 | 5.902e-06 |
+| 960 | 484 | B242 | +80.71763416 +51.95805862j | 0.0426 | 1.462e-06 |
+| 1920 | 960 | B479 | +79.88015893 +46.98277893j | 0.00249 | 3.664e-07 |
+
+Verdicts:
+
+- **Monotone convergence** to the gap-matched uniform C0 solution
+  (79.79572 + 46.45419j at N=1281, card bench-001) — the taper engine is
+  validated; the coarse-gap Zin discrepancy is the **wide-gap delta-gap
+  artifact**, not a kernel bug: the Z assembly was hand-verified to 1e-16
+  against direct integration and the apparent self-term mismatch is exactly
+  the vector self-term of the wide middle segment (register §11 #20).
+- **Power balance closes** as the grid refines (3.664e-07 at N=960):
+  2·P_rad vs Re(Zin) on the taper currents.
+- **Mirror symmetry exact at every scale:** at DM2 = 960 the centre lands
+  exactly on the cum[242] boundary; the true mirror pair B241/B242 differs by
+  |dZ| = 1.478e-12 (an earlier 8.28e-03 "blip" was a script index bug —
+  B242/B243 compared instead). Pinned taper oracle (bench-007 recipe family):
+  B242 = 80.71763415711553 + 51.95805862168794j.
+- Canonical recipe defaults (DM1=200/DM2=20/SC=2/EC=1) pin at **N=14**,
+  Zin = 177.34284784231514 + 594.1603054013754j (card bench-007) — a recipe
+  oracle with a documented λ/17.14-wide feed segment, not a physical feed
+  impedance.
+- Envelope interaction: `s_min = max(λ/DM1, 2a)` can force Δ/a = 2 on thick
+  wires (a > λ/400) → guard refusal; uniform pins are capped at N ≈ 1333
+  (a = 1 mm) by Δ/a ≥ 8.
 
 ---
 
@@ -173,12 +218,17 @@ All enforced in code and covered by `tests/test_m1_numerics.py` (38 tests):
 - **Coincidence:** unified `psi_mat(A,B,La,Lb,aa,ab,k)` handles coincidence
   internally (R < min(L)·1e-6 → analytic constant); naive pulse-window scalar
   without it is REFUTED (register §11 #4).
-- **Hard guards:** Δ/a ≥ 8; C0-odd-N (feed must sit on a segment centre);
-  radius ≤ 0 → refusal M2; ~~pulse offsets ≠ 0 → refusal M2~~ *(M2b: signed
-  offsets delivered, §5)*; real ground / `add_height` / `virtual_ground` /
+- **Hard guards:** Δ/a ≥ 8 (M2c: keyed on the SHORTEST segment); C0-odd-N
+  (feed must sit on a segment centre; SEG −1 tapers are even-N ⇒ C0 refused);
+  ~~radius ≤ 0 → refusal M2~~ *(M2c: negative radius = taper marker
+  delivered, |radius| bit-identical; radius 0 insulated stays refused)*;
+  ~~pulse offsets ≠ 0 → refusal M2~~ *(M2b: signed
+  offsets delivered, §5)*; ~~`seg = -1`/`seg_expr` → refusal M2~~ *(M2c:
+  tapering delivered, §5.1; SC ≤ 1 and `seg < -3` are hard refusals)*;
+  real ground / `add_height` / `virtual_ground` /
   ~~loads~~ → refusal M2d *(loads delivered M2b, §6)* (NotImplementedError →
-  rc 3). **Warnings only:** Δ < λ/1000 (fine segmentation, expected on all v2
-  cards); Δ > λ/4.
+  rc 3). **Warnings only:** shortest segment < λ/1000 (fine segmentation,
+  expected on all v2 cards); longest segment > λ/4.
 - **Never silent:** singular solve → `ModelGuardError` (rc 2); `LinAlgError` →
   `ModelGuardError`; residual gate ‖Zr·Jr−Vr‖/‖Vr‖ ≤ 1e-6 + isfinite;
   duplicate-wire singularity refused; `problem.freq_hz` must equal

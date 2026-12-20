@@ -1,6 +1,7 @@
-# AntFieldBench — Numerical Conventions (v2, M1 core + M2a fields + M2b loads/offsets freeze)
+# AntFieldBench — Numerical Conventions (v2, M1 core + M2a fields + M2b loads/offsets + M2c taper freeze)
 
-Status: **M1 freeze (2026-12-20) + M2a field freeze (2026-12-20).**
+Status: **M1 freeze (2026-12-20) + M2a field freeze (2026-12-20) + M2b loads/
+offsets (2026-12-20) + M2c tapering segmentation (2026-12-20).**
 PLAN.md §3.1 required the physical formulation to be *frozen and documented*
 before broad solver-parity claims; that freeze landed with the dense CPU FP64
 reference solver (`solver/reference_dense/`, formulation id
@@ -37,9 +38,10 @@ No MMANA-GAL code, binaries, or assets are consulted (PLAN.md §11).
   only. The reference solver converts to metres once, at discretization,
   and never mixes units afterwards.
 - Wire radius is stored per MMANA semantics: `0` = insulated link,
-  negative = taper marker (absolute value used). **M1 envelope:** insulated
-  links and taper markers are honest refusals (M2) — the M1 kernel requires
-  `radius > 0` and uniform radius per wire (docs §7).
+  negative = taper marker (absolute value used). **M2c delivered:** the taper
+  marker resolves to `|radius|` — geometry bit-identical to the positive
+  marker. Insulated links (radius 0) remain an honest named refusal: the
+  pulse kernel requires `radius > 0` per wire (docs §7).
 - `constants.py` is the single source: `C0 = 299 792 458 m/s` (exact),
   `MU0 = 4π·10⁻⁷ H/m` (conventional post-2019 value), `EPS0 = 1/(MU0·C0²)`,
   `ETA0 = MU0·C0 ≈ 376.730313412 Ω`. The frozen prototype used the same exact
@@ -203,25 +205,69 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
 
 ## 7. Segmentation, junctions, and validity guards — FROZEN
 
-- **M1 segmentation: uniform per wire only.** `Wire.seg > 0` = explicit
-  uniform segment count (the MMANA SEG positive-code semantics, already in
-  schema v0 — no schema change). `seg = -1` (MMANA default tapering) and
-  `seg_expr` (DM1/DM2/SC/EC per wire) are honest refusals naming **M2**;
-  `seg ≤ -2` or `seg = 0` are malformed-input errors (rc 2). MMANA taper
-  parameters will be implemented exactly for `.maa` import fidelity (M2).
+- **SEGMENTATION CODES — full MMANA set delivered M2c (2026-12-20).**
+  `Wire.seg` dispatch (`discretization/segment.py`):
+  - `seg > 0` — manual uniform count; the frozen M1 arange formulation,
+    bit-identical (cards 001–006 unaffected). `seg_expr` here is a hard
+    rejection (rc 2): no parameter space to override.
+  - `seg = 0` — MMANA automatic uniform: `n = max(1, ceil(L / (λ/DM2)))`
+    equal segments; per-wire `seg_expr` applies (only DM2 is effective for a
+    uniform division).
+  - `seg = -1 / -2 / -3` — MMANA tapering: both ends / p1-side end only /
+    p2-side end only, via the frozen recipe below. Taper wires use cumulative
+    tiling: adjacent segments share end points **exactly** (junction
+    clustering and the pulse basis need continuity).
+  - `seg < -3` — malformed SEG code, hard rejection (rc 2).
+  - **Taper parameters:** per-wire `seg_expr` (DM1/DM2/SC/EC) merges over
+    project `setup.seg_defaults`, falling back to `TAPER_PARAM_DEFAULTS`
+    (DM1=200, DM2=20, SC=2, EC=1 — the canonical recipe). Schema floor is
+    SC > 0 at parse time; the engine additionally refuses **SC ≤ 1** (the
+    geometric candidate series would never terminate — hard rc 2).
+- **TAPERING RECIPE — FROZEN** (OK1M-PyminiNEC3 `docs/engine.md` §2; the only
+  interpretation validated against MMANA-GAL pro current exports — identical
+  pulse positions at 14.2/21.25/28.5 MHz; competing readings RA6FOO
+  DM2=main-length and OpenNEC-corpus DM1=max-count are documented in §11).
+  Per wire piece L, radius a:
+  1. `s_min = max(λ/DM1, 2a)`, `s_max = λ/DM2`.
+  2. End candidates: `EC × s_min`, then `s_min·SC, s_min·SC², …` while
+     `≤ s_max`.
+  3. From the tapered end, accept candidate `s` only if the remaining wire
+     passes the 2.5·s rule **with the per-end sum**: both ends
+     `L − 2·(sum+s) ≥ 2.5·s`; one-sided `L − (sum+s) ≥ 2.5·s` (AFB extension,
+     §11 #18). The sequence increases, so the first failure breaks it.
+  4. Middle gap `G = L − 2·sum` (or `L − sum`) splits into
+     `n = floor(G / min(1.25·s_last, s_max))` equal segments, rounded DOWN to
+     **even**, `n ≥ 2`.
+  5. Fallback: no end step fits ⇒ `s_last = s_min` (uniform middle at the
+     s_min scale).
+  Worked example (canonical card bench-007): λ/2 dipole, λ = 21.3375,
+  L = 10.668772 m, a = 1 mm, recipe defaults → ends [λ/200, λ/100, λ/50,
+  λ/25] ×2, G = 7.468141 m, n = floor(7.0) → 6, middle = λ/17.14, **N = 14**
+  (§11 #19: the pre-fix bookkeeping variant mis-shaped this wire).
+- **Consequences of whole-segment delta-gaps (documented, not hidden):** a
+  feed pulse lands on ONE WHOLE segment — on a taper that segment can be
+  wide (bench-007: B6 spans one λ/17.14 middle segment centred 0.62 m off the
+  wire centre). Pinned taper values are recipe oracles, not physical feed
+  impedances; the convergence study (docs/M1_VALIDATION.md §5.1) shows the
+  taper series converging to the gap-matched uniform C0 solution as the middle
+  segment shrinks. SEG −1 always yields even N ⇒ `C0` feeds on taper wires are
+  hard-refused (§5 odd-N rule); use a B-offset.
 - **Honesty guards** (honest-refusal contract, AGENTS.md §1.2). Hard guards
   raise `ModelGuardError` (CLI rc 2); unimplemented-feature refusals raise
   `NotImplementedError` naming the milestone (CLI rc 3):
 
   | Rule | Class | Evidence / rationale |
   |---|---|---|
-  | segment length / radius **Δ/a ≥ 8** | hard reject | Thin-wire kernel validity (NEC2 guideline, www.nec2.org/part_3/secii.html). Evidence: pinned dipole N=1281 → Δ/a = 8.33 ✓ (gates pass); N=2561 → Δ/a = 4.16 ✗ — 1281 is the max useful uniform pin, which is exactly what card bench-001-v2 freezes. |
-  | segment length < λ/1000 | **warning** (was: reject) | v0 rule refuted: N=1281 → Δ = λ/2562 solves cleanly (power balance 6.6e-5 Ω, momwire-class agreement). Fine segmentation is expensive/ill-conditioned-prone, not invalid. Warning only. |
-  | segment length > λ/4 | warning | Coarse: pulse-class accuracy degrades; recorded in diagnostics, not rejected. |
-  | `C0` with even per-wire N | hard reject | No centre segment exists → feed position undefined. |
-  | radius = 0 (insulated) / radius < 0 (taper marker) | refuse, M2 | M1 kernel requires uniform `a > 0` per wire; insulated-wire (Pogorzelski/Cragin-class) and taper kernels are M2 features. |
+  | **shortest** segment / radius **Δ_min/a ≥ 8** | hard reject | Thin-wire kernel validity (NEC2 guideline, www.nec2.org/part_3/secii.html); M2c keys the guard on the SHORTEST taper segment. Evidence: pinned dipole N=1281 → Δ/a = 8.33 ✓ (gates pass); N=2561 → Δ/a = 4.16 ✗; max useful uniform N ≈ 1333 at a = 1 mm. Thick wires (a > λ/400) force `s_min = 2a` ⇒ Δ/a = 2 — honest refusal, never clamped. |
+  | shortest segment < λ/1000 | **warning** (was: reject) | v0 rule refuted (§11 #9): N=1281 → Δ = λ/2562 solves cleanly. M2c: the finest taper segment drives the warning. Warning only. |
+  | longest segment > λ/4 | warning | Coarse: pulse-class accuracy degrades; recorded in diagnostics, not rejected. M2c: the coarsest taper segment drives the warning. |
+  | `C0` with even per-wire N | hard reject | No centre segment exists → feed position undefined. SEG −1 tapers are always even-N ⇒ C0-on-taper is this rule (§5). |
+  | `seg_expr` with manual `seg > 0` | hard reject | No parameter space to override an explicit count. |
+  | taper SC ≤ 1 | hard reject | Geometric candidate series never terminates; schema floor (SC > 0) already catches SC ≤ 0 at parse. |
+  | `seg < -3` | hard reject | Malformed SEG code (MMANA set is −3…+∞). |
+  | radius = 0 (insulated) | refuse, named | M2c taper marker (negative radius) **delivered** — `|radius|`, bit-identical; the insulated-wire kernel (Pogorzelski/Cragin-class) remains a future named refusal. |
   | wire point z < 0 with `perfect` ground | hard reject | PEC half-space penetration is unphysical (tol −1e-12). |
-  | `ground.mode = "real"`, `add_height_m ≠ 0`, `virtual_ground`, `seg = -1`/`seg_expr`, radius ≤ 0, precision ≠ fp64, outputs ∉ {zin, currents} | refuse, M2c/M2d/M3/M4/M8 as named | Feature not implemented — never silently approximated. (Loads and pulse offsets **delivered M2b**, §5–§6; out-of-range pulse offsets are ModelGuardError, not refusals.) |
+  | `ground.mode = "real"`, `add_height_m ≠ 0`, `virtual_ground`, radius = 0, precision ≠ fp64, outputs ∉ {zin, currents} | refuse, M2d/M3/M4/M8 as named | Feature not implemented — never silently approximated. (Loads and pulse offsets **delivered M2b**, §5–§6; tapering segmentation and taper-marker radii **delivered M2c**; out-of-range pulse offsets are ModelGuardError, not refusals.) |
   | zero-length wire, duplicate/conflicting feed segment | hard reject | Structurally ill-posed. |
   | singular / ill-conditioned solve | named failure | Post-solve residual check ‖Z·I − V‖ (explicit `np.isfinite` on currents per AGENTS §1.5); failure names the cause, never a silent plausible answer (PLAN.md §8 fallback policy applies from M3+). |
 
@@ -394,6 +440,9 @@ docs/M1_VALIDATION.md and the M1 experiment logs.
 | 15 | Near-field single-sample broadcast `(x−los) @ t.T` | **REFUTED (bug, found+fixed M2a)** | Wrong for 1-D sample batches; must be `np.sum((x−los)*t, axis=1)` in both `_point_segment_distances` and `_adaptive_intervals`. Gate: multi-point near-field symmetry tests. |
 | 16 | Far-field crash on all-invalid grids | **REFUTED (bug, found+fixed M2a)** | Explicit lower-hemisphere grids over PEC produced `nan`/crash in max-gain search; honest contract = None extras (`max_gain_dbi`, `fb_db`, direction), never fabricated values, never a crash (§8.1). |
 | 17 | M1 register claim "`E → n−1` (end) reading of pulse `E<offset>` REFUTED; E0 ≡ B0 ≡ segment 0" | **CORRECTED at M2b (mis-diagnosis)** | The "divergent capacitive Zin" evidence was open-end-feed *physics* (feeding any open wire at its tip: λ/2 dipole E0 → 1444.6 − j5356.5 Ω @ N=41), not end-count semantics. The frozen prototype (`m1_frozen_v3.py`) and MMANA both use E = last segment. M2b restores `E` base = N−1 with signed offsets (§5); no pinned card value moves (all C0/B0). Lesson: a physically divergent observable is not evidence against a code's *meaning* — check the physics before refuting the semantics. |
+| 18 | One-sided taper middle rule (SEG −2/−3) | **AFB EXTENSION (not MMANA-validated)** | MMANA documentation does not specify the middle-segment count for one-sided tapering. AFB applies the same frozen floor rule with the one-sided remainder `G = L − sum`: `n = floor(G / min(1.25·s_last, s_max))` rounded down to even, n ≥ 2. Documented as an extension; if MMANA-export comparisons ever contradict it, this row is the first place to look. |
+| 19 | Taper 2.5·s rule with double-counted end sums (pre-fix M2c variant) | **REFUTED (bug, found+fixed during M2c)** | The acceptance rule compared `L − (sum+s)` against `2.5·s` while `sum` already carried BOTH ends' contributions — the rule double-counted and mis-shaped wires (the canonical dipole came out covering only ~70% of its length). Correct form: per-end sums with `L − 2·(sum+s) ≥ 2.5·s` (both ends). Corrected canonical taper: ends [λ/200, λ/100, λ/50, λ/25] ×2 + 6 × λ/17.14, **N = 14** (bench-007). Discriminating invariant: the tiling identity ΣΔ == L to 0.0 relative error + exact endpoint continuity — check it before any solve. |
+| 20 | "Coarse-taper Zin far from uniform C0 ⇒ taper kernel / self-term bug" | **REFUTED (mis-diagnosis, M2c)** | At dm2 = 120 the taper Zin differs from uniform C0 by rel 1.507 — alarming until the Z assembly was hand-verified to 1e-16 against direct integration: the apparent self-term mismatch is exactly the vector self-term of the WIDE middle segment. The feed pulse lands on one whole segment, so the delta-gap width differs between taper and uniform grids (wide-gap artifact, §7). The taper series converges monotonically to the gap-matched uniform C0 solution as the middle shrinks: rel diff 1.507 → 0.596 → 0.195 → 0.043 → 0.00249 over dm2 = 120 → 1920 (sc = 1.2 series, docs/M1_VALIDATION.md §5.1). Lesson: compare delta-gap impedances at MATCHED GAP, not matched N. |
 
 ## 12. References
 

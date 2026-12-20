@@ -61,20 +61,26 @@ M1 additions (additive within schema major 0 — old files keep loading):
 - `ground.mode` gains **`"free"`** (free-space problems; requires empty
   `layers` — contradiction guard). `"perfect"` = PEC image theory (solved at
   M1); `"real"` = Sommerfeld layers (M2, honest refusal before that).
-- `Wire.seg`: **positive int = explicit uniform segment count** (MMANA SEG
-  positive-code semantics, solved at M1); `-1` = MMANA default tapering and
-  `seg_expr` = per-wire taper parameters (M2, honest refusal before that).
+- `Wire.seg`: **full MMANA set delivered M2c** — **positive int = explicit
+  uniform segment count** (M1); `0` = MMANA automatic uniform (segments
+  ≤ λ/DM2); `-1`/`-2`/`-3` = tapering at both ends / start end / end end
+  (frozen OK1M recipe, docs/NUMERICAL_CONVENTIONS.md §7); `seg < -3` =
+  malformed (rc 2). `seg_expr` = per-wire taper parameters (DM1/DM2/SC/EC),
+  merged over `setup.seg_defaults` (fallback: DM1=200/DM2=20/SC=2/EC=1);
+  SC ≤ 1 refused at the engine.
 - `Wire.radius_mm` units follow the project unit mode (frozen M1,
   docs/NUMERICAL_CONVENTIONS.md §2): **millimetres in `"m"` mode** (the
   example's `0.8` = 0.8 mm), **free-space wavelengths in `"lambda"` mode**;
-  `0` = insulated link and negative = taper marker are schema-legal but
-  honest refusals at M1 (M2).
-- The example above shows the full format surface. As of **M2b** the solver
-  implements sources with signed pulse offsets and all four load kinds
-  (`rlc`/`trap`/`rjx`/`laplace`, docs/NUMERICAL_CONVENTIONS.md §5–§6); it
-  still honestly refuses the parts not implemented yet (real ground, taper
-  segmentation, insulated/taper radii — §6–§7). The `new` template ships an
-  M1-solvable configuration (free ground, uniform `seg`).
+  negative = taper marker **delivered M2c** (absolute value used, geometry
+  bit-identical); `0` = insulated link stays a schema-legal honest refusal
+  (insulated-wire kernel not implemented).
+- The example above shows the full format surface. As of **M2c** the solver
+  implements tapering segmentation on top of the M2b surface (signed pulse
+  offsets; all four load kinds `rlc`/`trap`/`rjx`/`laplace`,
+  docs/NUMERICAL_CONVENTIONS.md §5–§6); it still honestly refuses the parts
+  not implemented yet (real ground, add height, insulated radius — §6–§7).
+  The `new` template ships an M1-solvable configuration (free ground,
+  uniform `seg`).
 
 ## 2. `.maa` — MMANA-GAL model interoperability (clean-room)
 
@@ -95,7 +101,9 @@ Text format documented in MMANA's own manual; sections observed in the wild:
 ```
 
 Semantics to support on **import**: wire rows (X1..Z2, R mm, SEG codes
-+1/0/−1/−2/−3), negative R (taper marker), R=0 (insulated), source rows
++1/0/−1/−2/−3 — the full code set and the DM1/DM2/SC/EC taper recipe are
+implemented in the document IR as of M2c), negative R (taper marker,
+resolved M2c), R=0 (insulated, still refused), source rows
 (`w<N><C|B|E><offset>`), load rows (LC with Q, R+jX, S-parameter),
 segmentation row (DM1, DM2, SC, EC), G/H/M/R/AzEl/X row (ground/polarization
 setup), comment lines, λ-mode files (dimensions in wavelengths).

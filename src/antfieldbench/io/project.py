@@ -93,9 +93,9 @@ def new_default_project(
 
     M1 note: the template is *solvable* by the reference dense solver —
     free-space ground and an explicit uniform ``seg`` count (41, odd for
-    the C0 center feed). MMANA-style defaults (real ground, ``seg: -1``
-    taper) are schema-legal but honestly refused at M1 (docs/
-    NUMERICAL_CONVENTIONS.md §6–§7).
+    the C0 center feed). MMANA-style tapering (``seg: -1`` + ``seg_expr``)
+    is delivered at M2c (docs/NUMERICAL_CONVENTIONS.md §7); real ground
+    stays an honest refusal until M2d (§6).
     """
     if unit_mode not in ("m", "lambda"):
         raise ProjectFileError(f"unit_mode must be 'm' or 'lambda', got {unit_mode!r}")

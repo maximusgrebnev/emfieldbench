@@ -1,11 +1,17 @@
-"""Uniform segmentation + frozen validity guards (M1 core, M2b offsets/loads).
+"""Segmentation + frozen validity guards (M1 core, M2b offsets/loads, M2c taper).
 
 Port of the frozen prototype's discretization (AFB-EFIE-PULSE-1.0) with the
-M1 guard set from docs/NUMERICAL_CONVENTIONS.md §7 and the M2b extensions:
+M1 guard set from docs/NUMERICAL_CONVENTIONS.md §7, the M2b extensions and
+the M2c segmentation set:
 
-- ``Wire.seg > 0``: explicit uniform segment count (the only implemented mode);
-- ``seg == -1`` / ``seg_expr``: MMANA taper — honest refusal (M2c);
-- radius ``0`` (insulated) / negative (taper marker): honest refusal (M2c);
+- ``Wire.seg > 0``: explicit uniform segment count (manual MMANA code);
+- ``seg == 0``: automatic uniform division, segments ≤ λ/DM2 (MMANA code 0);
+- ``seg == -1/-2/-3``: MMANA tapering segmentation — both ends / start only /
+  end only, via the frozen OK1M recipe (M2c, §7); ``seg < -3`` malformed;
+- ``seg_expr`` (DM1/DM2/SC/EC): per-wire taper parameters overriding the
+  project ``setup.seg_defaults`` (M2c, §7); rejected with manual counts;
+- radius ``0`` (insulated): honest refusal (insulated-wire kernel, M2+);
+  radius **negative** = MMANA taper marker — absolute value used (M2c);
 - pulse codes ``C/B/E`` + **signed** offset (M2b, MMANA semantics — §5):
   base B = first segment, C = centre (odd per-wire N required), E = last;
   positive offset steps toward the wire end (p2), negative toward the
@@ -44,10 +50,130 @@ COARSE_SEGMENT_LAMBDA = 0.25
 
 _PULSE_RE = re.compile(r"^([CBE])(-?\d+)$")
 
+#: MMANA segmentation parameter fallbacks when ``setup.seg_defaults`` omits a
+#: key (the SolveSetup dataclass defaults match; docs/NUMERICAL_CONVENTIONS.md §7)
+TAPER_PARAM_DEFAULTS = {"dm1": 200.0, "dm2": 20.0, "sc": 2.0, "ec": 1}
+
+
+def _seg_params(doc: AntennaDocument) -> dict[str, float]:
+    """Project-level segmentation parameters (setup.seg_defaults over fallbacks).
+
+    ``seg_defaults.mode`` is advisory (editor/GUI default for new wires); the
+    solver's segmentation is fully determined by the per-wire SEG codes.
+    Per-wire ``seg_expr`` overrides on top of this dict (§7).
+    """
+    defaults = doc.setup.seg_defaults
+    out: dict[str, float] = {}
+    for key, fallback in TAPER_PARAM_DEFAULTS.items():
+        out[key] = float(defaults.get(key, fallback))
+    out["ec"] = float(int(out["ec"]))
+    return out
+
+
+def _taper_sequence(s_min: float, s_max: float, sc: float, ec: int):
+    """MMANA taper candidate sequence (lazy): ``EC × s_min``, then
+    ``s_min·SC, s_min·SC², ...`` while ≤ ``s_max`` (frozen recipe, §7)."""
+    for _ in range(ec):
+        yield s_min
+    s = s_min
+    while True:
+        s *= sc
+        if s > s_max:
+            return
+        yield s
+
+
+def _taper_lengths(
+    length: float,
+    radius: float,
+    wavelength: float,
+    dm1: float,
+    dm2: float,
+    sc: float,
+    ec: int,
+    sides: str,
+) -> np.ndarray:
+    """MMANA tapering segmentation for one wire piece (M2c, frozen §7 recipe).
+
+    Reverse-engineered rule from MMANA-GAL pro current exports (OK1M-
+    PyminiNEC3 ``docs/engine.md`` §2 — the only interpretation validated
+    against MMANA: identical pulse positions at 14.2 / 21.25 / 28.5 MHz and
+    pulse counts of two model versions; independent checks: 7-el Yagi 369
+    pulses at 28.5 MHz, 40 m vertical 408 pulses at 7.15 MHz — both
+    identical). For a piece of length ``L`` and radius ``a``:
+
+    - ``s_min = max(λ/DM1, 2a)`` — shortest segment (never below the tube
+      diameter); ``s_max = λ/DM2`` — longest taper segment;
+    - candidate sequence ``EC × s_min``, then ``s_min·SC, s_min·SC², ...``
+      while ≤ ``s_max``;
+    - from the tapered end(s), add the next segment ``s`` only while the
+      remaining wire stays ≥ 2.5·s (both ends: ``L − 2·(sum + s) ≥ 2.5·s``);
+    - the middle gap ``G`` is divided into ``n`` equal segments with
+      ``n = floor(G / min(1.25·s_last, s_max))`` rounded DOWN to even,
+      ``n ≥ 2``.
+
+    ``sides``: ``"both"`` (SEG −1), ``"start"`` (SEG −2, p1 end), ``"end"``
+    (SEG −3, p2 end). The one-sided modes apply the same middle rule — an
+    AFB-consistent extension (MMANA's one-sided behaviour is not publicly
+    documented beyond the one-line help text; §11 register #18).
+
+    Recipe consequence (frozen §5 interaction): SEG −1 always yields an EVEN
+    segment count (end pairs + even middle), so ``C0`` centre feeds are
+    refused on −1 tapers — use B/E offsets (MMANA resolves even-N centres
+    with floor((N+1)/2), the convention bench-007 pins).
+    """
+    if not (sc > 1.0):
+        raise ModelGuardError(
+            f"taper SC = {sc} must be > 1 (geometric growth factor — SC ≤ 1 "
+            "would run the segment-length sequence forever); "
+            "docs/NUMERICAL_CONVENTIONS.md §7"
+        )
+    s_min = max(wavelength / dm1, 2.0 * radius)
+    s_max = wavelength / dm2
+
+    ends: list[float] = []  # generation order: s_min first (finest, at the end)
+    total = 0.0  # per-end consumed length so far (both-ends total = 2*total)
+    for s in _taper_sequence(s_min, s_max, sc, ec):
+        if sides == "both":
+            if length - 2.0 * (total + s) >= 2.5 * s:
+                ends.append(s)
+                total += s
+            else:
+                break
+        else:
+            if length - (total + s) >= 2.5 * s:
+                ends.append(s)
+                total += s
+            else:
+                break
+
+    gap = length - (2.0 * total if sides == "both" else total)
+    s_last = ends[-1] if ends else s_min
+    n = math.floor(gap / min(1.25 * s_last, s_max))
+    n -= n % 2
+    if n < 2:
+        n = 2
+    middle = gap / n
+    # wire order from p1: the p1-side taper block grows inward (s_min at p1),
+    # the p2-side block grows inward too (s_min at p2) -> reversed(ends).
+    if sides == "start":
+        seq = ends + [middle] * n
+    elif sides == "end":
+        seq = [middle] * n + list(reversed(ends))
+    else:
+        seq = ends + [middle] * n + list(reversed(ends))
+    return np.asarray(seq, dtype=np.float64)
+
 
 @dataclass(frozen=True)
 class WireSegments:
-    """One wire's uniform discretization (project-SI metres)."""
+    """One wire's discretization (project-SI metres).
+
+    Uniform (manual/auto SEG codes) or MMANA tapering (SEG −1/−2/−3, M2c):
+    ``lengths`` is the per-segment length array; adjacent segments share
+    end points exactly (cumulative tiling), so junction clustering and the
+    pulse basis see a continuous wire in both modes.
+    """
 
     antenna: int  # index into document.antennas
     wire_id: int  # the wire's schema id (unique within its antenna)
@@ -55,13 +181,10 @@ class WireSegments:
     his: np.ndarray  # (n, 3) end points
     mids: np.ndarray  # (n, 3) midpoints
     tangent: np.ndarray  # (3,) unit vector p1 -> p2
-    radius: float  # metres (> 0)
+    radius: float  # metres (> 0; uniform along the wire — taper *sets* are M8+)
     length: float  # total wire length [m]
     seg_count: int
-
-    @property
-    def seg_length(self) -> float:
-        return self.length / self.seg_count
+    lengths: np.ndarray  # (n,) per-segment lengths (uniform or tapered, M2c)
 
 
 @dataclass(frozen=True)
@@ -242,33 +365,24 @@ def _segment_wire(
     wavelength: float,
     antenna: int,
     where: str,
+    taper: dict[str, float],
 ) -> WireSegments:
-    """Uniform segmentation of one wire with the frozen §7 guards."""
-    if wire.seg_expr is not None:
-        raise NotImplementedError(
-            f"{where} wire {wire.id}: per-wire taper expression (seg_expr) is not "
-            "implemented yet (planned: M2 — see PLAN.md §7)"
-        )
-    if wire.seg == -1:
-        raise NotImplementedError(
-            f"{where} wire {wire.id}: seg = -1 requests MMANA default tapering "
-            "segmentation, not implemented yet (planned: M2 — see PLAN.md §7); "
-            "set an explicit positive uniform segment count"
-        )
-    if wire.seg < 1:
-        raise ModelGuardError(
-            f"{where} wire {wire.id}: seg = {wire.seg} is malformed "
-            "(positive = uniform count, -1 = taper default)"
-        )
+    """One wire's segmentation with the frozen §7 guards (M2c SEG code set).
+
+    Codes (MMANA semantics): ``> 0`` manual uniform count; ``0`` automatic
+    uniform division with segments ≤ λ/DM2; ``-1`` tapering from both ends;
+    ``-2`` tapering from the start (p1) end; ``-3`` tapering from the end
+    (p2) end; ``< -3`` malformed (rc 2). Per-wire ``seg_expr`` (DM1/DM2/SC/EC)
+    overrides the project defaults for the automatic and tapering codes; it
+    is rejected with manual counts (no parameter space to override). Negative
+    ``radius_mm`` is the MMANA taper marker — the absolute value is used;
+    ``radius_mm == 0`` (insulated link) stays an honest named refusal.
+    """
     if wire.radius_mm == 0.0:
         raise NotImplementedError(
             f"{where} wire {wire.id}: radius_mm = 0 (insulated link) is not "
-            "implemented yet (planned: M2 — insulated-wire kernel)"
-        )
-    if wire.radius_mm < 0.0:
-        raise NotImplementedError(
-            f"{where} wire {wire.id}: radius_mm = {wire.radius_mm} (taper marker) "
-            "is not implemented yet (planned: M2 — taper segmentation)"
+            "implemented yet (planned: M2 — insulated-wire kernel; M2c taper "
+            "segmentation does not change this)"
         )
 
     p1 = np.array([wire.p1.x, wire.p1.y, wire.p1.z], float) * length_scale
@@ -278,22 +392,73 @@ def _segment_wire(
     if length <= 0.0:
         raise ModelGuardError(f"{where} wire {wire.id}: zero-length wire (p1 == p2)")
     t = d / length
-    radius = abs(wire.radius_mm) * radius_scale  # M1: sign guard rejects < 0 above
+    radius = abs(wire.radius_mm) * radius_scale  # negative = MMANA taper marker (M2c)
 
-    n = wire.seg
-    delta = length / n
-    if delta / radius < MIN_DELTA_OVER_A:
-        raise ModelGuardError(
-            f"{where} wire {wire.id}: segment length / radius = {delta / radius:.3f} "
-            f"< {MIN_DELTA_OVER_A:.0f} — outside the thin-wire kernel validity "
-            "envelope (NEC2 guideline, docs/NUMERICAL_CONVENTIONS.md §7); "
-            f"Δ = {delta:.6g} m, a = {radius:.6g} m"
+    seg = wire.seg
+    if seg > 0:
+        if wire.seg_expr is not None:
+            raise ModelGuardError(
+                f"{where} wire {wire.id}: seg_expr carries no meaning with manual "
+                f"uniform segmentation (seg = {seg} fixes the count explicitly) — "
+                "remove seg_expr or use an automatic/tapering SEG code (§7)"
+            )
+        lengths = np.full(seg, length / seg)
+    elif seg == 0:
+        # MMANA code 0: automatic uniform division, segments <= lambda/DM2
+        # (per-wire seg_expr overrides apply here too — only DM2 matters
+        # for a uniform division; the other taper keys are inert)
+        params = dict(taper)
+        if wire.seg_expr is not None:
+            params.update(wire.seg_expr)
+        s_max = wavelength / float(params["dm2"])
+        n = max(1, math.ceil(length / s_max))
+        lengths = np.full(n, length / n)
+    elif seg in (-1, -2, -3):
+        params = dict(taper)
+        if wire.seg_expr is not None:
+            params.update(wire.seg_expr)
+        sides = {-1: "both", -2: "start", -3: "end"}[seg]
+        lengths = _taper_lengths(
+            length,
+            radius,
+            wavelength,
+            float(params["dm1"]),
+            float(params["dm2"]),
+            float(params["sc"]),
+            int(params["ec"]),
+            sides,
         )
-    ratio = delta / wavelength
-    if ratio < FINE_SEGMENT_LAMBDA:
-        pass  # warning collected by caller (needs per-wire context)
-    los = p1 + np.arange(n)[:, None] * (delta * t)[None, :]
-    his = p1 + np.arange(1, n + 1)[:, None] * (delta * t)[None, :]
+    else:
+        raise ModelGuardError(
+            f"{where} wire {wire.id}: seg = {seg} is malformed (MMANA SEG code "
+            "set: > 0 manual uniform, 0 automatic uniform, -1 taper both ends, "
+            "-2 taper start only, -3 taper end only; "
+            "docs/NUMERICAL_CONVENTIONS.md §7)"
+        )
+
+    delta_min = float(lengths.min())
+    if delta_min / radius < MIN_DELTA_OVER_A:
+        raise ModelGuardError(
+            f"{where} wire {wire.id}: shortest segment / radius = "
+            f"{delta_min / radius:.3f} < {MIN_DELTA_OVER_A:.0f} — outside the "
+            "thin-wire kernel validity envelope (NEC2 guideline, "
+            "docs/NUMERICAL_CONVENTIONS.md §7); "
+            f"Δ_min = {delta_min:.6g} m, a = {radius:.6g} m"
+        )
+
+    n = int(lengths.shape[0])
+    if seg > 0 or seg == 0:
+        # uniform: the frozen M1 arange formulation, bit-identical for
+        # pre-M2c models (pinned cards gate at 1e-9 relative)
+        delta = length / n
+        los = p1 + np.arange(n)[:, None] * (delta * t)[None, :]
+        his = p1 + np.arange(1, n + 1)[:, None] * (delta * t)[None, :]
+    else:
+        # taper: cumulative tiling — adjacent segments share end points
+        # exactly (junction clustering and the pulse basis need continuity)
+        cum = np.concatenate(([0.0], np.cumsum(lengths)))
+        los = p1 + cum[:-1, None] * t[None, :]
+        his = p1 + cum[1:, None] * t[None, :]
     mids = 0.5 * (los + his)
     return WireSegments(
         antenna=antenna,
@@ -305,23 +470,28 @@ def _segment_wire(
         radius=radius,
         length=length,
         seg_count=n,
+        lengths=lengths,
     )
 
 
 def _wire_warnings(ws: WireSegments, wavelength: float, where: str) -> list[str]:
-    ratio = ws.seg_length / wavelength
+    """Fine/coarse segmentation warnings on the per-segment length extremes
+    (uniform wires: min == max == Δ, the M1 behaviour; tapered wires: the
+    finest segment drives the fine warning, the coarsest the coarse one)."""
+    lo = float(ws.lengths.min())
+    hi = float(ws.lengths.max())
     out: list[str] = []
-    if ratio < FINE_SEGMENT_LAMBDA:
+    if lo / wavelength < FINE_SEGMENT_LAMBDA:
         out.append(
-            f"{where} wire {ws.wire_id}: segment length {ws.seg_length:.6g} m = "
-            f"λ/{1 / ratio:.0f} < λ/{int(1 / FINE_SEGMENT_LAMBDA)} — fine "
+            f"{where} wire {ws.wire_id}: shortest segment {lo:.6g} m = "
+            f"λ/{wavelength / lo:.0f} < λ/{int(1 / FINE_SEGMENT_LAMBDA)} — fine "
             "segmentation (cost/conditioning caveat, not invalid; §7)"
         )
-    if ratio > COARSE_SEGMENT_LAMBDA:
+    if hi / wavelength > COARSE_SEGMENT_LAMBDA:
         out.append(
-            f"{where} wire {ws.wire_id}: segment length {ws.seg_length:.6g} m = "
-            f"{ratio:.3g}λ > λ/4 — coarse segmentation, pulse-class accuracy "
-            "degrades (§7)"
+            f"{where} wire {ws.wire_id}: longest segment {hi:.6g} m = "
+            f"{hi / wavelength:.3g}λ > λ/4 — coarse segmentation, pulse-class "
+            "accuracy degrades (§7)"
         )
     return out
 
@@ -389,13 +559,16 @@ def discretize_document(doc: AntennaDocument, freq_hz: float) -> DiscretizedMode
     wavelength = lambda0(freq_hz)
     k = 2.0 * math.pi / wavelength
     omega = 2.0 * math.pi * freq_hz
+    taper = _seg_params(doc)
 
     wires: list[WireSegments] = []
     warnings: list[str] = []
     for ai, antenna in enumerate(doc.antennas):
         for wire in antenna.wires:
             where = f"antenna {antenna.name!r}"
-            ws = _segment_wire(wire, length_scale, radius_scale, wavelength, ai, where)
+            ws = _segment_wire(
+                wire, length_scale, radius_scale, wavelength, ai, where, taper
+            )
             warnings.extend(_wire_warnings(ws, wavelength, where))
             wires.append(ws)
 
@@ -411,7 +584,7 @@ def discretize_document(doc: AntennaDocument, freq_hz: float) -> DiscretizedMode
     mids = np.vstack([w.mids for w in wires])
     tangents = np.vstack([np.tile(w.tangent, (w.seg_count, 1)) for w in wires])
     radii = np.concatenate([np.full(w.seg_count, w.radius) for w in wires])
-    lengths = np.concatenate([np.full(w.seg_count, w.seg_length) for w in wires])
+    lengths = np.concatenate([w.lengths for w in wires])
     wire_of = np.concatenate(
         [np.full(w.seg_count, i, dtype=int) for i, w in enumerate(wires)]
     )
