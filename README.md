@@ -8,15 +8,18 @@ the proven engineering patterns of
 [FilterBench](https://github.com/maximusgrebnev/filterbench)
 (read-only reference — FilterBench is never modified).
 
-> **Status:** **M2a landed** — field engine on the frozen M1 solver: far-field
-> (gain/power-balance/F-B, PEC exact ½-halving), near-field library, frequency
-> sweeps, CSV/Touchstone/`.afb.{ff,nf}.json` dataset exports, CLI `farfield` /
-> `sweep` / `export`; M2 benchmark cards 004/005 pin far-field observables;
-> 157-test suite incl. 21 M2 field oracles. Evidence:
-> [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md), NUMERICAL_CONVENTIONS §8
-> (frozen field conventions). M1: formulation **AFB-EFIE-PULSE-1.0** + dense
-> CPU FP64 reference solver. Next: **M2b–M2e** (pulse offsets + loads, taper
-> segmentation, real Sommerfeld ground, NEC adapter spike). M0 scaffold:
+> **Status:** **M2b landed** — MMANA signed pulse offsets (`C/B/E` + offset,
+> E = last-segment base; out-of-range refused, not clamped) and all four
+> lumped-load kinds (`rlc`/`trap`/`rjx`/`laplace`) with diagonal insertion in
+> the dense backend; exact feed-segment load identity gated by new benchmark
+> card `bench-006-dipole-feed-load-v2` (analytic Sherman–Morrison expectation);
+> M1's mis-diagnosed "E-reading refuted" register entry corrected (§11 #17).
+> Prior: **M2a** field engine (far/near fields, sweeps, dataset exports,
+> cards 004/005). 186-test suite incl. 24 M2b load/offset gates. Evidence:
+> [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md), NUMERICAL_CONVENTIONS §5–§6
+> (frozen), §8 (field conventions). M1: formulation **AFB-EFIE-PULSE-1.0** +
+> dense CPU FP64 reference solver. Next: **M2c–M2e** (taper segmentation,
+> real Sommerfeld ground, NEC adapter spike). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
 > `gui`), GUI skeleton, CI.
 

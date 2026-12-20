@@ -1,4 +1,4 @@
-# AntFieldBench — Numerical Conventions (v2, M1 core + M2a fields freeze)
+# AntFieldBench — Numerical Conventions (v2, M1 core + M2a fields + M2b loads/offsets freeze)
 
 Status: **M1 freeze (2026-12-20) + M2a field freeze (2026-12-20).**
 PLAN.md §3.1 required the physical formulation to be *frozen and documented*
@@ -136,12 +136,21 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
 
 - **Delta-gap** excitation at a pulse position: V volts across the feed
   segment (gap = centre-segment width for C0). Pulse codes follow the MMANA
-  convention `W#C/B/E<offset>` stored per-wire as `C0`/`B0`/`E0` in the IR.
-- **M1 envelope: offsets 0 only.** `C0` requires an **odd** per-wire segment
-  count (a centre segment must exist — hard guard, ModelGuardError);
-  `B0`/`E0` accept any N ≥ 1. Non-zero pulse offsets are an honest refusal
-  (M2). Two sources resolving to the same wire+segment is a contradiction
-  (guard).
+  convention `W#C/B/E<offset>` stored per-wire in the IR as `C/B/E` + a
+  **signed** offset.
+- **Pulse resolution (M2b, MMANA semantics — FROZEN).** Per-wire segment
+  count N; bases: `B` = first segment (0), `C` = centre ((N−1)/2, requires
+  **odd** N — hard guard, ModelGuardError), `E` = last segment (N−1). The
+  signed offset steps **toward the wire end (p2) when positive** and toward
+  the beginning (p1) when negative: resolved local index = base + offset.
+  Offsets resolving outside `[0, N−1]` are **refused** (ModelGuardError) —
+  MMANA clamps them to the wire end, AntFieldBench refuses (a clamped
+  feed/load is a silent reinterpretation of user intent; the `.maa` importer
+  lands at M8 and may clamp there with a recorded warning). Two sources
+  resolving to the same wire+segment is a contradiction (guard).
+  *History: M1 enforced offset 0 only and recorded `E0 ≡ B0`; that
+  "end-reading refuted" note was a mis-diagnosis of open-end-feed physics —
+  corrected at M2b (M1_VALIDATION §8 note 5, register §11 #17).*
 - Current positive direction: **p1 → p2** along each wire.
 - Multi-source: independent voltage + phase per source (phasor `V·e^{jφ}`);
   the dense backend solves all sources in one factorization (one RHS matrix).
@@ -156,18 +165,41 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
   lever (M1_VALIDATION.md §4). Tolerances are placed on *solved observables* with power-balance
   cross-checks, never on raw matrix entries.
 
-## 6. Loads — interface FROZEN, solver insertion M2
+## 6. Loads — FROZEN (delivered M2b, 2026-12-20)
 
-- Loads add a **series impedance** at the pulse position of a wire (diagonal
-  contribution to the impedance matrix row/column pair).
-- Kinds (schema v0): `rlc` (series R-L-C), `trap` (parallel L‖C with quality
-  factor Q — MMANA LC trap; self-resonance displayed), `rjx` (R + jX),
-  `laplace` (rational Z(s) = A(s)/B(s), MMANA S-parameter load).
-- **M1: honest refusal** (named error, rc 3) for any document containing
-  loads. Solver insertion lands at **M2** — frequency sweeps and trap/match
-  workflows are the driving use case; the M8 "HF components" GUI workflow
-  builds on top. Passivity check (Re Z ≥ 0 where expected) is a verification
-  invariant (PLAN.md §6 Level 4) from that milestone on.
+- Loads add a **series impedance** at the pulse position of a wire: a
+  diagonal insertion `Z[s, s] += Z_load` at the load's resolved pulse
+  segment (same C/B/E + signed-offset resolution as feeds, §5), applied
+  **outside** the frozen kernel assembly (`formulation/efie.py` untouched —
+  load-free models stay bit-identical; NEC2 GL-card class semantics).
+  Several loads on one segment sum; resolved loads are reported in
+  `diagnostics` (`n_loads`, `load_segments`, `load_impedances_ohm`).
+- Kinds (schema v0, `formulation/loads.py` — pure functions, evaluated at
+  the **solve** frequency so sweeps track load reactance):
+  - `rlc` — series R-L-C: `Z = R + j(wL − 1/(wC))`; zero elements drop
+    their term (schema requires ≥ 1 non-zero element).
+  - `trap` — MMANA LC trap: parallel L‖C with unloaded quality factor Q;
+    the inductive branch carries the loss `R_loss = wL/Q` (Q = 0 →
+    lossless), `Z = 1/(1/(R_loss + jwL) + jwC)`. Below self-resonance the
+    trap is inductive (magnitude above wL); at resonance with Q > 0 it is
+    the practical-resonance form `Z ≈ wL·(Q − j)` (hand-derived, gated).
+    A **lossless** trap at (numerically) exact self-resonance is an open
+    circuit → ModelGuardError (relative-threshold guard — unit round-trips
+    uH/pF→H/F can miss exact resonance by ~1 ulp), never a fabricated
+    finite impedance. `trap_self_resonance_hz` is display-only.
+  - `rjx` — explicit `Z = R + jX` (schema requires both keys).
+  - `laplace` — rational `Z(s) = A(s)/B(s)`, **ascending-power real
+    coefficients** (`a[k]` multiplies `s^k`, MMANA A0..An/B0..Bn order),
+    Horner-evaluated at `s = jw`; a pole on the jw axis (`B(jw) == 0`) →
+    ModelGuardError (the load is not describable at that frequency).
+- **Exact feed-segment identity (frozen, gated by card bench-006-v2):** for
+  a single delta-gap source, a load Z_L on the source's own feed segment
+  gives `Zin_loaded = Zin_0 + Z_L` **exactly** (rank-1 Sherman–Morrison:
+  `Zin = 1/[(Z + Z_L·e_s·e_sᵀ)⁻¹]_ss`). Loads on *other* segments
+  redistribute currents — no such identity (documented, tested).
+- Passivity check (Re Z ≥ 0 where expected) is a verification invariant
+  (PLAN.md §6 Level 4) for loaded models; the M8 "HF components" GUI
+  workflow builds on this.
 
 ## 7. Segmentation, junctions, and validity guards — FROZEN
 
@@ -189,7 +221,7 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
   | `C0` with even per-wire N | hard reject | No centre segment exists → feed position undefined. |
   | radius = 0 (insulated) / radius < 0 (taper marker) | refuse, M2 | M1 kernel requires uniform `a > 0` per wire; insulated-wire (Pogorzelski/Cragin-class) and taper kernels are M2 features. |
   | wire point z < 0 with `perfect` ground | hard reject | PEC half-space penetration is unphysical (tol −1e-12). |
-  | `ground.mode = "real"`, loads, pulse offsets ≠ 0, `add_height_m ≠ 0`, `virtual_ground`, `seg = -1`/`seg_expr`, precision ≠ fp64, outputs ∉ {zin, currents} | refuse, M2/M3/M4/M8 as named | Feature not implemented — never silently approximated. |
+  | `ground.mode = "real"`, `add_height_m ≠ 0`, `virtual_ground`, `seg = -1`/`seg_expr`, radius ≤ 0, precision ≠ fp64, outputs ∉ {zin, currents} | refuse, M2c/M2d/M3/M4/M8 as named | Feature not implemented — never silently approximated. (Loads and pulse offsets **delivered M2b**, §5–§6; out-of-range pulse offsets are ModelGuardError, not refusals.) |
   | zero-length wire, duplicate/conflicting feed segment | hard reject | Structurally ill-posed. |
   | singular / ill-conditioned solve | named failure | Post-solve residual check ‖Z·I − V‖ (explicit `np.isfinite` on currents per AGENTS §1.5); failure names the cause, never a silent plausible answer (PLAN.md §8 fallback policy applies from M3+). |
 
@@ -361,6 +393,7 @@ docs/M1_VALIDATION.md and the M1 experiment logs.
 | 14 | Near-field H with `μ₀/(4π)` prefactor | **REFUTED (bug, found+fixed M2a)** | Returned **B**, not H — H ratio was exactly 1.2565e-6 ≈ μ₀. Correct: `H = (1/4π)∫(1+jkr)/r²·e^{−jkr}(t×r̂)I dl`, no μ₀ (§8.4). Gate: H = r̂×E/η₀ far-limit test. |
 | 15 | Near-field single-sample broadcast `(x−los) @ t.T` | **REFUTED (bug, found+fixed M2a)** | Wrong for 1-D sample batches; must be `np.sum((x−los)*t, axis=1)` in both `_point_segment_distances` and `_adaptive_intervals`. Gate: multi-point near-field symmetry tests. |
 | 16 | Far-field crash on all-invalid grids | **REFUTED (bug, found+fixed M2a)** | Explicit lower-hemisphere grids over PEC produced `nan`/crash in max-gain search; honest contract = None extras (`max_gain_dbi`, `fb_db`, direction), never fabricated values, never a crash (§8.1). |
+| 17 | M1 register claim "`E → n−1` (end) reading of pulse `E<offset>` REFUTED; E0 ≡ B0 ≡ segment 0" | **CORRECTED at M2b (mis-diagnosis)** | The "divergent capacitive Zin" evidence was open-end-feed *physics* (feeding any open wire at its tip: λ/2 dipole E0 → 1444.6 − j5356.5 Ω @ N=41), not end-count semantics. The frozen prototype (`m1_frozen_v3.py`) and MMANA both use E = last segment. M2b restores `E` base = N−1 with signed offsets (§5); no pinned card value moves (all C0/B0). Lesson: a physically divergent observable is not evidence against a code's *meaning* — check the physics before refuting the semantics. |
 
 ## 12. References
 

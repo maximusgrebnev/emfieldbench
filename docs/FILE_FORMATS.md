@@ -69,11 +69,12 @@ M1 additions (additive within schema major 0 — old files keep loading):
   example's `0.8` = 0.8 mm), **free-space wavelengths in `"lambda"` mode**;
   `0` = insulated link and negative = taper marker are schema-legal but
   honest refusals at M1 (M2).
-- The example above shows the full format surface; the M1 reference solver
-  honestly refuses the parts it has not implemented yet (real ground, loads,
-  taper segmentation, pulse offsets ≠ 0 — docs/NUMERICAL_CONVENTIONS.md
-  §6–§7). The `new` template ships an M1-solvable configuration (free
-  ground, uniform `seg`).
+- The example above shows the full format surface. As of **M2b** the solver
+  implements sources with signed pulse offsets and all four load kinds
+  (`rlc`/`trap`/`rjx`/`laplace`, docs/NUMERICAL_CONVENTIONS.md §5–§6); it
+  still honestly refuses the parts not implemented yet (real ground, taper
+  segmentation, insulated/taper radii — §6–§7). The `new` template ships an
+  M1-solvable configuration (free ground, uniform `seg`).
 
 ## 2. `.maa` — MMANA-GAL model interoperability (clean-room)
 

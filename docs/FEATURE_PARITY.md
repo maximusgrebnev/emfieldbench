@@ -33,8 +33,8 @@ difference to document · ❌ = deliberately not replicated (see notes).
 | Wire connection = exactly equal XYZ | Same connectivity rule + graph analysis | M2 | Auto-check builds on it |
 | R = 0 → insulated element; negative R → taper marker | Same semantics | M2 | ⚠️ document |
 | Tapering segmentation DM1/DM2/SC/EC (stored in model CSV) | Same parameters in `.afb.json` + `.maa` round-trip; modern auto-segmentation default (λ/10 + junction refinement) | M2 | Import fidelity depends on this |
-| Sources: pulse `W#C(n)/W#B(n)/W#E(n)`, phase°, voltage V | Same pulse-reference convention + phase/voltage | M1 | Multi-source (phased arrays) |
-| Loads: LC trap (L µH, C pF, Q; resonance-keeping), R+jX, Laplace S-parameter (A0..An/B0..Bn) | Same three load kinds; resonance-keeping UX; trap self-resonance display | M1–M2 | S-load = Z(s) rational load; passivity/frequency-dependence conventions frozen (PLAN §3.1) |
+| Sources: pulse `W#C(n)/W#B(n)/W#E(n)`, phase°, voltage V | Same pulse-reference convention + phase/voltage; signed offsets C/B/E+nn delivered M2b (B=first, C=centre, E=last; out-of-range refused, not clamped) | M1 (offsets M2b) | Multi-source (phased arrays) |
+| Loads: LC trap (L µH, C pF, Q; resonance-keeping), R+jX, Laplace S-parameter (A0..An/B0..Bn) | Same three load kinds delivered M2b (diagonal insertion, solve-frequency evaluation); resonance-keeping UX + trap self-resonance display M8 | M1–M2 (solver M2b) | S-load = Z(s) rational load; passivity/frequency-dependence conventions frozen (PLAN §3.1, NUMERICAL_CONVENTIONS §6) |
 | Ground: perfect / real (ε, σ mS/m, multi-type, add-height, virtual) | Same modes; multi-layer ground; image/Sommerfeld treatment documented | M2 | ⚠️ MININEC Z-with-PEC semantics kept & documented; NEC2-style real-ground Z as explicit option |
 | Add height offset | Same (`add_height` in setup) | M2 | |
 

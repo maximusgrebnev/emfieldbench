@@ -402,22 +402,36 @@ def test_junction_constraint_matrix_structure():
 
 
 # ---------------------------------------------------------------------------
-# 6. Feed resolution — E0 == B0 == segment 0 (frozen fix), C0 centre, guards
+# 6. Feed resolution — M2b pulse semantics (B/C/E + signed offset), guards
 # ---------------------------------------------------------------------------
 
 
-def test_e0_maps_to_segment_zero_not_end():
-    """M1 pulse semantics: E<nn> is the MMANA explicit 0-based segment number
-    from the p1 end; offset != 0 lands with M2, so E0 == B0 == segment 0.
-    The earlier 'E -> n-1 (end)' reading was REFUTED (it fed the monopole at
-    the open top end -> divergent capacitive Zin)."""
-    model_b = discretize_document(_dipole_doc(41, pulse="B0"), FREQ)
+def test_e_base_is_last_segment_m2b():
+    """M2b corrects the M1 pulse record (M1_VALIDATION §8 note 5; register
+    NUMERICAL_CONVENTIONS §11 #17).
+
+    E<offset> counts from the wire END (base = N-1), matching the frozen
+    prototype (validation/m1_frozen_v3.py: ``E0 -> base + nw - 1``) and
+    MMANA's "feed at the end" semantics. M1's "E -> n-1 REFUTED" entry was
+    a mis-diagnosis: the divergent capacitive Zin seen when feeding a
+    monopole at its open top end is open-end-feed *physics* (confirmed
+    here: E0 on the lambda/2 dipole gives ~1.4k - j5.4k ohm), not grounds
+    to reject end-count semantics. E0 != B0 now; E-40 == B0 bit-identically.
+    """
     model_e = discretize_document(_dipole_doc(41, pulse="E0"), FREQ)
+    model_b = discretize_document(_dipole_doc(41, pulse="B0"), FREQ)
+    assert model_e.feeds[0].segment == 40  # N-1: last segment
     assert model_b.feeds[0].segment == 0
-    assert model_e.feeds[0].segment == 0
-    zb = _solve(_dipole_doc(41, pulse="B0")).zin
     ze = _solve(_dipole_doc(41, pulse="E0")).zin
-    assert zb == ze  # bit-identical: same resolved feed
+    zc = _solve(_dipole_doc(41)).zin  # C0: centre feed
+    zb = _solve(_dipole_doc(41, pulse="B0")).zin  # open bottom end too
+    assert ze.imag < 0.0 < zc.imag  # open-end feed: strongly capacitive
+    assert abs(ze) > 10.0 * abs(zc)  # tip feed of a lambda/2 dipole: huge Z
+    # B0 and E0 are the two OPEN ends of the symmetric wire: mirror-equal
+    assert zb == pytest.approx(ze, rel=1e-9)
+    # E-40 resolves to segment 0 == B0 -> bit-identical solution
+    ze40 = _solve(_dipole_doc(41, pulse="E-40")).zin
+    assert ze40 == zb
 
 
 def test_c0_feed_is_centre_segment():
@@ -430,9 +444,23 @@ def test_c0_even_segment_count_guard():
         discretize_document(_dipole_doc(40), FREQ)
 
 
-def test_pulse_offset_refusal_m2():
-    with pytest.raises(NotImplementedError, match="M2"):
-        discretize_document(_dipole_doc(41, pulse="B1"), FREQ)
+def test_signed_pulse_offsets_resolve_relative_to_base():
+    """M2b: positive offset steps toward the wire end (p2), negative toward
+    the beginning (p1); bases B = 0, C = (N-1)/2, E = N-1 (NUMERICAL_-
+    CONVENTIONS §5)."""
+    cases = {"B0": 0, "B2": 2, "E0": 40, "E-3": 37, "C0": 20, "C5": 25,
+             "C-20": 0}
+    for pulse, expected in cases.items():
+        model = discretize_document(_dipole_doc(41, pulse=pulse), FREQ)
+        assert model.feeds[0].segment == expected, pulse
+
+
+def test_out_of_range_pulse_offset_guard():
+    """MMANA clamps out-of-range pulse resolutions; AntFieldBench refuses
+    them (honest-refusal principle, §5)."""
+    for pulse in ("B41", "B-1", "E-41", "C21", "C-21"):
+        with pytest.raises(ModelGuardError, match="outside the wire"):
+            discretize_document(_dipole_doc(41, pulse=pulse), FREQ)
 
 
 # ---------------------------------------------------------------------------
@@ -479,18 +507,11 @@ def test_radius_nonpositive_refusals_m2():
             discretize_document(_dipole_doc(41, radius_mm=rad), FREQ)
 
 
-def test_real_ground_and_loads_refusals_m2():
+def test_real_ground_refusal_m2d():
     doc = _dipole_doc(41)
     raw = doc.to_dict()
     raw["ground"]["mode"] = "real"
     raw["ground"]["layers"] = [{"eps": 13.0, "sigma_ms_per_m": 5.0}]
-    with pytest.raises(NotImplementedError, match="M2"):
-        discretize_document(AntennaDocument.from_dict(raw), FREQ)
-    raw["ground"]["mode"] = "free"
-    raw["ground"]["layers"] = []
-    raw["antennas"][0]["loads"] = [
-        {"kind": "rlc", "wire": 1, "pulse": "C0", "params": {"r_ohm": 50.0}}
-    ]
     with pytest.raises(NotImplementedError, match="M2"):
         discretize_document(AntennaDocument.from_dict(raw), FREQ)
 

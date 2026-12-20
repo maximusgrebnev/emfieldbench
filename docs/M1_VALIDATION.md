@@ -28,7 +28,7 @@ reproducible with the commands in `validation/README.md`.
 | Defined feed (delta-gap) | V = 1 on centre segment, gap = centre-segment width | ✅ §3 |
 | Dense complex FP64 assembly + solve | `ReferenceDenseBackend`; residual gate ‖Zr·Jr−Vr‖/‖Vr‖ ≤ 1e-6 | ✅ §2 |
 | Analytical references | short-dipole oracle (6.6e-5 rel), quadrature Σw = 4π, self-term closed form | ✅ §4 |
-| Self/near-term tests | unified coincidence kernel; E0 ≡ B0 bit-identity; guards §7 | ✅ §6 |
+| Self/near-term tests | unified coincidence kernel; E0 ≡ B0 bit-identity *(M2b: superseded — see §8 note 5)*; guards §7 | ✅ §6 |
 | Convergence | dipole ladder N = 41 → 2561, monotone | ✅ §5 |
 | Power / reciprocity checks | power balance ≤ 1.3e-4 Ω; Z-symmetry; monopole image identity | ✅ §3 |
 | Tamper tests | model_hash verify, duplicate-wire refusal, 4-GiB preflight refusal, M2 guards | ✅ §6 |
@@ -123,7 +123,7 @@ REFUTED (register §11 #10).
 | Quadrature weights Σw over sphere | = 4π exactly (weights NOT halved — register §11 #11 regression) | exact ✅ |
 | Coincident-segment self-term closed form | ψ_self = ln(ℓ/a)/(2πℓ) − jk/(4π), ℓ = √(L_a·L_b) | analytic ✅ |
 | Scalar self-term = [2·ψ_coinc − 2·ψ(Δ)]/(jωε₀) | four `psi_mat` calls, coincidence internal; NOT zero | analytic ✅ |
-| Pulse `E` offsets | M1 enforces offset 0 → E0 ≡ B0 bit-identical | exact ✅ |
+| Pulse `E` offsets | M1 enforces offset 0 → E0 ≡ B0 bit-identical *(M2b: M1 envelope only; end-count semantics restored, §8 note 5)* | exact ✅ |
 
 Delta-gap sensitivity note (why tolerances live on solved observables only):
 a 1.3e-6 relative kernel perturbation shifts Im(Zin) by ~12j through the
@@ -174,8 +174,9 @@ All enforced in code and covered by `tests/test_m1_numerics.py` (38 tests):
   internally (R < min(L)·1e-6 → analytic constant); naive pulse-window scalar
   without it is REFUTED (register §11 #4).
 - **Hard guards:** Δ/a ≥ 8; C0-odd-N (feed must sit on a segment centre);
-  radius ≤ 0 → refusal M2; pulse offsets ≠ 0 → refusal M2; real ground /
-  `add_height` / `virtual_ground` / loads → refusal M2 (NotImplementedError →
+  radius ≤ 0 → refusal M2; ~~pulse offsets ≠ 0 → refusal M2~~ *(M2b: signed
+  offsets delivered, §5)*; real ground / `add_height` / `virtual_ground` /
+  ~~loads~~ → refusal M2d *(loads delivered M2b, §6)* (NotImplementedError →
   rc 3). **Warnings only:** Δ < λ/1000 (fine segmentation, expected on all v2
   cards); Δ > λ/4.
 - **Never silent:** singular solve → `ModelGuardError` (rc 2); `LinAlgError` →
@@ -225,7 +226,7 @@ not a regression. Gate active cards with the `-v2` glob.
 
 ## 8. Refuted variants
 
-Full register with evidence: `docs/NUMERICAL_CONVENTIONS.md` §11 (16 entries,
+Full register with evidence: `docs/NUMERICAL_CONVENTIONS.md` §11 (17 entries,
 negative-results rule per PLAN.md §7). Highlights relevant to M1:
 
 1. Exact-1D-convolution vector kernel → +10.7…+11.7j Im bias — REFUTED.
@@ -233,6 +234,17 @@ negative-results rule per PLAN.md §7). Highlights relevant to M1:
 3. Upper-hemisphere-only monopole power integral → REFUTED (full sphere required).
 4. Free-space monopole arm as reference → non-physical, never gated.
 5. `E → n−1` ("end") reading of pulse `E<offset>` → REFUTED; E0 ≡ B0 ≡ segment 0.
+   **[M2b CORRECTION — this refutation was a mis-diagnosis and is hereby
+   corrected.]** The evidence ("feeding at the end diverges") was open-end-feed
+   *physics*, not end-count semantics: feeding any open-ended wire at its tip
+   gives a huge capacitive Zin regardless of what the code means (re-measured
+   at M2b: λ/2 dipole E0 → 1444.6 − j5356.5 Ω at N=41). The frozen prototype
+   (`validation/m1_frozen_v3.py`: `E0 → base + nw − 1`) and MMANA's documented
+   "feed at the end" semantics agree on end-counting; M1's "E0 ≡ B0 ≡ segment 0"
+   was an envelope restriction (offsets forced to 0), not a validated
+   equivalence. M2b restores E = last-segment base with signed offsets
+   (NUMERICAL_CONVENTIONS §5, register §11 #17). No pinned M1 value moves:
+   cards 001–005 all feed C0/B0 on symmetric-or-centre problems.
 6. Radiation cosθ weights halved → REFUTED (Σw = 4π regression test).
 7. `float(np.dot)` on complex arrays → discards imaginary part — prototype bug
    history, fixed, do not reintroduce (`validation/README.md`).
@@ -242,9 +254,10 @@ negative-results rule per PLAN.md §7). Highlights relevant to M1:
 ## 9. Known limitations (honest scope, M1)
 
 - Dense O(N³) solve: envelope documented in §5; scalable solvers are M3+.
-- Real ground / `add_height` / `virtual_ground` / loads: interface frozen
-  (NUMERICAL_CONVENTIONS §6), solver insertion M2 — refusal rc 3, never a
-  silent PEC approximation.
+- Real ground / `add_height` / `virtual_ground`: interface frozen
+  (NUMERICAL_CONVENTIONS §6), solver M2d — refusal rc 3, never a
+  silent PEC approximation. Loads and pulse offsets: *delivered at M2b*
+  (NUMERICAL_CONVENTIONS §5–§6) — this M1-era limitation list predates them.
 - Tapered segmentation (`seg=−1`, `seg_expr`): guards frozen, solver M2.
 - Multi-source currents beyond column 0: per-source Zin computed and reported;
   per-source current columns land M2/M8.

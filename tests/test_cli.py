@@ -295,12 +295,12 @@ def test_bench_v2_cards_pass(capsys):
 
     card_dir = pathlib.Path(__file__).resolve().parents[1] / "benchmarks" / "cards"
     v2 = sorted(str(p) for p in card_dir.glob("*-v2.json"))
-    assert len(v2) == 5  # 001–003 Zin oracles + 004/005 M2 far-field cards
+    assert len(v2) == 6  # 001–003 Zin oracles + 004/005 far-field + 006 loads
     rc = cli.main(["bench", *v2])
     assert rc == 0
     out = capsys.readouterr().out
-    assert out.count("[   PASS]") == 5
-    assert "5/5 cards passed" in out
+    assert out.count("[   PASS]") == 6
+    assert "6/6 cards passed" in out
 
 
 def test_bench_json_structure(tmp_path, capsys):

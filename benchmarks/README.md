@@ -69,14 +69,18 @@ Card schema: `antfieldbench/benchmark-card@0.1`, validated strictly by
 | `bench-003-small-square-loop-v2` | square loop C=0.1λ, N=164, 4 junction rows | Zin = 0.013631863217900563 + 210.93222925098942j Ω | `zin_ohm_re` only (reactance spread is basis-class: recorded, not gated) |
 | `bench-004-dipole-far-field-gain-v2` | same problem as 001 (identical model_hash) | `max_gain_dbi` = 2.167962360611147, `power_balance_rel` = 2.0559351514039295e-07 | both, scalar envelope |
 | `bench-005-monopole-pec-gain-v2` | same problem as 002 (identical model_hash) | `max_gain_dbi` = 5.17826190116991, `power_balance_rel` = 2.0527297016259778e-07 | both, scalar envelope |
+| `bench-006-dipole-feed-load-v2` | problem 001 + 50+j0 Ω rjx load at C0 (M2b) | Zin = 129.7957168770348 + 46.454192619155485j Ω | full complex Zin — analytic Sherman–Morrison expectation: 001's pinned Zin + exactly 50 Ω (feed-segment load identity, §6) |
 
 M2 field cards reuse the M1 problem blocks verbatim — the field engine
 consumes the frozen EFIE currents, so any kernel regression trips both the
-Zin cards and the field cards. The 400×720 radiation integral runs **only
-for cards that declare M2 observables** (~12 s per card at benchmark sizes;
-never paid by default). Gain reference: accepted power, NUMERICAL_CONVENTIONS
-§8; grid frozen at the default 5°×5° recipe — a grid revision is a new card
-version.
+Zin cards and the field cards. Card 006 (M2b) extends 001 with a feed-segment
+load: its expectation is *derived analytically* (rank-1 Sherman–Morrison
+identity — a load on the feed segment adds exactly to Zin), so it gates the
+load-insertion path without inventing a new measurement. The 400×720
+radiation integral runs **only for cards that declare M2 observables**
+(~12 s per card at benchmark sizes; never paid by default). Gain reference:
+accepted power, NUMERICAL_CONVENTIONS §8; grid frozen at the default 5°×5°
+recipe — a grid revision is a new card version.
 
 Delta-gap sensitivity note: the textbook induced-EMF dipole value
 73 + 42.5j differs from the delta-gap solve by a genuine ~+6.8 Re / ~+3.95 Im

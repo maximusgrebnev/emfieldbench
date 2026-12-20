@@ -1,0 +1,97 @@
+{
+  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "id": "bench-006-dipole-feed-load-v2",
+  "title": "Half-wave dipole with 50-ohm series load at the feed (M2b load-path oracle)",
+  "milestone": "M2",
+  "created": "2026-12-20",
+  "formulation": {
+    "status": "FROZEN",
+    "id": "AFB-EFIE-PULSE-1.0",
+    "note": "Same frozen formulation as bench-001 plus one lumped rjx load on the feed segment (diagonal insertion, docs/NUMERICAL_CONVENTIONS.md \u00a76)."
+  },
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": {
+      "mode": "free"
+    },
+    "segmentation": {
+      "mode": "uniform",
+      "segments": 1281
+    },
+    "antennas": [
+      {
+        "name": "dipole",
+        "wires": [
+          {
+            "id": 1,
+            "p1": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": -5.334386
+            },
+            "p2": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 5.334386
+            },
+            "radius_mm": 1.0,
+            "seg": 1281
+          }
+        ],
+        "sources": [
+          {
+            "wire": 1,
+            "pulse": "C0",
+            "voltage_v": 1.0,
+            "phase_deg": 0.0
+          }
+        ],
+        "loads": [
+          {
+            "kind": "rjx",
+            "wire": 1,
+            "pulse": "C0",
+            "params": {
+              "r_ohm": 50.0,
+              "x_ohm": 0.0
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "zin_ohm",
+      "value_re": 129.7957168770348,
+      "value_im": 46.454192619155485,
+      "tolerance": {
+        "abs": 1e-06,
+        "rel": 1e-09
+      },
+      "reference": "Analytic rank-1 (Sherman-Morrison) identity: for a single delta-gap source, a load Z_L on the feed segment gives Zin_loaded = Zin_0 + Z_L exactly \u2014 Zin = 1/[(Z + Z_L e_s e_s^T)^-1]_ss. Pinned value = bench-001-halfwave-dipole-v2 pinned Zin (79.7957168770348 + 46.454192619155485j at N=1281) + 50 + j0 ohm. Direct dense-solve cross-check agrees to ~1e-12 ohm (fp rounding only)."
+    }
+  ],
+  "provenance": {
+    "reference_sources": [
+      "bench-001-halfwave-dipole-v2 (pinned N=1281 reference, sha256-verified)",
+      "Sherman-Morrison rank-1 update identity (numerical linear algebra, exact for this insertion)",
+      "M2b measured cross-check: ReferenceDenseBackend, same problem with rjx 50+j0 at C0"
+    ],
+    "tolerance_rationale": "Same envelope as bench-001 (|delta| <= max(1e-6 ohm, 1e-9*|expected|)) because the expectation is derived from bench-001's pinned value by an exact algebraic identity; the only slack is fp rounding of the rank-1 update inside LAPACK (measured <= 3e-12 ohm at N=41, same order at N=1281). Any break in load resolution (wrong segment), insertion (missing/multiplicative instead of additive), or kernel regression moves Zin by >= 1e-3 ohm and fails the gate."
+  },
+  "size": {
+    "unknowns_estimate": 1281,
+    "model_hash": "sha256:e1a61ba5ad2668f4c85faffe048d9b2952d4019e7fe94ddd3ce934b45953301b"
+  },
+  "tags": [
+    "loads",
+    "zin",
+    "m2b",
+    "v2",
+    "pinned",
+    "regression",
+    "sherman-morrison"
+  ]
+}

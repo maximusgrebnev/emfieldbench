@@ -10,15 +10,19 @@ policy applies from M3+).
 
 Pipeline (docs/NUMERICAL_CONVENTIONS.md §4–§7):
 
-1. preflight: precision/outputs/ground/load/segmentation guards (in
+1. preflight: precision/outputs/ground/segmentation guards (in
    :func:`~antfieldbench.discretization.segment.discretize_document`),
    dense-memory preflight;
-2. discretize (unit conversion happens exactly once, here);
-3. assemble dense Z (formulation/efie);
-4. junction KCL reduction when multi-wire endpoint clusters exist
+2. discretize (unit conversion happens exactly once, here; pulse offsets
+   and lumped loads resolved to segments, M2b);
+3. assemble dense Z (formulation/efie — frozen kernel, never modified);
+4. lumped-load diagonal insertion ``Z[s, s] += Z_load`` (M2b, §6; NEC2
+   GL-card class semantics — outside the kernel, so the frozen assembly
+   stays bit-identical for load-free models);
+5. junction KCL reduction when multi-wire endpoint clusters exist
    (operators/junction, C @ T = 0 runtime-asserted);
-5. multi-RHS direct solve (one factorization for all sources);
-6. residual + finiteness verification, Zin extraction, provenance.
+6. multi-RHS direct solve (one factorization for all sources);
+7. residual + finiteness verification, Zin extraction, provenance.
 """
 from __future__ import annotations
 
@@ -75,6 +79,16 @@ class ReferenceDenseBackend:
         t0 = time.perf_counter()
         z = assemble_impedance(model)
         t_assemble = time.perf_counter() - t0
+
+        # M2b: lumped loads — diagonal insertion at the resolved pulse segments
+        # (§6, NEC2 GL-card class semantics). Insertion happens OUTSIDE the
+        # frozen kernel assembly, so load-free models keep bit-identical Z.
+        # Several loads on one segment sum; a load on a feed segment becomes
+        # part of the driven impedance (V = I·(Z_wire + Z_load) semantics).
+        t0 = time.perf_counter()
+        for load in model.loads:
+            z[load.segment, load.segment] += load.impedance
+        t_loads = time.perf_counter() - t0
 
         # reciprocity invariant (numerical check of the algebraic proof, §4)
         z_max = float(np.max(np.abs(z)))
@@ -146,6 +160,9 @@ class ReferenceDenseBackend:
             "n_segments": n,
             "n_wires": len(model.wires),
             "n_sources": len(model.feeds),
+            "n_loads": len(model.loads),
+            "load_segments": [ld.segment for ld in model.loads],
+            "load_impedances_ohm": [ld.impedance for ld in model.loads],
             "junction_rows": junction_rows,
             "junction_reduced_dofs": reduced_dofs,
             "z_symmetry_rel": z_symmetry,
@@ -157,6 +174,7 @@ class ReferenceDenseBackend:
             "timings_s": {
                 "discretize": t_discretize,
                 "assemble": t_assemble,
+                "loads": t_loads,
                 "solve": t_solve,
             },
         }

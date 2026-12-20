@@ -38,7 +38,12 @@ GROUND_IMPEDANCE_MODES = ("pec",)  # MININEC semantics; real-ground Z arrives M2
 SEG_MODES = ("uniform", "taper")
 SEG_EXPR_KEYS = ("dm1", "dm2", "sc", "ec")
 LOAD_KINDS = ("rlc", "trap", "rjx", "laplace")
-PULSE_RE = re.compile(r"^[CBE][0-9]+$")
+#: pulse codes ``C/B/E`` + **signed** segment offset (M2b, MMANA semantics:
+#: base B = first segment, C = centre, E = last; positive offset steps toward
+#: the wire end, negative toward the beginning — resolution + range guards in
+#: discretization/segment.py, docs/NUMERICAL_CONVENTIONS.md §5). Additive at
+#: major 0: every pre-M2b code (unsigned) remains valid.
+PULSE_RE = re.compile(r"^[CBE]-?[0-9]+$")
 
 TOP_LEVEL_KEYS = (
     "schema",
@@ -241,7 +246,9 @@ class Source:
         _no_unknown_keys(name, obj, ("wire", "pulse", "voltage_v", "phase_deg"))
         pulse = _str(f"{name}.pulse", obj.get("pulse", "C0"))
         if not PULSE_RE.fullmatch(pulse):
-            raise ProjectFileError(f"{name}.pulse: {pulse!r} does not match C/B/E + digits")
+            raise ProjectFileError(
+                f"{name}.pulse: {pulse!r} does not match C/B/E + signed offset"
+            )
         voltage = _finite(f"{name}.voltage_v", obj.get("voltage_v", 1.0))
         if voltage == 0.0:
             raise ProjectFileError(f"{name}.voltage_v: must be non-zero")
@@ -283,7 +290,9 @@ class Load:
         wire = _int(f"{name}.wire", obj.get("wire"), minimum=1)
         pulse = _str(f"{name}.pulse", obj.get("pulse"))
         if not PULSE_RE.fullmatch(pulse):
-            raise ProjectFileError(f"{name}.pulse: {pulse!r} does not match C/B/E + digits")
+            raise ProjectFileError(
+                f"{name}.pulse: {pulse!r} does not match C/B/E + signed offset"
+            )
         params = _obj(f"{name}.params", obj.get("params", {}))
         _validate_load_params(f"{name}.params", kind, params)
         return Load(kind=kind, wire=wire, pulse=pulse, params=dict(params))

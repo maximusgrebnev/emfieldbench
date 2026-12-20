@@ -1,12 +1,19 @@
-"""Uniform segmentation + frozen validity guards (M1).
+"""Uniform segmentation + frozen validity guards (M1 core, M2b offsets/loads).
 
 Port of the frozen prototype's discretization (AFB-EFIE-PULSE-1.0) with the
-M1 guard set from docs/NUMERICAL_CONVENTIONS.md §7:
+M1 guard set from docs/NUMERICAL_CONVENTIONS.md §7 and the M2b extensions:
 
-- ``Wire.seg > 0``: explicit uniform segment count (the only M1 mode);
-- ``seg == -1`` / ``seg_expr``: MMANA taper — honest refusal (M2);
-- radius ``0`` (insulated) / negative (taper marker): honest refusal (M2);
-- pulse codes ``C0``/``B0``/``E0`` only; ``C0`` requires odd per-wire N;
+- ``Wire.seg > 0``: explicit uniform segment count (the only implemented mode);
+- ``seg == -1`` / ``seg_expr``: MMANA taper — honest refusal (M2c);
+- radius ``0`` (insulated) / negative (taper marker): honest refusal (M2c);
+- pulse codes ``C/B/E`` + **signed** offset (M2b, MMANA semantics — §5):
+  base B = first segment, C = centre (odd per-wire N required), E = last;
+  positive offset steps toward the wire end (p2), negative toward the
+  beginning (p1); offsets resolving outside ``[0, N-1]`` are refused
+  (MMANA clamps — documented deviation, honest-refusal principle);
+- lumped loads (M2b): resolved to pulse segments like sources; impedance
+  models in :mod:`antfieldbench.formulation.loads`, diagonal insertion in the
+  solver backend (§6);
 - hard guard: segment length / radius >= 8 (thin-wire kernel validity,
   NEC2 guideline); warnings: Δ < λ/1000 (fine) and Δ > λ/4 (coarse);
 - ``perfect`` ground: no wire point below z = 0.
@@ -35,7 +42,7 @@ FINE_SEGMENT_LAMBDA = 1.0e-3
 #: coarse-segmentation warning threshold
 COARSE_SEGMENT_LAMBDA = 0.25
 
-_PULSE_RE = re.compile(r"^([CBE])(\d+)$")
+_PULSE_RE = re.compile(r"^([CBE])(-?\d+)$")
 
 
 @dataclass(frozen=True)
@@ -68,6 +75,25 @@ class ResolvedFeed:
     voltage: complex  # V * exp(j*phi), peak phasor [V]
 
 
+@dataclass(frozen=True)
+class ResolvedLoad:
+    """A lumped load resolved to a global segment index (M2b).
+
+    ``impedance`` is the load's complex impedance [ohm] evaluated at the
+    solve frequency by :func:`antfieldbench.formulation.loads.load_impedance`.
+    The solver adds it to the diagonal ``Z[segment, segment]`` (§6); several
+    loads on one segment sum, and a load on a feed segment becomes part of
+    the driven impedance (NEC2 GL+EX same-segment semantics).
+    """
+
+    load_index: int  # index within its antenna's loads
+    antenna: int
+    wire_id: int
+    segment: int  # global flat segment index
+    kind: str
+    impedance: complex
+
+
 @dataclass
 class DiscretizedModel:
     """Flat segment arrays + feed resolution + guard warnings (M1, SI metres)."""
@@ -87,6 +113,7 @@ class DiscretizedModel:
     lengths: np.ndarray  # (N,)
     wire_of: np.ndarray  # (N,) int — global wire slot index
     feeds: list[ResolvedFeed]
+    loads: list[ResolvedLoad] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -134,14 +161,78 @@ def _check_ground(doc: AntennaDocument) -> None:
                         )
 
 
-def _check_loads(doc: AntennaDocument) -> None:
-    for antenna in doc.antennas:
-        if antenna.loads:
-            raise NotImplementedError(
-                f"lumped loads are not implemented yet (planned: M2 — see "
-                f"PLAN.md §7); antenna {antenna.name!r} defines {len(antenna.loads)} "
-                "load(s)"
+def _pulse_local(code: str, offset: int, n: int, where: str, what: str) -> int:
+    """Resolve a pulse code to a 0-based local segment index (M2b, §5).
+
+    MMANA semantics (frozen M2b): base B = first segment (0), C = centre
+    ((N-1)/2, odd N required), E = last (N-1); the **signed** offset steps
+    toward the wire end (p2) when positive and toward the beginning (p1)
+    when negative. MMANA clamps out-of-range resolutions to [1, N];
+    AntFieldBench **refuses** them (honest-refusal principle — a clamped
+    feed/load is a silent reinterpretation of user intent; the .maa importer
+    lands in M8 and may clamp there with a recorded warning).
+    """
+    if code == "B":
+        base = 0
+    elif code == "E":
+        base = n - 1
+    else:  # "C"
+        if n % 2 == 0:
+            raise ModelGuardError(
+                f"{where} {what}: pulse C{offset} requires an odd per-wire "
+                f"segment count (the centre segment must exist unambiguously), "
+                f"got N = {n} — MMANA resolves even-N centres with floor((N+1)/2); "
+                "use B#/E# explicit offsets or an odd segment count (§5)"
             )
+        base = n // 2
+    local = base + offset
+    if not (0 <= local < n):
+        raise ModelGuardError(
+            f"{where} {what}: pulse {code}{offset} resolves to segment {local} "
+            f"outside the wire (N = {n}, valid 0..{n - 1}) — MMANA would clamp "
+            "to the wire end, AntFieldBench refuses out-of-range pulse offsets "
+            "(docs/NUMERICAL_CONVENTIONS.md §5)"
+        )
+    return local
+
+
+def _resolve_loads(
+    doc: AntennaDocument, wires: list[WireSegments], omega: float
+) -> list[ResolvedLoad]:
+    """Map every load to a global segment + impedance at ``omega`` (M2b, §6)."""
+    from ..formulation.loads import load_impedance
+
+    slot_of = {(w.antenna, w.wire_id): i for i, w in enumerate(wires)}
+    loads: list[ResolvedLoad] = []
+    for ai, antenna in enumerate(doc.antennas):
+        for li, load in enumerate(antenna.loads):
+            where = f"antenna {antenna.name!r}"
+            match = _PULSE_RE.match(load.pulse)
+            if match is None:  # schema already rejects; defensive
+                raise ModelGuardError(f"{where} load {li}: bad pulse code {load.pulse!r}")
+            code, offset_s = match.groups()
+            if (ai, load.wire) not in slot_of:  # document validation covers; defensive
+                raise ModelGuardError(
+                    f"{where} load {li}: wire {load.wire} does not exist"
+                )
+            slot = slot_of[(ai, load.wire)]
+            ws = wires[slot]
+            local = _pulse_local(
+                code, int(offset_s), ws.seg_count, where, f"load {li}"
+            )
+            segment = _global_segment(wires, slot) + local
+            impedance = load_impedance(load.kind, load.params, omega)
+            loads.append(
+                ResolvedLoad(
+                    load_index=li,
+                    antenna=ai,
+                    wire_id=load.wire,
+                    segment=segment,
+                    kind=load.kind,
+                    impedance=impedance,
+                )
+            )
+    return loads
 
 
 def _segment_wire(
@@ -236,7 +327,13 @@ def _wire_warnings(ws: WireSegments, wavelength: float, where: str) -> list[str]
 
 
 def _resolve_feeds(doc: AntennaDocument, wires: list[WireSegments]) -> list[ResolvedFeed]:
-    """Map every source pulse code to a global segment index (C0/B0/E0 only)."""
+    """Map every source pulse code to a global segment index (M2b semantics).
+
+    Pulse codes ``C/B/E`` + signed offset (MMANA semantics, §5 — see
+    :func:`_pulse_local`); M1's "offset must be 0 / E0 == B0" restriction and
+    its mis-diagnosed end-reading refutation are corrected here (M2b —
+    M1_VALIDATION §8 note 5, register NUMERICAL_CONVENTIONS §11 #17).
+    """
     feeds: list[ResolvedFeed] = []
     used: set[tuple[int, int]] = set()  # (global wire slot, segment) conflicts
     slot_of = {(w.antenna, w.wire_id): i for i, w in enumerate(wires)}
@@ -247,29 +344,9 @@ def _resolve_feeds(doc: AntennaDocument, wires: list[WireSegments]) -> list[Reso
             if match is None:  # schema already rejects; defensive
                 raise ModelGuardError(f"{where} source {si}: bad pulse code {src.pulse!r}")
             code, offset_s = match.groups()
-            offset = int(offset_s)
-            if offset != 0:
-                raise NotImplementedError(
-                    f"{where} source {si}: feed pulse offset {code}{offset} is not "
-                    "implemented yet (planned: M2 — see PLAN.md §7); use C0/B0/E0"
-                )
             slot = slot_of[(ai, src.wire)]
             ws = wires[slot]
-            n = ws.seg_count
-            if code == "C":
-                if n % 2 == 0:
-                    raise ModelGuardError(
-                        f"{where} wire {src.wire}: C0 feed requires an odd "
-                        f"per-wire segment count (centre segment must exist), "
-                        f"got N = {n}"
-                    )
-                local = n // 2
-            elif code == "B":
-                local = 0
-            else:  # "E": MMANA explicit segment number, 0-based from the p1 end
-                # (M1 enforces offset == 0 above, so E0 == B0 == segment 0;
-                # arbitrary E<nn> positions land with M2, §5)
-                local = offset
+            local = _pulse_local(code, int(offset_s), ws.seg_count, where, f"source {si}")
             segment = _global_segment(wires, slot) + local
             key = (slot, segment)
             if key in used:
@@ -307,7 +384,6 @@ def discretize_document(doc: AntennaDocument, freq_hz: float) -> DiscretizedMode
     if not math.isfinite(freq_hz) or freq_hz <= 0.0:
         raise ModelGuardError(f"frequency must be finite and > 0, got {freq_hz!r}")
     _check_ground(doc)
-    _check_loads(doc)
 
     length_scale, radius_scale = _unit_scale(doc)
     wavelength = lambda0(freq_hz)
@@ -328,6 +404,7 @@ def discretize_document(doc: AntennaDocument, freq_hz: float) -> DiscretizedMode
         raise ModelGuardError(
             "model defines no source — nothing to solve (add a delta-gap feed)"
         )
+    loads = _resolve_loads(doc, wires, omega)
 
     los = np.vstack([w.los for w in wires])
     his = np.vstack([w.his for w in wires])
@@ -353,6 +430,7 @@ def discretize_document(doc: AntennaDocument, freq_hz: float) -> DiscretizedMode
         lengths=lengths,
         wire_of=wire_of,
         feeds=feeds,
+        loads=loads,
         warnings=warnings,
     )
 
@@ -360,6 +438,7 @@ def discretize_document(doc: AntennaDocument, freq_hz: float) -> DiscretizedMode
 __all__ = [
     "DiscretizedModel",
     "ResolvedFeed",
+    "ResolvedLoad",
     "WireSegments",
     "discretize_document",
     "MIN_DELTA_OVER_A",
