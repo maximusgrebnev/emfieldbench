@@ -53,7 +53,7 @@ import numpy as np
 from ..constants import EPS0, MU0
 from ..discretization.segment import DiscretizedModel
 from .ground import ground_medium, phi_mode_coeffs
-from .kernels import psi_mat
+from .kernels import psi_mat, psi_pairs
 from .sommerfeld import assemble_sommerfeld_remainder
 
 #: formulation identifier recorded in every Solution's provenance/diagnostics
@@ -199,9 +199,111 @@ def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
     return z
 
 
+def z_band(model: DiscretizedModel, half_width: int) -> np.ndarray:
+    """LAPACK banded storage of the FROZEN impedance Z (M5, matrix-free).
+
+    Returns ``(2*bw + 1, N)`` complex128 ``ab`` with
+    ``ab[bw + i - j, j] == Z[i, j]`` for ``|i - j| <= bw`` (zeros elsewhere) —
+    the layout :func:`scipy.linalg.solve_banded` consumes. Entries come from
+    the SAME frozen composition as :func:`assemble_impedance` (same zv/zs
+    brackets, same PEC-image sign rules) evaluated pairwise via
+    :func:`~antfieldbench.formulation.kernels.psi_pairs` at cost O(N * bw);
+    byte-equality to the dense assembly's diagonals is the anti-drift gate
+    (``tests/test_m5_matrix_free.py``). Lumped loads are NOT included (the
+    matrix-free backend folds its diagonal separately, mirroring the
+    reference's load-insertion step).
+
+    Ground envelope: free space and PEC-image (perfect, real+pec) — the
+    same grounds the frozen block helpers cover. Sommerfeld ground is a
+    dense global correction matrix at M2d-B: refused by name (M6).
+    """
+    if half_width < 0:
+        raise ValueError(f"half_width must be >= 0, got {half_width}")
+    if model.ground_mode == "real" and model.ground_impedance_mode == "sommerfeld":
+        raise NotImplementedError(
+            "z_band: Sommerfeld ground is a dense global remainder (M2d-B) — "
+            "a banded representation is not valid for it; use the dense "
+            "reference_dense/mixed_dense path (hierarchical treatment planned M6)"
+        )
+
+    los, his, mids = model.los, model.his, model.mids
+    tans, radii, lengths = model.tangents, model.radii, model.lengths
+    k, omega = model.k, model.omega
+    n = los.shape[0]
+    bw = min(int(half_width), n - 1) if n else 0
+
+    pec_image = model.ground_mode == "perfect" or (
+        model.ground_mode == "real" and model.ground_impedance_mode == "pec"
+    )
+    los_i = los * _IMAGE_FLIP
+    his_i = his * _IMAGE_FLIP
+    mids_i = mids * _IMAGE_FLIP
+    tans_i = tans * _IMAGE_TANGENT_FLIP
+
+    ab = np.zeros((2 * bw + 1, n), dtype=np.complex128)
+    center = bw
+
+    def _pairs(i_sel, j_sel):
+        # EXACT evaluation order of the frozen blocks (associativity and
+        # subtraction order matter for the byte-parity gate — the dense Z is
+        # itself only ulp-symmetric because the zs bracket evaluates as
+        # (a - b - c) + d at (i, j) but (a - c - b) + d at (j, i)):
+        # zv = (((1j*omega * MU0) * (La*Lb)) * tan_dot) * psi
+        c_v = 1j * omega * MU0
+        c_s = 1j * omega * EPS0
+        zv = (c_v * (lengths[i_sel] * lengths[j_sel])
+              * np.einsum("ij,ij->i", tans[i_sel], tans[j_sel])
+              * psi_pairs(
+                  mids[i_sel], mids[j_sel], lengths[i_sel], lengths[j_sel],
+                  radii[i_sel], radii[j_sel], k,
+              ))
+        zs = (
+            psi_pairs(his[i_sel], his[j_sel], lengths[i_sel], lengths[j_sel],
+                      radii[i_sel], radii[j_sel], k)
+            - psi_pairs(los[i_sel], his[j_sel], lengths[i_sel], lengths[j_sel],
+                        radii[i_sel], radii[j_sel], k)
+            - psi_pairs(his[i_sel], los[j_sel], lengths[i_sel], lengths[j_sel],
+                        radii[i_sel], radii[j_sel], k)
+            + psi_pairs(los[i_sel], los[j_sel], lengths[i_sel], lengths[j_sel],
+                        radii[i_sel], radii[j_sel], k)
+        ) / c_s
+        val = zv + zs
+        if pec_image:
+            zv_i = (c_v * (lengths[i_sel] * lengths[j_sel])
+                    * np.einsum("ij,ij->i", tans[i_sel], tans_i[j_sel])
+                    * psi_pairs(
+                        mids[i_sel], mids_i[j_sel], lengths[i_sel], lengths[j_sel],
+                        radii[i_sel], radii[j_sel], k,
+                    ))
+            zs_i = -(
+                psi_pairs(his[i_sel], his_i[j_sel], lengths[i_sel], lengths[j_sel],
+                          radii[i_sel], radii[j_sel], k)
+                - psi_pairs(los[i_sel], his_i[j_sel], lengths[i_sel], lengths[j_sel],
+                            radii[i_sel], radii[j_sel], k)
+                - psi_pairs(his[i_sel], los_i[j_sel], lengths[i_sel], lengths[j_sel],
+                            radii[i_sel], radii[j_sel], k)
+                + psi_pairs(los[i_sel], los_i[j_sel], lengths[i_sel], lengths[j_sel],
+                            radii[i_sel], radii[j_sel], k)
+            ) / c_s
+            val = val + zv_i + zs_i
+        return val
+
+    for off in range(0, bw + 1):
+        m = n - off
+        idx = np.arange(m)
+        ab[center - off, off:] = _pairs(idx, idx + off)  # Z[i, i+off]
+        if off > 0:
+            # lower diagonal evaluated directly (NOT mirrored): ulp-level
+            # evaluation-order asymmetry of the dense bracket is REAL and
+            # the byte-parity gate preserves it
+            ab[center + off, :m] = _pairs(idx + off, idx)  # Z[i+off, i]
+    return ab
+
+
 __all__ = [
     "FORMULATION_ID",
     "assemble_impedance",
     "free_z_block",
     "image_z_block",
+    "z_band",
 ]

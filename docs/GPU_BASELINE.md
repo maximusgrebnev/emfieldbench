@@ -72,7 +72,16 @@ performance claim names its hardware, driver and clock state.
   remainder Q is scipy quadrature; GPU port is a post-M3 experiment —
   the Z-compose itself is device-compatible).
 - fp32/TF32/bf16/mixed-precision → M4 (PLAN.md §4 C: Tensor Core +
-  FP64 refinement experiments with the same parity discipline).
+  FP64 refinement experiments with the same parity discipline). CPU
+  side landed: `mixed_dense` with the measured envelope
+  (docs/MIXED_PRECISION.md); the GPU accumulation modes still await
+  this hardware.
+- matrix-free iterative (Strategy D) landed on CPU at M5
+  (`--backend matrix_free`, docs/MATRIX_FREE.md); the GPU port path is
+  M6 — the tiled operator consumes the SAME xp-parameterized frozen
+  blocks this backend assembles, so device matvec is the mechanical
+  step; the CPU iteration law (MATRIX_FREE §3) is the prediction the
+  device run must confirm or refute before any throughput claim.
 - outputs beyond `zin`/`currents`: field evaluation is backend-agnostic
   AFB code — run it on the `reference_dense` solution.
 - No CuPy/CUDA: `NotImplementedError` rc 3 naming the `[gpu]` extra —

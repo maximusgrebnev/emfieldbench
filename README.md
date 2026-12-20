@@ -8,7 +8,18 @@ the proven engineering patterns of
 [FilterBench](https://github.com/maximusgrebnev/filterbench)
 (read-only reference — FilterBench is never modified).
 
-> **Status:** **M4 landed** — mixed-precision dense backend (Strategy C):
+> **Status:** **M5 landed** — matrix-free iterative backend (Strategy D):
+> `solve --backend matrix_free` — GMRES(m=30) over a TILED operator that
+> never materializes Z (row windows of the same frozen formulation blocks;
+> banded-LU preconditioner built from `efie.z_band` diagonals, byte-equal
+> to the dense assembly), convergence judged on TRUE residuals, stall =
+> refusal. Measured envelope (docs/MATRIX_FREE.md §3): band12 converges
+> 4→14 iterations single-restart across N = 41→801 (κ(M⁻¹A) = 5.5),
+> beating dense LU already at N=801; unpreconditioned GMRES and Jacobi
+> stall at fine N — Jacobi measured a no-op on κ (register #35). Two
+> GMRES traps recorded: the silent M⁻¹r₀-seeding wrong-answer (#33) and
+> a refuted lost-orthogonality attribution (#34). Prior: **M4 landed** —
+> mixed-precision dense backend (Strategy C):
 > `solve --backend mixed_dense --precision fp32|tf32|fp16|bf16|split_fp32`
 > — reduced-mode factorization, FP64 residuals + iterative refinement,
 > audit trail in `solver_extra`, honest FP64 fallback where the measured
@@ -53,14 +64,15 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 366-test suite (343 hermetic +
-> 23 gated skips: 19 nec2c-engine + 4 CUDA — each names its install
-> path). Evidence:
+> **M2a** field engine (cards 004/005). 401-test suite (377 hermetic +
+> 24 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck — each names
+> its install path). Evidence:
 > [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§12 M2e, §11 M2d-B,
 > §10 M2d-A),
-> NUMERICAL_CONVENTIONS §4/§7–§8 (frozen; §11 register #25–#31). M1:
+> NUMERICAL_CONVENTIONS §4/§7–§8 (frozen; §11 register #25–#35). M1:
 > formulation **AFB-EFIE-PULSE-1.0** + dense CPU FP64 reference solver.
-> Next: **M5** (matrix-free iterative solvers; the M3 RTX-4090 runbook
+> Next: **M6** (hierarchical / sub-quadratic methods + the matrix-free
+> GPU operator port; the M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
 > `gui`), GUI skeleton, CI.

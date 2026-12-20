@@ -94,6 +94,36 @@ def psi_mat(
     return xp.where(same, coinc, out)
 
 
+def psi_pairs(
+    A: np.ndarray,
+    B: np.ndarray,
+    La: np.ndarray,
+    Lb: np.ndarray,
+    aa: np.ndarray,
+    ab: np.ndarray,
+    k: float,
+    *,
+    xp=None,
+) -> np.ndarray:
+    """Diagonal of :func:`psi_mat` for equal-length paired inputs (M5).
+
+    Returns the (na,) array ``psi(|A_i - B_i|)`` with the SAME frozen
+    coincidence rule and identical elementwise expression as ``psi_mat``
+    (diagonal j == i) — no second kernel. Used by the matrix-free band
+    construction (solver/matrix_free) to read impedance matrix diagonals
+    at cost O(N) instead of O(N^2); byte-equality to the dense assembly's
+    diagonals is pinned in ``tests/test_m5_matrix_free.py``.
+    """
+    xp = np if xp is None else xp
+    R = xp.linalg.norm(A - B, axis=-1)
+    out = psi(R, k, xp=xp)
+    a_pair = xp.sqrt(aa * ab)
+    ell = xp.sqrt(La * Lb)
+    thresh = xp.minimum(La, Lb) * COINCIDENCE_REL_TOL
+    coinc = psi_coincident(ell, a_pair, k, xp=xp)
+    return xp.where(thresh > R, coinc, out)
+
+
 def pairwise_distances(A: np.ndarray, B: np.ndarray) -> np.ndarray:
     """(na, nb) Euclidean distances between point sets (no coincidence logic)."""
     return np.linalg.norm(A[:, None, :] - B[None, :, :], axis=-1)
@@ -105,4 +135,5 @@ __all__ = [
     "psi",
     "psi_coincident",
     "psi_mat",
+    "psi_pairs",
 ]

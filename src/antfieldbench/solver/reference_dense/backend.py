@@ -39,13 +39,13 @@ from ...model.hashing import document_model_hash
 from ..protocol import Provenance, Solution, SolveProblem, SolverOptions
 
 #: dense complex128 matrix memory preflight cap [bytes] (4 GiB -> N ~ 16k)
-_DENSE_MEMORY_CAP_BYTES = 4 * 1024**3
+DENSE_MEMORY_CAP_BYTES = 4 * 1024**3
 #: validated dense size envelope (docs/M1_VALIDATION.md §5); beyond -> warning
-_VALIDATED_ENVELOPE_SEGMENTS = 2561
+VALIDATED_ENVELOPE_SEGMENTS = 2561
 #: post-solve residual gate: ||Zr Jr - Vr|| / ||Vr||
-_RESIDUAL_GATE = 1e-6
+RESIDUAL_GATE = 1e-6
 #: C @ T = 0 assertion tolerance (frozen prototype value)
-_CONSTRAINT_ATOL = 1e-12
+CONSTRAINT_ATOL = 1e-12
 
 #: outputs the M1 backend can produce
 _M1_OUTPUTS = frozenset(("zin", "currents"))
@@ -68,10 +68,10 @@ class ReferenceDenseBackend:
 
         n = model.n_segments
         z_bytes = 16 * n * n  # complex128
-        if z_bytes > _DENSE_MEMORY_CAP_BYTES:
+        if z_bytes > DENSE_MEMORY_CAP_BYTES:
             raise ModelGuardError(
                 f"dense FP64 preflight: N = {n} segments need ~{z_bytes / 1024**3:.1f} GiB "
-                f"for Z alone (> {_DENSE_MEMORY_CAP_BYTES / 1024**3:.0f} GiB cap) — "
+                f"for Z alone (> {DENSE_MEMORY_CAP_BYTES / 1024**3:.0f} GiB cap) — "
                 "outside the M1 dense envelope; matrix-free/hierarchical strategies "
                 "are planned (M5/M6, PLAN.md §7)"
             )
@@ -108,10 +108,10 @@ class ReferenceDenseBackend:
         if junction_rows > 0:
             t_mat = constraint_t(c)
             residual_c = float(np.max(np.abs(c @ t_mat)))
-            if not (residual_c <= _CONSTRAINT_ATOL):
+            if not (residual_c <= CONSTRAINT_ATOL):
                 raise ModelGuardError(
                     f"junction constraint elimination failed: max|C @ T| = {residual_c:.3e} "
-                    f"> {_CONSTRAINT_ATOL:.1e} — internal error, refusing to solve"
+                    f"> {CONSTRAINT_ATOL:.1e} — internal error, refusing to solve"
                 )
             z_op = t_mat.conj().T @ z @ t_mat
             rhs_op = t_mat.conj().T @ rhs
@@ -136,9 +136,9 @@ class ReferenceDenseBackend:
         residual = (
             float(np.max(np.abs(z_op @ j_sol - rhs_op))) / scale if scale > 0.0 else 0.0
         )
-        if not (residual <= _RESIDUAL_GATE):
+        if not (residual <= RESIDUAL_GATE):
             raise ModelGuardError(
-                f"solve residual {residual:.3e} exceeds {_RESIDUAL_GATE:.1e} — "
+                f"solve residual {residual:.3e} exceeds {RESIDUAL_GATE:.1e} — "
                 "ill-conditioned system; result refused (not silently reported)"
             )
 
@@ -174,10 +174,10 @@ class ReferenceDenseBackend:
         }
         if solver_extra:
             diagnostics["solver_extra"] = solver_extra
-        if n > _VALIDATED_ENVELOPE_SEGMENTS:
+        if n > VALIDATED_ENVELOPE_SEGMENTS:
             diagnostics["warnings"].append(
                 f"N = {n} exceeds the validated dense envelope "
-                f"({_VALIDATED_ENVELOPE_SEGMENTS} segments, docs/M1_VALIDATION.md §5) — "
+                f"({VALIDATED_ENVELOPE_SEGMENTS} segments, docs/M1_VALIDATION.md §5) — "
                 "results outside the envelope are unverified; matrix-free strategies "
                 "are planned (M5/M6)"
             )

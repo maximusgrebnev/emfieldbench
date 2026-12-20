@@ -6,6 +6,7 @@ strategies register here as they land; every backend implements
 :class:`~antfieldbench.solver.protocol.SolverBackend`.
 """
 from .gpu_dense import GpuDenseBackend
+from .matrix_free import MatrixFreeBackend
 from .mixed_dense import MixedDenseBackend
 from .nec2c import Nec2cBackend
 from .protocol import (
@@ -27,6 +28,7 @@ BACKENDS: dict[str, SolverBackend] = {
     "nec2c": Nec2cBackend(),
     "gpu_dense": GpuDenseBackend(),
     "mixed_dense": MixedDenseBackend(),
+    "matrix_free": MatrixFreeBackend(),
 }
 
 
@@ -45,6 +47,7 @@ __all__ = [
     "BACKENDS",
     "GpuDenseBackend",
     "KNOWN_OUTPUTS",
+    "MatrixFreeBackend",
     "MixedDenseBackend",
     "Nec2cBackend",
     "Provenance",

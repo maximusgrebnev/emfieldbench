@@ -1,0 +1,123 @@
+# AntFieldBench — Matrix-Free Iterative Solves (M5, Strategy D)
+
+Status: **delivered + measured on CPU (this machine, 2026-12-21); GPU
+operator port pending the 4090 (M6).** Code: `src/antfieldbench/solver/
+matrix_free/` — GMRES core, tiled operator, banded preconditioner,
+canonical backend (`solve --backend matrix_free`). CLI ``--backend
+matrix_free``; sweep works via ``sweep_frequencies(..., backend_name=
+"matrix_free")``.
+
+## 1. The discipline
+
+The impedance matrix is **never materialized**: every matvec recomputes
+row tiles of the SAME frozen formulation blocks the CPU reference and
+the M3 GPU assembler share (`free_z_block` / `image_z_block`) — one
+kernel source of truth, Z only ever exists as a row window. Loads stay a
+diagonal vector (reference's `Z[s,s] += Z_load` semantics), the junction
+elimination T is applied inside the operator (`y = T^H[(Z+L)(Tv)]`), and
+the pipeline keeps every reference guard: same preflight, `C @ T = 0`
+assertion, finiteness check, residual gate, provenance (precision label
+`fp64-iterative`). Convergence is judged on the TRUE residual (a real
+matvec at every restart) — the Givens estimate only stops inner loops.
+A GMRES stall is a refusal (rc 2) naming the achieved residual and
+budget, never a reported iterate.
+
+The banded preconditioner reads Z's diagonals at O(N·bw) via
+`efie.z_band` + `kernels.psi_pairs`. Anti-drift: the band is **byte-equal
+to the dense assembly's diagonals** (all deck families), including the
+ulp-level evaluation-order asymmetry the dense Z itself has (the zs
+bracket evaluates `(a−b−c)+d` at (i,j) but `(a−c−b)+d` at (j,i)) — a
+naive "mirror the upper triangle" band builder fails the gate.
+
+## 2. Ground & feature envelope
+
+| ground | operator | preconditioner | notes |
+|---|---|---|---|
+| free | ✅ matrix-free tiled | ✅ band | measured family |
+| perfect (PEC image) | ✅ | ✅ | same block path |
+| real + pec mode | ✅ | ✅ | `real_pec_h02` deck |
+| real + sommerfeld | ❌ refused by name | ❌ | dense global remainder (M2d-B); hierarchical treatment M6 |
+| junction decks | ✅ (T inside operator) | ⚠ band built from the dense reduced operator (those decks are small; T-folding of the band is M6) | loop_164 measured |
+
+Precision: FP64 arithmetic only at M5 (reduced-mode Krylov awaits the
+4090 Tensor Core measurements — MIXED_PRECISION §4). Outputs: zin +
+currents, same as the reference.
+
+## 3. The measured envelope (this machine, 2026-12-21)
+
+λ/2 dipole, seg = N, radius scaled to keep the thin-wire guard Δ/a ≥ 8;
+feed-column RHS; GMRES(m=30), rtol 1e-9, band LU half-width 12. Iters /
+restarts per RHS; `LU` is the dense FP64 solve phase for comparison.
+
+| N | κ(Z) | LU ms | GMRES none | GMRES jacobi | GMRES band12 | band12 ms |
+|---|---|---|---|---|---|---|
+| 41 | 4.0e2 | 0.0 | 21/1 | 21/1 | **4/1** | 0.2 |
+| 101 | 1.7e3 | 0.1 | 360/12 | 360/12 | **6/1** | 0.4 |
+| 201 | 4.7e3 | 0.3 | 1410/47 | 1410/47 | **7/1** | 0.7 |
+| 401 | 1.7e4 | 1.5 | **stall** (3.4e-4) | stall | **10/1** | 1.5 |
+| 801 | 6.1e4 | 7.7 | **stall** (1.1e-2) | stall | **14/1** | 3.8 |
+
+Reading: unpreconditioned restarted GMRES does NOT scale on this
+family (restart stagnation from N≈200); the band LU does — 4→14
+iterations across a 20× size range, single restart, already faster than
+LU at N=801 (and LU grows O(N³) while matvec grows O(N²)). This is why
+`matrix_free` defaults to `precond=band`: the matrix-free path is only
+practical WITH a strong preconditioner, measured.
+
+Conditioning (free_u201, measured): κ(Z) = 4.7e3; band12 → κ(M⁻¹A) =
+**5.5** (≈850× reduction). Jacobi: κ(Z·D⁻¹) = 4.7e3 — **unchanged**
+(register #35: Jacobi is measurably a no-op on wire-grid impedance
+matrices; that is why it is not offered, and why its GMRES column above
+matches `none` exactly).
+
+Band width sensitivity (iterations, m=30):
+
+| N | bw 4 | bw 8 | bw 12 | bw 16 | bw 32 |
+|---|---|---|---|---|---|
+| 101 | 9/1 | 6/1 | 6/1 | 5/1 | 4/1 |
+| 401 | 19/1 | 12/1 | 10/1 | 8/1 | 6/1 |
+| 801 | 60/2 | 19/1 | 14/1 | 12/1 | 8/1 |
+
+Default bw=12: near-minimal iterations per unit of O(N·bw²) work.
+
+Backend-measured map (pinned exactly in `test_measured_envelope_map`):
+real_pec_h02 band 4/1; loop_164 (junction path) band 12/1; free_u41
+none 21/1; free_u201 none 1410/47; free_u401 none → refusal.
+
+Warm start (gmres `x0=` hook): measured **no benefit** on this family —
+1% frequency steps: cold 6 → warm 6 (u101), 10 → 10 (u401); the hook
+stays for harder classes but no sweep-warm-start is wired (register
+docstring in `test_warm_start_is_measured_noop_on_this_class`).
+
+End-to-end parity: matrix_free vs reference_dense on all six gate decks:
+|ΔZin|/|Zin| < 1e-7, currents < 1e-6, identical provenance hash/formulation.
+
+## 4. Traps recorded (both about the SOLVER, not the physics)
+
+**#33 — right-preconditioning seeding.** Arnoldi must be seeded with the
+RAW residual r₀ (Saad Alg. 10.5). Seeding with M⁻¹r₀ while applying
+A·M⁻¹ produces an invalid Krylov problem that converges HAPPILY on its
+internal residual (2e-10 measured) while the true error stays 1.0 —
+silent wrong answer, caught only because this codebase re-checks the
+true residual externally. Pinned by `test_right_precond_seeding_pitfall`
+(the broken variant is re-implemented in the gate to prove its silence).
+
+**#34 — refuted debugging claim: "loss of orthogonality caused the band
+stalls".** Production Arnoldi reorthogonalizes (second MGS pass,
+standard insurance), and during development the stalls looked like
+false happy-breakdowns. Control test: single-pass MGS with CORRECT
+seeding converges on the same decks (u201/u401: restart 1). The stalls
+were entirely #33. Reorthogonalization stays (cheap: measured identical
+iteration count, 7 on u201 band12) but the attribution is REFUTED and
+pinned both ways in `test_reorthogonalization_is_iteration_neutral`.
+
+## 5. GPU (M6) port path
+
+`ImpedanceOperator` consumes the xp-parameterized frozen blocks — the
+same call the M3 GPU assembly uses — so the port is: host arrays to
+device once, matvec = tiled blocks on device, gmres temporaries on
+device, band LU stays host (or cusolver banded). Transfer accounting
+follows GPU_BASELINE. The banded LU factor-cache (LAPACK zgbtrf/zgbtrs
+instead of per-call solve_banded) lands with the port. No throughput
+claims before the 4090 runs; the CPU iteration law above (§3) is the
+prediction the GPU run must confirm or refute.

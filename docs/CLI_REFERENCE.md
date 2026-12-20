@@ -51,7 +51,7 @@ Launches the skeleton PySide6 window. Requires the `gui` extra
 (`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with install hint.
 Full workbench: M8.
 
-## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4)
+## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5)
 
 Dense CPU FP64 reference solve, formulation **AFB-EFIE-PULSE-1.0**
 (NUMERICAL_CONVENTIONS §4–§5; validation evidence: docs/M1_VALIDATION.md).
@@ -59,6 +59,11 @@ Dense CPU FP64 reference solve, formulation **AFB-EFIE-PULSE-1.0**
 Strategy C): reduced-mode factorization + FP64 iterative refinement with
 the audit trail (`solver_extra`) and honest FP64 fallback outside the
 measured envelope (docs/MIXED_PRECISION.md).
+`--backend matrix_free` (M5, Strategy D): GMRES(m=30) over a tiled
+matrix-free operator + banded-LU preconditioner — Z never materialized;
+measured 4→14 iterations for N = 41→801, faster than dense LU from
+N≈800 and without the N² memory wall; stall → rc 2 refusal naming the
+residual; Sommerfeld ground → rc 3 refusal (docs/MATRIX_FREE.md).
 `--backend nec2c` (M2e, Strategy H) drives an externally installed nec2c
 binary (`ANTFIELDBENCH_NEC2C=/path/to/nec2c` or `nec2c` on PATH) — no
 engine installed → rc 3 refusal naming the env var; results carry
