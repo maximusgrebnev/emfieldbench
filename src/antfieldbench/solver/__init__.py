@@ -5,6 +5,7 @@ CPU FP64 reference oracle. GPU (M3+), matrix-free (M5) and hierarchical (M6)
 strategies register here as they land; every backend implements
 :class:`~antfieldbench.solver.protocol.SolverBackend`.
 """
+from .nec2c import Nec2cBackend
 from .protocol import (
     KNOWN_OUTPUTS,
     Provenance,
@@ -15,8 +16,13 @@ from .protocol import (
 )
 from .reference_dense import ReferenceDenseBackend
 
-#: backend registry (name -> instance); extended as strategies land (M3+)
-BACKENDS: dict[str, SolverBackend] = {"reference_dense": ReferenceDenseBackend()}
+#: backend registry (name -> instance); extended as strategies land (M3+).
+#: ``nec2c`` (Strategy H, M2e spike) is always registered: it refuses
+#: honestly at solve time when no external engine is installed.
+BACKENDS: dict[str, SolverBackend] = {
+    "reference_dense": ReferenceDenseBackend(),
+    "nec2c": Nec2cBackend(),
+}
 
 
 def get_backend(name: str) -> SolverBackend:
@@ -33,6 +39,7 @@ def get_backend(name: str) -> SolverBackend:
 __all__ = [
     "BACKENDS",
     "KNOWN_OUTPUTS",
+    "Nec2cBackend",
     "Provenance",
     "ReferenceDenseBackend",
     "Solution",

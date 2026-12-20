@@ -49,8 +49,14 @@ input). Project license: **Apache-2.0** (LICENSE + NOTICE).
 |---|---|---|
 | MININEC (PDS) | Public domain | Algorithm family reference for the thin-wire MoM kernel |
 | NRL NEC2 | U.S. public domain | Kernel/ground/card semantics; NEC `.in` export dialect |
-| External NEC-family engines (M2 spike, Strategy H) | **Per-engine license verification required before integration** (PLAN.md §4 H, §11) | Independent comparison + optional backend |
+| External NEC-family engines (Strategy H) | **Per-engine license verification required before integration** (PLAN.md §4 H, §11) | Independent comparison + optional backend — verified for nec2c below |
 | FMM/MLFMA/H-matrix literature | Various — verify per library | Strategy E/F implementations (clean-room or licensed) |
+
+## External engines (not dependencies — subprocess adapters, never bundled)
+
+| Engine | License | Integration | Notes |
+|---|---|---|---|
+| nec2c 1.3.1 (QSL.net / 5B4AZ translation of NRL NEC-2) + KJ7LNW maintained fork | author declares public domain ("same as the original FORTRAN source"); some distros package GPL-3 | `src/antfieldbench/solver/nec2c/` — user-installed binary discovered via `ANTFIELDBENCH_NEC2C` or `PATH`, driven as a subprocess with plain card/punch files | M2e Strategy H spike. Never linked, never bundled, never redistributed — a GPL-tagged build cannot reach AFB's artifacts by construction. Verified 2026-12-20 on macOS arm64: 18/18 reproduction of momwire's nec2c gn-2 golden matrix (docs/M1_VALIDATION.md §12). |
 
 ## Provenance rules
 

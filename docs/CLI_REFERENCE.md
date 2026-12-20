@@ -51,11 +51,16 @@ Launches the skeleton PySide6 window. Requires the `gui` extra
 (`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with install hint.
 Full workbench: M8.
 
-## `antfieldbench solve <path> [--json] [--backend reference_dense]`  (M1)
+## `antfieldbench solve <path> [--json] [--backend reference_dense|nec2c]`  (M1; nec2c M2e)
 
 Dense CPU FP64 reference solve, formulation **AFB-EFIE-PULSE-1.0**
 (NUMERICAL_CONVENTIONS §4–§5; validation evidence: docs/M1_VALIDATION.md).
-`--backend` accepts `reference_dense` only at M1 — anything else → rc 2.
+`--backend nec2c` (M2e, Strategy H) drives an externally installed nec2c
+binary (`ANTFIELDBENCH_NEC2C=/path/to/nec2c` or `nec2c` on PATH) — no
+engine installed → rc 3 refusal naming the env var; results carry
+`formulation: EXTERNAL-NEC2 (nec2c)` provenance and are never presented
+as AFB-engine output (docs/NEC_ADAPTER.md). Unknown backends → rc 3
+(`not implemented`, names what exists).
 
 Output (default): `Zin`, per-source Zin lines when multiple sources exist,
 segment/wire/junction counts, solve residual, Z-symmetry, warnings,
@@ -174,6 +179,24 @@ uv run antfieldbench export dipole.afb.json currents --out out/dipole
 uv run antfieldbench export dipole.afb.json farfield --out out/dipole
 uv run antfieldbench export dipole.afb.json sweep --range 13e6 15e6 21 --out out/dipole
 uv run antfieldbench export dipole.afb.json touchstone
+```
+
+## `antfieldbench nec-export <path> [-o OUT] [--freq-hz F]`  (M2e)
+
+Translate a project into **nec2c-dialect NEC cards** (Strategy H,
+docs/NEC_ADAPTER.md §2 — the dialect rules, with the fixed-column-NEC
+pitfalls, are documented there and in `solver/nec2c/cardgen.py`). Card
+only: no engine needed to export. Outside the spike envelope (loads,
+multi-source, tapering/auto seg, insulated radii, multi-layer ground,
+`add_height_m`, `virtual_ground`, even-N feed grids) → rc 3 refusal
+naming the mapping path. `--freq-hz` overrides `meta.freq_hz` for the
+`FR` card (sweep use).
+
+```bash
+antfieldbench nec-export dipole.afb.json -o dipole.nec      # write card
+antfieldbench nec-export dipole.afb.json                    # stdout
+ANTFIELDBENCH_NEC2C=/path/to/nec2c \
+  antfieldbench solve dipole.afb.json --backend nec2c       # live external solve
 ```
 
 ## Planned (honest stubs — rc 3 until delivered)

@@ -8,8 +8,20 @@ the proven engineering patterns of
 [FilterBench](https://github.com/maximusgrebnev/filterbench)
 (read-only reference — FilterBench is never modified).
 
-> **Status:** **M2d-B landed** — Sommerfeld compose ground (NEC2 gn-2
-> semantics): ground loss enters Z via `z = z_free + C₂·(PEC image) − Q`
+> **Status:** **M2e landed** — NEC-2 engine adapter spike (Strategy H):
+> `nec-export` CLI writes nec2c-dialect NEC cards; `solve --backend nec2c`
+> drives a **user-installed external nec2c** (subprocess only — never
+> linked/bundled; `ANTFIELDBENCH_NEC2C` or PATH, honest rc-3 refusal when
+> absent) and maps the punch onto the canonical `Solution` with
+> `EXTERNAL-NEC2 (nec2c)` provenance. Oracle self-verification: the card
+> writer reproduces momwire's nec2c gn-2 golden matrix **18/18 at punch
+> precision** (worst 1e-4 Ω, docs/M1_VALIDATION.md §12); the AFB↔nec2c
+> u45 impedance offset is one documented convention family (< 3 Ω drift
+> free-space → Sommerfeld, `docs/NEC_ADAPTER.md` §3). Engine quirks
+> registered (nec2c free-format dialect, `char[81]` paths, GN-0 NAN
+> limit — NUMERICAL_CONVENTIONS §11 #30–#31). Prior: **M2d-B** Sommerfeld
+> compose ground (NEC2 gn-2 semantics): ground loss enters Z via
+> `z = z_free + C₂·(PEC image) − Q`
 > (`setup.ground_impedance_mode: "sommerfeld"` — contact-capable, sub-plane
 > refused). Engine `formulation/sommerfeld.py` — NEC-2 theory manual (NOSC
 > TD-316) eqs 123, 136–172; math core ported WITH attribution from momwire
@@ -24,12 +36,14 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 278-test suite incl. 39 M2d-B
-> Sommerfeld gates. Evidence:
-> [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§11 M2d-B, §10 M2d-A),
-> NUMERICAL_CONVENTIONS §4/§7–§8 (frozen; §11 register #25–#29). M1:
+> **M2a** field engine (cards 004/005). 311-test suite (278 + 33 M2e
+> adapter gates — 19 live gates skip with a named reason when no engine
+> is installed). Evidence:
+> [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§12 M2e, §11 M2d-B,
+> §10 M2d-A),
+> NUMERICAL_CONVENTIONS §4/§7–§8 (frozen; §11 register #25–#31). M1:
 > formulation **AFB-EFIE-PULSE-1.0** + dense CPU FP64 reference solver.
-> Next: **M2e** (NEC adapter spike). M0 scaffold:
+> Next: **M3** (GPU baselines). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
 > `gui`), GUI skeleton, CI.
 

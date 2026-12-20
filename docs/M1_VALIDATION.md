@@ -516,3 +516,83 @@ problem.setup passthrough added to the card schema for
 `ground_impedance_mode`). Suite at M2d-B: **278 passed** (237 + 39
 Sommerfeld + 2 card-gate parametrizations for bench-009), ruff clean on
 all changed files, 9/9 frozen cards rc 0.
+
+## 12. M2e NEC-adapter oracle reproduction (2026-12-20)
+
+Strategy H spike (`src/antfieldbench/solver/nec2c/`, docs/NEC_ADAPTER.md):
+the AFB card translator drives an external nec2c and must reproduce, on
+this machine, the nec2c golden literals momwire recorded (its
+`tests/golden_refl_coef_ground.py` "finite" block — captured from the
+nec2c CLI — geometry `tests/fixtures_refl_coef_geoms.py`: 3-wire
+collinear dipole [21,3,21] segments, fine centre wire fed at its centre
+pulse, a = 0.5 mm, 28.47 MHz, λ = 10.53011794871795 m).
+
+Note: the [21,3,21] deck is the segmentation §11 #26 REFUTED for the
+AFB solver (its `psi_coincident` non-uniform defect). The NEC-2
+thin-wire kernel has no such defect — nec2c solves the deck as written,
+so the adapter maps it segment-for-segment. The refutation was
+engine-specific, not deck-specific.
+
+### 12.1 Oracle matrix — 18/18 PASSED
+
+Zin [Ω] from `nec_card()` → nec2c (KJ7LNW fork) → punch, vs the momwire
+literals; worst deviation **1e-4 Ω** (= punch print ulp, bit-for-bit at
+printed precision). Grounds: (εr, σ) = (10, 2 mS/m), (13, 5), (3, 1).
+
+| h/λ | (10, 2) | (13, 5) | (3, 1) |
+|---|---|---|---|
+| 0.02 | 95.080 + 32.413j | 90.901 + 29.764j | 93.061 + 30.685j |
+| 0.05 | 68.002 + 1.5507j | 63.196 + 1.3935j | 76.802 + 5.8999j |
+| 0.10 | 56.441 + 2.5788j | 53.514 + 4.6743j | 68.086 + 0.50869j |
+| 0.20 | 69.026 + 10.815j | 69.484 + 12.972j | 71.133 + 1.983j |
+| 0.35 | 81.360 − 6.5091j | 82.581 − 7.0222j | 75.445 − 6.7459j |
+| 0.50 | 66.015 − 13.438j | 65.516 − 14.224j | 66.854 − 9.1696j |
+
+AFB emits these through its own card writer (`EX 0 2 2` fine-feed
+mapping, `GN 2 0 0 0 eps sigma` with σ converted mS/m → S/m) — gate:
+`tests/test_m2e_nec_adapter.py::test_live_oracle_matrix` (abs < 2e-3 Ω
+per case, env-gated skip when no engine installed).
+
+### 12.2 Engine quirks found (all pinned in tests / refusal text)
+
+1. nec2c is NOT fixed-column NEC-2: free-format, ints scanned before
+   reals, `GW` has no NDX slot, comments must start `#`, command cards
+   after `GE`, run triggers only on `RP`/`XQ` (1.3.x) — §2 of
+   docs/NEC_ADAPTER.md; a `GM` card missing one int silently ROTATES
+   instead of translating (no error — wire solved inside the ground).
+2. nec2c `-i/-o` names land in `char[81]` buffers: macOS's deep default
+   `$TMPDIR` aborts with "Input file name too long" (rc 255, no output
+   file). The adapter shortens its scratch dir.
+3. `GN 0` (PEC image) of a horizontal wire at h = 0.02λ → singular
+   banded matrix, punch prints NAN currents (both nec2c builds;
+   PyNEC survives). Engine limitation: adapter raises
+   `ModelGuardError` naming it, never a NaN `Solution`. `GN 1` at the
+   same height reproduces the PyNEC PEC literal to 0.02 Ω.
+
+### 12.3 Cross-engine comparison metadata (uniform-45 deck, bench-009
+geometry, h = 0.02λ, εr = 10, σ = 2 mS/m, single wire seg=45, C0 feed)
+
+| Case | nec2c | AFB reference_dense | AFB − nec2c |
+|---|---|---|---|
+| free space | 71.285 − 5.200j | 75.949 + 24.611j | 4.664 + 29.811j |
+| gn 2 (Sommerfeld) | 96.926 + 33.308j | 102.077 + 60.940j | 5.151 + 27.632j |
+
+The offset is one convention family (delta-gap width + thin-wire kernel
++ testing procedure — §11 #8/#20 applies): it moves < 0.5 Ω (Re) /
+2.2 Ω (Im) between free-space and ground cases, i.e. the engines AGREE
+on the ground physics. nec2c free-space 71.285 − 5.200j also matches
+the recorded NEC-2 71.28 − 5.18j for the λ/2 dipole — sanity anchor.
+Gate: `test_live_u45_cross_offset_family` pins both nec2c values
+(2e-3 Ω) and the offset stability (< 3 Ω per component).
+
+### 12.4 Committed evidence
+
+`tests/test_m2e_nec_adapter.py` — 33 tests with a live engine
+(14 hermetic: card-dialect golden, pulse/grid mapping, refusals, punch
+fixtures incl. NAN-row refusal; 19 live: oracle matrix + cross-offset
+family, skipped with a named reason when no engine is installed);
+CLI `nec-export` + `solve --backend nec2c` smoke-verified (Zin
+96.926 + 33.308j, rc 0; rc 3 refusal without engine names
+`ANTFIELDBENCH_NEC2C`). Suite at M2e: **311 passed** with a live engine
+(292 passed + 19 engine-gated skips without one; 278 → +33 at M2e),
+ruff clean on all changed files, 9/9 frozen cards rc 0.

@@ -127,6 +127,27 @@ def cmd_info(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_nec_export(args: argparse.Namespace) -> int:
+    """Translate a project into nec2c-dialect NEC cards (M2e, Strategy H).
+
+    The card format reference lives in
+    :mod:`antfieldbench.solver.nec2c.cardgen`; features outside the spike
+    envelope raise honest refusals (rc 3) exactly like the adapter solve.
+    """
+    from .solver.nec2c import nec_card
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    card = nec_card(doc, args.freq_hz)
+    if args.output:
+        Path(args.output).write_text(card, encoding="utf-8")
+        print(f"wrote nec2c card: {args.output}")
+    else:
+        print(card, end="")
+    return 0
+
+
 def cmd_gui(args: argparse.Namespace) -> int:
     from .ui.main_window import run_gui
 
@@ -174,14 +195,25 @@ def cmd_solve(args: argparse.Namespace) -> int:
     if len(per_source) > 1:
         for i, z in enumerate(per_source):
             print(f"  source {i}: Zin = {z.real:+.6f} {z.imag:+.6f}j ohm")
-    print(
-        f"  N = {diag['n_segments']} segments, {diag['n_wires']} wire(s), "
-        f"{diag['junction_rows']} junction row(s)"
-    )
-    print(
-        f"  residual = {diag['solve_residual_rel']:.2e}, "
-        f"Z symmetry = {diag['z_symmetry_rel']:.2e}"
-    )
+    n_wires = diag.get("n_wires")
+    if n_wires is not None and "junction_rows" in diag:
+        print(
+            f"  N = {diag['n_segments']} segments, {n_wires} wire(s), "
+            f"{diag['junction_rows']} junction row(s)"
+        )
+    else:
+        print(
+            f"  N = {diag.get('n_segments', '?')} segments "
+            "(geometry bookkeeping lives inside the external engine)"
+        )
+    if "solve_residual_rel" in diag and "z_symmetry_rel" in diag:
+        print(
+            f"  residual = {diag['solve_residual_rel']:.2e}, "
+            f"Z symmetry = {diag['z_symmetry_rel']:.2e}"
+        )
+    else:
+        print("  residual: not measurable on an external-engine solve "
+              "(comparison metadata in diagnostics)")
     for warning in diag.get("warnings", []):
         print(f"  warning: {warning}")
     prov = solution.provenance
@@ -550,9 +582,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_solve.add_argument("path")
     p_solve.add_argument("--json", action="store_true", help="machine-readable output")
     p_solve.add_argument(
-        "--backend", default="reference_dense", help="solver backend (M1: reference_dense)"
+        "--backend",
+        default="reference_dense",
+        help="solver backend: reference_dense | nec2c (external NEC-2 engine, M2e)",
     )
     p_solve.set_defaults(func=cmd_solve)
+
+    p_nec = sub.add_parser(
+        "nec-export",
+        help="translate a project into nec2c-dialect NEC cards (M2e, Strategy H)",
+    )
+    p_nec.add_argument("path")
+    p_nec.add_argument("-o", "--output", default=None, help="output file (default: stdout)")
+    p_nec.add_argument(
+        "--freq-hz",
+        type=float,
+        default=None,
+        help="override the design frequency for the FR card (default: meta.freq_hz)",
+    )
+    p_nec.set_defaults(func=cmd_nec_export)
 
     p_bench = sub.add_parser("bench", help="run benchmark-card regression gates")
     p_bench.add_argument("cards", nargs="*", help="card JSON files (default: --dir)")
