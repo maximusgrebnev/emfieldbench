@@ -28,10 +28,11 @@ from antfieldbench.analysis.derived import (
     swr_from_zin,
 )
 from antfieldbench.analysis.sweep import sweep_frequencies
-from antfieldbench.constants import C0, ETA0
+from antfieldbench.constants import C0, EPS0, ETA0, MU0
 from antfieldbench.discretization.segment import discretize_document
 from antfieldbench.fields.farfield import compute_far_field
-from antfieldbench.fields.nearfield import compute_near_field
+from antfieldbench.fields.nearfield import _adaptive_intervals, compute_near_field
+from antfieldbench.fields.pec_image import combined_arrays
 from antfieldbench.io.exports import (
     FIELD_DATASET_SCHEMA,
     write_currents_csv,
@@ -361,6 +362,160 @@ def test_nearfield_inside_conductor_refusal():
     pts = np.array([[0.0, 0.0005, 5.0]])  # 0.5 mm off-axis, on the wire span
     with pytest.raises(ModelGuardError):
         compute_near_field(model, sol.currents, sol.provenance, points=pts)
+
+
+def _fine_reference_eh(
+    x: np.ndarray,
+    los: np.ndarray,
+    his: np.ndarray,
+    amps: np.ndarray,
+    k: float,
+    omega: float,
+    h_target: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Independent fixed-subdivision reference for E and H at point ``x``.
+
+    Test-side re-derivation of the frozen formulas (NUMERICAL_CONVENTIONS
+    §3–§4): every segment uniformly subdivided to sub-interval length
+    ``<= h_target``, 10-point Gauss-Legendre per sub-interval, endpoint
+    charges with the engine's continuity convention (Q_lo = −amp/(jω),
+    Q_hi = +amp/(jω)). Deliberately NO adaptive logic — the quadrature
+    path is independent of fields/nearfield.py, so agreement gates the
+    bisection machinery itself.
+    """
+    gl_x, gl_w = np.polynomial.legendre.leggauss(10)
+    d = his - los
+    seg_len = np.linalg.norm(d, axis=1)
+    counts = np.maximum(1, np.ceil(seg_len / h_target).astype(int))
+    idx = np.repeat(np.arange(los.shape[0]), counts)
+    j = np.concatenate([np.arange(c) for c in counts])
+    frac_lo = (j / counts[idx])[:, None]
+    frac_hi = ((j + 1) / counts[idx])[:, None]
+    lo_s = los[idx] + d[idx] * frac_lo
+    hi_s = los[idx] + d[idx] * frac_hi
+    mid = 0.5 * (lo_s + hi_s)
+    dv = hi_s - lo_s
+    hl = np.linalg.norm(dv, axis=1)
+    th = dv / hl[:, None]
+    half = 0.5 * hl
+    # (n_sub, 10) Gauss-Legendre nodes mapped onto each sub-interval
+    pos = mid[:, None, :] + (half[:, None, None] * gl_x[None, :, None]) * th[:, None, :]
+    wq = gl_w[None, :] * half[:, None]
+    diff = x[None, None, :] - pos
+    r = np.linalg.norm(diff, axis=2)
+    phase = np.exp(-1j * k * r)
+    amp_s = amps[idx]
+    a_vec = (
+        np.sum((amp_s[:, None] * wq * phase / r)[:, :, None] * th[:, None, :], axis=(0, 1))
+        * MU0
+        / (4.0 * math.pi)
+    )
+    rh = diff / r[:, :, None]
+    hx = (1.0 + 1j * k * r) / (r * r) * phase
+    h_vec = (
+        np.sum(
+            (amp_s[:, None] * wq * hx)[:, :, None] * np.cross(th[:, None, :], rh), axis=(0, 1)
+        )
+        / (4.0 * math.pi)
+    )
+    charge_q = 1.0 / (1j * omega)
+    q_pos = np.vstack([los, his])
+    q_ch = np.concatenate([-amps * charge_q, amps * charge_q])
+    dq = x[None, :] - q_pos
+    rq = np.linalg.norm(dq, axis=1)
+    pq = np.exp(-1j * k * rq)
+    coef = -q_ch * (1.0 + 1j * k * rq) / (rq * rq) * pq
+    grad = np.sum(coef[:, None] * (dq / rq[:, None]), axis=0) / (4.0 * math.pi * EPS0)
+    return -1j * omega * a_vec - grad, h_vec
+
+
+def test_adaptive_intervals_two_sided_coverage():
+    """Regression gate for the pre-M2d-A bisection mis-pairing
+    (fields/nearfield.py::_adaptive_intervals): the old spelling kept only a
+    ``[mid, hi]`` half per active segment and mis-paired the keep/active
+    rows — with every segment active (the fixture below) it collapsed all
+    intervals to zero length (coverage 0.0 per parent), and with mixed
+    active/keep rows it produced garbage chords. The fix keeps BOTH halves
+    and tracks parent ids through subdivision (the M2d-A per-segment
+    Fresnel weighting rides on that id channel).
+    Gate: exact chained tiling of every parent segment, length conservation,
+    no degenerate intervals, amplitude inheritance, id propagation.
+    Measured: tiling exact to 1e-12; sub-interval count per parent
+    3/8/3; min h = 0.025 m (non-degenerate); gate 1e-12."""
+    los = np.array([[0.0, 0.0, -0.3], [0.0, 0.0, -0.1], [0.0, 0.0, 0.1]])
+    his = np.array([[0.0, 0.0, -0.1], [0.0, 0.0, 0.1], [0.0, 0.0, 0.3]])
+    tans = np.tile([0.0, 0.0, 1.0], (3, 1))
+    amps = np.array([1 + 0j, 2 + 0j, 3 + 0j])
+    x = np.array([0.05, 0.0, 0.0])  # 5 cm off-axis: all three segments active
+    lo_a, hi_a, _tan_a, amp_a, h, ids = _adaptive_intervals(x, los, his, tans, amps, 20.0)
+    assert (h > 0.0).all()  # no zero-length intervals (old failure mode)
+    assert set(ids.tolist()) == {0, 1, 2}
+    for p in range(3):
+        m = np.flatnonzero(ids == p)
+        assert m.sum() >= 2  # every active parent split into both halves
+        assert np.allclose(amp_a[m], amps[p])  # amplitude inherited per parent
+        order = np.argsort(lo_a[m][:, 2])
+        lo_s, hi_s = lo_a[m][order], hi_a[m][order]
+        assert math.isclose(lo_s[0, 2], los[p, 2], abs_tol=1e-12)
+        assert math.isclose(hi_s[-1, 2], his[p, 2], abs_tol=1e-12)
+        assert np.allclose(hi_s[:-1, 2], lo_s[1:, 2], atol=1e-12)  # chained tiling
+        # length conservation: the sub-intervals tile the parent exactly
+        assert math.isclose(h[m].sum(), np.linalg.norm(his[p] - los[p]), abs_tol=1e-12)
+    # explicit parent ids propagate through subdivision unchanged
+    *_, ids2 = _adaptive_intervals(x, los, his, tans, amps, 20.0, ids=np.array([10, 20, 30]))
+    assert set(ids2.tolist()) == {10, 20, 30}
+
+
+def test_nearfield_close_point_matches_fine_reference():
+    """Regression gate where adaptive bisection actually fires (dist to a
+    segment < 2h): the pre-fix engine mis-paired subdivision rows here and
+    no earlier test sampled a point close enough to trigger it (the near→far
+    limit test uses R = 50 lambda; the below-ground test never integrates;
+    the conductor test refuses before integration).
+    Gate: engine E/H at 2 cm from the wire axis mid-span matches the
+    independent fixed-subdivision reference (h <= min(lambda/64, rho/8),
+    10-pt GL). Measured rel residuals: E 2e-14, H 1e-14; gate 1e-9 (>= 5x
+    margin, cross-platform safe). Also gates finiteness + non-zero (the old
+    failure mode was a silently zero/garbage field)."""
+    doc = _dipole_doc(41)
+    sol = _solve(doc)
+    model = discretize_document(doc, doc.meta.freq_hz)
+    pt = np.array([[0.02, 0.0, 0.05]])
+    nf = compute_near_field(model, sol.currents, sol.provenance, points=pt)
+    assert bool(np.asarray(nf.valid)[0])
+    e = np.asarray(nf.e_xyz)[0]
+    h = np.asarray(nf.h_xyz)[0]
+    assert np.isfinite(e).all() and np.isfinite(h).all()
+    assert np.linalg.norm(e) > 0.0
+    los, his, _t, _l, amps, _r = combined_arrays(model, sol.currents)
+    e_ref, h_ref = _fine_reference_eh(
+        pt[0], los, his, amps, model.k, model.omega, min(LAM / 64.0, 0.02 / 8.0)
+    )
+    assert np.linalg.norm(e - e_ref) / np.linalg.norm(e_ref) < 1e-9
+    assert np.linalg.norm(h - h_ref) / np.linalg.norm(h_ref) < 1e-9
+
+
+def test_nearfield_lambda_refinement_trigger_matches_fine_reference():
+    """The second bisection trigger — segment length h > lambda/8 (phase
+    resolution) — refines even far segments. A coarse 3-lambda dipole
+    (21 segments, h = lambda/7 > lambda/8) exercises that branch for every
+    segment regardless of sample distance.
+    Gate: same independent fixed-subdivision reference as the close-point
+    test. Measured rel residuals: E 5e-16, H 2e-16; gate 1e-9."""
+    doc = _dipole_doc(21, length_m=3.0 * LAM)
+    sol = _solve(doc)
+    model = discretize_document(doc, doc.meta.freq_hz)
+    pt = np.array([[0.5, 0.0, 1.0]])
+    nf = compute_near_field(model, sol.currents, sol.provenance, points=pt)
+    e = np.asarray(nf.e_xyz)[0]
+    h = np.asarray(nf.h_xyz)[0]
+    assert np.isfinite(e).all() and np.linalg.norm(e) > 0.0
+    los, his, _t, _l, amps, _r = combined_arrays(model, sol.currents)
+    e_ref, h_ref = _fine_reference_eh(
+        pt[0], los, his, amps, model.k, model.omega, min(LAM / 64.0, 0.5 / 8.0)
+    )
+    assert np.linalg.norm(e - e_ref) / np.linalg.norm(e_ref) < 1e-9
+    assert np.linalg.norm(h - h_ref) / np.linalg.norm(h_ref) < 1e-9
 
 
 # ---------------------------------------------------------------------------

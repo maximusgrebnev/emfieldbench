@@ -90,17 +90,30 @@ def _adaptive_intervals(
     tans: np.ndarray,
     amps: np.ndarray,
     lam: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    ids: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Adaptive bisection around sample point ``x`` (vectorised over segments).
 
-    Returns final sub-interval arrays ``(lo, hi, tan, amp, h)``; every
-    sub-interval inherits its parent segment's constant current amplitude and
-    tangent (pulse basis — subdivision is pure quadrature refinement).
+    Returns final sub-interval arrays ``(lo, hi, tan, amp, h, ids)``; every
+    sub-interval inherits its parent segment's constant current amplitude,
+    tangent and parent id (pulse basis — subdivision is pure quadrature
+    refinement). The id channel feeds the real-ground per-segment Fresnel
+    weighting (M2d-A): sub-intervals of one parent share that parent's
+    specular-ray dyad.
+
+    Bisection is two-sided: each active segment becomes ``[lo, mid]`` and
+    ``[mid, hi]``, both halves kept. (The pre-M2d-A spelling kept a single
+    ``[mid, hi]`` half per active segment and mis-paired the keep/active
+    rows — it collapsed every active segment to zero length whenever all
+    segments were active and produced garbage chords otherwise; caught by
+    the coverage-conservation + fine-reference gates in
+    tests/test_m2_fields.py. Refuted variants: §11.)
     """
     lo_a = los.copy()
     hi_a = his.copy()
     tan_a = tans.copy()
     amp_a = amps.copy()
+    id_a = np.arange(los.shape[0]) if ids is None else np.asarray(ids).copy()
     h_limit = lam / _LAMBDA_REFINE
     for _ in range(_MAX_DEPTH):
         d = hi_a - lo_a
@@ -113,14 +126,15 @@ def _adaptive_intervals(
             break
         mids = 0.5 * (lo_a + hi_a)
         keep = ~active
-        lo_a = np.vstack([lo_a[keep], mids[active]])
-        hi_a = np.vstack([mids[active], hi_a[keep]])
-        tan_a = np.vstack([tan_a[keep], tan_a[active]])
-        amp_a = np.concatenate([amp_a[keep], amp_a[active]])
+        lo_a = np.vstack([lo_a[keep], lo_a[active], mids[active]])
+        hi_a = np.vstack([hi_a[keep], mids[active], hi_a[active]])
+        tan_a = np.vstack([tan_a[keep], tan_a[active], tan_a[active]])
+        amp_a = np.concatenate([amp_a[keep], amp_a[active], amp_a[active]])
+        id_a = np.concatenate([id_a[keep], id_a[active], id_a[active]])
     d = hi_a - lo_a
     h = np.linalg.norm(d, axis=1)
     tan_a = d / h[:, None]
-    return lo_a, hi_a, tan_a, amp_a, h
+    return lo_a, hi_a, tan_a, amp_a, h, id_a
 
 
 def _greens_integrals(
@@ -278,7 +292,7 @@ def compute_near_field(
             valid[i] = False
             n_zeroed += 1
             continue
-        lo_a, hi_a, tan_a, amp_a, h = _adaptive_intervals(
+        lo_a, hi_a, tan_a, amp_a, h, _ids = _adaptive_intervals(
             x, los, his, tans, amps, lam
         )
         a_vec, h_vec = _greens_integrals(x, lo_a, hi_a, tan_a, amp_a, h, k)
