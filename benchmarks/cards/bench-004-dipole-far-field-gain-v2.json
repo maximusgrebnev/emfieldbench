@@ -1,0 +1,64 @@
+{
+  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "id": "bench-004-dipole-far-field-gain-v2",
+  "title": "Thin half-wave dipole far-field gain and power balance (M2a field-engine oracle)",
+  "milestone": "M2",
+  "created": "2026-12-20",
+  "formulation": {
+    "status": "FROZEN",
+    "id": "AFB-EFIE-PULSE-1.0",
+    "note": "Same problem block as bench-001-halfwave-dipole-v2 (identical model_hash): the M2a field engine consumes the frozen EFIE currents. Far field on the frozen 400x720 quadrature recipe sampled on the default 5 deg x 5 deg grid; gain referenced to accepted power (docs/NUMERICAL_CONVENTIONS.md §8); grid revision => new card version."
+  },
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": { "mode": "free" },
+    "segmentation": { "mode": "uniform", "segments": 1281 },
+    "antennas": [
+      {
+        "name": "dipole",
+        "wires": [
+          {
+            "id": 1,
+            "p1": { "x": 0.0, "y": 0.0, "z": -5.334386 },
+            "p2": { "x": 0.0, "y": 0.0, "z": 5.334386 },
+            "radius_mm": 1.0,
+            "seg": 1281
+          }
+        ],
+        "sources": [
+          { "wire": 1, "pulse": "C0", "voltage_v": 1.0, "phase_deg": 0.0 }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "max_gain_dbi",
+      "value_re": 2.167962360611147,
+      "tolerance": { "abs": 1e-06, "rel": 1e-09 },
+      "reference": "Balanis, Antenna Theory: Analysis and Design, 3rd ed., §4.3/§5.3 — ideal thin (a→0) lossless λ/2 dipole D0 = 1.643 = 2.155 dBi, maximum at broadside (zenith 90 deg for a z-dipole). Pinned value is the repo-reference AFB-EFIE-PULSE-1.0 far field at N=1281 on the 5 deg x 5 deg grid, gain referenced to accepted power (§8): the +0.0130 dB offset from the ideal-thin value is the finite radius (a = 1 mm), delta-gap feed, and N discretization — genuine and pinned into the observable, not a tolerance."
+    },
+    {
+      "observable": "power_balance_rel",
+      "value_re": 2.0559351514039295e-07,
+      "tolerance": { "abs": 1e-09, "rel": 1e-06 },
+      "reference": "Closure identity for a lossless antenna in free space: ∮|F|²dΩ/(2η₀) = ½|I_feed|²·Re(Zin) (docs/NUMERICAL_CONVENTIONS.md §8; M1 power-balance family). The pinned value is the measured quadrature/discretization residual of the frozen 400x720 recipe at N=1281 (p_rad = 4.679908451684457e-3 W vs p_acc = 4.679909413843484e-3 W); any field-engine regression (prefactor, normalization, weights) moves this by >= 1e-3 relative."
+    }
+  ],
+  "provenance": {
+    "reference_sources": [
+      "Balanis, Antenna Theory: Analysis and Design, 3rd ed., ch. 4–5 (D0 = 1.643, broadside maximum)",
+      "Frozen far-field engine fields/farfield.py (M2a): F = -jkη₀/(4π)·(θ̂/φ̂·N), transverse projection, 400-pt Gauss cosθ × 720-pt φ recipe",
+      "bench-001-halfwave-dipole-v2 (same problem block, identical model_hash — Zin oracle gates the solve this card's fields consume)",
+      "Measured on repo reference_dense backend, FP64, macOS arm64 (2026-12-20): solve 0.27 s + far field 12.3 s"
+    ],
+    "tolerance_rationale": "Pinned-N regression gate on the immutable card. max_gain_dbi envelope |Δ| ≤ max(1e-6 dB, 1e-9·|expected|): the 400x720 quadrature recipe and grid are fully deterministic (fixed nodes/weights/summation order), so cross-platform variation enters only through the LU solve — documented cross-platform BLAS variation ≤ 1e-10 Ω (≈1e-12 relative on currents) moves the gain by ≈1e-11 dB (≥ 1e5 margin), while any kernel/formulation regression (documented sensitivity: a 1.3e-6 relative kernel perturbation shifts Zin by ≥ 1e-3 Ω) moves it by ≥ 5e-5 dB (≥ 50x the envelope). power_balance_rel envelope |Δ| ≤ max(1e-9, 1e-6·|expected|): both sides are quadratic in the same solved currents, so BLAS noise moves the balance by ≈1e-12 absolute (≥ 1e3 margin); a broken field engine (wrong PEC halving, wrong prefactor, halved sphere weights — §11 #11) moves it by O(1)."
+  },
+  "size": {
+    "unknowns_estimate": 1281,
+    "model_hash": "sha256:723c13230cc56b7946b5a42b24fc0ff0a878e853278bbf0c2efcc21c08cf1bc8"
+  },
+  "tags": ["canonical", "free-space", "far-field", "gain", "power-balance", "m2-oracle", "v2", "pinned", "regression"]
+}

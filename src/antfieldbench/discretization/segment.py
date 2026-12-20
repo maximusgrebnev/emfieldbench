@@ -30,7 +30,7 @@ from ..model.errors import ModelGuardError
 
 #: thin-wire kernel validity: segment length / radius (NEC2 guideline, §7)
 MIN_DELTA_OVER_A = 8.0
-#: fine-segmentation warning threshold (warning only — v0 "reject" refuted, §12)
+#: fine-segmentation warning threshold (warning only — v0 "reject" refuted, §11 #9)
 FINE_SEGMENT_LAMBDA = 1.0e-3
 #: coarse-segmentation warning threshold
 COARSE_SEGMENT_LAMBDA = 0.25

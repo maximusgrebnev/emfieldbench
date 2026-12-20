@@ -208,15 +208,11 @@ class ReferenceDenseBackend:
                 f"output(s) {named} not implemented yet — M1 produces 'zin' and "
                 "'currents' only (PLAN.md §7)"
             )
-        doc_freq = problem.document.meta.freq_hz
-        if problem.freq_hz != doc_freq:
-            raise ModelGuardError(
-                f"M1: solve frequency {problem.freq_hz!r} Hz must match the document "
-                f"meta frequency {doc_freq!r} Hz exactly (frequency sweeps are "
-                "planned: M2 — PLAN.md §7)"
-            )
         if not math.isfinite(problem.freq_hz) or problem.freq_hz <= 0.0:
             raise ModelGuardError(f"frequency must be finite and > 0, got {problem.freq_hz!r}")
+        # M1 required problem.freq_hz == meta.freq_hz (sweeps were "planned: M2").
+        # M2a delivers the sweep (analysis/sweep.py): off-design frequencies are
+        # legitimate; the design frequency stays in meta.freq_hz for provenance.
 
 
 __all__ = ["ReferenceDenseBackend"]

@@ -18,7 +18,9 @@ contract (docs/NUMERICAL_CONVENTIONS.md §10):
   ``problem.segmentation`` stays runner-facing metadata — per-wire ``seg``
   inside the wire entries is what the solver consumes.
 
-Observables (M1): ``zin_ohm`` (Re+Im), ``zin_ohm_re``, ``zin_ohm_im``.
+Observables: M1 — ``zin_ohm`` (Re+Im), ``zin_ohm_re``, ``zin_ohm_im``;
+M2a — scalar ``max_gain_dbi`` and ``power_balance_rel`` (far-field
+quantities; the runner computes them only when a card declares them).
 Envelope semantics: per component ``|delta| <= max(abs, rel * |expected|)``.
 """
 from __future__ import annotations
@@ -49,11 +51,20 @@ REQUIRED_KEYS = (
     "tags",
 )
 MILESTONES = {f"M{i}" for i in range(10)}
-#: observables the M1 runner can evaluate
-KNOWN_OBSERVABLES = ("zin_ohm", "zin_ohm_re", "zin_ohm_im")
+#: observables the runner can evaluate (M1 impedance set + M2a far-field scalars)
+KNOWN_OBSERVABLES = (
+    "zin_ohm",
+    "zin_ohm_re",
+    "zin_ohm_im",
+    "max_gain_dbi",
+    "power_balance_rel",
+)
 #: observables requiring each component of the expected value
-_NEEDS_RE = frozenset(("zin_ohm", "zin_ohm_re"))
+#: (scalar observables carry their value in ``value_re``; no imaginary part)
+_NEEDS_RE = frozenset(("zin_ohm", "zin_ohm_re", "max_gain_dbi", "power_balance_rel"))
 _NEEDS_IM = frozenset(("zin_ohm", "zin_ohm_im"))
+#: scalar observables — components() maps them to a single "value" component
+_SCALAR_OBSERVABLES = frozenset(("max_gain_dbi", "power_balance_rel"))
 
 
 @dataclass
@@ -68,8 +79,15 @@ class Observable:
     reference: str
 
     def components(self) -> dict[str, tuple[float, float, float]]:
-        """Map component name -> (expected, abs_tol, rel_tol) for evaluation."""
+        """Map component name -> (expected, abs_tol, rel_tol) for evaluation.
+
+        Scalar observables (M2a far-field set) map to a single ``value``
+        component; impedance observables map to ``re``/``im`` as declared.
+        """
         out: dict[str, tuple[float, float, float]] = {}
+        if self.observable in _SCALAR_OBSERVABLES:
+            out["value"] = (self.value_re, self.abs_tol, self.rel_tol)
+            return out
         if self.observable in _NEEDS_RE:
             out["re"] = (self.value_re, self.abs_tol, self.rel_tol)
         if self.observable in _NEEDS_IM:
@@ -146,7 +164,8 @@ def _validate_expected(card_id: str, expected: Any) -> list[Observable]:
         obs = exp.get("observable")
         if obs not in KNOWN_OBSERVABLES:
             raise ModelGuardError(
-                f"{where}: unknown observable {obs!r}; M1 knows {KNOWN_OBSERVABLES}"
+                f"{where}: unknown observable {obs!r}; known observables: "
+                f"{list(KNOWN_OBSERVABLES)}"
             )
         if obs in _NEEDS_RE:
             value_re = exp.get("value_re")

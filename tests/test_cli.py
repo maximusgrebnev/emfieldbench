@@ -78,16 +78,149 @@ def test_check_detects_model_error_rc2(tmp_path, capsys):
     assert "zero length" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    "command",
-    ["sweep", "farfield", "nearfield", "optimize", "export", "convert"],
-)
+@pytest.mark.parametrize("command", ["nearfield", "optimize", "convert"])
 def test_planned_commands_are_honest_stubs_rc3(command, capsys):
     assert cli.main([command, "whatever.afb.json"]) == 3
     err = capsys.readouterr().err
     assert "error:" in err
     assert "not implemented" in err
     assert "M" in err  # names the milestone
+
+
+# ---------------------------------------------------------------------------
+# M2a: farfield / sweep / export are live commands
+# ---------------------------------------------------------------------------
+
+
+def test_farfield_template_rc0_json(tmp_path, capsys):
+    path = tmp_path / "dipole.afb.json"
+    assert cli.main(["new", str(path)]) == 0
+    capsys.readouterr()
+    out = tmp_path / "ds"
+    assert (
+        cli.main(
+            ["farfield", str(path), "--json", "--zenith-step", "10", "--azimuth-step", "30",
+             "--out", str(out)]
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["kind"] == "farfield"
+    assert payload["n_samples"] == 19 * 12  # 180/10+1 zenith x 360/30 azimuth
+    ex = payload["extras"]
+    assert ex["ground_mode"] == "free"
+    assert ex["p_rad_w"] > 0.0 and ex["p_acc_w"] > 0.0
+    assert ex["power_balance_rel"] < 1e-2  # lossless free space: closure gate
+    assert ex["max_gain_dbi"] is not None
+    # §5 dataset: metadata + sidecars written
+    assert (tmp_path / "ds.afb.ff.json").exists()
+    assert (tmp_path / "ds.e_theta.npy").exists()
+    assert payload["written"]
+
+
+def test_sweep_range_rc0_and_fail_fast(tmp_path, capsys):
+    path = tmp_path / "dipole.afb.json"
+    assert cli.main(["new", str(path)]) == 0
+    capsys.readouterr()
+    csv_out = tmp_path / "sw.csv"
+    assert (
+        cli.main(
+            ["sweep", str(path), "--range", "14e6", "14.2e6", "3", "--out", str(csv_out)]
+        )
+        == 0
+    )
+    text = capsys.readouterr().out
+    assert "1.400000e+07" in text and "1.420000e+07" in text
+    lines = [ln for ln in csv_out.read_text().splitlines() if not ln.startswith("#")]
+    assert len(lines) == 4  # header + 3 points
+    assert lines[0] == "freq_hz,r_ohm,x_ohm,swr,ga_dbi,fb_db"
+    # no far field -> Ga/F-B columns empty, never zero-filled
+    assert all(ln.endswith(",,") for ln in lines[1:])
+
+
+def test_sweep_json_and_zref(tmp_path, capsys):
+    path = tmp_path / "dipole.afb.json"
+    assert cli.main(["new", str(path)]) == 0
+    capsys.readouterr()
+    assert cli.main(["sweep", str(path), "--freqs", "14.05e6", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["zref_ohm"] == 50.0
+    assert payload["far_field"] is False
+    pt = payload["points"][0]
+    assert pt["r_ohm"] == pytest.approx(4020.736372230292, abs=1e-6)
+    assert pt["x_ohm"] == pytest.approx(-1271.3232416653523, abs=1e-6)
+    assert pt["ga_dbi"] is None  # far field off by default
+
+
+def test_sweep_missing_freq_args_exits_2(tmp_path):
+    path = tmp_path / "dipole.afb.json"
+    assert cli.main(["new", str(path)]) == 0
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["sweep", str(path)])  # --freqs / --range required
+    assert excinfo.value.code == 2
+
+
+def test_sweep_bad_frequency_rc2(tmp_path, capsys):
+    path = tmp_path / "dipole.afb.json"
+    assert cli.main(["new", str(path)]) == 0
+    capsys.readouterr()
+    assert cli.main(["sweep", str(path), "--freqs", "-5"]) == 2
+    assert "error:" in capsys.readouterr().err
+
+
+def test_export_currents_and_touchstone(tmp_path, capsys):
+    path = tmp_path / "dipole.afb.json"
+    assert cli.main(["new", str(path)]) == 0
+    capsys.readouterr()
+    stem = tmp_path / "res"
+    assert cli.main(["export", str(path), "currents", "--out", str(stem)]) == 0
+    capsys.readouterr()
+    cur = tmp_path / "res_currents.csv"
+    assert cur.exists()
+    rows = [ln for ln in cur.read_text().splitlines() if not ln.startswith("#")]
+    assert rows[0] == "wire,pulse,X,Y,Z,Re(I),Im(I),|I|,phase_deg"
+    assert len(rows) == 1 + 41  # template N = 41 segments
+
+    assert cli.main(["export", str(path), "touchstone", "--out", str(stem)]) == 0
+    capsys.readouterr()
+    s1p = (tmp_path / "res.s1p").read_text()
+    assert "# Hz Z RI R 50" in s1p
+    assert "4.0207363722e+03" in s1p  # pinned template Re(Zin)
+
+
+def test_export_farfield_writes_dataset_and_csv(tmp_path, capsys):
+    path = tmp_path / "dipole.afb.json"
+    assert cli.main(["new", str(path)]) == 0
+    capsys.readouterr()
+    stem = tmp_path / "res"
+    assert (
+        cli.main(
+            ["export", str(path), "farfield", "--out", str(stem),
+             "--zenith-step", "10", "--azimuth-step", "30"]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert (tmp_path / "res.afb.ff.json").exists()
+    ff_csv = tmp_path / "res_farfield.csv"
+    assert ff_csv.exists()
+    rows = [ln for ln in ff_csv.read_text().splitlines() if not ln.startswith("#")]
+    assert rows[0] == "zenith_deg,azimuth_deg,V_dBi,H_dBi,Total_dBi"
+    assert len(rows) == 1 + 19 * 12  # valid samples only (free ground: all valid)
+
+
+def test_export_sweep_kind(tmp_path, capsys):
+    path = tmp_path / "dipole.afb.json"
+    assert cli.main(["new", str(path)]) == 0
+    capsys.readouterr()
+    out = tmp_path / "sw.csv"
+    assert (
+        cli.main(["export", str(path), "sweep", "--range", "14e6", "14.1e6", "2",
+                  "--out", str(out)])
+        == 0
+    )
+    capsys.readouterr()
+    assert out.exists()
 
 
 # ---------------------------------------------------------------------------
@@ -162,12 +295,12 @@ def test_bench_v2_cards_pass(capsys):
 
     card_dir = pathlib.Path(__file__).resolve().parents[1] / "benchmarks" / "cards"
     v2 = sorted(str(p) for p in card_dir.glob("*-v2.json"))
-    assert len(v2) == 3
+    assert len(v2) == 5  # 001–003 Zin oracles + 004/005 M2 far-field cards
     rc = cli.main(["bench", *v2])
     assert rc == 0
     out = capsys.readouterr().out
-    assert out.count("[   PASS]") == 3
-    assert "3/3 cards passed" in out
+    assert out.count("[   PASS]") == 5
+    assert "5/5 cards passed" in out
 
 
 def test_bench_json_structure(tmp_path, capsys):

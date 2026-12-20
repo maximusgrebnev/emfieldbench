@@ -1,13 +1,15 @@
-# AntFieldBench — Numerical Conventions (v1, M1 freeze)
+# AntFieldBench — Numerical Conventions (v2, M1 core + M2a fields freeze)
 
-Status: **M1 freeze (2026-12-20).** PLAN.md §3.1 required the physical
-formulation to be *frozen and documented* before broad solver-parity claims;
-that freeze landed with the dense CPU FP64 reference solver
-(`solver/reference_dense/`, formulation id **AFB-EFIE-PULSE-1.0**). Items
-marked **FROZEN** are binding; **PROPOSED** items are scheduled and must not
-be implemented silently ahead of their milestone; **TBD** items are named in
-a milestone. Validation evidence for every frozen numeric choice:
-[docs/M1_VALIDATION.md](M1_VALIDATION.md).
+Status: **M1 freeze (2026-12-20) + M2a field freeze (2026-12-20).**
+PLAN.md §3.1 required the physical formulation to be *frozen and documented*
+before broad solver-parity claims; that freeze landed with the dense CPU FP64
+reference solver (`solver/reference_dense/`, formulation id
+**AFB-EFIE-PULSE-1.0**). M2a froze the far/near-field conventions and derived
+quantities (§8) with the 21-test oracle suite `tests/test_m2_fields.py` and
+benchmark cards 004/005. Items marked **FROZEN** are binding; **PROPOSED**
+items are scheduled and must not be implemented silently ahead of their
+milestone; **TBD** items are named in a milestone. Validation evidence for
+every frozen numeric choice: [docs/M1_VALIDATION.md](M1_VALIDATION.md).
 
 Change rule: one experiment never changes formulation + precision + algorithm
 together (PLAN.md §3.1). Every benchmark card records the formulation version
@@ -42,7 +44,8 @@ No MMANA-GAL code, binaries, or assets are consulted (PLAN.md §11).
   `MU0 = 4π·10⁻⁷ H/m` (conventional post-2019 value), `EPS0 = 1/(MU0·C0²)`,
   `ETA0 = MU0·C0 ≈ 376.730313412 Ω`. The frozen prototype used the same exact
   SI constants; the rounded "toy" constants (`MU0_TOY`, `EPS0_TOY`) exist only
-  as a provenance-separation experiment (§12) and are not part of the solver.
+  as a provenance-separation experiment from the frozen prototype and are not
+  part of the solver.
 
 ## 3. Time and phasor convention — FROZEN
 
@@ -150,7 +153,7 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
 - **Delta-gap sensitivity (documented, not a bug):** thin-wire delta-gap Zin
   is inherently sensitive to near-feed kernel regularization; a 1.3e-6
   relative kernel perturbation moved Im(Zin) by ~12 Ω through the 1/I_feed²
-  lever (§12). Tolerances are placed on *solved observables* with power-balance
+  lever (M1_VALIDATION.md §4). Tolerances are placed on *solved observables* with power-balance
   cross-checks, never on raw matrix entries.
 
 ## 6. Loads — interface FROZEN, solver insertion M2
@@ -205,24 +208,97 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
   (Z ≈ 105 MB complex128); measured assembly/solve times and peak memory:
   docs/M1_VALIDATION.md §5. Beyond that: M5 matrix-free / M6 hierarchical.
 
-## 8. Derived quantities — PROPOSED (freeze at M2 with the field engine)
+## 8. Derived quantities and field conventions — FROZEN (M2a, 2026-12-20)
 
-- SWR from Z and `setup.zref_ohm`: standard |Γ| formula.
-- Gain: **Ga in dBi referenced to accepted power with real-ground losses
-  included**; dBd = Ga − 2.15 dB (hidden when ground is modeled, MMANA rule).
-- F/B: max forward gain minus max gain within the configurable rear sector
-  (default 120°, `setup.fb_rear_sector_deg`).
-- Far-field normalization, polarization decomposition (V/H/Total/Superposed),
-  peak-vs-RMS field conventions: frozen with `FieldDataset` at M2
-  (PLAN.md §9).
-- Radiation power (validation use, FROZEN recipe): full-sphere integral of
-  |N_perp|² with 400-pt Gauss cosθ ∈ [−1,1] (**weights not halved** — a 2×
-  error here was a real prototype bug, §12) × 720-pt φ;
-  P = (k²·η₀/32π²)·Σ w·|N_perp|². Free-space gate: 2·P_rad(I normalized to
-  I_feed = 1) = Re(Zin). PEC monopole gate: full sphere over the **combined
-  arm + z-mirrored image** segments (parametrisation amplitude −I on the
-  image) = Re(Zin_mono) — the "upper hemisphere of the real arm only"
-  variant is refuted (§12).
+Implementation: `analysis/derived.py` (pure functions, no solver imports),
+`fields/farfield.py`, `fields/nearfield.py`, `fields/dataset.py`,
+`fields/pec_image.py`, `analysis/sweep.py`. Validation evidence:
+`tests/test_m2_fields.py` (21 tests, including the oracles below).
+
+### 8.1 Far-field normalization — FROZEN
+
+- Phasor convention `e^{+jωt}` (§3), peak values. Far field stores the
+  pattern vector **F [V]** such that `E(r) ≈ F·exp(−jkR)/R`; near field
+  stores physical E [V/m] / H [A/m] on the Cartesian grid.
+- `F_θ/F_φ = −(j·k·η₀/4π)·(θ̂/φ̂ · N)` with the transverse projection
+  `N_t = N − r̂(r̂·N)`; sign verified against Balanis §4.3 and cross-validated
+  by the power closure below. `N` is the standard radiation vector from the
+  unified `psi_mat` kernel machinery (same segment representation as §4).
+- Sphere quadrature recipe (FROZEN, shared with `radiation_power`): 400-pt
+  Gauss cosθ ∈ [−1,1] (**weights NOT halved** — §11 #11) × 720-pt φ.
+- Grid: zenith 0…180° inclusive × azimuth 0…<360°, zenith-major ravel;
+  default 5°×5°; CLI steps must divide 180/360 exactly (no partial cells).
+  A grid revision is a new benchmark card version.
+- Cross-validation identity (test): `∮|F|²dΩ/(2η₀) == P_rad` to quadrature
+  accuracy on both free-space and PEC problems.
+- All-invalid grids (e.g. explicit lower-hemisphere sampling over PEC) are
+  handled gracefully: `max_gain_dbi` → None, `fb_db` → None, max-gain
+  direction → None. Never fabricated, never a crash.
+
+### 8.2 PEC ground — FROZEN halving proof
+
+PEC uses the unified segment representation (`fields/pec_image.py`): image
+endpoints = direct mirror keeping parametrisation order; mirrored tangent =
+(tx, ty, −tz); amplitude = −I; effective vector current I·(−tx, −ty, tz).
+For **any** PEC image system, `M·N(M·r̂) = −N(r̂)` with M = diag(1, 1, −1),
+hence F_θ is even and F_φ odd under the zenith mirror ⇒ |F|² is
+horizon-symmetric ⇒ the combined-arm+image full-sphere integral satisfies
+`p_rad = ½·P_combined` **exactly** (not approximately). Stored PEC far
+field: `p_rad = ½·P_combined`; zenith > 90° samples are `valid == False`.
+Extra diagnostics carry `ground_mode`, `p_rad_combined_w`, and
+`power_balance_rel = |p_rad − p_acc|/p_acc` ≈ 0 in both lossless modes
+(measured ~2.1e-07 on cards 004/005, 2.6e-04 on the coarse smoke grid).
+Expected monopole max gain ≈ 5.16 dBi at zenith 90° (bench-005 gates
+5.17826190116991; = bench-004 gain + 10·log10(2) to 4.2e-7 dB).
+
+### 8.3 Gain reference, SWR, F/B, polarization — FROZEN
+
+- **Ga** = 10·log10(4π·U/p_ref), U = |F|²/(2η₀), referenced to **accepted
+  power** `p_ref = ½·|I_feed|²·Re(Zin)` (`p_acc_w` in extras); real-ground
+  losses are included when modeled (M2d). dBd = Ga − 2.15 dB (hidden when
+  ground is modeled, MMANA rule).
+- **SWR** from Γ = (Z − Z_ref)/(Z + Z_ref), Z_ref = `setup.zref_ohm`;
+  `|Γ| ≥ 1` → +inf (never nan).
+- **F/B** = G(forward maximum) − max G(rear sector). Rear sector = the FULL
+  cone of half-angle `setup.fb_rear_sector_deg`/2 about the **antipode** of
+  the forward direction; default 120° full angle. Empty sector → None
+  (never a fabricated number).
+- Polarization: V = |F_θ|, H = |F_φ|; CSV "V+H" column = power-sum total
+  polarization gain 10·log10((|F_θ|² + |F_φ|²)/(2η₀·p_ref)).
+- All derived quantities are pure functions in `analysis/derived.py` —
+  no solver or field-engine imports (GUI/CLI reuse without leakage).
+
+### 8.4 Near field — FROZEN conventions
+
+- Outgoing Green's function `e^{−jkR}/R` with `e^{+jωt}` (§3).
+- `E = −jω·A − ∇Φ` with `∇Φ = −(1/4πε₀)·Σ Q·(1 + jkR)/R²·e^{−jkR}·r̂`
+  (**minus sign** — the static limit must reproduce Coulomb; a + sign was a
+  real prototype bug, §11 #13). Charges from continuity: `Q_lo = −amp/(jω)`,
+  `Q_hi = +amp/(jω)` per pulse end (ρ = −(1/jω)·∇·J).
+- `H = (1/4π)·∫ (1 + jkR)/R²·e^{−jkR}·(t × r̂)·I dl` — **no μ₀ factor**;
+  with μ₀ this returns B, not H (§11 #14).
+- Adaptive bisection (depth ≤ 28, 10-pt Gauss–Legendre per level) whenever
+  `dist < 2h` or `h > λ/8`; plain midpoint rule otherwise.
+- PEC ground: samples below the plane are zero-filled and `valid == False`;
+  `real` ground **refuses** (NotImplementedError, honest — lands with M2d).
+- Far-limit check (test): at R = 50λ, E → F·e^{−jkR}/R and H = r̂ × E/η₀.
+
+### 8.5 Radiation power (validation use, FROZEN recipe)
+
+Full-sphere integral of |N_perp|² with 400-pt Gauss cosθ ∈ [−1,1]
+(**weights not halved** — a 2× error here was a real prototype bug, §11 #11)
+× 720-pt φ; P = (k²·η₀/32π²)·Σ w·|N_perp|². Free-space gate: 2·P_rad(I
+normalized to I_feed = 1) = Re(Zin). PEC monopole gate: full sphere over
+the **combined arm + z-mirrored image** segments (parametrisation amplitude
+−I on the image) = Re(Zin_mono) — the "upper hemisphere of the real arm
+only" variant is refuted (§11 #6).
+
+### 8.6 Sweep semantics — FROZEN
+
+`analysis/sweep.py`: per-frequency point = freq / Zin / SWR / optional Ga /
+F/B / power balance + per-point provenance; **fail-fast** on the first point
+failure (never a silently shortened sweep); the source document is never
+mutated; `to_row()` emits the flat `*_sweep.csv` rows.
 
 ## 9. Precision policy — FROZEN
 
@@ -281,6 +357,10 @@ docs/M1_VALIDATION.md and the M1 experiment logs.
 | 10 | "Exact-vector pulls the limit toward 73–77 + 42–45" | **REFUTED** | True pulse-class limit ≈ 79.5–79.7 + 45.5–45.6 (Richardson); the pull claim came from variant #1. |
 | 11 | Radiation-weight halving (`_wu = 0.5·_wg`) | **REFUTED (bug)** | cosθ∈[−1,1] full-sphere Gauss weights must NOT be halved; any radiation integral off by exactly 2× → check the weight first. |
 | 12 | `float(np.dot(G, w))` on complex arrays | **REFUTED (bug)** | Discards the imaginary part; use complex dot products throughout. |
+| 13 | Near-field `∇Φ` with **+** sign (`E = −jωA + ∇Φ`) | **REFUTED (bug, found+fixed M2a)** | The E-error was exactly `2·∇Φ`; the static limit must reproduce Coulomb ⇒ `∇Φ = −(1/4πε₀)ΣQ(1+jkr)/r²·e^{−jkr}·r̂` (§8.4). Regression gate: `tests/test_m2_fields.py` far-limit + static-limit checks. |
+| 14 | Near-field H with `μ₀/(4π)` prefactor | **REFUTED (bug, found+fixed M2a)** | Returned **B**, not H — H ratio was exactly 1.2565e-6 ≈ μ₀. Correct: `H = (1/4π)∫(1+jkr)/r²·e^{−jkr}(t×r̂)I dl`, no μ₀ (§8.4). Gate: H = r̂×E/η₀ far-limit test. |
+| 15 | Near-field single-sample broadcast `(x−los) @ t.T` | **REFUTED (bug, found+fixed M2a)** | Wrong for 1-D sample batches; must be `np.sum((x−los)*t, axis=1)` in both `_point_segment_distances` and `_adaptive_intervals`. Gate: multi-point near-field symmetry tests. |
+| 16 | Far-field crash on all-invalid grids | **REFUTED (bug, found+fixed M2a)** | Explicit lower-hemisphere grids over PEC produced `nan`/crash in max-gain search; honest contract = None extras (`max_gain_dbi`, `fb_db`, direction), never fabricated values, never a crash (§8.1). |
 
 ## 12. References
 

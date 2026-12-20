@@ -10,29 +10,33 @@ Exit codes (docs/CLI_REFERENCE.md):
 
 M0 implemented ``new`` / ``check`` / ``info`` / ``gui``. M1 adds ``solve``
 (dense CPU FP64 reference, formulation AFB-EFIE-PULSE-1.0) and ``bench``
-(benchmark-card regression gates). Remaining analysis commands are honest
-stubs that name their milestone instead of pretending.
+(benchmark-card regression gates). M2a adds ``farfield`` / ``sweep`` /
+``export`` (field engine + the FILE_FORMATS §4 CSV set, Touchstone, §5
+field datasets). The near-field *engine* ships at M2a as library + tests;
+its CLI window lands at M8. Remaining analysis commands are honest stubs
+that name their milestone instead of pretending.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from . import __version__
+from .fields.farfield import DEFAULT_AZIMUTH_STEP_DEG, DEFAULT_ZENITH_STEP_DEG
 from .io.project import load_project, new_default_project, save_project
 from .model.document import SCHEMA_ID, ProjectFileError
 from .model.errors import ModelGuardError
 
-#: commands not implemented at M1 -> milestone that delivers them (PLAN.md §7)
+#: commands not implemented at M2a -> milestone that delivers them (PLAN.md §7)
 _PLANNED: dict[str, str] = {
-    "sweep": "M2 (frequency characteristics)",
-    "farfield": "M2 (far-field integrator)",
-    "nearfield": "M8 (near-field window)",
+    "nearfield": "M8 (near-field window; engine ships at M2a as library)",
     "optimize": "M8 (optimizer)",
-    "export": "M2 (CSV/Touchstone) / M8 (PDF)",
     "convert": "M8 (.maa interoperability)",
 }
 
@@ -228,6 +232,283 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# M2a commands: farfield / sweep / export
+# ---------------------------------------------------------------------------
+
+def _solve_design(doc, backend_name: str = "reference_dense"):
+    """Solve at the document design frequency (shared M2a helper)."""
+    from .solver import get_backend
+    from .solver.protocol import SolveProblem, SolverOptions
+
+    return get_backend(backend_name).solve(
+        SolveProblem(document=doc, freq_hz=float(doc.meta.freq_hz)),
+        SolverOptions(backend=backend_name, precision="fp64"),
+    )
+
+
+def _farfield_dataset(doc, solution, *, zenith_step_deg: float, azimuth_step_deg: float):
+    """Far-field dataset of a design-frequency solve (shared M2a helper).
+
+    Re-discretizes deterministically (same input → same model as the
+    backend) to reach the SI-metre segment arrays the field integrators
+    consume; the feed segment comes from the resolved feeds.
+    """
+    from .discretization.segment import discretize_document
+    from .fields.farfield import compute_far_field
+
+    model = discretize_document(doc, float(doc.meta.freq_hz))
+    return compute_far_field(
+        model,
+        solution.currents,
+        solution.provenance,
+        zin=solution.zin,
+        feed_segment=int(model.feeds[0].segment),
+        zenith_step_deg=zenith_step_deg,
+        azimuth_step_deg=azimuth_step_deg,
+        rear_sector_deg=float(doc.setup.fb_rear_sector_deg),
+    )
+
+
+def _parse_freq_args(args: argparse.Namespace) -> list[float]:
+    """``--freqs`` list or ``--range f1 f2 n`` (Hz) → frequency list."""
+    freqs = getattr(args, "freqs", None)
+    f_range = getattr(args, "f_range", None)
+    if freqs:
+        try:
+            vals = [float(tok) for tok in freqs.split(",") if tok.strip()]
+        except ValueError as exc:
+            raise ModelGuardError(f"--freqs parse error: {exc}") from exc
+    elif f_range is not None:
+        f1, f2, n = (float(f_range[0]), float(f_range[1]), int(f_range[2]))
+        if n < 1:
+            raise ModelGuardError(f"--range point count must be >= 1, got {n}")
+        vals = [float(x) for x in np.linspace(f1, f2, n)]
+    else:
+        raise ModelGuardError(
+            "this command needs --freqs f1,f2,... or --range f1 f2 n (frequencies in Hz)"
+        )
+    if not vals:
+        raise ModelGuardError("no frequencies parsed")
+    return vals
+
+
+def cmd_farfield(args: argparse.Namespace) -> int:
+    """Far-field pattern at the design frequency (M2a)."""
+    from .io.exports import json_safe, write_field_dataset
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    solution = _solve_design(doc, args.backend)
+    try:
+        ds = _farfield_dataset(
+            doc,
+            solution,
+            zenith_step_deg=args.zenith_step,
+            azimuth_step_deg=args.azimuth_step,
+        )
+    except ValueError as exc:
+        _err(str(exc))
+        return 2
+
+    written: list[str] = []
+    if args.out:
+        written = [str(p) for p in write_field_dataset(ds, args.out)]
+
+    ex = ds.extras
+    if args.json:
+        payload = {
+            "kind": "farfield",
+            "freq_hz": ds.freq_hz,
+            "n_samples": ds.n_samples,
+            "valid_samples": int(np.asarray(ds.valid).sum()),
+            "extras": json_safe(ex),
+            "provenance": json_safe(asdict(ds.provenance)),
+            "written": written,
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    n_zen = int(round(180.0 / args.zenith_step)) + 1
+    n_az = int(round(360.0 / args.azimuth_step))
+    print(
+        f"Far field @ {ds.freq_hz:.6g} Hz "
+        f"({ex['ground_mode']} ground, {solution.diagnostics['n_segments']} segments, "
+        f"{solution.diagnostics['n_wires']} wire(s))"
+    )
+    print(f"  grid: {n_zen} zenith × {n_az} azimuth = {ds.n_samples} samples "
+          f"({int(np.asarray(ds.valid).sum())} valid)")
+    print(
+        f"  P_rad = {ex['p_rad_w']:.6e} W   P_acc = {ex['p_acc_w']:.6e} W   "
+        f"balance = {ex['power_balance_rel']:.3e}"
+    )
+    mg = ex["max_gain_dbi"]
+    if mg is None:
+        print("  max Ga: undefined (null pattern over valid samples)")
+    else:
+        print(
+            f"  max Ga = {mg:.4f} dBi at zenith "
+            f"{ex['max_gain_direction_zenith_deg']:.3f}°, azimuth "
+            f"{ex['max_gain_direction_azimuth_deg']:.3f}°"
+        )
+    fb = ex["fb_db"]
+    fb_str = f"{fb:.4f} dB" if fb is not None else "undefined (empty rear sector)"
+    print(f"  F/B (rear sector {doc.setup.fb_rear_sector_deg:g}°): {fb_str}")
+    for warning in solution.diagnostics.get("warnings", []):
+        print(f"  warning: {warning}")
+    prov = ds.provenance
+    print(f"  formulation: {prov.formulation}  ({prov.backend}, {prov.precision})")
+    print(f"  model_hash:  {prov.model_hash}")
+    for path in written:
+        print(f"  wrote {path}")
+    return 0
+
+
+def cmd_sweep(args: argparse.Namespace) -> int:
+    """Frequency sweep: Zin/SWR + optional far field per point (M2a)."""
+    from .analysis.sweep import sweep_frequencies
+    from .io.exports import json_safe, write_sweep_csv
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    try:
+        freqs = _parse_freq_args(args)
+        ds = sweep_frequencies(
+            doc,
+            freqs,
+            backend_name=args.backend,
+            far_field=args.far_field,
+            zenith_step_deg=args.zenith_step,
+            azimuth_step_deg=args.azimuth_step,
+        )
+    except ValueError as exc:
+        _err(str(exc))
+        return 2
+
+    written: list[str] = []
+    if args.out:
+        written = [str(write_sweep_csv(ds, args.out))]
+
+    if args.json:
+        payload = {
+            "zref_ohm": ds.zref_ohm,
+            "far_field": ds.far_field,
+            "design_freq_hz": ds.design_freq_hz,
+            "backend": ds.backend,
+            "precision": ds.precision,
+            "formulation": ds.formulation,
+            "antfieldbench_version": ds.antfieldbench_version,
+            "points": json_safe(ds.to_rows()),
+            "written": written,
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    header = "        f [Hz]          R [ohm]         jX [ohm]          SWR"
+    if ds.far_field:
+        header += "      Ga [dBi]       F/B [dB]"
+    print(header)
+    for p in ds.points:
+        line = (
+            f"  {p.freq_hz:12.6e}  {p.zin_ohm.real:12.6f}  "
+            f"{p.zin_ohm.imag:12.6f}  {p.swr:8.4f}"
+        )
+        if ds.far_field:
+            ga = "     n/a" if p.max_gain_dbi is None else f"  {p.max_gain_dbi:8.4f}"
+            fb = "     n/a" if p.fb_db is None else f"  {p.fb_db:8.4f}"
+            line += ga + fb
+        print(line)
+    print(
+        f"  ({len(ds.points)} point(s), zref {ds.zref_ohm:g} ohm, "
+        f"{ds.backend}/{ds.precision}, fail-fast)"
+    )
+    for warning in ds.points[0].warnings:
+        print(f"  warning: {warning}")
+    for path in written:
+        print(f"  wrote {path}")
+    return 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    """Result exports: currents / farfield / sweep / touchstone (M2a)."""
+    from .io.exports import (
+        write_currents_csv,
+        write_farfield_csv,
+        write_field_dataset,
+        write_sweep_csv,
+        write_touchstone_s1p,
+    )
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    stem = Path(args.out)
+    kind = args.kind
+    try:
+        files: list[str]
+        if kind == "sweep":
+            from .analysis.sweep import sweep_frequencies
+
+            freqs = _parse_freq_args(args)
+            ds = sweep_frequencies(
+                doc,
+                freqs,
+                backend_name=args.backend,
+                far_field=args.far_field,
+                zenith_step_deg=args.zenith_step,
+                azimuth_step_deg=args.azimuth_step,
+            )
+            files = [str(write_sweep_csv(ds, stem))]
+        else:
+            solution = _solve_design(doc, args.backend)
+            if kind == "currents":
+                from .discretization.segment import discretize_document
+
+                model = discretize_document(doc, float(doc.meta.freq_hz))
+                path = write_currents_csv(
+                    model,
+                    solution.currents,
+                    stem.with_name(f"{stem.name}_currents.csv"),
+                    provenance=solution.provenance,
+                )
+                files = [str(path)]
+            elif kind == "touchstone":
+                path = write_touchstone_s1p(
+                    stem.with_suffix(".s1p"),
+                    [float(doc.meta.freq_hz)],
+                    [complex(solution.zin)],
+                    float(doc.setup.zref_ohm),
+                    provenance=solution.provenance,
+                )
+                files = [str(path)]
+            elif kind == "farfield":
+                ds = _farfield_dataset(
+                    doc,
+                    solution,
+                    zenith_step_deg=args.zenith_step,
+                    azimuth_step_deg=args.azimuth_step,
+                )
+                written = write_field_dataset(ds, stem)
+                csv_path = write_farfield_csv(
+                    ds, stem.with_name(f"{stem.name}_farfield.csv")
+                )
+                files = [str(p) for p in written] + [str(csv_path)]
+            else:  # pragma: no cover — argparse choices prevent this
+                raise ModelGuardError(f"unknown export kind {kind!r}")
+    except ValueError as exc:
+        _err(str(exc))
+        return 2
+
+    if args.json:
+        print(json.dumps({"kind": kind, "files": files}, indent=2))
+    else:
+        for path in files:
+            print(f"wrote {path}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # parser
 # ---------------------------------------------------------------------------
 
@@ -280,6 +561,85 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_bench.add_argument("--json", action="store_true", help="machine-readable output")
     p_bench.set_defaults(func=cmd_bench)
+
+    p_ff = sub.add_parser(
+        "farfield",
+        help="far-field pattern at the design frequency (M2a: gains, power balance, F/B)",
+    )
+    p_ff.add_argument("path")
+    p_ff.add_argument("--json", action="store_true", help="machine-readable output")
+    p_ff.add_argument(
+        "--backend", default="reference_dense", help="solver backend (M1: reference_dense)"
+    )
+    p_ff.add_argument(
+        "--zenith-step",
+        type=float,
+        default=DEFAULT_ZENITH_STEP_DEG,
+        help=f"zenith grid step [deg] (default {DEFAULT_ZENITH_STEP_DEG:g})",
+    )
+    p_ff.add_argument(
+        "--azimuth-step",
+        type=float,
+        default=DEFAULT_AZIMUTH_STEP_DEG,
+        help=f"azimuth grid step [deg] (default {DEFAULT_AZIMUTH_STEP_DEG:g})",
+    )
+    p_ff.add_argument("--out", default=None, help="dataset stem for the §5 export (JSON + .npy)")
+    p_ff.set_defaults(func=cmd_farfield)
+
+    p_sw = sub.add_parser("sweep", help="frequency sweep: Zin/SWR + optional far field (M2a)")
+    p_sw.add_argument("path")
+    p_sw.add_argument("--json", action="store_true", help="machine-readable output")
+    p_sw.add_argument(
+        "--backend", default="reference_dense", help="solver backend (M1: reference_dense)"
+    )
+    freq_grp = p_sw.add_mutually_exclusive_group(required=True)
+    freq_grp.add_argument("--freqs", help="comma-separated frequencies [Hz]")
+    freq_grp.add_argument(
+        "--range",
+        nargs=3,
+        metavar=("F1", "F2", "N"),
+        dest="f_range",
+        help="f1 f2 n — n linearly spaced frequencies in [f1, f2] [Hz]",
+    )
+    p_sw.add_argument(
+        "--far-field",
+        action="store_true",
+        help="also compute per-point far-field Ga / F/B / power balance (slow)",
+    )
+    p_sw.add_argument("--zenith-step", type=float, default=DEFAULT_ZENITH_STEP_DEG)
+    p_sw.add_argument("--azimuth-step", type=float, default=DEFAULT_AZIMUTH_STEP_DEG)
+    p_sw.add_argument("--out", default=None, help="write the §4 sweep CSV to this path")
+    p_sw.set_defaults(func=cmd_sweep)
+
+    p_ex = sub.add_parser(
+        "export", help="result exports: currents / farfield / sweep / touchstone (M2a)"
+    )
+    p_ex.add_argument("path")
+    p_ex.add_argument(
+        "kind",
+        choices=("currents", "farfield", "sweep", "touchstone"),
+        help="what to export",
+    )
+    p_ex.add_argument(
+        "--out", default=None, help="output stem (suffixes appended per kind, e.g. _currents.csv)"
+    )
+    p_ex.add_argument("--json", action="store_true", help="machine-readable output")
+    p_ex.add_argument(
+        "--backend", default="reference_dense", help="solver backend (M1: reference_dense)"
+    )
+    ex_freq = p_ex.add_mutually_exclusive_group()
+    ex_freq.add_argument("--freqs", help="for kind=sweep: comma-separated frequencies [Hz]")
+    ex_freq.add_argument(
+        "--range",
+        nargs=3,
+        metavar=("F1", "F2", "N"),
+        dest="f_range",
+        help="for kind=sweep: f1 f2 n linearly spaced frequencies [Hz]",
+    )
+    p_ex.add_argument("--far-field", action="store_true", help="for kind=sweep: include far field")
+    p_ex.add_argument("--zenith-step", type=float, default=DEFAULT_ZENITH_STEP_DEG)
+    p_ex.add_argument("--azimuth-step", type=float, default=DEFAULT_AZIMUTH_STEP_DEG)
+    p_ex.set_defaults(func=cmd_export)
 
     for command in _PLANNED:
         p = sub.add_parser(command, help=f"not implemented yet — planned: {_PLANNED[command]}")

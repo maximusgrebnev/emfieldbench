@@ -117,21 +117,41 @@ NEC dialect — a documented subset with a conformance test suite.
 
 ## 4. Result & data exports (mirror MMANA's CSV set + modern additions)
 
-| File | Content | MMANA analogue |
+Implementation: `src/antfieldbench/io/exports.py` (live at M2a). Every file
+carries `#` (CSV) / `!` (Touchstone) provenance comment headers: freq,
+backend, formulation id, `model_hash`, normalization/gain-reference lines.
+Non-finite tokens: `inf` / `-inf` / `nan` in CSV, `null` in JSON.
+
+| File | Content (exact columns) | MMANA analogue |
 |---|---|---|
 | `*_currents.csv` | wire, pulse, X, Y, Z, Re(I), Im(I), \|I\|, phase° | currents CSV (same columns) |
-| `*_farfield.csv` | zenith°, azimuth°, V dBi, H dBi, V+H dBi | far-field CSV (same columns) |
-| `*_nf.csv` | X, Y, Z, component, Re, Im, \|E\|/\|H\|, phase° | near-field CSV (same columns) |
-| `*_sweep.csv` | f, R, jX, SWR, Ga, F/B | frequency characteristics CSV |
-| `z.s1p` | Touchstone 1-port feed impedance | 🆕 (FilterBench `exports.py` reuse) |
-| `report.pdf` | bilingual vector dossier (model, setup, curves, patterns, diffs) | 🆕 (FilterBench `pdf_report.py` pattern) |
-| `*.png` / `*.svg` | figures (2D cuts, 3D views, geometry) | replaces bitmap copy |
+| `*_farfield.csv` | zenith_deg, azimuth_deg, V_dBi, H_dBi, Total_dBi (V+H = power-sum total polarization; null-pattern samples → `-inf`) | far-field CSV (same columns) |
+| `*_nf.csv` | X, Y, Z, component, Re, Im, magnitude, phase_deg | near-field CSV (same columns) |
+| `*_sweep.csv` | freq_hz, r_ohm, x_ohm, swr, ga_dbi, fb_db (Ga/F-B empty without `--far-field`) | frequency characteristics CSV |
+| `*.s1p` | Touchstone 1-port: `# Hz Z RI R z0` at the design frequency | 🆕 (FilterBench `exports.py` pattern) |
+| `report.pdf` | bilingual vector dossier (model, setup, curves, patterns, diffs) — M8 | 🆕 (FilterBench `pdf_report.py` pattern) |
+| `*.png` / `*.svg` | figures (2D cuts, 3D views, geometry) — M8 GUI | replaces bitmap copy |
 
-## 5. Near-field files
+## 5. Field dataset files (`.afb.ff.json` / `.afb.nf.json`) — FROZEN M2a
 
-- **Primary:** `.afb.nf.json` — documented grid metadata (box, steps, field
-  type, scale, `FieldDataset` provenance per PLAN §9) + binary float arrays in
-  sidecar files (`.npy`; never base64 in JSON). Payload encoding finalized M0.
+Schema id: `antfieldbench/field-dataset@0.1`. Written by
+`io.exports.write_field_dataset(dataset, stem)`; CLI: `farfield --out STEM`
+(far-field) — near-field export is library-only until M8.
+
+- **Metadata:** `<stem>.afb.ff.json` / `<stem>.afb.nf.json` — kind, frame
+  (right-handed Cartesian, z-up, SI), freq_hz, time convention (`e^{+jωt}`
+  peak), amplitude convention, normalization string, units, n_samples,
+  valid_samples, frozen `FieldDataset` provenance, extras, and a `sidecars`
+  table (file, shape, dtype, **sha256** per array). Non-finite summary
+  quantities serialize as `null`, complex as `{re, im}` (`json_safe`).
+- **Sidecars:** one `.npy` per array (`allow_pickle=False`), never base64 in
+  JSON. Far-field arrays: `coords` (unit direction vectors, zenith, azimuth),
+  `valid`, `zenith_deg`, `azimuth_deg`, `e_theta`, `e_phi` (pattern F [V],
+  `E(r) ≈ F·e^{−jkR}/R`). Near-field arrays: `coords` (x, y, z metres),
+  `valid`, `e_xyz` [V/m], `h_xyz` [A/m].
+- `valid[i] == False` marks out-of-domain samples (e.g. below a PEC plane,
+  lower hemisphere over PEC) — zero-filled, never physical (NUMERICAL_
+  CONVENTIONS §8.1–§8.4).
 - **Compatibility:** `.nfd` writer as best-effort **later, only after format
   evidence** (PLAN §9 interop policy; format not publicly documented — no
   reverse engineering of proprietary code). GUI "viewer mode" opens both our

@@ -55,17 +55,28 @@ Card schema: `antfieldbench/benchmark-card@0.1`, validated strictly by
   solver measured the true values, a new card version pinned them with the
   measurement rationale (v2 cards). Further revisions create new versions.
 
-## Card status — M1
+## Card status — M2
 
 **v2 cards (active).** Pinned values measured by the repo
 `ReferenceDenseBackend` (AFB-EFIE-PULSE-1.0, FP64); full evidence:
-`docs/M1_VALIDATION.md`.
+`docs/M1_VALIDATION.md` (M1 cards), `tests/test_m2_fields.py` + cards below
+(M2 field cards).
 
-| Card | Problem | Pinned Zin [Ω] | Gate |
+| Card | Problem | Pinned observable(s) | Gate |
 |---|---|---|---|
-| `bench-001-halfwave-dipole-v2` | thin λ/2 dipole, free space, N=1281, C0 | 79.7957168770348 + 46.454192619155485j | full complex Zin |
-| `bench-002-quarterwave-monopole-pec-v2` | λ/4 monopole over PEC, N=641, B0 | 39.877805257142306 + 23.23816309870573j | full complex Zin |
-| `bench-003-small-square-loop-v2` | square loop C=0.1λ, N=164, 4 junction rows | 0.013631863217900563 + 210.93222925098942j | `zin_ohm_re` only (reactance spread is basis-class: recorded, not gated) |
+| `bench-001-halfwave-dipole-v2` | thin λ/2 dipole, free space, N=1281, C0 | Zin = 79.7957168770348 + 46.454192619155485j Ω | full complex Zin |
+| `bench-002-quarterwave-monopole-pec-v2` | λ/4 monopole over PEC, N=641, B0 | Zin = 39.877805257142306 + 23.23816309870573j Ω | full complex Zin |
+| `bench-003-small-square-loop-v2` | square loop C=0.1λ, N=164, 4 junction rows | Zin = 0.013631863217900563 + 210.93222925098942j Ω | `zin_ohm_re` only (reactance spread is basis-class: recorded, not gated) |
+| `bench-004-dipole-far-field-gain-v2` | same problem as 001 (identical model_hash) | `max_gain_dbi` = 2.167962360611147, `power_balance_rel` = 2.0559351514039295e-07 | both, scalar envelope |
+| `bench-005-monopole-pec-gain-v2` | same problem as 002 (identical model_hash) | `max_gain_dbi` = 5.17826190116991, `power_balance_rel` = 2.0527297016259778e-07 | both, scalar envelope |
+
+M2 field cards reuse the M1 problem blocks verbatim — the field engine
+consumes the frozen EFIE currents, so any kernel regression trips both the
+Zin cards and the field cards. The 400×720 radiation integral runs **only
+for cards that declare M2 observables** (~12 s per card at benchmark sizes;
+never paid by default). Gain reference: accepted power, NUMERICAL_CONVENTIONS
+§8; grid frozen at the default 5°×5° recipe — a grid revision is a new card
+version.
 
 Delta-gap sensitivity note: the textbook induced-EMF dipole value
 73 + 42.5j differs from the delta-gap solve by a genuine ~+6.8 Re / ~+3.95 Im

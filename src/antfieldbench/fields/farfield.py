@@ -1,0 +1,325 @@
+"""Far-field integrator — pattern amplitude ``F(θ, φ)`` from segment currents (M2).
+
+Physics (frozen conventions, docs/NUMERICAL_CONVENTIONS.md §3–§4, §8):
+
+With the ``e^{+jωt}`` convention and ``ψ(R) = e^{−jkR}/(4πR)``, the far field
+of the pulse-basis segment currents is
+
+    E(r) ≈ −j k η₀ /(4π) · [N_t] · e^{−jkR}/R,   N = Σ_n (amp_n · t_n) ∫ e^{+j k r̂·r'} dl
+
+``N_t = N − r̂ (r̂·N)`` is the transverse pattern vector; the stored dataset
+components are the spherical projections
+
+    F_θ = −j k η₀/(4π) · (θ̂ · N),   F_φ = −j k η₀/(4π) · (φ̂ · N)   [V]
+
+so that ``E_θ = F_θ e^{−jkR}/R`` [V/m]. Sign verified against the Balanis
+infinitesimal-dipole field ``E_θ = jηkIℓ sinθ e^{−jkR}/(4πR)`` (tests carry
+the oracle) and cross-validated against the frozen full-sphere radiation
+integral: ``∮ |F|² dΩ / (2 η₀) == P_rad`` (independent-quadrature gate,
+tests/test_m2_fields.py).
+
+Ground handling:
+
+- ``free``: physical segments only;
+- ``perfect``: **combined arm + PEC image** segments (fields/pec_image.py,
+  frozen §4 sign rules) — the image system reproduces the full free-space
+  wire; the physical domain is the upper hemisphere, so samples with
+  zenith > 90° are marked invalid (computed, never exported);
+- ``real``: honest refusal until the Sommerfeld field terms land (M2
+  real-ground step; PLAN.md §8 fallback policy).
+
+Normalization and power bookkeeping (frozen §8, M2):
+
+- currents are the *solved* ones (V = 1 V delta-gap), so ``F`` is directly
+  usable: ``U = |F|²/(2 η₀)`` [W/sr] and ``Ga = 10 log10(4π U / P_acc)``
+  [dBi] referenced to the **accepted power** ``P_acc = ½ |I_feed|² Re(Zin)``
+  (§8 rule — with loads or real-ground loss this is gain including
+  efficiency, not directivity);
+- ``p_rad_w`` is the *validation* quantity from the frozen 400×720
+  full-sphere recipe: free space integrates the physical segments; PEC
+  integrates the combined arm+image system and is **halved** — the image
+  system obeys ``M N(r̂_mirror) = −N(r̂)`` with ``M = diag(1, 1, −1)``
+  (proof in the module tests), hence ``|F_θ|`` is even and ``|F_φ|`` odd
+  under the zenith mirror: both hemispheres of the combined system carry
+  equal power and only the upper hemisphere is physical (image principle);
+- ``power_balance_rel = |p_rad − p_acc| / p_acc`` is the M1-style closure
+  gate: ≈ quadrature error for lossless grounds, honestly > 0 once loads
+  or real ground dissipate power (never clamped, never fabricated).
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from ..constants import ETA0
+from ..discretization.segment import DiscretizedModel
+from ..formulation.radiation import radiation_power
+from .dataset import (
+    AMPLITUDE_CONVENTION,
+    FARFIELD_NORMALIZATION,
+    FARFIELD_UNITS,
+    FRAME_SPHERICAL,
+    TIME_CONVENTION,
+    FieldDataset,
+    farfield_provenance_from,
+)
+from .pec_image import combined_arrays
+
+#: direction chunks — bounds memory for large grids (N × chunk complex128)
+_CHUNK = 1 << 14
+
+#: PEC horizon tolerance [degrees]: zenith <= 90 + tol is physical
+_HORIZON_TOL_DEG = 1e-9
+
+#: default sampling grid (CLI/GUI defaults; explicit grids always win)
+DEFAULT_ZENITH_STEP_DEG = 5.0
+DEFAULT_AZIMUTH_STEP_DEG = 5.0
+
+
+def _directions(zenith_deg: np.ndarray, azimuth_deg: np.ndarray) -> np.ndarray:
+    """(M, 3) right-handed unit vectors: zenith from +z, azimuth from +x toward +y."""
+    zth = np.radians(zenith_deg)
+    az = np.radians(azimuth_deg)
+    st = np.sin(zth)
+    return np.stack([st * np.cos(az), st * np.sin(az), np.cos(zth)], axis=-1)
+
+
+def _spherical_bases(rh: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(M, 3) θ̂ and φ̂ unit vectors per direction (right-handed, z up)."""
+    x, y, z = rh[:, 0], rh[:, 1], rh[:, 2]
+    st = np.sqrt(np.clip(x * x + y * y, 0.0, None))  # sin(zenith)
+    ct = np.clip(z, -1.0, 1.0)  # cos(zenith)
+    # θ̂ = (cosθ cosφ, cosθ sinφ, −sinθ); φ̂ = (−sinφ, cosφ, 0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        cp = np.where(st > 1e-15, x / np.where(st > 1e-15, st, 1.0), 1.0)
+        sp = np.where(st > 1e-15, y / np.where(st > 1e-15, st, 1.0), 0.0)
+    theta_hat = np.stack([ct * cp, ct * sp, -st], axis=-1)
+    phi_hat = np.stack([-sp, cp, np.zeros_like(cp)], axis=-1)
+    return theta_hat, phi_hat
+
+
+def pattern_vector(
+    model: DiscretizedModel,
+    currents: np.ndarray,
+    rhats: np.ndarray,
+) -> np.ndarray:
+    """Pattern vector ``N(r̂)`` (M, 3) complex128 for the (ground-corrected) segments.
+
+    Includes PEC image segments for ``ground_mode == "perfect"`` (frozen §4
+    rules via :func:`.pec_image.combined_arrays`). ``rhats``: (M, 3) unit
+    observation directions.
+    """
+    if model.ground_mode == "real":
+        raise NotImplementedError(
+            "far field over real (Sommerfeld) ground is not implemented yet — "
+            "the reflected/lateral-wave field terms land with the M2 real-ground "
+            "step (PLAN.md §7); use ground.mode 'free' or 'perfect'"
+        )
+    los, his, tans, lengths, amps, _radii = combined_arrays(model, currents)
+    k = model.k
+    m = rhats.shape[0]
+    nvec = np.zeros((m, 3), dtype=np.complex128)
+    n_seg = los.shape[0]
+    for start in range(0, m, _CHUNK):
+        stop = min(start + _CHUNK, m)
+        rh = rhats[start:stop]
+        acc = np.zeros((stop - start, 3), dtype=np.complex128)
+        for i in range(n_seg):
+            lo = los[i]
+            d = lengths[i] * tans[i]
+            ph_a = 1j * k * (rh @ lo)
+            ph_b = 1j * k * (rh @ (lo + d))
+            kd = rh @ tans[i]
+            near_axial = np.abs(kd) > 1e-12
+            integ = np.where(
+                near_axial,
+                (np.exp(ph_b) - np.exp(ph_a))
+                / (1j * k * np.where(near_axial, kd, 1.0)),
+                lengths[i] * np.exp(ph_a),
+            )
+            acc += (amps[i] * integ)[:, None] * tans[i][None, :]
+        nvec[start:stop] = acc
+    if not np.isfinite(nvec.view(np.float64)).all():
+        raise ValueError("far-field pattern contains non-finite values")
+    return nvec
+
+
+def radiation_power_combined(model: DiscretizedModel, currents: np.ndarray) -> float:
+    """Full-sphere radiated power [W] over the physical (+ PEC image) segments.
+
+    Free space: physical segments — the M1 gate semantics (2·P_rad at
+    I_feed = 1 equals Re(Zin), docs/M1_VALIDATION.md). PEC: combined arm +
+    image over the **full** sphere — that integral equals Re(Zin_mono) at
+    I_feed = 1, i.e. twice the physical (upper-hemisphere) power of the
+    solved currents; :func:`compute_far_field` applies the ½ factor there
+    (proven horizon symmetry, module docstring + tests).
+    """
+    los, his, _tans, _lengths, amps, _radii = combined_arrays(model, currents)
+    return radiation_power(los, his, amps, model.k)
+
+
+def accepted_power(zin: complex, currents: np.ndarray, feed_segment: int) -> float:
+    """Accepted power [W] = ½·|I_feed|²·Re(Zin) (peak phasors, §3/§8).
+
+    With loads or real ground, Re(Zin) already includes the loss — gain is
+    referenced to accepted power by the frozen §8 rule.
+    """
+    i_feed = abs(complex(currents[feed_segment]))
+    p_acc = 0.5 * i_feed * i_feed * float(np.real(zin))
+    if not math.isfinite(p_acc) or p_acc < 0.0:
+        raise ValueError(f"accepted power invalid: {p_acc!r} (Re(Zin) = {zin})")
+    return p_acc
+
+
+def compute_far_field(
+    model: DiscretizedModel,
+    currents: np.ndarray,
+    provenance: object,
+    *,
+    zin: complex,
+    feed_segment: int,
+    zenith_step_deg: float = DEFAULT_ZENITH_STEP_DEG,
+    azimuth_step_deg: float = DEFAULT_AZIMUTH_STEP_DEG,
+    zenith_deg: np.ndarray | None = None,
+    azimuth_deg: np.ndarray | None = None,
+    rear_sector_deg: float | None = None,
+) -> FieldDataset:
+    """Far-field ``FieldDataset`` on a (zenith, azimuth) grid or explicit angles.
+
+    Either both ``zenith_deg``/``azimuth_deg`` (parallel arrays, any shape —
+    flattened) or neither (regular grid with the given steps) must be given.
+    ``extras`` carries ``ground_mode``, ``p_rad_w`` (physical radiated power,
+    frozen recipe), ``p_rad_combined_w`` (full-sphere integral over the
+    ground-corrected segments), ``p_acc_w``, ``power_balance_rel``,
+    ``max_gain_dbi`` (accepted-power reference, §8) and its direction, and
+    ``fb_db`` (rear sector ``rear_sector_deg``, default 120° per §8 /
+    ``setup.fb_rear_sector_deg``) when computable.
+    """
+    from ..analysis.derived import (
+        DEFAULT_REAR_SECTOR_DEG,
+        fb_ratio_db,
+        gain_dbi,
+        max_gain_and_direction,
+    )
+    from ..model.errors import ModelGuardError
+
+    sector = DEFAULT_REAR_SECTOR_DEG if rear_sector_deg is None else float(rear_sector_deg)
+
+    if (zenith_deg is None) != (azimuth_deg is None):
+        raise ModelGuardError(
+            "far-field sampling needs both zenith_deg and azimuth_deg, or neither "
+            "(regular grid)"
+        )
+    if zenith_deg is None:
+        for name, step in (
+            ("zenith_step_deg", zenith_step_deg),
+            ("azimuth_step_deg", azimuth_step_deg),
+        ):
+            if not math.isfinite(step) or step <= 0.0:
+                raise ModelGuardError(f"{name} must be finite and > 0, got {step!r}")
+        n_zen = int(round(180.0 / zenith_step_deg))
+        if abs(n_zen * zenith_step_deg - 180.0) > 1e-9:
+            raise ModelGuardError(
+                f"zenith_step_deg {zenith_step_deg} must divide 180° exactly "
+                f"(got grid {n_zen} × {zenith_step_deg} = {n_zen * zenith_step_deg})"
+            )
+        n_az = int(round(360.0 / azimuth_step_deg))
+        if abs(n_az * azimuth_step_deg - 360.0) > 1e-9:
+            raise ModelGuardError(
+                f"azimuth_step_deg {azimuth_step_deg} must divide 360° exactly"
+            )
+        zen = np.arange(n_zen + 1) * zenith_step_deg  # 0..180 inclusive
+        az = np.arange(n_az) * azimuth_step_deg  # 0..<360
+        zz, aa = np.meshgrid(zen, az, indexing="ij")
+        zenith_deg = zz.ravel()
+        azimuth_deg = aa.ravel()
+    else:
+        zenith_deg = np.asarray(zenith_deg, dtype=float).ravel()
+        azimuth_deg = np.asarray(azimuth_deg, dtype=float).ravel()
+        if zenith_deg.shape != azimuth_deg.shape:
+            raise ModelGuardError("zenith_deg and azimuth_deg must have equal length")
+        if zenith_deg.size == 0:
+            raise ModelGuardError("far-field sampling needs at least one direction")
+        if not (np.isfinite(zenith_deg).all() and np.isfinite(azimuth_deg).all()):
+            raise ModelGuardError("far-field angles must be finite")
+        if np.any((zenith_deg < -1e-9) | (zenith_deg > 180.0 + 1e-9)):
+            raise ModelGuardError("zenith_deg must lie in [0, 180]")
+        if np.any((azimuth_deg < -1e-9) | (azimuth_deg >= 360.0 + 1e-9)):
+            raise ModelGuardError("azimuth_deg must lie in [0, 360)")
+
+    zenith_deg = np.mod(zenith_deg, 360.0)  # normalize -0.0 etc.
+    azimuth_deg = np.mod(azimuth_deg, 360.0)
+    rh = _directions(zenith_deg, azimuth_deg)
+    nvec = pattern_vector(model, currents, rh)
+    theta_hat, phi_hat = _spherical_bases(rh)
+    prefactor = -1j * model.k * ETA0 / (4.0 * math.pi)
+    f_theta = prefactor * np.sum(nvec * theta_hat, axis=1)
+    f_phi = prefactor * np.sum(nvec * phi_hat, axis=1)
+
+    if model.ground_mode == "perfect":
+        valid = zenith_deg <= 90.0 + _HORIZON_TOL_DEG
+    else:
+        valid = np.ones(zenith_deg.shape, dtype=bool)
+
+    p_rad_combined = radiation_power_combined(model, currents)
+    # proven horizon symmetry (module docstring): the combined system
+    # radiates equally into both hemispheres; only the upper one is
+    # physical for a monopole over the image plane.
+    p_rad = 0.5 * p_rad_combined if model.ground_mode == "perfect" else p_rad_combined
+    p_acc = accepted_power(zin, currents, feed_segment)
+    balance = abs(p_rad - p_acc) / p_acc if p_acc > 0.0 else float("nan")
+    gain = gain_dbi(f_theta, f_phi, p_acc)  # §8: accepted-power reference
+    if valid.any():
+        g_max, g_idx = max_gain_and_direction(gain, valid)
+        fb = fb_ratio_db(gain, valid, rh, rear_sector_deg=sector, forward_index=g_idx)
+        g_dir_zen: float | None = float(zenith_deg[g_idx])
+        g_dir_az: float | None = float(azimuth_deg[g_idx])
+    else:
+        # every requested direction is outside the physical domain (e.g. an
+        # explicit lower-hemisphere grid over PEC): summaries are undefined,
+        # reported as null — never fabricated (fields/dataset.py contract).
+        g_max, g_idx = float("nan"), -1
+        fb = None
+        g_dir_zen = g_dir_az = None
+
+    extras: dict[str, object] = {
+        "ground_mode": model.ground_mode,
+        "p_rad_w": p_rad,
+        "p_rad_combined_w": p_rad_combined,
+        "p_acc_w": p_acc,
+        "power_balance_rel": balance,
+        "max_gain_dbi": g_max if math.isfinite(g_max) else None,
+        "max_gain_direction_zenith_deg": g_dir_zen,
+        "max_gain_direction_azimuth_deg": g_dir_az,
+        "gain_valid_samples": int(valid.sum()),
+        "fb_db": fb,
+    }
+
+    return FieldDataset(
+        kind="farfield",
+        frame=FRAME_SPHERICAL,
+        freq_hz=model.freq_hz,
+        time_convention=TIME_CONVENTION,
+        amplitude_convention=AMPLITUDE_CONVENTION,
+        normalization=FARFIELD_NORMALIZATION,
+        units=dict(FARFIELD_UNITS),
+        coords=rh,
+        valid=valid,
+        provenance=farfield_provenance_from(provenance, model.freq_hz),
+        zenith_deg=zenith_deg,
+        azimuth_deg=azimuth_deg,
+        e_theta=f_theta,
+        e_phi=f_phi,
+        extras=extras,
+    )
+
+
+__all__ = [
+    "DEFAULT_AZIMUTH_STEP_DEG",
+    "DEFAULT_ZENITH_STEP_DEG",
+    "accepted_power",
+    "compute_far_field",
+    "pattern_vector",
+    "radiation_power_combined",
+]

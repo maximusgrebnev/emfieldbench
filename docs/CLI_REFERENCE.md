@@ -5,7 +5,8 @@ The GUI shows the exact reproducible CLI command for every action from M8
  onward (CLI ↔ GUI parity, AGENTS.md §1).
 
 Coverage: M0 commands (`new`, `check`, `info`, `gui`) + M1 commands
-(`solve`, `bench`). Everything else stays an honest stub (rc 3).
+(`solve`, `bench`) + M2a field commands (`farfield`, `sweep`, `export`).
+Everything else stays an honest stub (rc 3).
 
 ## Exit codes — FROZEN
 
@@ -97,16 +98,75 @@ uv run antfieldbench bench benchmarks/cards/bench-001-halfwave-dipole.json
                                                              # v1 → refused, rc 3
 ```
 
+## `antfieldbench farfield <path> [--json] [--backend B] [--zenith-step D] [--azimuth-step D] [--out STEM]`  (M2a)
+
+Far-field pattern at the **design frequency** (`meta.freq_hz`): solves with
+the selected backend, then runs the frozen field engine
+(docs/NUMERICAL_CONVENTIONS.md §8) on the default 5°×5° grid.
+
+- Grid steps must divide 180°/360° exactly (zenith 0…180 inclusive ×
+  azimuth 0…<360, zenith-major) — violations are `error:` (rc 2).
+- stdout report: Zin, `p_rad_w`, `p_acc_w`, `power_balance_rel`,
+  `max_gain_dbi` + direction, `fb_db`; PEC problems carry `ground_mode` and
+  the exact ½-halving diagnostics (§8.2). All-invalid grids report `None`
+  extras honestly (rc 0, never fabricated numbers).
+- `--out STEM` additionally writes the §5 binary dataset
+  (`STEM.afb.ff.json` + `.npy` sidecars, sha256-recorded;
+  `docs/FILE_FORMATS.md` §5).
+- Real-ground problems: honest `not implemented` (rc 3) until M2d.
+
+```bash
+uv run antfieldbench farfield dipole.afb.json                  # report only
+uv run antfieldbench farfield dipole.afb.json --out out/ant    # + dataset
+uv run antfieldbench farfield dipole.afb.json --zenith-step 2 --azimuth-step 5
+```
+
+## `antfieldbench sweep <path> (--freqs F1,F2,… | --range F1 F2 N) [--far-field] [--out CSV] [--json] [--backend B]`  (M2a)
+
+Frequency sweep: per-point Zin / SWR (+ optional Ga / F/B / power balance
+with `--far-field` — slow: one 400×720 radiation integral per point).
+Fail-fast: the first failing point aborts the whole sweep (rc 2,
+`analysis/sweep.py` §8.6); the document is never mutated. Frequencies are
+Hz. `--out` writes the §4 `*_sweep.csv` (columns
+`freq_hz,r_ohm,x_ohm,swr,ga_dbi,fb_db`; `--far-field` off → Ga/F-B columns
+empty).
+
+```bash
+uv run antfieldbench sweep dipole.afb.json --range 13e6 15e6 41
+uv run antfieldbench sweep dipole.afb.json --freqs 14.05e6,14.1e6 --far-field --out out/sweep.csv
+```
+
+## `antfieldbench export <path> <currents|farfield|sweep|touchstone> [--out STEM] [--json] [--backend B] [--freqs … | --range F1 F2 N] [--far-field]`  (M2a)
+
+Result exports (docs/FILE_FORMATS.md §4 — every file carries `#`/`!`
+provenance comment headers; non-finite tokens are `inf`/`-inf`/`nan` in CSV,
+`null` in JSON):
+
+| kind | output (`--out` stem; default = project stem) |
+|---|---|
+| `currents` | `STEM_currents.csv` — wire, pulse, X, Y, Z, Re(I), Im(I), \|I\|, phase° |
+| `farfield` | `STEM.afb.ff.json` + `.npy` sidecars **and** `STEM_farfield.csv` (zenith°, azimuth°, V_dBi, H_dBi, Total_dBi; null pattern → `-inf`) |
+| `sweep` | `STEM_sweep.csv` (needs `--freqs`/`--range`; `--far-field` opt-in) |
+| `touchstone` | `STEM.s1p` — 1-port `# Hz Z RI R z0` at the design frequency |
+
+Near-field export is library-only until M8 (`write_nearfield_csv` exists;
+no CLI stub yet).
+
+```bash
+uv run antfieldbench export dipole.afb.json currents --out out/dipole
+uv run antfieldbench export dipole.afb.json farfield --out out/dipole
+uv run antfieldbench export dipole.afb.json sweep --range 13e6 15e6 21 --out out/dipole
+uv run antfieldbench export dipole.afb.json touchstone
+```
+
 ## Planned (honest stubs — rc 3 until delivered)
 
 | Command | Milestone |
 |---|---|
-| `sweep` | M2 — frequency characteristics |
-| `farfield` | M2 — far-field integrator |
-| `nearfield` | M8 — near-field window |
+| `nearfield` | M8 — near-field window (engine lands M2a as a library; CLI in M8) |
 | `optimize` | M8 — optimizer |
-| `export` | M2 (CSV/Touchstone) / M8 (PDF) |
 | `convert` | M8 — `.maa` interoperability |
+| PDF report export | M8 (`report.pdf`, FILE_FORMATS §4) |
 
 ## Examples
 
@@ -117,4 +177,6 @@ antfieldbench info dipole.afb.json --json
 antfieldbench solve dipole.afb.json            # M1 dense FP64 reference
 antfieldbench solve dipole.afb.json --json     # machine-readable
 antfieldbench bench                            # v2 cards vs pinned values
+antfieldbench farfield dipole.afb.json --out out/ant   # M2a field dataset
+antfieldbench sweep dipole.afb.json --range 13e6 15e6 41 --out out/sweep.csv
 ```

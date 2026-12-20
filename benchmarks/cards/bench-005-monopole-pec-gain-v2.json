@@ -1,0 +1,65 @@
+{
+  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "id": "bench-005-monopole-pec-gain-v2",
+  "title": "Quarter-wave monopole over PEC: far-field gain, exact halving, power balance (M2a field-engine oracle)",
+  "milestone": "M2",
+  "created": "2026-12-20",
+  "formulation": {
+    "status": "FROZEN",
+    "id": "AFB-EFIE-PULSE-1.0",
+    "note": "Same problem block as bench-002-quarterwave-monopole-pec-v2 (identical model_hash). PEC ground via image theory; the field engine combines arm+image, proves horizon symmetry (F_θ even / F_φ odd under the zenith mirror), stores p_rad = ½·p_rad_combined exactly, masks zenith > 90 deg invalid, and references gain to accepted power (docs/NUMERICAL_CONVENTIONS.md §8)."
+  },
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": { "mode": "perfect" },
+    "segmentation": { "mode": "uniform", "segments": 641 },
+    "antennas": [
+      {
+        "name": "monopole",
+        "wires": [
+          {
+            "id": 1,
+            "p1": { "x": 0.0, "y": 0.0, "z": 0.0 },
+            "p2": { "x": 0.0, "y": 0.0, "z": 5.334386 },
+            "radius_mm": 1.0,
+            "seg": 641
+          }
+        ],
+        "sources": [
+          { "wire": 1, "pulse": "B0", "voltage_v": 1.0, "phase_deg": 0.0 }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "max_gain_dbi",
+      "value_re": 5.17826190116991,
+      "tolerance": { "abs": 1e-06, "rel": 1e-09 },
+      "reference": "Image theory: λ/4 monopole over perfect ground = λ/2 dipole with twice the directivity (same upper-hemisphere pattern, half the accepted power): D = 2 × 1.643 → 5.16 dBi (Balanis, Antenna Theory, 3rd ed., §5; NEC2 monopole examples), maximum at the horizon (zenith 90 deg). Pinned value is the repo-reference AFB-EFIE-PULSE-1.0 far field at N=641 on the 5 deg x 5 deg grid: it equals the bench-004 dipole gain + 10·log10(2) to 4.2e-7 dB; the residual +0.018 dB over the ideal-thin 5.16 dBi is the finite radius (a = 1 mm), base delta-gap feed, and N discretization — pinned into the observable, not a tolerance."
+    },
+    {
+      "observable": "power_balance_rel",
+      "value_re": 2.0527297016259778e-07,
+      "tolerance": { "abs": 1e-09, "rel": 1e-06 },
+      "reference": "Closure identity with the proven PEC halving (fields/farfield.py): p_rad = ½·p_rad_combined (horizon symmetry, exact) must equal ½|I_feed|²·Re(Zin) (docs/NUMERICAL_CONVENTIONS.md §8). Pinned value is the measured quadrature/discretization residual at N=641 (p_rad = 9.359879723697758e-3 W vs p_acc = 9.359881645028463e-3 W; p_rad_combined = 1.8719759447395515e-2 W = 2·p_rad to machine precision); any field-engine regression (missing halving, wrong image sign, halved weights — §11 #11) moves it by >= 1e-3 relative."
+    }
+  ],
+  "provenance": {
+    "reference_sources": [
+      "Balanis, Antenna Theory: Analysis and Design, 3rd ed., ch. 4–5 (monopole = 2× dipole directivity)",
+      "NRL NEC2 release (public domain) — GN card, perfect ground; monopole pattern examples",
+      "Frozen far-field engine fields/farfield.py (M2a): combined arm+image arrays, proven horizon-symmetry halving, zenith > 90 deg invalid mask",
+      "bench-002-quarterwave-monopole-pec-v2 (same problem block, identical model_hash — Zin oracle gates the solve this card's fields consume)",
+      "Measured on repo reference_dense backend, FP64, macOS arm64 (2026-12-20): solve 0.11 s + far field 12.4 s"
+    ],
+    "tolerance_rationale": "Pinned-N regression gate on the immutable card; same envelope class and justification as bench-004-dipole-far-field-gain-v2 (deterministic 400x720 quadrature and 5 deg grid; cross-platform BLAS noise ≈ 1e-11 dB on the gain, ≥ 1e5 margin, and ≈1e-12 absolute on the balance, ≥ 1e3 margin; regressions move both by ≥ 50x the envelope). The PEC-specific failure modes this card uniquely catches: dropping the ½ halving (balance → O(1)), wrong image tangent/amplitude sign (pattern and balance move by O(1)), and forgetting the invalid lower-hemisphere mask (grid power integral doubles)."
+  },
+  "size": {
+    "unknowns_estimate": 641,
+    "model_hash": "sha256:040dc2cb45fa4a46f62b23813595fa0b819c0e8f00789c17f171a33867db22a3"
+  },
+  "tags": ["canonical", "pec-ground", "far-field", "gain", "power-balance", "image-theory", "m2-oracle", "v2", "pinned", "regression"]
+}

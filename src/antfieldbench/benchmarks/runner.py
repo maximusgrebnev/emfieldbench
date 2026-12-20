@@ -1,4 +1,4 @@
-"""Benchmark runner (M1): card -> reference-dense solve -> envelope gate.
+"""Benchmark runner: card -> reference-dense solve -> envelope gate (M1/M2a).
 
 Semantics (benchmarks/README.md, docs/NUMERICAL_CONVENTIONS.md §10):
 
@@ -10,6 +10,11 @@ Semantics (benchmarks/README.md, docs/NUMERICAL_CONVENTIONS.md §10):
 - each expected component is gated by the envelope
   ``|delta| <= max(abs, rel * |expected|)`` — observable-specific
   tolerances, never one global threshold (PLAN.md §5.2);
+- M2a far-field observables (``max_gain_dbi``, ``power_balance_rel``) are
+  computed **only when a card declares them** (the 400×720 radiation
+  integral is seconds-scale at benchmark sizes — never pay it by default);
+  the field engine re-discretizes the card problem deterministically and
+  consumes the solved currents through ``fields.farfield``;
 - failures are reported, never rounded into passes: malformed cards and
   gate failures are input/model errors; unimplemented-feature refusals
   propagate as milestone-named ``NotImplementedError``.
@@ -24,7 +29,7 @@ from typing import Any
 from ..model.errors import ModelGuardError
 from ..solver import get_backend
 from ..solver.protocol import Solution, SolveProblem, SolverOptions
-from .card import Card, load_card
+from .card import _SCALAR_OBSERVABLES, Card, load_card
 
 #: CLI/CI exit-code policy for a bench run (documented in CLI_REFERENCE.md):
 #: 0 all cards ran and passed; 2 any malformed card / hash mismatch / gate
@@ -118,17 +123,53 @@ class CardResult:
         return out
 
 
-def _actual_components(zin: complex, observables: list) -> list[ComponentResult]:
+def _farfield_extras(doc, solution: Solution) -> dict[str, Any]:
+    """Far-field summary extras for cards declaring M2 observables (M2a).
+
+    Re-discretizes the card problem (same deterministic path as the
+    backend) and runs the frozen field engine on the solved currents;
+    the feed segment comes from the solver's resolved-feed diagnostics.
+    """
+    from ..discretization.segment import discretize_document
+    from ..fields.farfield import compute_far_field
+
+    model = discretize_document(doc, float(doc.meta.freq_hz))
+    feed_segments = solution.diagnostics.get("feed_segments")
+    if not feed_segments:
+        raise ModelGuardError(
+            "solver diagnostics carry no feed_segments — far-field card "
+            "observables need a resolved feed (internal error, refusing)"
+        )
+    ff = compute_far_field(
+        model,
+        solution.currents,
+        solution.provenance,
+        zin=solution.zin,
+        feed_segment=int(feed_segments[0]),
+    )
+    return dict(ff.extras)
+
+
+def _actual_components(
+    zin: complex, observables: list, extras: dict[str, Any] | None = None
+) -> list[ComponentResult]:
     results: list[ComponentResult] = []
     for obs in observables:
-        actual = {"re": zin.real, "im": zin.imag}
+        if obs.observable in _SCALAR_OBSERVABLES:
+            # M2a far-field scalars: a missing summary quantity (null
+            # pattern) gates as NaN — never silently passes.
+            source = extras if extras is not None else {}
+            actual_map = {"value": source.get(obs.observable)}
+        else:
+            actual_map = {"re": zin.real, "im": zin.imag}
         for component, (expected, abs_tol, rel_tol) in obs.components().items():
+            value = actual_map[component]
             results.append(
                 ComponentResult(
                     observable=obs.observable,
                     component=component,
                     expected=expected,
-                    actual=actual[component],
+                    actual=float("nan") if value is None else float(value),
                     abs_tol=abs_tol,
                     rel_tol=rel_tol,
                 )
@@ -149,7 +190,9 @@ def run_card(card: Card, backend_name: str = "reference_dense") -> CardResult:
     options = SolverOptions(backend=backend_name, precision="fp64")
     solution = get_backend(backend_name).solve(problem, options)
 
-    components = _actual_components(solution.zin, card.observables)
+    needs_far_field = any(o.observable in _SCALAR_OBSERVABLES for o in card.observables)
+    extras = _farfield_extras(doc, solution) if needs_far_field else None
+    components = _actual_components(solution.zin, card.observables, extras)
     passed = all(c.passed for c in components)
     draft_note = ""
     if card.draft_hash:

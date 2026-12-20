@@ -225,7 +225,7 @@ not a regression. Gate active cards with the `-v2` glob.
 
 ## 8. Refuted variants
 
-Full register with evidence: `docs/NUMERICAL_CONVENTIONS.md` §11 (12 entries,
+Full register with evidence: `docs/NUMERICAL_CONVENTIONS.md` §11 (16 entries,
 negative-results rule per PLAN.md §7). Highlights relevant to M1:
 
 1. Exact-1D-convolution vector kernel → +10.7…+11.7j Im bias — REFUTED.

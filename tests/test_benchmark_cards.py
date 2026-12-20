@@ -7,6 +7,13 @@ from pathlib import Path
 
 import pytest
 
+from antfieldbench.benchmarks.card import (
+    _NEEDS_IM,
+    _NEEDS_RE,
+    _SCALAR_OBSERVABLES,
+    KNOWN_OBSERVABLES,
+    load_card,
+)
 from antfieldbench.model.document import SCHEMA_ID, AntennaDocument
 
 CARDS_DIR = Path(__file__).resolve().parents[1] / "benchmarks" / "cards"
@@ -61,22 +68,25 @@ def test_card_schema_conformance(path: Path):
     assert any(a.get("sources") for a in problem["antennas"]), "card needs a source"
 
     # expected results: finite values, positive tolerances, citations.
-    # Component requirement is observable-conditional (frozen M1 rule):
-    #   value_re required for zin_ohm / zin_ohm_re
-    #   value_im required for zin_ohm / zin_ohm_im
-    # (backward-compatible with v1 cards, which all use zin_ohm + both).
+    # Component requirement is observable-conditional, imported from the
+    # runner-facing contract (single source of truth — no drift):
+    #   value_re required for _NEEDS_RE observables (incl. M2a scalars)
+    #   value_im required for _NEEDS_IM observables
     assert data["expected"], "expected results required"
-    known_observables = ("zin_ohm", "zin_ohm_re", "zin_ohm_im")
     for exp in data["expected"]:
         obs = exp["observable"]
-        assert obs in known_observables, f"{path.name}: unknown observable {obs!r}"
-        if obs in ("zin_ohm", "zin_ohm_re"):
+        assert obs in KNOWN_OBSERVABLES, f"{path.name}: unknown observable {obs!r}"
+        if obs in _NEEDS_RE:
             value_re = exp["value_re"]
             assert isinstance(value_re, (int, float)) and math.isfinite(value_re)
-        if obs in ("zin_ohm", "zin_ohm_im"):
+        if obs in _NEEDS_IM:
             assert "value_im" in exp, f"{path.name}: {obs} requires value_im"
             value_im = exp["value_im"]
             assert isinstance(value_im, (int, float)) and math.isfinite(value_im)
+        if obs in _SCALAR_OBSERVABLES:
+            assert exp.get("value_im") is None, (
+                f"{path.name}: scalar observable {obs} must not carry value_im"
+            )
         assert exp["tolerance"]["abs"] > 0.0
         if "rel" in exp["tolerance"]:
             assert exp["tolerance"]["rel"] >= 0.0
@@ -113,7 +123,6 @@ def test_card_loads_into_document_ir(path: Path):
 # M1: runner-facing card module (load + hash verification + formulation gate)
 # ---------------------------------------------------------------------------
 
-from antfieldbench.benchmarks.card import load_card  # noqa: E402
 from antfieldbench.model.errors import ModelGuardError  # noqa: E402
 
 
