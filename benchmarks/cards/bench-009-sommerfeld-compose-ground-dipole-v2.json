@@ -1,0 +1,72 @@
+{
+  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "id": "bench-009-sommerfeld-compose-ground-dipole-v2",
+  "title": "Low dipole over lossy ground — Sommerfeld compose Z (ground loss inside Z, M2d-B oracle)",
+  "milestone": "M2",
+  "created": "2026-12-20",
+  "formulation": {
+    "status": "FROZEN",
+    "id": "AFB-EFIE-PULSE-1.0",
+    "note": "M2d-B Sommerfeld compose ground (NEC2 gn-2 semantics, setup.ground_impedance_mode 'sommerfeld'): z = z_free + C2*(image block) - Q with the constant plane-wave coefficient C2 = (eps~-1)/(eps~+1) applied to the additive PEC-image block in place (left-coefficient application) and Q the pulse-basis Galerkin remainder of the Sommerfeld surface integrals (formulation/sommerfeld.py — NEC-2 theory manual NOSC TD-316 eqs 123, 136-172; math core ported with attribution from momwire v0.108.0 MIT, NOTICE / docs/DEPENDENCIES.md). Limits unit-tested (tests/test_m2d_sommerfeld.py): eps~ -> 1 reproduces free space BITWISE; eps~ -> inf reproduces the PEC image to rel 9.964e-09 (h = 0.2 lambda); C2 is the IMAGE coefficient, distinct from the M2d-A far-field 'normal' Phi weight. Fields keep the M2d-A Fresnel recipe (upper-hemisphere D-weighted, gain referenced to accepted power, docs/NUMERICAL_CONVENTIONS.md §8); power_balance_rel now honestly shows ground ABSORPTION inside Z — 93.2% of accepted power for this 0.02-lambda-high geometry over sigma = 2 mS/m ground."
+  },
+  "problem": {
+    "freq_hz": 28470000.0,
+    "unit_mode": "m",
+    "ground": { "mode": "real", "layers": [{ "eps": 10.0, "sigma_ms_per_m": 2.0 }] },
+    "segmentation": { "mode": "uniform", "segments": 45 },
+    "setup": { "ground_impedance_mode": "sommerfeld" },
+    "antennas": [
+      {
+        "name": "dipole",
+        "wires": [
+          {
+            "id": 1,
+            "p1": { "x": 0.0, "y": 2.545656014102564, "z": 0.210602358974359 },
+            "p2": { "x": 0.0, "y": -2.545656014102564, "z": 0.210602358974359 },
+            "radius_mm": 0.5,
+            "seg": 45
+          }
+        ],
+        "sources": [
+          { "wire": 1, "pulse": "C0", "voltage_v": 1.0, "phase_deg": 0.0 }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "zin_ohm",
+      "value_re": 102.07724340144712,
+      "value_im": 60.940487147655936,
+      "tolerance": { "abs": 1e-06, "rel": 1e-09 },
+      "reference": "M2d-B compose semantics (docs/NUMERICAL_CONVENTIONS.md §4, §11 #21/#28): ground loss enters Z via C2*image - Q. The pinned value is the measured reference_dense FP64 solve of this problem block; the same geometry is gated against the hermetic nec2c golden 95.08+32.413j in tests/test_m2d_sommerfeld.py (residual |d| = 29.37 ohm — the documented delta-gap feed-width discretization, first-order in N: pec |d| 24.60 -> 12.18 -> 6.31 ohm for N = 45 -> 91 -> 181, docs/M1_VALIDATION.md §11.4). Cross-solver context: the PEC-image Z of this problem is 0.936202-0.526990j (near-cancellation of a horizontal dipole 0.02 lambda above a PEC) — |Z_somm - Z_gn2| / |Z_pec - Z_gn2| = 0.2945, so the compose mode is strictly closer to the NEC2 golden than the PEC image, and |Z_somm - Z_pec| = 118 ohm proves ground loss genuinely enters Z."
+    },
+    {
+      "observable": "max_gain_dbi",
+      "value_re": -4.687905105167163,
+      "tolerance": { "abs": 1e-06, "rel": 1e-09 },
+      "reference": "Frozen 400x720 quadrature recipe on the default 5 deg x 5 deg grid, upper-hemisphere D-weighted field (Fresnel dyad on the PEC image, frozen 'normal' Phi-term weight — fields are the M2d-A recipe, unchanged by the impedance mode), gain referenced to accepted power (§8). The NEGATIVE value is honest for this geometry: 0.02-lambda clearance over sigma = 2 mS/m ground gives p_rad/p_acc ≈ 0.068 (radiation efficiency -1.7 dB) on top of the low-dipole directivity; a fabricated or PEC-Z-referenced gain would move it by ≥ 1 dB."
+    },
+    {
+      "observable": "power_balance_rel",
+      "value_re": 0.931775365985517,
+      "tolerance": { "abs": 1e-09, "rel": 1e-06 },
+      "reference": "HONESTY observable (docs/NUMERICAL_CONVENTIONS.md §8): with Sommerfeld compose Z, accepted power INCLUDES ground absorption, so |p_rad - p_acc|/p_acc = 0.9318 is the ground-loss fraction of accepted power for this geometry (p_rad = 2.4637e-4 W upper-hemisphere D-weighted vs p_acc = 3.6112e-3 W). Unlike bench-008 (PEC-image Zin excludes ground absorption — balance 0.2593 there), this card's balance is dominated by real ground loss inside Z; a broken compose path (missing C2, sign-flipped Q, wrong eps~ conjugation) moves Re(Zin) by ≥ 10 ohm and this balance by ≥ 1e-2. The value is pinned, never rounded toward zero."
+    }
+  ],
+  "provenance": {
+    "reference_sources": [
+      "momwire v0.108.0 (MIT) golden-deck literals, inlined hermetically in tests/test_m2d_sommerfeld.py: gn2 (nec2c, real NEC-2) 95.08+32.413j at h = 0.02 lambda, ground (10, 0.002); pec (PyNEC) 0.8633875-25.1230680j; geometry from momwire tests/fixtures_refl_coef_geoms.py, literals from tests/golden_refl_coef_ground.py (docs/M1_VALIDATION.md §11.4)",
+      "NEC-2 theory manual (NOSC TD-316) eqs 123, 136-172 — Sommerfeld surface integrals; figure-extrema oracle from the manual's figs 7-11 (Idl = 1 A*wavelength at 10 MHz normalization), worst deviation 0.028 vs 6%/15% gates (tests/test_m2d_sommerfeld.py)",
+      "formulation/sommerfeld.py — math core ported WITH attribution from momwire _sommerfeld.py (MIT, © 2026 Steven Burns; NOTICE / docs/DEPENDENCIES.md); compose limits: free-space BITWISE, PEC rel 9.964e-09 (h = 0.2 lambda), eps~ = 1 exact zeros, C2 image-coefficient identity exact",
+      "Measured on repo reference_dense backend, FP64, macOS arm64 (2026-12-20): solve + 400x720 far field, uniform N = 45 segmentation (frozen golden strategy — NUMERICAL_CONVENTIONS §11 #26)"
+    ],
+    "tolerance_rationale": "Pinned-N regression gate on the immutable card, same envelope family as bench-008 (deterministic frozen recipe: fixed-order Gauss-Legendre quadrature + adaptive panels for Q, 400x720 radiation integral; cross-platform variation enters only through the LU solve — documented BLAS variation ≤ 1e-10 ohm moves Zin by ≤ 1e-10 ohm (≥ 1e4 margin on the 1e-6 envelope), gain by ≈1e-11 dB, balance by ≈1e-10 (≥ 1e3 margin on the 9.3e-7 envelope)). Algorithmic quadrature sensitivity is gated separately in tests/test_m2d_sommerfeld.py (q = 6/8/10 ladder drift ≤ 1.8e-6 relative on |Q|max = 0.371 ohm; the pinned q = 8 path is deterministic). Any broken compose path (missing C2, sign-flipped Q, wrong eps~ conjugation) fails the Zin gate by ≥ 1e7 margin; the feed-width residual family is gated by the convergence ladder there, not by this card."
+  },
+  "size": {
+    "unknowns_estimate": 45,
+    "model_hash": "sha256:a9c1f56f72f9fd46b6aa20965d738733eb6eb91769eb2d76aa681d11b02a9d9f"
+  },
+  "tags": ["real-ground", "m2d-b", "sommerfeld", "compose", "ground-loss-in-z", "low-dipole", "pinned", "regression"]
+}

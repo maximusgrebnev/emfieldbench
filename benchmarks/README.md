@@ -39,7 +39,7 @@ Card schema: `antfieldbench/benchmark-card@0.1`, validated strictly by
 | `id` | unique, prefixed `bench-`, versioned |
 | `title` / `milestone` / `created` | human metadata; `milestone` = first milestone that must run this card |
 | `formulation` | `status: "FROZEN"` + `id: "AFB-EFIE-PULSE-1.0"` (NUMERICAL_CONVENTIONS §4–§5). Non-FROZEN → honest refusal (rc 3, "not implemented"); FROZEN but wrong id → `ModelGuardError` (rc 2) |
-| `problem` | `freq_hz`, `unit_mode`, `ground`, `segmentation`, `antennas[]` — same wire/source/load structure as `.afb.json` (docs/FILE_FORMATS.md §1), so cards load directly into the document IR |
+| `problem` | `freq_hz`, `unit_mode`, `ground`, `segmentation`, `antennas[]` — same wire/source/load structure as `.afb.json` (docs/FILE_FORMATS.md §1), so cards load directly into the document IR; optional `setup` object (strict project-schema keys only, e.g. `ground_impedance_mode`) is merged over the default `zref_ohm: 50` |
 | `expected[]` | observables with `value_re`/`value_im`, `tolerance` (`abs` required > 0, `rel` optional ≥ 0), and a `reference` citation (required) |
 | `provenance` | `reference_sources[]` + `tolerance_rationale` |
 | `size` | `unknowns_estimate`, `model_hash` (`sha256:<hex>` or `null` = draft) |
@@ -72,6 +72,7 @@ Card schema: `antfieldbench/benchmark-card@0.1`, validated strictly by
 | `bench-006-dipole-feed-load-v2` | problem 001 + 50+j0 Ω rjx load at C0 (M2b) | Zin = 129.7957168770348 + 46.454192619155485j Ω | full complex Zin — analytic Sherman–Morrison expectation: 001's pinned Zin + exactly 50 Ω (feed-segment load identity, §6) |
 | `bench-007-dipole-taper-seg-v2` | problem 001 wire with MMANA tapering SEG −1, recipe defaults DM1=200/DM2=20/SC=2/EC=1 → N=14, feed B6 (M2c) | Zin = 177.34284784231514 + 594.1603054013754j Ω | full complex Zin — frozen-recipe oracle (OK1M §2); B6 spans one whole λ/17.14 middle segment (documented wide-gap consequence, §7); pins the per-end tiling bookkeeping (§11 #19) |
 | `bench-008-real-ground-elevated-dipole-v2` | elevated horizontal dipole L=20 m @ z=10 m (0.47λ), N=41, a=2 mm, real ground εr=13 / σ=5 mS/m (M2d-A) | Zin = 3688.3449853869433 − 173.94934332275227j Ω, `max_gain_dbi` = 8.643334999482185, `power_balance_rel` = 0.259308132443889 | full complex Zin (bitwise == `perfect`-mode solve — the M2d-A semantic) + both scalars; `power_balance_rel` is an HONESTY observable (genuinely > 0: PEC-image Zin excludes ground absorption; a broken real-ground field path moves it ≥ 1e-2) |
+| `bench-009-sommerfeld-compose-ground-dipole-v2` | golden-deck horizontal dipole L=5.09 m (0.48λ) @ h=0.02λ, 28.47 MHz, N=45, a=0.5 mm, real ground εr=10 / σ=2 mS/m, `setup.ground_impedance_mode: "sommerfeld"` (M2d-B) | Zin = 102.07724340144712 + 60.940487147655936j Ω, `max_gain_dbi` = −4.687905105167163, `power_balance_rel` = 0.931775365985517 | full complex Zin + both scalars; hermetic nec2c golden residual 29.37 Ω (delta-gap feed-width discretization, first-order in N — convergence ladder 29.37 → 15.38 → 8.82 Ω for N = 45 → 91 → 181 in tests/test_m2d_sommerfeld.py); compose strictly closer to the NEC2 golden than the PEC image (ratio 0.2945, \|Z_somm−Z_pec\| = 118 Ω proves ground loss inside Z); `power_balance_rel` is an HONESTY observable — with Sommerfeld Z it includes ground absorption inside Z (93.2% of accepted power), which PEC-image Zin cannot express |
 
 M2 field cards reuse the M1 problem blocks verbatim — the field engine
 consumes the frozen EFIE currents, so any kernel regression trips both the
@@ -87,7 +88,12 @@ in one value. Card 008 (M2d-A) is the real-ground oracle: the elevated
 geometry sits inside the reflection-coefficient validity window, its Zin pin
 is bitwise the `perfect`-mode solve (the frozen semantic — real ground moves
 the FIELDS only), and its `power_balance_rel` pin is an honesty observable
-(the ground-loss fraction, never rounded toward zero). The 400×720
+(the ground-loss fraction, never rounded toward zero). Card 009 (M2d-B) is
+the Sommerfeld compose oracle: the golden-deck low dipole with ground loss
+inside Z — its Zin pin is strictly closer to the hermetic nec2c golden than
+the PEC image (ratio 0.2945; |Z_somm−Z_pec| = 118 Ω proves ground loss
+genuinely enters Z), and its `power_balance_rel` pin (0.9318) is the
+ground-absorption fraction PEC-image Zin cannot express. The 400×720
 radiation integral runs **only for cards that declare M2 observables**
 (~12 s per card at benchmark sizes; never paid by default). Gain reference:
 accepted power, NUMERICAL_CONVENTIONS §8; grid frozen at the default 5°×5°

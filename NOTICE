@@ -10,6 +10,14 @@ Apache License 2.0. Adapted modules preserve their Apache-2.0 headers
 and are inventoried in docs/DEPENDENCIES.md. FilterBench itself is a
 read-only reference and is never modified.
 
+This product includes software adapted from momwire
+(https://github.com/stevenmburns/momwire), Copyright 2026 Steven Burns,
+licensed under the MIT License. The adapted math core — the Sommerfeld
+surface-integral engine in src/antfieldbench/formulation/sommerfeld.py,
+ported from momwire's _sommerfeld.py — preserves its attribution and is
+inventoried in docs/DEPENDENCIES.md. momwire is not linked at runtime
+and is never redistributed with AntFieldBench.
+
 Algorithmic references (studied and reimplemented, not copied):
 - MININEC — moment-method thin-wire algorithm, published public-domain
   program description (PDS).

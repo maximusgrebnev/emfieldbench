@@ -35,7 +35,7 @@ difference to document · ❌ = deliberately not replicated (see notes).
 | Tapering segmentation DM1/DM2/SC/EC (stored in model CSV) | Same parameters in `.afb.json` (`seg` codes + `seg_expr`/`seg_defaults`) + `.maa` round-trip; modern auto-segmentation default (λ/10 + junction refinement) | M2c | **Engine delivered M2c** — frozen OK1M recipe (docs/NUMERICAL_CONVENTIONS.md §7), full SEG set −3…+∞, convergence-validated (docs/M1_VALIDATION.md §5.1); `.maa` round-trip + modern auto-default still pending (importer M2e+) |
 | Sources: pulse `W#C(n)/W#B(n)/W#E(n)`, phase°, voltage V | Same pulse-reference convention + phase/voltage; signed offsets C/B/E+nn delivered M2b (B=first, C=centre, E=last; out-of-range refused, not clamped) | M1 (offsets M2b) | Multi-source (phased arrays) |
 | Loads: LC trap (L µH, C pF, Q; resonance-keeping), R+jX, Laplace S-parameter (A0..An/B0..Bn) | Same three load kinds delivered M2b (diagonal insertion, solve-frequency evaluation); resonance-keeping UX + trap self-resonance display M8 | M1–M2 (solver M2b) | S-load = Z(s) rational load; passivity/frequency-dependence conventions frozen (PLAN §3.1, NUMERICAL_CONVENTIONS §6) |
-| Ground: perfect / real (ε, σ mS/m, multi-type, add-height, virtual) | Same modes; multi-layer ground; image/Sommerfeld treatment documented | M2 | **Real ground delivered M2d-A** (reflection-coefficient fields, PEC-image Z — MININEC/MMANA semantics kept & documented, docs/M1_VALIDATION.md §10); NEC2-style real-ground Z (Sommerfeld compose, contact-capable) = M2d-B explicit option; multi-layer + add-height/virtual still pending |
+| Ground: perfect / real (ε, σ mS/m, multi-type, add-height, virtual) | Same modes; multi-layer ground; image/Sommerfeld treatment documented | M2 | **Real ground delivered M2d-A** (reflection-coefficient fields, PEC-image Z — MININEC/MMANA semantics kept & documented, docs/M1_VALIDATION.md §10); **Sommerfeld compose Z delivered M2d-B** (ground loss inside Z, contact-capable, NEC2 gn-2 semantics via `ground_impedance_mode: "sommerfeld"` — docs/M1_VALIDATION.md §11, card bench-009); multi-layer + add-height/virtual still pending |
 | Add height offset | Same (`add_height` in setup) | M2 | |
 
 ## 3. Calculation & results
@@ -142,6 +142,8 @@ difference to document · ❌ = deliberately not replicated (see notes).
 - ⚠️ MININEC PEC-ground impedance semantics for low antennas: kept for
   compatibility — M2d-A ships the MMANA semantics exactly (Z on the PEC
   image, ground contact refused); real-ground-Z (NEC2-style Sommerfeld
-  compose) arrives as the explicit M2d-B option, and the docs tell users
+  compose) **shipped M2d-B** as the explicit `ground_impedance_mode:
+  "sommerfeld"` option (contact-capable, ground loss inside Z —
+  docs/M1_VALIDATION.md §11, card bench-009), and the docs tell users
   when it matters (wires < 0.2λ above ground, NUMERICAL_CONVENTIONS §11
   #22's measured contact numbers).

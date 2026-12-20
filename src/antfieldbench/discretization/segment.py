@@ -270,7 +270,7 @@ def _unit_scale(doc: AntennaDocument) -> tuple[float, float]:
 
 
 def _check_ground(doc: AntennaDocument) -> None:
-    """Ground envelope: free/perfect (M1) + real reflection-coef (M2d-A).
+    """Ground envelope: free/perfect (M1) + real (M2d-A, M2d-B).
 
     M2d-A ``real`` ground is the MININEC/MMANA model: the impedance matrix
     keeps the perfect-ground (PEC image) path and the half-space enters the
@@ -278,8 +278,13 @@ def _check_ground(doc: AntennaDocument) -> None:
     system. Validity window: every wire stands clear of the plane (contact
     and sub-plane penetration are refused — the reflection-coefficient
     model has no valid specular ray at zero clearance; measured contact
-    numbers in docs/NUMERICAL_CONVENTIONS.md §11). The Sommerfeld compose
-    impedance mode (contact-capable) is M2d-B.
+    numbers in docs/NUMERICAL_CONVENTIONS.md §11). M2d-B adds the Sommerfeld
+    compose impedance mode: CONTACT-CAPABLE (a single wire END may lie in
+    the plane — the remainder quadrature nodes are strictly interior, so
+    h = z + z′ > 0 holds for every pair), sub-plane penetration stays
+    refused, and an EDGE lying in the plane (both ends at ground_z) is
+    degenerate for the compose remainder (the R1 = 0 observer/source
+    coincidence diverges) and refused.
     """
     mode = doc.ground.mode
     if doc.ground.add_height_m != 0.0 or doc.ground.virtual_ground:
@@ -288,12 +293,12 @@ def _check_ground(doc: AntennaDocument) -> None:
             "M1 reference solver (planned: M2 — see PLAN.md §7)"
         )
     if mode == "real":
-        if doc.setup.ground_impedance_mode != "pec":
+        gim = doc.setup.ground_impedance_mode
+        if gim not in ("pec", "sommerfeld"):
             raise NotImplementedError(
-                f"ground_impedance_mode {doc.setup.ground_impedance_mode!r} is not "
-                "implemented yet — M2d-A real ground supports 'pec' impedance "
-                "(MININEC/MMANA semantics: PEC-image Z, Fresnel-weighted fields); "
-                "the Sommerfeld compose mode lands with M2d-B (PLAN.md §7)"
+                f"ground_impedance_mode {gim!r} is not implemented — real ground "
+                "serves 'pec' (MININEC/MMANA semantics: PEC-image Z, Fresnel-"
+                "weighted fields) and 'sommerfeld' (NEC compose ground, M2d-B)"
             )
         if len(doc.ground.layers) > 1:
             raise NotImplementedError(
@@ -301,6 +306,7 @@ def _check_ground(doc: AntennaDocument) -> None:
                 "single homogeneous half-space (layers[0]); layer stacking lands "
                 "after M2d-B (PLAN.md §7)"
             )
+        sommerfeld = gim == "sommerfeld"
         for antenna in doc.antennas:
             for wire in antenna.wires:
                 length = math.sqrt(
@@ -322,7 +328,7 @@ def _check_ground(doc: AntennaDocument) -> None:
                             "above ground (raise the wire or use ground.mode "
                             "'perfect'/'free')"
                         )
-                    if abs(point.z) <= touch_tol:
+                    if not sommerfeld and abs(point.z) <= touch_tol:
                         raise NotImplementedError(
                             f"antenna {antenna.name!r} wire {wire.id}: point {label} "
                             f"touches the ground plane (|z| = {abs(point.z)} <= "
@@ -332,6 +338,28 @@ def _check_ground(doc: AntennaDocument) -> None:
                             "docs/NUMERICAL_CONVENTIONS.md §11); raise the wire "
                             "clear or use the M2d-B Sommerfeld mode (contact-capable)"
                         )
+                if (
+                    sommerfeld
+                    and abs(wire.p1.z) <= touch_tol
+                    and abs(wire.p2.z) <= touch_tol
+                ):
+                    # M2d-B: contact is fine (one END in the plane — the
+                    # remainder quadrature nodes are strictly interior to
+                    # segments, so h = z + z' > 0 for every pair; momwire
+                    # precedent: contact permitted since #151), but an EDGE
+                    # LYING in the plane is degenerate for the compose
+                    # remainder: the observer/source coincidence then sits
+                    # at R1 = 0, where the projection's e^{-jkR1}/R1
+                    # diverges (momwire refuses the same geometry as
+                    # "degenerate over a conducting ground").
+                    raise NotImplementedError(
+                        f"antenna {antenna.name!r} wire {wire.id}: both "
+                        f"endpoints lie in the ground plane (|z| <= "
+                        f"{touch_tol}) — an edge lying in the plane is "
+                        "degenerate for the Sommerfeld compose remainder "
+                        "(the R1 = 0 observer/source coincidence diverges); "
+                        "raise the wire or use ground_impedance_mode 'pec'"
+                    )
     if mode == "perfect":
         for antenna in doc.antennas:
             for wire in antenna.wires:

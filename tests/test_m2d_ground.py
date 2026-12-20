@@ -346,12 +346,12 @@ def test_real_ground_refusal_multilayer():
         discretize_document(AntennaDocument.from_dict(raw), FREQ)
 
 
-def test_real_ground_refusal_non_pec_impedance():
-    """ground_impedance_mode != 'pec' is refused at M2d-A (the schema only
-    admits 'pec'; mutate post-construction to reach the discretization
-    guard). The Sommerfeld compose mode is M2d-B."""
+def test_real_ground_refusal_unserved_impedance():
+    """ground_impedance_mode outside the served set is refused at the
+    discretization guard (since M2d-B the schema admits 'pec' AND
+    'sommerfeld'; mutate post-construction to reach the guard)."""
     doc = _doc(REAL)
-    doc.setup.ground_impedance_mode = "sommerfeld"
+    doc.setup.ground_impedance_mode = "norton"
     with pytest.raises(NotImplementedError, match="ground_impedance_mode"):
         discretize_document(doc, FREQ)
 

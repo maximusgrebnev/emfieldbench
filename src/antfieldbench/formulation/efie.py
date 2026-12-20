@@ -30,6 +30,20 @@ Frozen structure (docs/NUMERICAL_CONVENTIONS.md §4):
   segment's parametrisation amplitude is -I). Validated against the analytic
   half-dipole relation to ~0.05% and Z-symmetric to ~2e-16 (§4, M1_VALIDATION).
 
+- **Sommerfeld compose ground** (M2d-B, ``ground.mode == "real"`` with
+  ``ground_impedance_mode == "sommerfeld"`` — NEC2 gn-2 semantics): the
+  SAME additive image block, corrected as ``z = z_free + C₂·(zv_i + zs_i) − Q``
+  with the constant plane-wave coefficient C₂ = (ε̃−1)/(ε̃+1) applied to the
+  image block in place (left-coefficient application) and Q the pulse-basis
+  Galerkin remainder of the Sommerfeld surface integrals
+  (``formulation/sommerfeld.py`` — NEC-2 theory manual NOSC TD-316 eqs 123,
+  136–172; math core ported WITH attribution from momwire v0.108.0 MIT,
+  NOTICE / DEPENDENCIES.md). Limits unit-tested: ε̃→∞ (C₂→1, Q→0) reproduces
+  the PEC image to rel 9.964e-09; ε̃ = 1 (C₂ = 0, Q = 0 exactly) reproduces
+  free space BITWISE. Ground contact is allowed in this mode (quadrature
+  nodes strictly interior ⇒ h > 0 for every pair); sub-plane penetration
+  stays refused (segment.py guards).
+
 Z is symmetric by construction in every ground mode (reciprocity).
 """
 from __future__ import annotations
@@ -38,7 +52,9 @@ import numpy as np
 
 from ..constants import EPS0, MU0
 from ..discretization.segment import DiscretizedModel
+from .ground import ground_medium, phi_mode_coeffs
 from .kernels import psi_mat
+from .sommerfeld import assemble_sommerfeld_remainder
 
 #: formulation identifier recorded in every Solution's provenance/diagnostics
 FORMULATION_ID = "AFB-EFIE-PULSE-1.0"
@@ -88,7 +104,11 @@ def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
     pec_image_ground = model.ground_mode == "perfect" or (
         model.ground_mode == "real" and model.ground_impedance_mode == "pec"
     )
-    if pec_image_ground:
+    sommerfeld_ground = (
+        model.ground_mode == "real"
+        and model.ground_impedance_mode == "sommerfeld"
+    )
+    if pec_image_ground or sommerfeld_ground:
         los_i = los * _IMAGE_FLIP
         his_i = his * _IMAGE_FLIP
         mids_i = mids * _IMAGE_FLIP
@@ -115,7 +135,29 @@ def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
             - psi_mat(his, los_i, lengths, lengths, radii, radii, k)
             + psi_mat(los, los_i, lengths, lengths, radii, radii, k)
         ) / (1j * omega * EPS0)
-        z = z + zv_i + zs_i
+        if pec_image_ground:
+            z = z + zv_i + zs_i
+        else:
+            # M2d-B Sommerfeld compose (NEC theory manual eqs 136-147):
+            #   z = z_free + C2 * (zv_i + zs_i) - Q
+            # with the CONSTANT plane-wave image coefficient
+            # C2 = (eps~ - 1)/(eps~ + 1) applied to the existing additive
+            # image block in place (left-coefficient application), and Q
+            # the pulse-basis Galerkin remainder of the Sommerfeld
+            # integrals. The two compose as ONE correction before a single
+            # global application (bit-identity contract,
+            # NUMERICAL_CONVENTIONS §11). Limits, unit-tested: eps~ -> inf
+            # (C2 -> 1, Q -> 0) reproduces the PEC image; eps~ -> 1
+            # (C2 = 0, Q = 0 exactly) reproduces free space.
+            eps_t, ground_z = ground_medium(model)
+            c2 = phi_mode_coeffs("image", eps_t)[0]
+            rem = assemble_sommerfeld_remainder(
+                los, his, tans, ground_z, eps_t, k, omega=omega
+            )
+            img = zv_i + zs_i
+            np.multiply(c2, img, out=img)
+            img -= rem
+            z = z + img
 
     finite = np.isfinite(z.view(np.float64)).all()
     if not finite:

@@ -103,6 +103,16 @@ adjacent segments, junction neighbours) — generalized from uniform to
 non-uniform segmentation without new codes. For uniform segmentation
 `ell = L`, `a_pair = a`, recovering the validated toy constants bit-for-bit.
 
+**Envelope caveat (M2d-B, 2026-12-20):** the unified constant is validated
+for uniform and smoothly graded segmentation only. Abrupt fine↔coarse
+Δ-jumps at junction interfaces (the golden oracle decks' fine feed segments,
+Δ-ratio ≥ 1.5) sit OUTSIDE the validated envelope: the scalar
+adjacent-mutual coincidence corner at such interfaces is non-robust for
+every ell-mean candidate tested (sqrt / arith / harm / min / max — all five
+refuted, §11 #25), identically in free space and in every ground mode
+(§11 #27). Test golden layers therefore use uniform segmentation (§11 #26);
+the limitation is documented, never patched around silently.
+
 **No numerical quadrature exists in M1 Z assembly** (analytic midpoint +
 four-corner forms above). Gauss–Lobatto-style quadrature enters only with
 the M2 field integrators if needed; the radiation integral (§8, validation)
@@ -534,6 +544,11 @@ docs/M1_VALIDATION.md and the M1 experiment logs.
 | 22 | Ground CONTACT (wire end in the plane) under the reflection-coefficient model | **REFUSED at M2d-A (validity window), numbers recorded** | The reflection-coefficient image has no valid specular ray at zero clearance. Measured contact-monopole comparison (quarter-wave, a = 1 mm, 14.05 MHz): refl-coef model 27.0+12.6j Ω vs NEC-5 Sommerfeld 52.4+22.7j vs PEC 40.7+23.3j — the refl-coef number is *a different number, not a degraded approximation* of the Sommerfeld one (NEC-2's own refl-coef prints 175−779j Ω there, wildly off both). M2d-A therefore refuses contact (NotImplementedError; tol = 1e-6·wire length, the momwire `ground_touch_tol` value) and sub-plane penetration (ModelGuardError), pointing at the 0.1–0.5λ raise-wire-clear window or M2d-B Sommerfeld (contact-capable). momwire's pulse solver carries matching refusals (pulse.py:691–696). |
 | 23 | "Free-space limit (ε̃ = 1) reduces BITWISE to free-space fields" | **REFUTED (far field) / CONFIRMED (near field), M2d-A** | Measured (m2d_xcheck_out.txt [5]): far-field pattern rel diff 1.000e-15 — NOT bitwise, because the `1 − sin²θ` vs `cos²θ` spelling leaves ρ ≈ 1e-17 at ε̃ = 1; test gates must be tolerance rel < 1e-14, never `array_equal`. The NEAR field IS bitwise (diff exactly 0.0) on the common-valid mask — there the ε̃ = 1 charge weight is exactly 0. Zenith = 90° must be excluded from free-limit grids (0/0-singular at ε̃ = 1 exactly). |
 | 24 | Φ-term weight mode: `"rho_v"` (specular-angle ρ_v) or `"image"` (plain image charge) as the M2d-A default | **REFUTED by PyNEC golden measurements** | On the PyNEC golden comparison set, max|ΔZ| vs the reference: "normal" 2.45 Ω (best), "rho_v" 6.97 Ω, "image" 11.70 Ω, PEC 41.2 Ω; the cross-solver floor is ≈ 1.4 Ω, so "normal" is within ~1 Ω of the floor. momwire's own HarringtonSolver default is `ground_phi_mode="normal"` (pulse.py:513). "normal" (scalar (√ε̃−1)/(√ε̃+1)) is the FROZEN M2d-A default; the other three modes exist in `ground.py` for M2d-B experiments — no schema knob at M2d-A. |
+| 25 | ell-mean generalizations (arith / harm / min / max instead of the frozen sqrt(L_a·L_b)) at abrupt fine↔coarse Δ-jump interfaces | **REFUTED (all five candidates, M2d-B)** | Monkey-patched `efie.psi_mat` with ell ∈ {sqrt (frozen), arith, harm, min, max} on the four ratio cases: NO candidate repairs the ratio ≥ 1.5 coincidence corner (at ratio 1.5: sqrt 65.2−766j / arith 53.5−2223j / harm 81.9+1095j / min 1163.2−81450j / max 18.0−8087j; healthy band Re ~70–90, |Im| ≲ 90), and min/max additionally break even the ratio-1.00 near-uniform case (~45j shift). The abrupt-Δ-jump envelope limitation is documented (§4 caveat), not patched. Evidence: afb_ell_probe.py (2026-12-20). |
+| 26 | Exact-match golden mapping — reproducing the oracle decks' segmentations (dipole n_per_edge [21,3,21]; inverted_l 1/15/7 + 4×5 arms) segment-for-segment in the AFB test layer | **REFUTED as a test strategy (M2d-B)** | The fine feed segments (Δ-ratio 3.57 dipole; ~15 inverted_l) hit the non-uniform assembly defect of #25/#27: inverted_l Im(Zin) blows up to ≈ −4086j in ALL ground modes (free 17.98−4088.50j, pec 29.68−4084.25j, somm 25.66−4085.59j) while Re tracks the oracle (pec Re Δ = 0.0026 Ω) — a Z-assembly defect, not Sommerfeld, not KCL (#27). ADOPTED strategy: single uniform seg=n wire; the remaining oracle residual is the delta-gap feed-width discretization, first-order in N (pec |d| 24.60 → 12.18 → 6.31 Ω, somm 29.37 → 15.38 → 8.82 Ω for N = 45 → 91 → 181), gated by an in-test convergence ladder. The inverted_l golden deck is EXCLUDED from passing tests (documented envelope limitation); yagi droppable (3.1 s, consistent residual family). Evidence: afb_somm_golden_out.txt, afb_refined_golden.py, afb_il_merged.py. |
+| 27 | "Non-uniform-junction blowup = KCL / junction-handling bug" | **REFUTED (mis-diagnosis, M2d-B)** | The blowup is IDENTICAL across all three ground modes and persists in free space — a KCL/junction defect would not be ground-mode-independent, and Re(Zin) tracks the oracle to 0.003 Ω while Im diverges. Root cause isolated to the scalar adjacent-mutual coincidence corner (`psi_coincident`, ell = sqrt(L_a·L_b) at the shared node) at a fine↔coarse interface. Lesson: when an observable diverges identically across independent code paths, suspect the shared INPUT (segment lengths at the interface), not the branch logic. |
+| 28 | "NEC2 Z anchors 69.64−j18.21 / 77.28+j6.74 Ω (register #21, PLAN.md §7) as the M2d-B compose gates" | **DROPPED (provenance unrecoverable, M2d-B)** | The recorded anchors carry no recoverable deck / segmentation / engine provenance — gating on them would gate on numbers of unverifiable meaning. M2d-B gates rebuilt on four hermetic pillars: (1) momwire golden-deck literals inlined with file citations (tests/golden_refl_coef_ground.py; gn2 = nec2c real NEC-2, pec = PyNEC; geometry from tests/fixtures_refl_coef_geoms.py), (2) exact limit identities (free-space bitwise, PEC rel < 2e-8, ε̃ = 1 exact zeros), (3) NEC-2 theory manual (NOSC TD-316) figs 7–11 extrema after the pinned Idl = 1 A·λ @ 10 MHz normalization, (4) the pinned `iv_surfaces_direct` figure mesh. Register #21's compose algebra contract (left-coefficient application, C₂, ε̃→∞/ε̃→1 gates) SURVIVES — only the anchor numbers are dropped. Pinned card: bench-009. |
+| 29 | "Compose PEC-limit residual is one height-independent constant" | **REFUTED (M2d-B)** | Measured rel residual vs 'perfect' ground: 9.964e-09 at h = 0.2λ but 7.03e-06 at h = 0.02λ (same N = 45 deck) — the residual is height-dependent (surface-integral quadrature resolution scales with electrical distance). The test gate is pinned at the frozen measurement geometry (h = 0.2λ, gate < 2e-8) with the h = 0.02 value documented honestly in the test docstring; a single global constant is never blindly tightened. The free limit stays bitwise at BOTH heights. |
 
 ## 12. References
 
@@ -542,8 +557,11 @@ docs/M1_VALIDATION.md and the M1 experiment logs.
 - NRL/NEC2 — U.S. Government public-domain release; kernel, ground, cards;
   validity guidelines (www.nec2.org/part_3/secii.html: thin kernel Δ/a > 8,
   avoid segments < 0.001λ).
-- momwire (stevenmburns/momwire) — open-source MoM used as an **external
-  anchor only** (pulse/sinusoidal/SG/BS2 basis comparison; no code copied).
+- momwire (stevenmburns/momwire, MIT, © 2026 Steven Burns) — external anchor
+  (pulse/sinusoidal/SG/BS2 basis comparison) AND, since M2d-B, the port
+  source of `formulation/sommerfeld.py` (the `_sommerfeld.py` math core,
+  ported WITH attribution — NOTICE / docs/DEPENDENCIES.md). No GPL
+  Sommerfeld code was consulted.
 - Balanis, *Antenna Theory: Analysis and Design* — canonical antenna values
   used by benchmark cards.
 - MMANA-GAL manuals (gal-ana.de / tcpsas.com) — consulted for **behavioral

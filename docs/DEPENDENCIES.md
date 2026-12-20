@@ -37,6 +37,12 @@ input). Project license: **Apache-2.0** (LICENSE + NOTICE).
 | hatchling (≥1.26) | Apache-2.0 | Build backend |
 | PyInstaller | (M8/M9) | GPL-3.0 **with bootloader exception** — permitted for frozen apps; re-verify at packaging time |
 
+## Ported code (attribution preserved in NOTICE)
+
+| Source | License | Ported module | Role / obligations |
+|---|---|---|---|
+| momwire v0.108.0 (stevenmburns/momwire, © 2026 Steven Burns) | MIT | `src/antfieldbench/formulation/sommerfeld.py` ← `_sommerfeld.py` math core | M2d-B Sommerfeld surface-integral engine (NEC-2 theory manual NOSC TD-316 eqs 123, 136–172); ported with attribution per the repo precedent (fields/farfield.py, formulation/ground.py). momwire is an oracle + port source only: no runtime linkage, never redistributed. No GPL Sommerfeld code consulted. |
+
 ## Algorithm & format references (not dependencies — studied, not linked)
 
 | Reference | Status | Use |

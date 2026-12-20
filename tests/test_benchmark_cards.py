@@ -111,7 +111,9 @@ def test_card_loads_into_document_ir(path: Path):
             "freq_hz": problem["freq_hz"],
         },
         "ground": problem["ground"],
-        "setup": {"zref_ohm": 50.0},
+        # mirrors Card.document() (single source of truth — no drift):
+        # optional problem.setup passthrough, defaults zref 50.
+        "setup": {"zref_ohm": 50.0, **problem.get("setup", {})},
         "antennas": problem["antennas"],
     }
     doc = AntennaDocument.from_dict(project)

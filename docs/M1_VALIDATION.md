@@ -311,10 +311,16 @@ negative-results rule per PLAN.md §7). Highlights relevant to M1:
 - Real ground: *reflection-coefficient fields delivered at M2d-A* (§10;
   NUMERICAL_CONVENTIONS §4/§8.7) — Z keeps the PEC image (MMANA semantics),
   contact / sub-plane / multi-layer ground refuse honestly (rc 3/2). The
-  Sommerfeld compose mode (ground loss inside Z, contact-capable) is M2d-B;
-  `add_height` / `virtual_ground` remain refusals. Loads and pulse offsets:
-  *delivered at M2b* (NUMERICAL_CONVENTIONS §5–§6) — this M1-era limitation
-  list predates them.
+  Sommerfeld compose mode (ground loss inside Z, contact-capable) was
+  *delivered at M2d-B* (§11); `add_height` / `virtual_ground` remain
+  refusals. Loads and pulse offsets: *delivered at M2b*
+  (NUMERICAL_CONVENTIONS §5–§6) — this M1-era limitation list predates them.
+- Abrupt fine↔coarse Δ-jumps at junction interfaces (non-uniform
+  segmentation, Δ-ratio ≳ 1.5) are **outside the validated envelope**
+  (M2d-B finding, §11.4; NUMERICAL_CONVENTIONS §4 caveat, §11 #25–#27):
+  the scalar adjacent-mutual coincidence corner diverges Im(Zin)
+  identically in every ground mode. Uniform and smoothly graded
+  segmentation remain the validated domain.
 - Tapered segmentation (`seg=−1`, `seg_expr`): *delivered at M2c* (§5.1);
   the insulated-wire kernel (radius = 0) remains a named refusal.
 - Multi-source currents beyond column 0: per-source Zin computed and reported;
@@ -415,3 +421,98 @@ citations, limit gates, refusal branches, provenance honesty) +
 template — elevated dipole, 0.47λ clearance — solves over real ground) +
 bench-008 (pinned Zin / gain / honest power balance). Suite at M2d-A:
 **237 passed**, ruff clean, 8/8 v2 cards rc 0.
+
+---
+
+## 11. M2d-B Sommerfeld compose-ground validation (2026-12-20)
+
+Problem family: the hermetic golden-deck dipole (momwire
+tests/fixtures_refl_coef_geoms.py — single wire y ∈ [−Y, +Y] at
+h = frac·λ, Y = 2.545656014102564 m, a = 0.5 mm, C0 centre feed 1 V,
+28.47 MHz, λ = 10.53011794871795 m), AFB mapping single uniform seg=n
+wire (frozen golden strategy — NUMERICAL_CONVENTIONS §11 #26). Engine:
+`formulation/sommerfeld.py` — NEC-2 theory manual (NOSC TD-316) eqs 123,
+136–172 Sommerfeld surface integrals; math core ported WITH attribution
+from momwire v0.108.0 (MIT) `_sommerfeld.py` (NOTICE / DEPENDENCIES.md).
+Semantics: `z = z_free + C₂·(image) − Q`, C₂ = (ε̃−1)/(ε̃+1) applied to the
+additive image block in place; ground contact allowed, sub-plane refused.
+
+### 11.1 Engine identities — PASSED (gates in tests/test_m2d_sommerfeld.py)
+
+| Identity | Measured worst | Gate |
+|---|---|---|
+| Sommerfeld identity exp(−jkR₁)/R₁ = integral representation (J / H) | 5.08e-10 / 5.77e-10 | < 1e-8 |
+| Scalar Helmholtz residual six[0]+six[3]+λ²·six[4] = 0 (J / H) | 1.76e-16 / 2.43e-16 | < 1e-12 |
+| J-form ≡ H-form on the ρ = h diagonal | 7.90e-10 | < 1e-8 |
+| Surfaces free limit (ε̃ = 1), all four components | EXACT 0.0 | exact zeros |
+| Surfaces PEC decay (ε = 1e8·(1−1e-3j)) | 5.04e-4 of lossy scale; per-decade ~0.100 | < 1e-2 |
+| R₁ → 0 continuity vs the analytic near-source limit | 1.39e-3 | < 5e-3 |
+| R₁ = 0 routing to `_limits_r1_zero` | EXACT 0.0 | exact |
+| Near-free linear vanishing ratio (δ = 1e-2 / δ = 1e-3) | 9.903 | 8 … 12 |
+| q-ladder drift (6/8/10, normalized by \|Q\|max) | 1.80e-6 | < 1e-4 |
+| Remainder Q symmetry | 3.09e-16 | < 1e-13 |
+
+### 11.2 Figure oracle (TD-316 figs 7–11) — PASSED
+
+Re/Im extrema of the four surface components digitized from the theory
+manual's plots (Idl = 1 A·wavelength at 10 MHz ⇒ computed values
+normalized by λ_m = 29.9792458 m), mesh R₁ ∈ [1e-3, 1]λ × θ ∈ [0°, 90°]
+(31×13), rtol 1e-7. Gates: 6% lossy (εr = 4, σ = 1 mS/m — four
+components) / 15% lossless (fig 11: εr = 16, σ = 0). Measured worst
+deviation 0.028.
+
+### 11.3 Compose algebra limits — PASSED
+
+- Free limit (real ε̃ = 1 + Sommerfeld) ≡ free-space solve: **bitwise
+  equal** (h = 0.02λ and 0.2λ — the ε̃ = 1 short-circuit makes Q exactly
+  zero and C₂ = 0).
+- PEC limit (ε = 1e16 + Sommerfeld → 'perfect'): rel 9.964e-09 at
+  h = 0.2λ (gate < 2e-8). HEIGHT-DEPENDENT: 7.03e-06 at h = 0.02λ —
+  the gate is pinned at the frozen measurement geometry and the h = 0.02
+  value is documented in the test docstring (NUMERICAL_CONVENTIONS §11
+  #29), never blindly tightened.
+- C₂ is the IMAGE coefficient (ε̃−1)/(ε̃+1) — bit-exact vs
+  `phi_mode_coeffs("image", ε̃)[0]`, DISTINCT from the M2d-A far-field Φ
+  weight "normal" (§11 #24; the two quantities are never confused in
+  code or tests).
+- Oracle separation sanity at h = 0.02λ: |Z_somm − Z_gn2| /
+  |Z_pec − Z_gn2| = 0.2945 < 0.5 — the compose mode is strictly closer
+  to the NEC2 golden than the PEC image, and ground loss genuinely
+  enters Z (|Z_somm − Z_pec| = 118 Ω; Z_pec = 0.936−0.527j is the
+  near-cancellation of a horizontal dipole 0.02λ above a PEC).
+
+### 11.4 Golden residuals + envelope findings
+
+Uniform N = 45 mapping vs the inlined oracle literals (gn2 = nec2c real
+NEC-2, pec = PyNEC): Sommerfeld |d| 29.30–32.04 Ω across
+h ∈ {0.02, 0.05, 0.2, 0.5}λ and grounds (10, 0.002) / (3, 0.001) /
+(13, 0.005); pec |d| 24.60–33.64 Ω. The residual is the delta-gap
+feed-width discretization (M1 frozen property), first-order in N:
+pec |d| 24.60 → 12.18 → 6.31 Ω for N = 45 → 91 → 181 (somm
+29.37 → 15.38 → 8.82 Ω) — gated by the in-test convergence ladder.
+Free-space feed-width convergence toward the momwire/NEC2 value
+(71.28−5.18j): 75.95+24.61j (N = 45) → 72.49+2.65j (N = 181) →
+71.95−0.80j (N = 361).
+
+**Envelope finding (new, honest):** abrupt fine↔coarse Δ-jumps at
+junction interfaces (the oracle decks' fine feed segments; inverted_l
+Δ-ratio ~15) are OUTSIDE the validated M1 envelope — the scalar
+adjacent-mutual coincidence corner blows Im(Zin) up to ≈ −4086j
+identically in ALL ground modes (free / pec / sommerfeld), while Re
+tracks the oracle (pec Re Δ = 0.0026 Ω). No ell-mean generalization
+repairs the corner (all five candidates refuted — NUMERICAL_CONVENTIONS
+§11 #25); the defect is an assembly issue at the coincidence corner,
+NOT KCL and NOT Sommerfeld (§11 #27). Golden layers therefore use
+uniform segmentation; the inverted_l / yagi decks are excluded from
+passing tests (documented limitation).
+
+### 11.5 Committed evidence
+
+`tests/test_m2d_sommerfeld.py` (39 tests: engine identities, figure
+extrema, compose limits, golden residuals + convergence ladder,
+guards/refusals — momwire oracles inlined with file citations) +
+bench-009 (pinned Sommerfeld Zin / gain / honest power balance —
+problem.setup passthrough added to the card schema for
+`ground_impedance_mode`). Suite at M2d-B: **278 passed** (237 + 39
+Sommerfeld + 2 card-gate parametrizations for bench-009), ruff clean on
+all changed files, 9/9 frozen cards rc 0.

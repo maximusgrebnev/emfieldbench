@@ -193,8 +193,11 @@ def specular_pair_tables(
     src_tangents: np.ndarray | None = None,
 ):
     """Frequency-independent per-pair specular geometry (frozen algebra
-    surface for the M2d-B Sommerfeld compose mode; M2d-A fields use
-    :func:`specular_ray_tables` + :func:`field_dyad_apply` instead).
+    surface; M2d-A fields use :func:`specular_ray_tables` +
+    :func:`field_dyad_apply`). The M2d-B Sommerfeld compose mode does NOT
+    consume these tables — its image term is the PEC block scaled by the
+    constant C2 = (eps~-1)/(eps~+1) (:mod:`.sommerfeld`), not a per-pair
+    Fresnel weighting.
 
     Returns ``(cos_th, td_img, P)``, each ``(N_obs, N_src)``:
       cos_th : cosine of the incidence angle (ray direction · ẑ);

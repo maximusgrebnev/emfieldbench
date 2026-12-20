@@ -334,12 +334,14 @@ def test_bench_v2_cards_pass(capsys):
 
     card_dir = pathlib.Path(__file__).resolve().parents[1] / "benchmarks" / "cards"
     v2 = sorted(str(p) for p in card_dir.glob("*-v2.json"))
-    assert len(v2) == 8  # 001–003 Zin + 004/005 far-field + 006 loads + 007 taper + 008 real ground
+    # 001–003 Zin + 004/005 far-field + 006 loads + 007 taper
+    # + 008 real ground + 009 Sommerfeld compose
+    assert len(v2) == 9
     rc = cli.main(["bench", *v2])
     assert rc == 0
     out = capsys.readouterr().out
-    assert out.count("[   PASS]") == 8
-    assert "8/8 cards passed" in out
+    assert out.count("[   PASS]") == 9
+    assert "9/9 cards passed" in out
 
 
 def test_bench_json_structure(tmp_path, capsys):

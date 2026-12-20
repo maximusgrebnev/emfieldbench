@@ -34,7 +34,10 @@ UNIT_MODES = ("m", "lambda")
 # "free" added at M1 (additive, major 0): free-space problems (dipole/loop)
 # must not claim a ground. Contradiction rule: "free" requires empty layers.
 GROUND_MODES = ("free", "perfect", "real")
-GROUND_IMPEDANCE_MODES = ("pec",)  # MININEC semantics; real-ground Z arrives M2
+# real-ground impedance modes: "pec" = MININEC/MMANA semantics (PEC-image Z,
+# half-space in the fields only — M2d-A); "sommerfeld" = NEC compose ground
+# (constant-C2 image MINUS the Sommerfeld-integral remainder Q in Z — M2d-B).
+GROUND_IMPEDANCE_MODES = ("pec", "sommerfeld")
 SEG_MODES = ("uniform", "taper")
 SEG_EXPR_KEYS = ("dm1", "dm2", "sc", "ec")
 LOAD_KINDS = ("rlc", "trap", "rjx", "laplace")

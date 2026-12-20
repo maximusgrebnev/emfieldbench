@@ -23,7 +23,8 @@ optimizer history.
   "setup": { "zref_ohm": 50.0, "fb_rear_sector_deg": 120,
              "seg_defaults": { "mode": "taper", "dm1": 200, "dm2": 20,
                                "sc": 2.0, "ec": 1 },
-             "ground_impedance_mode": "pec" },                 // documents MININEC semantics
+             "ground_impedance_mode": "pec" },                 // "pec" = MININEC/MMANA Z-on-PEC-image;
+                                                              // "sommerfeld" (M2d-B) = ground loss inside Z, contact-capable
   "antennas": [ {                                              // PRO merge = n entries
       "name": "A1",
       "wires": [ { "id": 1,

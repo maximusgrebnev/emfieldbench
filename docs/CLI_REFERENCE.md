@@ -74,8 +74,11 @@ uniform, `0` auto uniform, `−1/−2/−3` tapering via the frozen recipe, §7)
 malformed codes (`seg < -3`), SC ≤ 1 and C0-on-even-N-taper are hard
 refusals (rc 2). As of M2d-A real ground (single homogeneous half-space,
 wires standing clear of the plane) **solves** — reflection-coefficient
-fields, PEC-image Z (docs/NUMERICAL_CONVENTIONS.md §4/§8.7); ground contact,
-sub-plane penetration, multi-layer ground and insulated radii stay honest
+fields, PEC-image Z (docs/NUMERICAL_CONVENTIONS.md §4/§8.7); as of M2d-B
+`setup.ground_impedance_mode: "sommerfeld"` switches Z to Sommerfeld compose
+semantics (ground loss inside Z, contact-capable — NEC2 gn-2,
+formulation/sommerfeld.py; contact stays refused in the default "pec" mode).
+Sub-plane penetration, multi-layer ground and insulated radii stay honest
 refusals (rc 2/3) naming their milestone — never a PEC approximation.
 
 **Multi-source currents semantics:** each RHS column is the response to that

@@ -8,26 +8,28 @@ the proven engineering patterns of
 [FilterBench](https://github.com/maximusgrebnev/filterbench)
 (read-only reference — FilterBench is never modified).
 
-> **Status:** **M2d-A landed** — real ground (MMANA/MININEC semantics): the
-> half-space (εr, σ) enters the far/near fields through Fresnel reflection
-> coefficients of the direct + image ray system while Z keeps the perfect-
-> ground PEC image (bitwise-gated); moment-level oracle cross-check vs
-> momwire v0.108.0 PASSED (ρ ~1e-11, composition ~1e-12 — hermetic in
-> `tests/test_m2d_ground.py`, 15 gates) + engine-level sanity (field-formula
-> decomposition ratio 1.0002); frozen "normal" Φ-term weight (PyNEC golden
-> measurements); contact / sub-plane / multi-layer honest refusals with
-> measured numbers (§11 #22); new benchmark card
-> `bench-008-real-ground-elevated-dipole-v2` (pinned Zin / gain / honest
-> power balance).
-> Prior: **M2c** MMANA tapering segmentation (card bench-007),
+> **Status:** **M2d-B landed** — Sommerfeld compose ground (NEC2 gn-2
+> semantics): ground loss enters Z via `z = z_free + C₂·(PEC image) − Q`
+> (`setup.ground_impedance_mode: "sommerfeld"` — contact-capable, sub-plane
+> refused). Engine `formulation/sommerfeld.py` — NEC-2 theory manual (NOSC
+> TD-316) eqs 123, 136–172; math core ported WITH attribution from momwire
+> v0.108.0 (MIT — NOTICE / DEPENDENCIES.md). Limits unit-gated: free-space
+> BITWISE, PEC image rel 9.964e-09 at h = 0.2λ; 39-test suite in
+> `tests/test_m2d_sommerfeld.py` (engine identities, TD-316 figure-extrema
+> oracle, compose limits, hermetic nec2c/PyNEC golden residuals + N-
+> convergence ladder, guards); new benchmark card
+> `bench-009-sommerfeld-compose-ground-dipole-v2` (pinned Sommerfeld Zin /
+> gain / honest power balance — 93.2% of accepted power absorbed in ground).
+> Prior: **M2d-A** real ground (MMANA/MININEC semantics: Fresnel fields,
+> PEC-image Z; card bench-008),
+> **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 237-test suite incl. 15 M2d-A ground
-> gates. Evidence:
-> [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§10 M2d-A), NUMERICAL-
-> CONVENTIONS §4/§7–§8 (frozen). M1: formulation **AFB-EFIE-PULSE-1.0** +
-> dense CPU FP64 reference solver. Next: **M2d-B** (Sommerfeld compose
-> ground — ground loss inside Z, contact-capable) then **M2e** (NEC adapter
-> spike). M0 scaffold:
+> **M2a** field engine (cards 004/005). 278-test suite incl. 39 M2d-B
+> Sommerfeld gates. Evidence:
+> [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§11 M2d-B, §10 M2d-A),
+> NUMERICAL_CONVENTIONS §4/§7–§8 (frozen; §11 register #25–#29). M1:
+> formulation **AFB-EFIE-PULSE-1.0** + dense CPU FP64 reference solver.
+> Next: **M2e** (NEC adapter spike). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
 > `gui`), GUI skeleton, CI.
 

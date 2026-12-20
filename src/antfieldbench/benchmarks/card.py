@@ -124,7 +124,11 @@ class Card:
                 "freq_hz": problem["freq_hz"],
             },
             "ground": problem["ground"],
-            "setup": {"zref_ohm": 50.0},
+            # Optional problem.setup passthrough (M2d-B: cards pin
+            # ground_impedance_mode "sommerfeld"). The strict project
+            # schema rejects unknown/invalid setup keys, so only
+            # schema-valid entries can reach the document.
+            "setup": {"zref_ohm": 50.0, **problem.get("setup", {})},
             "antennas": problem["antennas"],
         }
         try:
@@ -261,6 +265,9 @@ def load_card(path: str | Path) -> Card:
         raise ModelGuardError(f"card {path}: problem.freq_hz must be finite and > 0")
     if problem.get("unit_mode") not in ("m", "lambda"):
         raise ModelGuardError(f"card {path}: problem.unit_mode must be 'm' or 'lambda'")
+    setup = problem.get("setup")
+    if setup is not None and not isinstance(setup, dict):
+        raise ModelGuardError(f"card {path}: problem.setup must be an object")
     antennas = problem.get("antennas")
     if not isinstance(antennas, list) or not antennas:
         raise ModelGuardError(f"card {path}: problem.antennas must be a non-empty list")
