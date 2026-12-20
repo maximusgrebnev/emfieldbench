@@ -584,7 +584,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_solve.add_argument(
         "--backend",
         default="reference_dense",
-        help="solver backend: reference_dense | nec2c (external NEC-2 engine, M2e)",
+        help="solver backend: reference_dense | gpu_dense (Strategy B, M3) | "
+        "nec2c (external NEC-2 engine, M2e)",
     )
     p_solve.set_defaults(func=cmd_solve)
 

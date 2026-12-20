@@ -64,37 +64,90 @@ _IMAGE_FLIP = np.array([1.0, 1.0, -1.0])
 _IMAGE_TANGENT_FLIP = np.array([-1.0, -1.0, 1.0])
 
 
-def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
-    """Complex FP64 impedance matrix Z [ohm] for a discretized model.
+def _free_z_block(xp, los, his, mids, tans, lengths, radii, k, omega, rows):
+    """Direct (free-space) impedance block for output ``rows``.
 
-    Dense (N x N, complex128) — Strategy A reference. Size envelope:
-    validated to N <= 2561 (~105 MB), docs/M1_VALIDATION.md §5.
+    Frozen composition (zv + zs, §4) — the SINGLE source of truth shared by
+    the CPU reference (``xp=numpy``, full rows -> bit-identical to the M1
+    frozen prototype port) and the M3 GPU assembly (``xp=cupy``, row blocks).
     """
-    los, his, mids = model.los, model.his, model.mids
-    tans, radii, lengths = model.tangents, model.radii, model.lengths
-    k, omega = model.k, model.omega
-
     # --- vector (inductive) term -------------------------------------------
-    tan_dot = tans @ tans.T
+    tan_dot = tans[rows] @ tans.T
     zv = (
         1j
         * omega
         * MU0
-        * np.outer(lengths, lengths)
+        * xp.outer(lengths[rows], lengths)
         * tan_dot
-        * psi_mat(mids, mids, lengths, lengths, radii, radii, k)
+        * psi_mat(mids[rows], mids, lengths[rows], lengths, radii[rows], radii, k, xp=xp)
     )
 
     # --- scalar (capacitive) term: four-corner charge-route window ---------
     # Validated sign: reproduces NEC-2-class published values, inductive
     # reactance approach at resonance, and closes the power balance.
     zs = (
-        psi_mat(his, his, lengths, lengths, radii, radii, k)
-        - psi_mat(los, his, lengths, lengths, radii, radii, k)
-        - psi_mat(his, los, lengths, lengths, radii, radii, k)
-        + psi_mat(los, los, lengths, lengths, radii, radii, k)
+        psi_mat(his[rows], his, lengths[rows], lengths, radii[rows], radii, k, xp=xp)
+        - psi_mat(los[rows], his, lengths[rows], lengths, radii[rows], radii, k, xp=xp)
+        - psi_mat(his[rows], los, lengths[rows], lengths, radii[rows], radii, k, xp=xp)
+        + psi_mat(los[rows], los, lengths[rows], lengths, radii[rows], radii, k, xp=xp)
     ) / (1j * omega * EPS0)
+    return zv, zs
 
+
+def _image_z_block(xp, los, his, mids, tans, lengths, radii, k, omega, rows):
+    """PEC-image impedance block for output ``rows`` (frozen sign rules, §4).
+
+    Vector image term: physical image current direction ``tans_i``. The
+    parametrisation direction of the mirrored segment is ``-tans_i`` (the
+    mirror flips z, the image rule flips x,y), so the basis amplitude in the
+    parametrisation is ``-I``; direction x amplitude -> the two sign flips
+    cancel -> use ``tans_i`` directly.
+
+    Scalar image term: routes through charges/continuity in the
+    mirror-segment parametrisation, whose current amplitude is ``-I``.
+    Hence the overall MINUS sign relative to the direct-term bracket.
+    """
+    # xp.asarray keeps the numpy path bit-identical (no-op on ndarrays) and
+    # makes the cupy path explicit (no implicit host->device mixing).
+    los_i = los * xp.asarray(_IMAGE_FLIP)
+    his_i = his * xp.asarray(_IMAGE_FLIP)
+    mids_i = mids * xp.asarray(_IMAGE_FLIP)
+    tans_i = tans * xp.asarray(_IMAGE_TANGENT_FLIP)
+    zv_i = (
+        1j
+        * omega
+        * MU0
+        * xp.outer(lengths[rows], lengths)
+        * (tans[rows] @ tans_i.T)
+        * psi_mat(mids[rows], mids_i, lengths[rows], lengths, radii[rows], radii, k, xp=xp)
+    )
+    zs_i = -(
+        psi_mat(his[rows], his_i, lengths[rows], lengths, radii[rows], radii, k, xp=xp)
+        - psi_mat(los[rows], his_i, lengths[rows], lengths, radii[rows], radii, k, xp=xp)
+        - psi_mat(his[rows], los_i, lengths[rows], lengths, radii[rows], radii, k, xp=xp)
+        + psi_mat(los[rows], los_i, lengths[rows], lengths, radii[rows], radii, k, xp=xp)
+    ) / (1j * omega * EPS0)
+    return zv_i, zs_i
+
+
+def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
+    """Complex FP64 impedance matrix Z [ohm] for a discretized model.
+
+    Dense (N x N, complex128) — Strategy A reference. Size envelope:
+    validated to N <= 2561 (~105 MB), docs/M1_VALIDATION.md §5.
+
+    M3 note: the frozen composition now lives in :func:`_free_z_block` /
+    :func:`_image_z_block` (also used by the GPU backend with ``xp=cupy``);
+    this function is ``xp=numpy`` with full rows — output bit-identical to
+    the pre-M3 implementation, pinned by the Z-byte checksum gate
+    (tests/test_m3_gpu_dense.py).
+    """
+    los, his, mids = model.los, model.his, model.mids
+    tans, radii, lengths = model.tangents, model.radii, model.lengths
+    k, omega = model.k, model.omega
+    full = slice(None)
+
+    zv, zs = _free_z_block(np, los, his, mids, tans, lengths, radii, k, omega, full)
     z = zv + zs
 
     # --- PEC ground: image terms (frozen sign rules) -------------------------
@@ -109,32 +162,9 @@ def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
         and model.ground_impedance_mode == "sommerfeld"
     )
     if pec_image_ground or sommerfeld_ground:
-        los_i = los * _IMAGE_FLIP
-        his_i = his * _IMAGE_FLIP
-        mids_i = mids * _IMAGE_FLIP
-        tans_i = tans * _IMAGE_TANGENT_FLIP
-        # Vector image term: physical image current direction tans_i. The
-        # parametrisation direction of the mirrored segment is -tans_i (the
-        # mirror flips z, the image rule flips x,y), so the basis amplitude
-        # in the parametrisation is -I; direction x amplitude -> the two sign
-        # flips cancel -> use tans_i directly.
-        zv_i = (
-            1j
-            * omega
-            * MU0
-            * np.outer(lengths, lengths)
-            * (tans @ tans_i.T)
-            * psi_mat(mids, mids_i, lengths, lengths, radii, radii, k)
+        zv_i, zs_i = _image_z_block(
+            np, los, his, mids, tans, lengths, radii, k, omega, full
         )
-        # Scalar image term: routes through charges/continuity in the
-        # mirror-segment parametrisation, whose current amplitude is -I.
-        # Hence the overall MINUS sign relative to the direct-term bracket.
-        zs_i = -(
-            psi_mat(his, his_i, lengths, lengths, radii, radii, k)
-            - psi_mat(los, his_i, lengths, lengths, radii, radii, k)
-            - psi_mat(his, los_i, lengths, lengths, radii, radii, k)
-            + psi_mat(los, los_i, lengths, lengths, radii, radii, k)
-        ) / (1j * omega * EPS0)
         if pec_image_ground:
             z = z + zv_i + zs_i
         else:

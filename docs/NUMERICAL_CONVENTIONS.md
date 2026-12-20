@@ -119,6 +119,17 @@ the M2 field integrators if needed; the radiation integral (§8, validation)
 uses 400-pt Gauss cosθ × 720-pt φ — validated against an infinitesimal-dipole
 oracle (0.078897 vs 0.078957) and the power-balance invariant.
 
+**Code structure (M3, 2026-12-20 — numerics unchanged):** the frozen
+composition above is assembled by the xp-parameterized block helpers
+`_free_z_block` / `_image_z_block` (`formulation/efie.py`; `psi_mat(...,
+xp=...)` in `formulation/kernels.py`), shared verbatim by the CPU
+reference (`xp=numpy`, full rows) and the Strategy B GPU backend
+(`xp=cupy`, row tiles). This is a refactor, not a formulation change:
+raw Z-byte sha256 checksums captured from the pre-refactor code are
+pinned in `tests/test_m3_gpu_dense.py::FROZEN_Z_SHA256` (bit-identical,
+4 decks), and tiled == full assembly is pinned byte-for-byte under
+`xp=numpy` — tiling is a memory strategy, never a numerical one.
+
 **Ground modes** (`ground.mode`, schema v0 + M1 additive `"free"`):
 
 - `"free"` — no ground; free-space ψ only. Requires empty `layers`.

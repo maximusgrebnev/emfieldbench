@@ -59,8 +59,11 @@ Dense CPU FP64 reference solve, formulation **AFB-EFIE-PULSE-1.0**
 binary (`ANTFIELDBENCH_NEC2C=/path/to/nec2c` or `nec2c` on PATH) — no
 engine installed → rc 3 refusal naming the env var; results carry
 `formulation: EXTERNAL-NEC2 (nec2c)` provenance and are never presented
-as AFB-engine output (docs/NEC_ADAPTER.md). Unknown backends → rc 3
-(`not implemented`, names what exists).
+as AFB-engine output (docs/NEC_ADAPTER.md). `--backend gpu_dense`
+(M3, Strategy B) runs the same frozen formulation on NVIDIA GPUs via
+CuPy — without the `[gpu]` extra → rc 3, never a silent CPU fallback
+(docs/GPU_BASELINE.md). Unknown backends → rc 3 (`not implemented`,
+names what exists).
 
 Output (default): `Zin`, per-source Zin lines when multiple sources exist,
 segment/wire/junction counts, solve residual, Z-symmetry, warnings,

@@ -26,7 +26,7 @@ input). Project license: **Apache-2.0** (LICENSE + NOTICE).
 
 | Package | Floor | License | Role / notes |
 |---|---|---|---|
-| cupy-cuda12x | ≥13.0 | MIT | cuBLAS/cuSOLVER access. NVIDIA CUDA Toolkit/driver are separate — redistribution obligations tracked when bundling |
+| cupy-cuda12x | ≥13.0 | MIT | cuBLAS/cuSOLVER access. NVIDIA CUDA Toolkit/driver are separate — redistribution obligations tracked when bundling. **Status M3:** consumed by `solver/gpu_dense` (Strategy B) via lazy import only; absent → honest refusal (docs/GPU_BASELINE.md) |
 
 ## Dev / build (not shipped)
 

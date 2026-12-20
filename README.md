@@ -8,7 +8,15 @@ the proven engineering patterns of
 [FilterBench](https://github.com/maximusgrebnev/filterbench)
 (read-only reference — FilterBench is never modified).
 
-> **Status:** **M2e landed** — NEC-2 engine adapter spike (Strategy H):
+> **Status:** **M3 landed (code + gates; 4090 measurements pending)** —
+> Strategy B dense GPU FP64 backend `solver/gpu_dense`: frozen M1 assembly
+> refactored into xp-parameterized block helpers (CPU/GPU share ONE kernel
+> source of truth; raw-Z-byte sha256 gates prove the refactor moved zero
+> bytes; tiled == full assembly pinned bitwise), cuBLAS/cuSOLVER solve,
+> full/tiled assembly modes, explicit transfer accounting, VRAM preflight —
+> no CUDA stack → honest rc-3 refusal, never a silent CPU fallback
+> (`solve --backend gpu_dense`, docs/GPU_BASELINE.md incl. the RTX-4090
+> runbook). Prior: **M2e** NEC-2 engine adapter spike (Strategy H):
 > `nec-export` CLI writes nec2c-dialect NEC cards; `solve --backend nec2c`
 > drives a **user-installed external nec2c** (subprocess only — never
 > linked/bundled; `ANTFIELDBENCH_NEC2C` or PATH, honest rc-3 refusal when
@@ -36,14 +44,15 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 311-test suite (278 + 33 M2e
-> adapter gates — 19 live gates skip with a named reason when no engine
-> is installed). Evidence:
+> **M2a** field engine (cards 004/005). 336-test suite (313 hermetic +
+> 23 gated skips: 19 nec2c-engine + 4 CUDA — each names its install
+> path). Evidence:
 > [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§12 M2e, §11 M2d-B,
 > §10 M2d-A),
 > NUMERICAL_CONVENTIONS §4/§7–§8 (frozen; §11 register #25–#31). M1:
 > formulation **AFB-EFIE-PULSE-1.0** + dense CPU FP64 reference solver.
-> Next: **M3** (GPU baselines). M0 scaffold:
+> Next: **M4** (mixed precision; the M3 RTX-4090 runbook executes when
+> hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
 > `gui`), GUI skeleton, CI.
 

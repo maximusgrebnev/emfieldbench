@@ -26,20 +26,27 @@ import numpy as np
 COINCIDENCE_REL_TOL = 1e-6
 
 
-def psi(R: np.ndarray, k: float) -> np.ndarray:
+def psi(R: np.ndarray, k: float, *, xp=None) -> np.ndarray:
     """Scalar Green's kernel exp(-j k R) / (4 pi R) for R > 0 [1/m].
 
     Zero-distance entries are replaced by 1.0 to keep the evaluation finite;
     callers must pass through :func:`psi_mat` (or otherwise handle coincidence)
     before using results at coincident pairs.
+
+    ``xp`` selects the array backend (default :mod:`numpy`; ``cupy`` for the
+    M3 GPU path). The FORMULA IS FROZEN (§4): an xp backend must reproduce
+    the numpy values bit-for-bit where the primitives agree — only the
+    primitive library changes, never the expression.
     """
-    Rsafe = np.where(R > 0.0, R, 1.0)
-    return np.exp(-1j * k * R) / (4.0 * math.pi * Rsafe)
+    xp = np if xp is None else xp
+    Rsafe = xp.where(R > 0.0, R, 1.0)
+    return xp.exp(-1j * k * R) / (4.0 * math.pi * Rsafe)
 
 
-def psi_coincident(ell: np.ndarray, a_pair: np.ndarray, k: float) -> np.ndarray:
+def psi_coincident(ell: np.ndarray, a_pair: np.ndarray, k: float, *, xp=None) -> np.ndarray:
     """Unified analytic coincidence constant ln(ell/a)/(2 pi ell) - j k/(4 pi)."""
-    return np.log(ell / a_pair) / (2.0 * math.pi * ell) - 1j * k / (4.0 * math.pi)
+    xp = np if xp is None else xp
+    return xp.log(ell / a_pair) / (2.0 * math.pi * ell) - 1j * k / (4.0 * math.pi)
 
 
 def psi_mat(
@@ -50,6 +57,8 @@ def psi_mat(
     aa: np.ndarray,
     ab: np.ndarray,
     k: float,
+    *,
+    xp=None,
 ) -> np.ndarray:
     """psi(|A - B|) with analytic thin-wire coincidence (frozen form).
 
@@ -63,20 +72,26 @@ def psi_mat(
         Owning wire radii [m]; the pair radius is ``sqrt(aa * ab)``.
     k : float
         Free-space wavenumber [rad/m].
+    xp : module or None
+        Array backend (default :mod:`numpy`; ``cupy`` for M3 GPU assembly).
+        Bit-for-bit identical to numpy for the default path — the expression
+        is frozen (docs/NUMERICAL_CONVENTIONS.md §4), pinned by the Z-byte
+        checksum gate in ``tests/test_m3_gpu_dense.py``.
 
     Returns
     -------
     (na, nb) complex128 array: ``psi(|A_i - B_j|)`` with entries below
     ``min(La_i, Lb_j) * 1e-6`` replaced by the coincidence constant.
     """
-    R = np.linalg.norm(A[:, None, :] - B[None, :, :], axis=-1)
-    out = psi(R, k)
-    a_pair = np.sqrt(np.outer(aa, ab))
-    ell = np.sqrt(np.outer(La, Lb))
-    thresh = np.minimum(La[:, None], Lb[None, :]) * COINCIDENCE_REL_TOL
+    xp = np if xp is None else xp
+    R = xp.linalg.norm(A[:, None, :] - B[None, :, :], axis=-1)
+    out = psi(R, k, xp=xp)
+    a_pair = xp.sqrt(xp.outer(aa, ab))
+    ell = xp.sqrt(xp.outer(La, Lb))
+    thresh = xp.minimum(La[:, None], Lb[None, :]) * COINCIDENCE_REL_TOL
     same = thresh > R
-    coinc = psi_coincident(ell, a_pair, k)
-    return np.where(same, coinc, out)
+    coinc = psi_coincident(ell, a_pair, k, xp=xp)
+    return xp.where(same, coinc, out)
 
 
 def pairwise_distances(A: np.ndarray, B: np.ndarray) -> np.ndarray:
