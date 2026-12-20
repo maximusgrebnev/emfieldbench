@@ -20,8 +20,10 @@ Frozen structure (docs/NUMERICAL_CONVENTIONS.md §4):
   "naive pulse-window scalar without the coincidence limit" variant is
   refuted, NUMERICAL_CONVENTIONS.md §11 #4).
 
-- **PEC ground** (``ground.mode == "perfect"``) via image theory with the
-  frozen sign rules: position flip (x,y,z) -> (x,y,-z); image tangent
+- **PEC ground** (``ground.mode == "perfect"``, and M2d-A ``"real"`` with
+  ``ground_impedance_mode == "pec"`` — MININEC/MMANA semantics keep Z on
+  the perfect-ground image) via image theory with the frozen sign rules:
+  position flip (x,y,z) -> (x,y,-z); image tangent
   (tx,ty,tz) -> (-tx,-ty,tz); the vector image term uses the flipped image
   tangent directly (parametrisation-direction and image-current sign flips
   cancel); the scalar image term carries an overall MINUS sign (the mirrored
@@ -80,7 +82,13 @@ def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
     z = zv + zs
 
     # --- PEC ground: image terms (frozen sign rules) -------------------------
-    if model.ground_mode == "perfect":
+    # M2d-A: real ground with the 'pec' impedance mode reuses this exact
+    # path — MININEC/MMANA semantics keep Z on the perfect-ground image and
+    # let the half-space enter the FIELDS only (formulation/ground.py, §4).
+    pec_image_ground = model.ground_mode == "perfect" or (
+        model.ground_mode == "real" and model.ground_impedance_mode == "pec"
+    )
+    if pec_image_ground:
         los_i = los * _IMAGE_FLIP
         his_i = his * _IMAGE_FLIP
         mids_i = mids * _IMAGE_FLIP

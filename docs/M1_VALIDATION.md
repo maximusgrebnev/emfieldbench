@@ -225,9 +225,13 @@ All enforced in code and covered by `tests/test_m1_numerics.py` (38 tests):
   ~~pulse offsets ≠ 0 → refusal M2~~ *(M2b: signed
   offsets delivered, §5)*; ~~`seg = -1`/`seg_expr` → refusal M2~~ *(M2c:
   tapering delivered, §5.1; SC ≤ 1 and `seg < -3` are hard refusals)*;
-  real ground / `add_height` / `virtual_ground` /
-  ~~loads~~ → refusal M2d *(loads delivered M2b, §6)* (NotImplementedError →
-  rc 3). **Warnings only:** shortest segment < λ/1000 (fine segmentation,
+  ~~real ground → refusal M2d~~ *(M2d-A: reflection-coefficient real ground
+  delivered — §10; contact / sub-plane / multi-layer / non-PEC-impedance stay
+  honest refusals inside the M2d-A validity window)*;
+  `add_height` / `virtual_ground` /
+  ~~loads~~ → refusal as named *(loads delivered M2b, §6)* (NotImplementedError →
+  rc 3; sub-plane penetration is ModelGuardError → rc 2). **Warnings only:**
+  shortest segment < λ/1000 (fine segmentation,
   expected on all v2 cards); longest segment > λ/4.
 - **Never silent:** singular solve → `ModelGuardError` (rc 2); `LinAlgError` →
   `ModelGuardError`; residual gate ‖Zr·Jr−Vr‖/‖Vr‖ ≤ 1e-6 + isfinite;
@@ -304,14 +308,110 @@ negative-results rule per PLAN.md §7). Highlights relevant to M1:
 ## 9. Known limitations (honest scope, M1)
 
 - Dense O(N³) solve: envelope documented in §5; scalable solvers are M3+.
-- Real ground / `add_height` / `virtual_ground`: interface frozen
-  (NUMERICAL_CONVENTIONS §6), solver M2d — refusal rc 3, never a
-  silent PEC approximation. Loads and pulse offsets: *delivered at M2b*
-  (NUMERICAL_CONVENTIONS §5–§6) — this M1-era limitation list predates them.
-- Tapered segmentation (`seg=−1`, `seg_expr`): guards frozen, solver M2.
+- Real ground: *reflection-coefficient fields delivered at M2d-A* (§10;
+  NUMERICAL_CONVENTIONS §4/§8.7) — Z keeps the PEC image (MMANA semantics),
+  contact / sub-plane / multi-layer ground refuse honestly (rc 3/2). The
+  Sommerfeld compose mode (ground loss inside Z, contact-capable) is M2d-B;
+  `add_height` / `virtual_ground` remain refusals. Loads and pulse offsets:
+  *delivered at M2b* (NUMERICAL_CONVENTIONS §5–§6) — this M1-era limitation
+  list predates them.
+- Tapered segmentation (`seg=−1`, `seg_expr`): *delivered at M2c* (§5.1);
+  the insulated-wire kernel (radius = 0) remains a named refusal.
 - Multi-source currents beyond column 0: per-source Zin computed and reported;
   per-source current columns land M2/M8.
-- Fields (`.afb.nf.json`), sweeps, optimization: M2/M8 per PLAN.md.
+- Fields (`fields/`, `.afb.nf.json`) and sweeps: *delivered at M2a*
+  (NUMERICAL_CONVENTIONS §8); optimization: M8 per PLAN.md.
 
 **M1 verdict: GATE PASSED.** All eleven checklist items (§1) have passing,
 re-runnable evidence; cards 001–003 v2 reproduce pinned values exactly.
+
+---
+
+## 10. M2d-A real-ground validation (2026-12-20)
+
+Frozen problem (the M2d-A validation geometry, shared by the cross-check,
+`tests/test_m2d_ground.py`, and bench-008): horizontal center-fed dipole
+L = 20 m at z = 10 m, 41 segments, a = 2 mm (Δ/a ≈ 244), 14.05 MHz, average
+soil εr = 13, σ = 5 mS/m. Semantics (NUMERICAL_CONVENTIONS §4/§8.7): Z always
+uses the perfect-ground PEC image; the half-space enters the fields only,
+through Fresnel reflection coefficients of the direct + image ray system.
+
+### 10.1 Moment-level oracle cross-check — PASSED (frozen gate)
+
+Oracle: momwire v0.108.0 (MIT), `_far_readout.py` / `_ground_refl.py`. Method
+(frozen): the **moment-level algebraic** check is the gate — AFB's `ground.py`
+outputs are compared against momwire's formulas inlined value-for-value;
+engine-level comparison is sanity-only (§10.2). The committed tests inline
+the oracle hermetically (momwire is not an AFB dependency). Measured
+(`m2d_oracle_xcheck.py`, full output `m2d_xcheck_out.txt`; test gates carry
+≥ 5× margin, each recorded in the test docstrings):
+
+| check | measured | gate |
+|---|---|---|
+| ε̃ vs momwire literal-EPS0 expression | \|diff\| 4.482e-10 | < 1e-9 |
+| ρ_v / ρ_h vs `_image_coeffs` (408-direction grid) | 7.4e-12 / 5.1e-12 | < 1e-10 |
+| p̂ ≡ φ̂, v̂ ≡ −θ̂ basis identities | 2.2e-16 / 1.1e-16 | < 1e-14 |
+| composition F_θ/F_φ vs momwire v/h readout | rel 2.908e-12 | < 1e-10 |
+| full-vector diff r̂-part ≡ ρ_v(n_img·r̂)r̂ | 1.371e-18 | < 1e-15 |
+| residual after removing the r̂-part | 8.023e-14 | < 1e-12 |
+| Φ-mode weights ≡ `phi_mode_coeffs` composition | 0.0 exact, all 4 modes | bit-exact |
+| free limit (ε̃ = 1) far field vs free space | rel 1.000e-15 | < 1e-14 |
+| free limit near field vs free space | bitwise 0.0 (common-valid mask) | exact |
+| PEC limit (ε̃ = 1e16) currents / Zin | bitwise identical | exact |
+| PEC limit pattern (1%-of-peak nulls masked) | 4.520e-07 / 4.821e-08 | < 1e-5 |
+| PEC limit p_rad ratio | 0.999999986390 | > 1 − 1e-6 |
+| PEC limit near E / H | 1.334e-07 / 1.708e-08 | < 1e-5 |
+
+Notes (register §11 #23–24): the ε̃/ρ residuals are the **oracle-constant
+floor** — momwire hardcodes EPS0 = 8.854_187_817e-12 (10 significant digits)
+while AFB derives EPS0 = 1/(MU0·C0²); rel ~7e-11 in ε₀, not an AFB defect.
+The free-space far-field limit is deliberately **not** gated bitwise
+(`1 − sin²θ` vs `cos²θ` rounding leaves ρ ≈ 1e-17 at ε̃ = 1); the near field
+is bitwise because the ε̃ = 1 charge weight is exactly 0 there. Zenith 90° is
+excluded from free-limit grids (0/0-singular at ε̃ = 1 exactly).
+
+Real-mode solved values on the frozen problem (all pinned in bench-008):
+Zin = 3688.3449853869433 − 173.94934332275227j Ω (bitwise == `perfect`),
+p_rad = 1.001869e-04 W (upper-hemisphere D-weighted), p_acc = 1.352613e-04 W,
+power_balance_rel = 2.593e-01 (honest: PEC-image Zin excludes ground
+absorption), max Ga = 8.6433 dBi.
+
+### 10.2 Engine-level sanity vs momwire — PASSED (no tight gate)
+
+Script `m2d_engine_sanity.py`, full output `m2d_engine_out.txt`; momwire
+`HarringtonSolver` (pulse basis, GN 0 refl-coef, `ground_phi_mode='normal'`)
+on the identical deck. Interpretation frozen (three points):
+
+1. **AFB real Zin == perfect BITWISE is the M2d-A semantic, confirmed.**
+   momwire GN 0 Zin differs (3954.120 − 657.588j vs AFB 3688.345 − 173.949j;
+   offset 265.775 − 483.639j) because momwire's refl-coef fill weights the
+   image INSIDE Z (PotentialGround). That difference is M2d-B
+   (Sommerfeld compose) territory — EXPECTED, not a failure.
+2. **The ~1.1e2 Ω (~3%) free-space/perfect Zin offset between engines at
+   N = 41 is pre-existing** kernel/basis discretization (AFB free 3664.82 −
+   1290.16j vs momwire GN −1 3773.89 − 1312.41j; AFB perfect 3688.34 −
+   173.95j vs momwire GN 1 3795.56 − 162.75j). M1 never gated engine-level
+   Zin against momwire (only the loop Rr ratio anchor, §3.2) — documented
+   honestly, not introduced by M2d.
+3. **[C3] decomposition validates the field formula engine-level:** feeding
+   momwire GN 0 currents through AFB's real-field formula reproduces
+   momwire's own refl-coef readout to ratio 1.000235 (θ) / 1.000195 (φ),
+   spread ~6e-4 — the Fresnel dyad, image rays, and phases agree once the
+   currents match; the spread is the same N = 41 kernel detail as [C1]
+   (PEC pipeline ratio 0.9862 ± 1.4e-2).
+
+Supporting measurements: [B] segment midpoints agree to 3.553e-15 and momwire
+moments are confirmed VECTOR (perpendicular part exactly 0.0 — moment ∥
+tangent); [C2] real-pattern peaks agree after azimuth folding (zenith 60 /
+azimuth 75 in both engines; momwire max gain 8.7292 dBi horiz vs AFB 8.6433
+dBi — the 0.086 dB difference tracks the Z-semantics offset of point 1).
+
+### 10.3 Committed evidence
+
+`tests/test_m2d_ground.py` (15 tests: hermetic oracle inlines with source
+citations, limit gates, refusal branches, provenance honesty) +
+`tests/test_m1_numerics.py::test_real_ground_subplane_penetration_refusal` +
+`tests/test_cli.py::test_solve_real_ground_accept_rc0` (the `cli new`
+template — elevated dipole, 0.47λ clearance — solves over real ground) +
+bench-008 (pinned Zin / gain / honest power balance). Suite at M2d-A:
+**237 passed**, ruff clean, 8/8 v2 cards rc 0.

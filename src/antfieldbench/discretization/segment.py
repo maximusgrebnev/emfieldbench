@@ -22,7 +22,9 @@ the M2c segmentation set:
   solver backend (§6);
 - hard guard: segment length / radius >= 8 (thin-wire kernel validity,
   NEC2 guideline); warnings: Δ < λ/1000 (fine) and Δ > λ/4 (coarse);
-- ``perfect`` ground: no wire point below z = 0.
+- ``perfect`` ground: no wire point below z = 0; ``real`` ground (M2d-A,
+  reflection-coefficient half-space): single homogeneous layer, PEC
+  impedance mode, no contact and no sub-plane penetration (§4).
 
 Unit handling (docs/NUMERICAL_CONVENTIONS.md §2): in ``"m"`` mode coordinates
 are metres and ``radius_mm`` is millimetres (×1e-3); in ``"lambda"`` mode
@@ -238,6 +240,14 @@ class DiscretizedModel:
     feeds: list[ResolvedFeed]
     loads: list[ResolvedLoad] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    # ground medium (M2d-A): impedance-mode selector + single homogeneous
+    # half-space parameters (real mode only; None for free/perfect).
+    # ground_z is the ground-plane height — 0.0 in M2d-A (the schema has no
+    # plane-offset knob; add_height_m stays a refusal).
+    ground_impedance_mode: str = "pec"
+    ground_eps_r: float | None = None
+    ground_sigma_s_per_m: float | None = None
+    ground_z: float = 0.0
 
     @property
     def n_segments(self) -> int:
@@ -260,18 +270,68 @@ def _unit_scale(doc: AntennaDocument) -> tuple[float, float]:
 
 
 def _check_ground(doc: AntennaDocument) -> None:
-    """M1 ground envelope: free/perfect only; no sub-plane wires for PEC."""
+    """Ground envelope: free/perfect (M1) + real reflection-coef (M2d-A).
+
+    M2d-A ``real`` ground is the MININEC/MMANA model: the impedance matrix
+    keeps the perfect-ground (PEC image) path and the half-space enters the
+    FIELDS through Fresnel reflection coefficients of the direct + image ray
+    system. Validity window: every wire stands clear of the plane (contact
+    and sub-plane penetration are refused — the reflection-coefficient
+    model has no valid specular ray at zero clearance; measured contact
+    numbers in docs/NUMERICAL_CONVENTIONS.md §11). The Sommerfeld compose
+    impedance mode (contact-capable) is M2d-B.
+    """
     mode = doc.ground.mode
-    if mode == "real":
-        raise NotImplementedError(
-            "real ground (Sommerfeld half-space) is not implemented yet "
-            "(planned: M2 — see PLAN.md §7); use ground.mode 'free' or 'perfect'"
-        )
     if doc.ground.add_height_m != 0.0 or doc.ground.virtual_ground:
         raise NotImplementedError(
             "ground.add_height_m / ground.virtual_ground are not applied by the "
             "M1 reference solver (planned: M2 — see PLAN.md §7)"
         )
+    if mode == "real":
+        if doc.setup.ground_impedance_mode != "pec":
+            raise NotImplementedError(
+                f"ground_impedance_mode {doc.setup.ground_impedance_mode!r} is not "
+                "implemented yet — M2d-A real ground supports 'pec' impedance "
+                "(MININEC/MMANA semantics: PEC-image Z, Fresnel-weighted fields); "
+                "the Sommerfeld compose mode lands with M2d-B (PLAN.md §7)"
+            )
+        if len(doc.ground.layers) > 1:
+            raise NotImplementedError(
+                "multi-layer ground is not implemented yet — M2d-A supports a "
+                "single homogeneous half-space (layers[0]); layer stacking lands "
+                "after M2d-B (PLAN.md §7)"
+            )
+        for antenna in doc.antennas:
+            for wire in antenna.wires:
+                length = math.sqrt(
+                    (wire.p2.x - wire.p1.x) ** 2
+                    + (wire.p2.y - wire.p1.y) ** 2
+                    + (wire.p2.z - wire.p1.z) ** 2
+                )
+                # contact tolerance: 1e-6 of the wire's own length (the
+                # momwire ground_touch_tol value — scale-free, loose enough
+                # for deck-import float noise at z = 0, far tighter than any
+                # deliberate clearance)
+                touch_tol = 1e-6 * length
+                for label, point in (("p1", wire.p1), ("p2", wire.p2)):
+                    if point.z < -1e-12:
+                        raise ModelGuardError(
+                            f"antenna {antenna.name!r} wire {wire.id}: point {label} "
+                            f"z = {point.z} penetrates the ground plane (z < 0) — "
+                            "the reflection-coefficient image needs every source "
+                            "above ground (raise the wire or use ground.mode "
+                            "'perfect'/'free')"
+                        )
+                    if abs(point.z) <= touch_tol:
+                        raise NotImplementedError(
+                            f"antenna {antenna.name!r} wire {wire.id}: point {label} "
+                            f"touches the ground plane (|z| = {abs(point.z)} <= "
+                            f"{touch_tol}) — ground contact is outside the M2d-A "
+                            "reflection-coefficient validity window (0.1–0.5 λ "
+                            "standing clear; measured contact-monopole numbers in "
+                            "docs/NUMERICAL_CONVENTIONS.md §11); raise the wire "
+                            "clear or use the M2d-B Sommerfeld mode (contact-capable)"
+                        )
     if mode == "perfect":
         for antenna in doc.antennas:
             for wire in antenna.wires:
@@ -588,6 +648,16 @@ def discretize_document(doc: AntennaDocument, freq_hz: float) -> DiscretizedMode
     wire_of = np.concatenate(
         [np.full(w.seg_count, i, dtype=int) for i, w in enumerate(wires)]
     )
+    # M2d-A ground medium: real mode carries the single homogeneous
+    # half-space (layers[0], schema-guaranteed ≥ 1 layer); sigma converts
+    # mS/m → S/m exactly once, here (docs/NUMERICAL_CONVENTIONS.md §2).
+    ground_eps_r: float | None = None
+    ground_sigma_s_per_m: float | None = None
+    if doc.ground.mode == "real":
+        layer = doc.ground.layers[0]
+        ground_eps_r = float(layer["eps"])
+        ground_sigma_s_per_m = float(layer["sigma_ms_per_m"]) * 1.0e-3
+
     return DiscretizedModel(
         freq_hz=float(freq_hz),
         wavelength=wavelength,
@@ -605,6 +675,10 @@ def discretize_document(doc: AntennaDocument, freq_hz: float) -> DiscretizedMode
         feeds=feeds,
         loads=loads,
         warnings=warnings,
+        ground_impedance_mode=doc.setup.ground_impedance_mode,
+        ground_eps_r=ground_eps_r,
+        ground_sigma_s_per_m=ground_sigma_s_per_m,
+        ground_z=0.0,
     )
 
 

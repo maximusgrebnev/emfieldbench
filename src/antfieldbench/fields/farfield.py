@@ -25,8 +25,23 @@ Ground handling:
   frozen §4 sign rules) — the image system reproduces the full free-space
   wire; the physical domain is the upper hemisphere, so samples with
   zenith > 90° are marked invalid (computed, never exported);
-- ``real``: honest refusal until the Sommerfeld field terms land (M2
-  real-ground step; PLAN.md §8 fallback policy).
+- ``real`` (M2d-A): the MININEC/MMANA reflection-coefficient ground — Z is
+  the frozen PEC-image impedance and the half-space enters the **fields**
+  only: the PEC image is weighted by the Fresnel dyad
+  ``D(r̂) = ρ_v (I − p̂p̂) − ρ_h p̂p̂`` evaluated at the specular angle
+  (formulation/ground.py, ported value-for-value from the MIT-licensed
+  momwire reference), so ``N_total(r̂) = N_dir(r̂) + D(r̂)·N_img_pec(r̂)``.
+  Valid domain: the upper hemisphere (zenith ≤ 90° + tol — the same mask
+  as ``perfect``; below-horizon samples are computed-but-invalid). At
+  exact zenith 90° the formula's grazing value ρ_v = ρ_h = −1 applies (a
+  known reflection-coefficient artifact at exact grazing, shared with
+  NEC2/MININEC; the PEC-limit reduction gate therefore compares strictly
+  above-horizon samples). ``p_rad_w`` is the upper-hemisphere D-weighted
+  radiated power (frozen 400×720 recipe, polar rule mapped to cos θ ∈
+  [0, 1]); ``p_rad_combined_w`` is null — the full-sphere integral of the
+  Fresnel-weighted image has no physical meaning below the horizon. The
+  PEC-image Zin excludes ground absorption, so ``power_balance_rel`` stays
+  honestly > 0 (never clamped).
 
 Normalization and power bookkeeping (frozen §8, M2):
 
@@ -54,7 +69,12 @@ import numpy as np
 
 from ..constants import ETA0
 from ..discretization.segment import DiscretizedModel
-from ..formulation.radiation import radiation_power
+from ..formulation.ground import (
+    far_field_specular_weights,
+    field_dyad_apply,
+    ground_medium,
+)
+from ..formulation.radiation import radiation_power, radiation_power_real_ground
 from .dataset import (
     AMPLITUDE_CONVENTION,
     FARFIELD_NORMALIZATION,
@@ -64,7 +84,7 @@ from .dataset import (
     FieldDataset,
     farfield_provenance_from,
 )
-from .pec_image import combined_arrays
+from .pec_image import combined_arrays, pec_image_segments
 
 #: direction chunks — bounds memory for large grids (N × chunk complex128)
 _CHUNK = 1 << 14
@@ -99,25 +119,17 @@ def _spherical_bases(rh: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return theta_hat, phi_hat
 
 
-def pattern_vector(
-    model: DiscretizedModel,
-    currents: np.ndarray,
+def _segment_pattern(
+    los: np.ndarray,
+    his: np.ndarray,
+    tans: np.ndarray,
+    lengths: np.ndarray,
+    amps: np.ndarray,
     rhats: np.ndarray,
+    k: float,
 ) -> np.ndarray:
-    """Pattern vector ``N(r̂)`` (M, 3) complex128 for the (ground-corrected) segments.
-
-    Includes PEC image segments for ``ground_mode == "perfect"`` (frozen §4
-    rules via :func:`.pec_image.combined_arrays`). ``rhats``: (M, 3) unit
-    observation directions.
-    """
-    if model.ground_mode == "real":
-        raise NotImplementedError(
-            "far field over real (Sommerfeld) ground is not implemented yet — "
-            "the reflected/lateral-wave field terms land with the M2 real-ground "
-            "step (PLAN.md §7); use ground.mode 'free' or 'perfect'"
-        )
-    los, his, tans, lengths, amps, _radii = combined_arrays(model, currents)
-    k = model.k
+    """Pattern vector ``N(r̂)`` (M, 3) for one segment set (the frozen
+    chunked pulse-segment line-integral loop, verbatim)."""
     m = rhats.shape[0]
     nvec = np.zeros((m, 3), dtype=np.complex128)
     n_seg = los.shape[0]
@@ -140,6 +152,45 @@ def pattern_vector(
             )
             acc += (amps[i] * integ)[:, None] * tans[i][None, :]
         nvec[start:stop] = acc
+    return nvec
+
+
+def pattern_vector(
+    model: DiscretizedModel,
+    currents: np.ndarray,
+    rhats: np.ndarray,
+) -> np.ndarray:
+    """Pattern vector ``N(r̂)`` (M, 3) complex128 for the (ground-corrected) segments.
+
+    ``free``: physical segments only. ``perfect``: **combined arm + PEC
+    image** (frozen §4 rules via :func:`.pec_image.combined_arrays`).
+    ``real`` (M2d-A): the SPLIT representation — direct segments plus the
+    PEC image weighted per direction by the Fresnel dyad at the specular
+    angle (R → ∞ limit of the per-pair ray geometry,
+    :func:`~antfieldbench.formulation.ground.far_field_specular_weights`):
+
+        N_total(r̂) = N_dir(r̂) + D(r̂) · N_img_pec(r̂)
+
+    ``rhats``: (M, 3) unit observation directions.
+    """
+    rhats = np.asarray(rhats, dtype=float)
+    k = model.k
+    if model.ground_mode == "real":
+        eps_t, _ground_z = ground_medium(model)
+        img = pec_image_segments(model, currents)
+        n_dir = _segment_pattern(
+            model.los, model.his, model.tangents, model.lengths, currents, rhats, k
+        )
+        n_img = _segment_pattern(
+            img.los, img.his, img.tangents, img.lengths, img.amplitudes, rhats, k
+        )
+        rho_v, rho_h, p_hat = far_field_specular_weights(rhats, eps_t)
+        # p̂·r̂ = 0 => D commutes with the transverse projection, so this
+        # spelling equals P_t·(D·N_img) + P_t·N_dir projected component-wise.
+        nvec = n_dir + field_dyad_apply(n_img, rho_v, rho_h, p_hat)
+    else:
+        los, his, tans, lengths, amps, _radii = combined_arrays(model, currents)
+        nvec = _segment_pattern(los, his, tans, lengths, amps, rhats, k)
     if not np.isfinite(nvec.view(np.float64)).all():
         raise ValueError("far-field pattern contains non-finite values")
     return nvec
@@ -257,16 +308,38 @@ def compute_far_field(
     f_theta = prefactor * np.sum(nvec * theta_hat, axis=1)
     f_phi = prefactor * np.sum(nvec * phi_hat, axis=1)
 
-    if model.ground_mode == "perfect":
+    if model.ground_mode in ("perfect", "real"):
+        # both ground modes have the upper half-space as their physical
+        # domain: below-horizon samples are computed but masked invalid
         valid = zenith_deg <= 90.0 + _HORIZON_TOL_DEG
     else:
         valid = np.ones(zenith_deg.shape, dtype=bool)
 
-    p_rad_combined = radiation_power_combined(model, currents)
-    # proven horizon symmetry (module docstring): the combined system
-    # radiates equally into both hemispheres; only the upper one is
-    # physical for a monopole over the image plane.
-    p_rad = 0.5 * p_rad_combined if model.ground_mode == "perfect" else p_rad_combined
+    if model.ground_mode == "real":
+        # M2d-A: upper-hemisphere D-weighted radiated power — the physical
+        # power leaving the upper half-space (frozen recipe, §8). The PEC-image
+        # Zin does NOT include ground absorption, so the balance stays honestly
+        # > 0; the full-sphere combined integral has no meaning for the
+        # Fresnel-weighted image (null, never fabricated).
+        eps_t, _ground_z = ground_medium(model)
+        img = pec_image_segments(model, currents)
+        p_rad = radiation_power_real_ground(
+            model.k,
+            eps_t,
+            model.los,
+            model.his,
+            currents,
+            img.los,
+            img.his,
+            img.amplitudes,
+        )
+        p_rad_combined = None
+    else:
+        p_rad_combined = radiation_power_combined(model, currents)
+        # proven horizon symmetry (module docstring): the combined system
+        # radiates equally into both hemispheres; only the upper one is
+        # physical for a monopole over the image plane.
+        p_rad = 0.5 * p_rad_combined if model.ground_mode == "perfect" else p_rad_combined
     p_acc = accepted_power(zin, currents, feed_segment)
     balance = abs(p_rad - p_acc) / p_acc if p_acc > 0.0 else float("nan")
     gain = gain_dbi(f_theta, f_phi, p_acc)  # §8: accepted-power reference
@@ -295,6 +368,12 @@ def compute_far_field(
         "gain_valid_samples": int(valid.sum()),
         "fb_db": fb,
     }
+    if model.ground_mode == "real":
+        # ground provenance (M2d-A §8): the half-space the Fresnel weights
+        # came from — recorded so every exported pattern is self-describing.
+        extras["ground_eps_r"] = model.ground_eps_r
+        extras["ground_sigma_s_per_m"] = model.ground_sigma_s_per_m
+        extras["ground_z"] = model.ground_z
 
     return FieldDataset(
         kind="farfield",

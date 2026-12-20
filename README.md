@@ -8,21 +8,26 @@ the proven engineering patterns of
 [FilterBench](https://github.com/maximusgrebnev/filterbench)
 (read-only reference — FilterBench is never modified).
 
-> **Status:** **M2c landed** — MMANA tapering segmentation: full SEG set
-> (`>0` manual uniform, `0` auto uniform ≤ λ/DM2, `−1/−2/−3` taper both/start/
-> end) via the frozen OK1M recipe (DM1/DM2/SC/EC per wire, convergence-
-> validated); negative radius = taper marker delivered; exact tiling + mirror
-> symmetry gated by new benchmark card `bench-007-dipole-taper-seg-v2`
-> (canonical N=14 recipe oracle); per-end bookkeeping bug found+fixed and
-> recorded (§11 #19), wide-gap delta-gap sensitivity documented (§11 #20,
-> M1_VALIDATION §5.1).
-> Prior: **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 217-test suite incl. 25 M2c taper
+> **Status:** **M2d-A landed** — real ground (MMANA/MININEC semantics): the
+> half-space (εr, σ) enters the far/near fields through Fresnel reflection
+> coefficients of the direct + image ray system while Z keeps the perfect-
+> ground PEC image (bitwise-gated); moment-level oracle cross-check vs
+> momwire v0.108.0 PASSED (ρ ~1e-11, composition ~1e-12 — hermetic in
+> `tests/test_m2d_ground.py`, 15 gates) + engine-level sanity (field-formula
+> decomposition ratio 1.0002); frozen "normal" Φ-term weight (PyNEC golden
+> measurements); contact / sub-plane / multi-layer honest refusals with
+> measured numbers (§11 #22); new benchmark card
+> `bench-008-real-ground-elevated-dipole-v2` (pinned Zin / gain / honest
+> power balance).
+> Prior: **M2c** MMANA tapering segmentation (card bench-007),
+> **M2b** signed pulse offsets + four load kinds (card bench-006),
+> **M2a** field engine (cards 004/005). 237-test suite incl. 15 M2d-A ground
 > gates. Evidence:
-> [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md), NUMERICAL_CONVENTIONS §5–§7
-> (frozen), §8 (field conventions). M1: formulation **AFB-EFIE-PULSE-1.0** +
-> dense CPU FP64 reference solver. Next: **M2d–M2e** (real Sommerfeld ground,
-> NEC adapter spike). M0 scaffold:
+> [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§10 M2d-A), NUMERICAL-
+> CONVENTIONS §4/§7–§8 (frozen). M1: formulation **AFB-EFIE-PULSE-1.0** +
+> dense CPU FP64 reference solver. Next: **M2d-B** (Sommerfeld compose
+> ground — ground loss inside Z, contact-capable) then **M2e** (NEC adapter
+> spike). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
 > `gui`), GUI skeleton, CI.
 

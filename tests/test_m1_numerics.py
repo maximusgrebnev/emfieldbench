@@ -518,12 +518,19 @@ def test_radius_zero_refusal_and_negative_marker_m2c():
     assert np.array_equal(pos.wires[0].his, neg.wires[0].his)
 
 
-def test_real_ground_refusal_m2d():
+def test_real_ground_subplane_penetration_refusal():
+    """M2d-A: the reflection-coefficient image needs every source ABOVE the
+    plane — a wire penetrating it (z < 0 at an endpoint) is a ModelGuardError
+    (rc 2), never a silently PEC-approximated solve. The canonical _dipole_doc
+    straddles z = 0, so its lower endpoint triggers the guard. (Ground CONTACT
+    — an endpoint exactly in the plane — is the NotImplementedError branch,
+    tested in test_m2d_ground.py; the Sommerfeld compose mode that handles
+    both is M2d-B.)"""
     doc = _dipole_doc(41)
     raw = doc.to_dict()
     raw["ground"]["mode"] = "real"
     raw["ground"]["layers"] = [{"eps": 13.0, "sigma_ms_per_m": 5.0}]
-    with pytest.raises(NotImplementedError, match="M2"):
+    with pytest.raises(ModelGuardError, match="penetrates the ground plane"):
         discretize_document(AntennaDocument.from_dict(raw), FREQ)
 
 

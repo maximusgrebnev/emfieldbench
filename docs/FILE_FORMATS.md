@@ -60,7 +60,11 @@ M1 additions (additive within schema major 0 — old files keep loading):
 
 - `ground.mode` gains **`"free"`** (free-space problems; requires empty
   `layers` — contradiction guard). `"perfect"` = PEC image theory (solved at
-  M1); `"real"` = Sommerfeld layers (M2, honest refusal before that).
+  M1); `"real"` = **delivered M2d-A** as the reflection-coefficient model
+  (single homogeneous half-space from `layers[0]`; fields weighted by Fresnel
+  coefficients, Z stays on the PEC image — docs/NUMERICAL_CONVENTIONS.md
+  §4/§8.7); the Sommerfeld compose impedance mode is M2d-B. Multi-layer
+  ground, contact and sub-plane geometries refuse honestly until then.
 - `Wire.seg`: **full MMANA set delivered M2c** — **positive int = explicit
   uniform segment count** (M1); `0` = MMANA automatic uniform (segments
   ≤ λ/DM2); `-1`/`-2`/`-3` = tapering at both ends / start end / end end
@@ -74,13 +78,16 @@ M1 additions (additive within schema major 0 — old files keep loading):
   negative = taper marker **delivered M2c** (absolute value used, geometry
   bit-identical); `0` = insulated link stays a schema-legal honest refusal
   (insulated-wire kernel not implemented).
-- The example above shows the full format surface. As of **M2c** the solver
-  implements tapering segmentation on top of the M2b surface (signed pulse
-  offsets; all four load kinds `rlc`/`trap`/`rjx`/`laplace`,
-  docs/NUMERICAL_CONVENTIONS.md §5–§6); it still honestly refuses the parts
-  not implemented yet (real ground, add height, insulated radius — §6–§7).
-  The `new` template ships an M1-solvable configuration (free ground,
-  uniform `seg`).
+- The example above shows the full format surface. As of **M2d-A** the solver
+  implements tapering segmentation, loads/offsets (M2b) and real ground
+  (reflection-coefficient fields for wires clear of the plane, PEC-image Z —
+  docs/NUMERICAL_CONVENTIONS.md §4/§8.7) on top of the M1 surface; it still
+  honestly refuses the parts not implemented yet (ground contact /
+  sub-plane / multi-layer at M2d-A, add height, insulated radius — §6–§7).
+  The `new` template ships a solvable configuration (free ground, uniform
+  `seg`); its geometry — a 20 m dipole at 10 m height — also sits inside the
+  real-ground validity window, so `ground.mode: "real"` with one layer
+  solves from the template as-is.
 
 ## 2. `.maa` — MMANA-GAL model interoperability (clean-room)
 

@@ -91,11 +91,15 @@ def new_default_project(
     Mirrors the example in docs/FILE_FORMATS.md §1 so the CLI ``new``
     command and the format documentation stay consistent.
 
-    M1 note: the template is *solvable* by the reference dense solver —
-    free-space ground and an explicit uniform ``seg`` count (41, odd for
-    the C0 center feed). MMANA-style tapering (``seg: -1`` + ``seg_expr``)
-    is delivered at M2c (docs/NUMERICAL_CONVENTIONS.md §7); real ground
-    stays an honest refusal until M2d (§6).
+    The template is *solvable* by the reference dense solver — an explicit
+    uniform ``seg`` count (41, odd for the C0 center feed); MMANA-style
+    tapering (``seg: -1`` + ``seg_expr``) is delivered at M2c
+    (docs/NUMERICAL_CONVENTIONS.md §7). The geometry — 20 m horizontal
+    dipole at 10 m height (0.47 λ) — stands clear of the ground plane, so
+    switching ``ground.mode`` to ``"real"`` with a single half-space layer
+    is accepted at M2d-A (Fresnel-weighted fields, PEC-image Z; contact /
+    sub-plane penetration / multi-layer stay honest refusals —
+    docs/NUMERICAL_CONVENTIONS.md §11).
     """
     if unit_mode not in ("m", "lambda"):
         raise ProjectFileError(f"unit_mode must be 'm' or 'lambda', got {unit_mode!r}")

@@ -122,9 +122,14 @@ AntennaDocument:            # single source of truth, JSON-serializable
   (MININEC/NEC2 algorithm family; public-domain references only).
 - **Assembly:** vectorized pairwise segment-pair integrals → complex sparse
   `Z` (CSR); loads added to diagonal; delta-gap excitation vector at pulse.
-- **Ground:** perfect ground = image theory (MMANA Z semantics); real ground =
-  Sommerfeld-half-space kernel terms (NEC2-style), multi-layer; explicit
-  `ground_impedance_mode` flag documents the semantic choice.
+- **Ground:** perfect ground = PEC image theory (MMANA Z semantics). Real
+  ground as of M2d-A = reflection-coefficient model (MININEC/MMANA
+  semantics): Z keeps the perfect-ground PEC image, the half-space (εr, σ)
+  enters the fields only through Fresnel coefficients of direct + image
+  rays (`formulation/ground.py`; single homogeneous half-space, wires
+  standing clear of the plane). Sommerfeld compose impedance
+  (ground-loss-in-Z, contact-capable) and multi-layer ground are M2d-B+;
+  the explicit `ground_impedance_mode` flag documents the semantic choice.
 - **Solve:** `scipy.sparse.linalg.splu` (factorized; reused across frequency
   sweeps where the matrix is frequency-independent enough, rebuilt when
   kernel/loads change).

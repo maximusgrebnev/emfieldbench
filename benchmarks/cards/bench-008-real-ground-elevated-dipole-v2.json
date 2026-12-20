@@ -1,0 +1,71 @@
+{
+  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "id": "bench-008-real-ground-elevated-dipole-v2",
+  "title": "Elevated dipole over real ground — Fresnel-weighted fields, PEC-image Z (M2d-A oracle)",
+  "milestone": "M2",
+  "created": "2026-12-20",
+  "formulation": {
+    "status": "FROZEN",
+    "id": "AFB-EFIE-PULSE-1.0",
+    "note": "M2d-A real ground (MININEC/MMANA semantics): the impedance matrix keeps the perfect-ground PEC image (Zin identical to 'perfect' mode — bitwise, tested), and the half-space (eps_r = 13, sigma = 5 mS/m) enters the fields only, through Fresnel reflection coefficients of the direct + image ray system (formulation/ground.py; moment-level oracle cross-check vs momwire v0.108.0 PASSED — docs/M1_VALIDATION.md). Far field on the frozen 400x720 quadrature recipe sampled on the default 5 deg x 5 deg grid; upper-hemisphere D-weighted p_rad; gain referenced to accepted power (docs/NUMERICAL_CONVENTIONS.md §8); power_balance_rel stays honestly > 0 (PEC-image Zin excludes ground absorption)."
+  },
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": { "mode": "real", "layers": [{ "eps": 13.0, "sigma_ms_per_m": 5.0 }] },
+    "segmentation": { "mode": "uniform", "segments": 41 },
+    "antennas": [
+      {
+        "name": "dipole",
+        "wires": [
+          {
+            "id": 1,
+            "p1": { "x": -10.0, "y": 0.0, "z": 10.0 },
+            "p2": { "x": 10.0, "y": 0.0, "z": 10.0 },
+            "radius_mm": 2.0,
+            "seg": 41
+          }
+        ],
+        "sources": [
+          { "wire": 1, "pulse": "C0", "voltage_v": 1.0, "phase_deg": 0.0 }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "zin_ohm",
+      "value_re": 3688.3449853869433,
+      "value_im": -173.94934332275227,
+      "tolerance": { "abs": 1e-06, "rel": 1e-09 },
+      "reference": "M2d-A semantic (docs/NUMERICAL_CONVENTIONS.md §4/§11): Z always uses the perfect-ground PEC image — real ground enters the FIELDS only. The pinned value is bitwise identical to the 'perfect'-mode solve of this problem block (gated in tests/test_m2d_ground.py::test_real_ground_z_and_currents_identical_to_perfect) and to the moment-level momwire v0.108.0 cross-check (docs/M1_VALIDATION.md). Cross-solver context: NEC-2/PyNEC-class solvers whose reflection-coefficient ground fill weights the image INSIDE Z differ by O(100 Ω) at this geometry — capturing ground loss in Z is the M2d-B Sommerfeld compose mode (PLAN.md §7), a different number, not a tolerance."
+    },
+    {
+      "observable": "max_gain_dbi",
+      "value_re": 8.643334999482185,
+      "tolerance": { "abs": 1e-06, "rel": 1e-09 },
+      "reference": "Frozen 400x720 quadrature recipe on the default 5 deg x 5 deg grid, upper-hemisphere D-weighted field (Fresnel dyad on the PEC image, frozen 'normal' Phi-term weight), gain referenced to accepted power (§8). Engine-level validation: the [C3] decomposition (AFB real-field formula fed momwire GN 0 currents) reproduces momwire's refl-coef readout to ratio 1.0002 ± 6e-4 (docs/M1_VALIDATION.md), and the pattern peak agrees with momwire after azimuth folding (zenith 60 / azimuth 75, m2d_engine_out.txt [C2])."
+    },
+    {
+      "observable": "power_balance_rel",
+      "value_re": 0.259308132443889,
+      "tolerance": { "abs": 1e-09, "rel": 1e-06 },
+      "reference": "HONESTY observable (docs/NUMERICAL_CONVENTIONS.md §8): for real ground the PEC-image Zin excludes ground absorption, so |p_rad − p_acc|/p_acc stays genuinely > 0 — the pinned 0.2593 is the ground-loss fraction of accepted power for this geometry (p_rad = upper-hemisphere D-weighted integral of the frozen recipe vs p_acc = ½|I_feed|²·Re(Zin)). A broken field engine (missing Fresnel weighting, wrong dyad, wrong image phase, fabricated p_rad_combined) moves this by ≥ 1e-2; the value is pinned, never rounded toward zero."
+    }
+  ],
+  "provenance": {
+    "reference_sources": [
+      "momwire v0.108.0 (MIT) — moment-level oracle cross-check of the reflection algebra PASSED: rho 7.4e-12/5.1e-12, composition rel 2.9e-12, r-hat-term identity 1.4e-18 (docs/M1_VALIDATION.md, m2d_oracle_xcheck)",
+      "Engine-level sanity vs momwire HarringtonSolver GN 0 (refl-coef, ground_phi_mode 'normal'): [C3] field-formula decomposition ratio 1.000235 ± 6.2e-4; [C2] pattern peak agreement after azimuth folding (m2d_engine_out.txt)",
+      "frozen M2d-A algebra formulation/ground.py (ported value-for-value from momwire _ground_refl.py / _far_readout.py, MIT): principal-branch sqrt, Im ≤ 0; PEC limit rho_v → +1, rho_h → −1",
+      "Measured on repo reference_dense backend, FP64, macOS arm64 (2026-12-20): solve + far field 0.84 s total"
+    ],
+    "tolerance_rationale": "Pinned-N regression gate on the immutable card, same envelope family as bench-004 (deterministic frozen recipe; cross-platform variation enters only through the LU solve — documented BLAS variation ≤ 1e-10 Ω moves Zin by ≤ 1e-10 Ω (≥ 3.7e4 margin on the 3.69e-6 envelope), gain by ≈1e-11 dB (≥ 1e5 margin), balance by ≈1e-12 absolute (≥ 1e5 margin on the 2.6e-7 envelope)). Any kernel/formulation regression (documented sensitivity: a 1.3e-6 relative kernel perturbation shifts Zin by ≥ 1e-3 Ω) or a broken real-ground field path (≥ 1e-2 on the balance) fails the gate by ≥ 50x."
+  },
+  "size": {
+    "unknowns_estimate": 41,
+    "model_hash": "sha256:887c0971a4bc56b9711452015949078af2604fb747b8bd48d04c2772be4910a1"
+  },
+  "tags": ["real-ground", "m2d-a", "fresnel", "elevated", "far-field", "gain", "power-balance", "v2", "pinned", "regression"]
+}

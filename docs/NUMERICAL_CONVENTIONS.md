@@ -1,16 +1,19 @@
-# AntFieldBench — Numerical Conventions (v2, M1 core + M2a fields + M2b loads/offsets + M2c taper freeze)
+# AntFieldBench — Numerical Conventions (v2, M1 core + M2a fields + M2b loads/offsets + M2c taper freeze + M2d-A real ground)
 
 Status: **M1 freeze (2026-12-20) + M2a field freeze (2026-12-20) + M2b loads/
-offsets (2026-12-20) + M2c tapering segmentation (2026-12-20).**
+offsets (2026-12-20) + M2c tapering segmentation (2026-12-20) + M2d-A real
+ground (2026-12-20).**
 PLAN.md §3.1 required the physical formulation to be *frozen and documented*
 before broad solver-parity claims; that freeze landed with the dense CPU FP64
 reference solver (`solver/reference_dense/`, formulation id
 **AFB-EFIE-PULSE-1.0**). M2a froze the far/near-field conventions and derived
 quantities (§8) with the 21-test oracle suite `tests/test_m2_fields.py` and
-benchmark cards 004/005. Items marked **FROZEN** are binding; **PROPOSED**
-items are scheduled and must not be implemented silently ahead of their
-milestone; **TBD** items are named in a milestone. Validation evidence for
-every frozen numeric choice: [docs/M1_VALIDATION.md](M1_VALIDATION.md).
+benchmark cards 004/005. M2d-A froze the real-ground reflection-coefficient
+algebra (§4, §8.7) with the hermetic momwire oracle suite
+`tests/test_m2d_ground.py` and benchmark card 008. Items marked **FROZEN** are
+binding; **PROPOSED** items are scheduled and must not be implemented silently
+ahead of their milestone; **TBD** items are named in a milestone. Validation
+evidence for every frozen numeric choice: [docs/M1_VALIDATION.md](M1_VALIDATION.md).
 
 Change rule: one experiment never changes formulation + precision + algorithm
 together (PLAN.md §3.1). Every benchmark card records the formulation version
@@ -124,10 +127,48 @@ oracle (0.078897 vs 0.078957) and the power-balance invariant.
     ~2e-16 relative, including PEC).
   - Guard: with `"perfect"` ground no wire point may lie below z = 0
     (tolerance −1e-12) — unphysical penetration of the PEC half-space.
-- `"real"` — Sommerfeld-half-space kernel (M2). M1 honest refusal.
-- `setup.ground_impedance_mode` (`"pec"`) documents the MININEC Z-semantics
-  choice (FEATURE_PARITY §2); `add_height_m` / `virtual_ground` are
-  schema-legal but **not applied** at M1 — honest refusal (M2).
+- `"real"` — **M2d-A reflection-coefficient model** (MININEC/MMANA semantics,
+  FROZEN 2026-12-20): the impedance matrix keeps the **perfect-ground (PEC)
+  image** path — Zin is bitwise identical to `"perfect"` (gated) — and the
+  half-space enters the **fields only**, through Fresnel reflection
+  coefficients of the direct + image ray system (NEC IPERF=0 / MININEC3
+  model). The Norton surface-wave term is out of scope (documented); the
+  Sommerfeld compose impedance mode (contact-capable, ground-loss-in-Z) is
+  M2d-B. Algebra lives in `formulation/ground.py` ONLY (numpy + constants;
+  no runtime `discretization/`/`fields/` imports; `ground_medium(model)` is
+  the single place both field modules read the medium):
+  - medium: ε̃ = εr − j·σ/(ω·ε₀) from `layers[0]` (single homogeneous
+    half-space; > 1 layer → honest NotImplementedError); σ stored as mS/m in
+    the schema, converted ×1e-3 exactly once in discretization;
+  - principal-branch `root = sqrt(ε̃ − sin²θ)` with Im ≤ 0 (numpy's branch is
+    automatic for Im(ε̃) ≤ 0 passive ground); ρ_v = (ε̃cosθ − root)/(ε̃cosθ +
+    root), ρ_h = (cosθ − root)/(cosθ + root); PEC limit ρ_v → +1, ρ_h → −1;
+    free limit ε̃ = 1 → ρ = 0 for cosθ > 0 (the formula is singular at
+    cosθ ≤ 0 for ε̃ = 1 exactly — outside the real-ground validity domain,
+    zenith > 90° is computed-but-invalid anyway);
+  - specular ray from the **image source midpoint** built from REAL
+    midpoints with `dz = z_m + z_n − 2·ground_z`; `|d|` accumulated
+    left-to-right; `_TINY = 1e-30` guard AFTER the sqrt (oracle order);
+    degenerate p̂ → x̂ (harmless: ρ_v = −ρ_h at θ = 0 makes D isotropic);
+  - field dyad `D·v = ρ_v·v − (ρ_v + ρ_h)·(v·p̂)·p̂` ≡
+    `D = ρ_v(I − p̂p̂) − ρ_h p̂p̂`; far field
+    `N_total(r̂) = N_dir(r̂) + D(r̂)·N_img_pec(r̂)` (§8.7);
+  - Φ-term weight mode FROZEN default **"normal"**: `PHI_MODES =
+    ("rho_v", "image", "normal", "blend")` in `ground.py` only — no schema
+    knob at M2d-A. "normal" ⇒ scalar (√ε̃ − 1)/(√ε̃ + 1) on the image charges.
+    Choice evidence (PyNEC golden measurements): max|ΔZ| 2.45 Ω for "normal"
+    vs 6.97 (rho_v), 11.70 (image), 41.2 (PEC); cross-solver floor ≈ 1.4 Ω;
+    momwire's own HarringtonSolver default is `ground_phi_mode="normal"`
+    (pulse.py:513) — same frozen default;
+  - validity window: every wire stands **clear** of the plane — ground
+    contact (wire END within 1e-6·length of z = 0; the momwire
+    `ground_touch_tol` value) AND sub-plane penetration (z < −1e-12) are
+    honest refusals (measured contact numbers in §11 #22); `ground_z` is
+    always 0.0 (the plane-offset knob stays an `add_height_m` refusal);
+  - `setup.ground_impedance_mode` must be `"pec"` (the only schema-legal
+    value; the discretization guard names M2d-B for anything else).
+- `add_height_m` / `virtual_ground` are schema-legal but **not applied** —
+  honest refusal (M2).
 
 **Validation status (M1):** structural fidelity vs the frozen prototype
 ≤ 2e-9 Ω; full-sphere power balance 2·P_rad = Re(Zin) ≤ 6.6e-5 Ω (dipole
@@ -266,8 +307,9 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
   | taper SC ≤ 1 | hard reject | Geometric candidate series never terminates; schema floor (SC > 0) already catches SC ≤ 0 at parse. |
   | `seg < -3` | hard reject | Malformed SEG code (MMANA set is −3…+∞). |
   | radius = 0 (insulated) | refuse, named | M2c taper marker (negative radius) **delivered** — `|radius|`, bit-identical; the insulated-wire kernel (Pogorzelski/Cragin-class) remains a future named refusal. |
-  | wire point z < 0 with `perfect` ground | hard reject | PEC half-space penetration is unphysical (tol −1e-12). |
-  | `ground.mode = "real"`, `add_height_m ≠ 0`, `virtual_ground`, radius = 0, precision ≠ fp64, outputs ∉ {zin, currents} | refuse, M2d/M3/M4/M8 as named | Feature not implemented — never silently approximated. (Loads and pulse offsets **delivered M2b**, §5–§6; tapering segmentation and taper-marker radii **delivered M2c**; out-of-range pulse offsets are ModelGuardError, not refusals.) |
+  | wire point z < 0 with `perfect` or `real` ground | hard reject | PEC/reflection-coef half-space penetration is unphysical (tol −1e-12; ModelGuardError, both grounded modes). |
+  | real-ground CONTACT (wire END in the plane, tol 1e-6·length) or multi-layer ground or `ground_impedance_mode ≠ "pec"` | refuse, M2d-B as named | The M2d-A reflection-coefficient validity window (§4): every source must stand clear of the plane; layer stacking and the Sommerfeld compose impedance land after M2d-B. Measured contact numbers: §11 #22. |
+  | `add_height_m ≠ 0`, `virtual_ground`, radius = 0 (insulated kernel), precision ≠ fp64, outputs ∉ {zin, currents} | refuse, M3/M4/M8 as named | Feature not implemented — never silently approximated. (Loads and pulse offsets **delivered M2b**, §5–§6; tapering segmentation and taper-marker radii **delivered M2c**; real-ground fields **delivered M2d-A**, §4/§8.7; out-of-range pulse offsets are ModelGuardError, not refusals.) |
   | zero-length wire, duplicate/conflicting feed segment | hard reject | Structurally ill-posed. |
   | singular / ill-conditioned solve | named failure | Post-solve residual check ‖Z·I − V‖ (explicit `np.isfinite` on currents per AGENTS §1.5); failure names the cause, never a silent plausible answer (PLAN.md §8 fallback policy applies from M3+). |
 
@@ -332,8 +374,11 @@ Expected monopole max gain ≈ 5.16 dBi at zenith 90° (bench-005 gates
 ### 8.3 Gain reference, SWR, F/B, polarization — FROZEN
 
 - **Ga** = 10·log10(4π·U/p_ref), U = |F|²/(2η₀), referenced to **accepted
-  power** `p_ref = ½·|I_feed|²·Re(Zin)` (`p_acc_w` in extras); real-ground
-  losses are included when modeled (M2d). dBd = Ga − 2.15 dB (hidden when
+  power** `p_ref = ½·|I_feed|²·Re(Zin)` (`p_acc_w` in extras). Ground-loss
+  bookkeeping: at M2d-A the PEC-image Zin does NOT include ground absorption,
+  so `power_balance_rel` stays honestly > 0 for `"real"` ground (measured
+  0.2593 on bench-008) — never rounded toward zero; ground loss enters Z
+  with the M2d-B Sommerfeld compose mode. dBd = Ga − 2.15 dB (hidden when
   ground is modeled, MMANA rule).
 - **SWR** from Γ = (Z − Z_ref)/(Z + Z_ref), Z_ref = `setup.zref_ohm`;
   `|Γ| ≥ 1` → +inf (never nan).
@@ -358,7 +403,9 @@ Expected monopole max gain ≈ 5.16 dBi at zenith 90° (bench-005 gates
 - Adaptive bisection (depth ≤ 28, 10-pt Gauss–Legendre per level) whenever
   `dist < 2h` or `h > λ/8`; plain midpoint rule otherwise.
 - PEC ground: samples below the plane are zero-filled and `valid == False`;
-  `real` ground **refuses** (NotImplementedError, honest — lands with M2d).
+  `"real"` ground (M2d-A) uses the SAME mask — below-ground samples are
+  zero-filled + invalid in BOTH grounded modes (no meaning below the plane;
+  `n_samples_below_ground_zeroed` in extras).
 - Far-limit check (test): at R = 50λ, E → F·e^{−jkR}/R and H = r̂ × E/η₀.
 
 ### 8.5 Radiation power (validation use, FROZEN recipe)
@@ -377,6 +424,46 @@ only" variant is refuted (§11 #6).
 F/B / power balance + per-point provenance; **fail-fast** on the first point
 failure (never a silently shortened sweep); the source document is never
 mutated; `to_row()` emits the flat `*_sweep.csv` rows.
+
+### 8.7 Real ground (M2d-A) — FROZEN field conventions
+
+Implementation: `formulation/ground.py` (algebra, §4), wired into
+`fields/farfield.py` + `fields/nearfield.py` via `ground_medium(model)`.
+Validation: `tests/test_m2d_ground.py` (hermetic momwire oracle inline +
+limit gates), `tests/test_m1_numerics.py` (refusals), bench-008, and the
+moment-level + engine-level cross-checks in docs/M1_VALIDATION.md.
+
+- **Far field** — SPLIT representation: `pattern_vector` returns
+  `N_total(r̂) = N_dir(r̂) + D(r̂)·N_img_pec(r̂)` with the direction-only
+  specular weights `far_field_specular_weights` (R → ∞ limit of the pair
+  tables: every ray parallel to r̂). Validity domain: the upper hemisphere
+  (zenith ≤ 90° + tol); below-horizon samples computed-but-invalid (same
+  contract as `"perfect"`).
+- **Radiated power** — `p_rad_w` = the UPPER-HEMISPHERE **D-weighted**
+  integral of the frozen 400×720 recipe (NO halving — the halving is a
+  `"perfect"`-mode symmetry artifact, §8.2; here the D weights carry the
+  ground physics). `p_rad_combined_w` = **None** for `"real"` (the
+  full-sphere integral of a Fresnel-weighted image has no meaning — never
+  fabricated). `power_balance_rel` honestly > 0 (§8.3).
+- **Near field** — AFB design (not a momwire port): the SAME vector dyad D
+  per (sample point, PARENT segment) applied to the image A and H sums
+  (D constant per pair — NEC IPERF=0 semantics); D geometry from the
+  specular ray image-midpoint(parent) → sample point; sub-interval rows
+  inherit the parent id via the `_ids` channel; direct and image sums via
+  two independent `_adaptive_intervals` calls; image charges carry the
+  frozen Φ-mode weight (§4, "normal") with `amp = −I` so the frozen charge
+  convention (`Q_lo = −amp/(jω)`, `Q_hi = +amp/(jω)`) yields the image
+  charges automatically. `combined_arrays` REFUSES the stacked
+  (direct+image-in-one-array) form for `"real"` — a silently unweighted
+  stack would be a free-space answer dressed as real ground.
+- **Provenance** — far-field extras: `ground_eps_r`, `ground_sigma_s_per_m`
+  (S/m), `ground_z`, `ground_mode`; near-field extras: `ground_phi_mode`
+  (the frozen weight mode) + the same medium keys +
+  `n_samples_below_ground_zeroed`.
+- **Oracle status** — the reflection algebra is cross-checked at MOMENT
+  level against momwire v0.108.0 (MIT) and PASSED (docs/M1_VALIDATION.md);
+  engine-level comparison is sanity-only (the two engines carry a
+  pre-existing ~3% kernel/basis Zin offset at N=41 that M1 never gated).
 
 ## 9. Precision policy — FROZEN
 
@@ -443,6 +530,10 @@ docs/M1_VALIDATION.md and the M1 experiment logs.
 | 18 | One-sided taper middle rule (SEG −2/−3) | **AFB EXTENSION (not MMANA-validated)** | MMANA documentation does not specify the middle-segment count for one-sided tapering. AFB applies the same frozen floor rule with the one-sided remainder `G = L − sum`: `n = floor(G / min(1.25·s_last, s_max))` rounded down to even, n ≥ 2. Documented as an extension; if MMANA-export comparisons ever contradict it, this row is the first place to look. |
 | 19 | Taper 2.5·s rule with double-counted end sums (pre-fix M2c variant) | **REFUTED (bug, found+fixed during M2c)** | The acceptance rule compared `L − (sum+s)` against `2.5·s` while `sum` already carried BOTH ends' contributions — the rule double-counted and mis-shaped wires (the canonical dipole came out covering only ~70% of its length). Correct form: per-end sums with `L − 2·(sum+s) ≥ 2.5·s` (both ends). Corrected canonical taper: ends [λ/200, λ/100, λ/50, λ/25] ×2 + 6 × λ/17.14, **N = 14** (bench-007). Discriminating invariant: the tiling identity ΣΔ == L to 0.0 relative error + exact endpoint continuity — check it before any solve. |
 | 20 | "Coarse-taper Zin far from uniform C0 ⇒ taper kernel / self-term bug" | **REFUTED (mis-diagnosis, M2c)** | At dm2 = 120 the taper Zin differs from uniform C0 by rel 1.507 — alarming until the Z assembly was hand-verified to 1e-16 against direct integration: the apparent self-term mismatch is exactly the vector self-term of the WIDE middle segment. The feed pulse lands on one whole segment, so the delta-gap width differs between taper and uniform grids (wide-gap artifact, §7). The taper series converges monotonically to the gap-matched uniform C0 solution as the middle shrinks: rel diff 1.507 → 0.596 → 0.195 → 0.043 → 0.00249 over dm2 = 120 → 1920 (sc = 1.2 series, docs/M1_VALIDATION.md §5.1). Lesson: compare delta-gap impedances at MATCHED GAP, not matched N. |
+| 21 | momwire-style PotentialGround fill (reflection-coef-weighted image INSIDE Z) for `"real"` ground | **DEFERRED to M2d-B (M2d-A semantic decision)** | M2d-A keeps the MMANA/MININEC semantics: Z always uses the perfect-ground PEC image; the half-space enters the FIELDS only (Fresnel coefficients of direct + image rays). Engine-level evidence (m2d_engine_out.txt [A]): AFB real Zin == perfect BITWISE, while momwire GN 0 Zin differs (3954.1−657.6j vs 3795.6−162.8j on the bench-008 geometry — a 265.8−483.6j offset) because momwire's refl-coef fill weights the image inside Z. That difference is M2d-B (Sommerfeld compose) territory — EXPECTED, not a failure. The M2d-B bit-identity contract is frozen in PLAN.md §7 (left-coefficient application, C₂ = (ε̃−1)/(ε̃+1)·image + Q, ε̃→∞/ε̃→1 gates, NEC2 Z anchors 69.64−j18.21 / 77.28+j6.74 Ω). |
+| 22 | Ground CONTACT (wire end in the plane) under the reflection-coefficient model | **REFUSED at M2d-A (validity window), numbers recorded** | The reflection-coefficient image has no valid specular ray at zero clearance. Measured contact-monopole comparison (quarter-wave, a = 1 mm, 14.05 MHz): refl-coef model 27.0+12.6j Ω vs NEC-5 Sommerfeld 52.4+22.7j vs PEC 40.7+23.3j — the refl-coef number is *a different number, not a degraded approximation* of the Sommerfeld one (NEC-2's own refl-coef prints 175−779j Ω there, wildly off both). M2d-A therefore refuses contact (NotImplementedError; tol = 1e-6·wire length, the momwire `ground_touch_tol` value) and sub-plane penetration (ModelGuardError), pointing at the 0.1–0.5λ raise-wire-clear window or M2d-B Sommerfeld (contact-capable). momwire's pulse solver carries matching refusals (pulse.py:691–696). |
+| 23 | "Free-space limit (ε̃ = 1) reduces BITWISE to free-space fields" | **REFUTED (far field) / CONFIRMED (near field), M2d-A** | Measured (m2d_xcheck_out.txt [5]): far-field pattern rel diff 1.000e-15 — NOT bitwise, because the `1 − sin²θ` vs `cos²θ` spelling leaves ρ ≈ 1e-17 at ε̃ = 1; test gates must be tolerance rel < 1e-14, never `array_equal`. The NEAR field IS bitwise (diff exactly 0.0) on the common-valid mask — there the ε̃ = 1 charge weight is exactly 0. Zenith = 90° must be excluded from free-limit grids (0/0-singular at ε̃ = 1 exactly). |
+| 24 | Φ-term weight mode: `"rho_v"` (specular-angle ρ_v) or `"image"` (plain image charge) as the M2d-A default | **REFUTED by PyNEC golden measurements** | On the PyNEC golden comparison set, max|ΔZ| vs the reference: "normal" 2.45 Ω (best), "rho_v" 6.97 Ω, "image" 11.70 Ω, PEC 41.2 Ω; the cross-solver floor is ≈ 1.4 Ω, so "normal" is within ~1 Ω of the floor. momwire's own HarringtonSolver default is `ground_phi_mode="normal"` (pulse.py:513). "normal" (scalar (√ε̃−1)/(√ε̃+1)) is the FROZEN M2d-A default; the other three modes exist in `ground.py` for M2d-B experiments — no schema knob at M2d-A. |
 
 ## 12. References
 

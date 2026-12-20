@@ -72,8 +72,11 @@ resolved loads appear in `diagnostics` (`n_loads`, `load_segments`,
 `load_impedances_ohm`). As of M2c the full MMANA SEG set solves (`>0` manual
 uniform, `0` auto uniform, `−1/−2/−3` tapering via the frozen recipe, §7);
 malformed codes (`seg < -3`), SC ≤ 1 and C0-on-even-N-taper are hard
-refusals (rc 2). Unimplemented physics (real ground, insulated radii) →
-honest refusal rc 3 naming its milestone — never a PEC approximation.
+refusals (rc 2). As of M2d-A real ground (single homogeneous half-space,
+wires standing clear of the plane) **solves** — reflection-coefficient
+fields, PEC-image Z (docs/NUMERICAL_CONVENTIONS.md §4/§8.7); ground contact,
+sub-plane penetration, multi-layer ground and insulated radii stay honest
+refusals (rc 2/3) naming their milestone — never a PEC approximation.
 
 **Multi-source currents semantics:** each RHS column is the response to that
 source *alone*; `currents` exposes column 0 (feed 0) only, consistent with
@@ -119,7 +122,12 @@ the selected backend, then runs the frozen field engine
 - `--out STEM` additionally writes the §5 binary dataset
   (`STEM.afb.ff.json` + `.npy` sidecars, sha256-recorded;
   `docs/FILE_FORMATS.md` §5).
-- Real-ground problems: honest `not implemented` (rc 3) until M2d.
+- Real-ground problems (M2d-A): the stdout report names the mode
+  (`real ground`); validity is the upper hemisphere only, `p_rad_w` is the
+  D-weighted upper-hemisphere integral and `power_balance_rel` stays honestly
+  > 0 (PEC-image Zin excludes ground absorption — §8.7). The `--out` dataset
+  extras carry the medium provenance (`ground_eps_r`, `ground_sigma_s_per_m`,
+  `ground_z`); `p_rad_combined_w` is never fabricated (JSON `null`).
 
 ```bash
 uv run antfieldbench farfield dipole.afb.json                  # report only

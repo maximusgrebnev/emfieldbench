@@ -71,6 +71,7 @@ Card schema: `antfieldbench/benchmark-card@0.1`, validated strictly by
 | `bench-005-monopole-pec-gain-v2` | same problem as 002 (identical model_hash) | `max_gain_dbi` = 5.17826190116991, `power_balance_rel` = 2.0527297016259778e-07 | both, scalar envelope |
 | `bench-006-dipole-feed-load-v2` | problem 001 + 50+j0 Ω rjx load at C0 (M2b) | Zin = 129.7957168770348 + 46.454192619155485j Ω | full complex Zin — analytic Sherman–Morrison expectation: 001's pinned Zin + exactly 50 Ω (feed-segment load identity, §6) |
 | `bench-007-dipole-taper-seg-v2` | problem 001 wire with MMANA tapering SEG −1, recipe defaults DM1=200/DM2=20/SC=2/EC=1 → N=14, feed B6 (M2c) | Zin = 177.34284784231514 + 594.1603054013754j Ω | full complex Zin — frozen-recipe oracle (OK1M §2); B6 spans one whole λ/17.14 middle segment (documented wide-gap consequence, §7); pins the per-end tiling bookkeeping (§11 #19) |
+| `bench-008-real-ground-elevated-dipole-v2` | elevated horizontal dipole L=20 m @ z=10 m (0.47λ), N=41, a=2 mm, real ground εr=13 / σ=5 mS/m (M2d-A) | Zin = 3688.3449853869433 − 173.94934332275227j Ω, `max_gain_dbi` = 8.643334999482185, `power_balance_rel` = 0.259308132443889 | full complex Zin (bitwise == `perfect`-mode solve — the M2d-A semantic) + both scalars; `power_balance_rel` is an HONESTY observable (genuinely > 0: PEC-image Zin excludes ground absorption; a broken real-ground field path moves it ≥ 1e-2) |
 
 M2 field cards reuse the M1 problem blocks verbatim — the field engine
 consumes the frozen EFIE currents, so any kernel regression trips both the
@@ -82,7 +83,11 @@ replaces 001's uniform grid with the frozen MMANA taper recipe: its pin is a
 *measured recipe oracle* (the wide-gap delta-gap value is physics of the
 recipe, documented — convergence evidence in M1_VALIDATION §5.1), gating the
 candidate sequence, per-end bookkeeping, middle parity rule and taper tiling
-in one value. The 400×720
+in one value. Card 008 (M2d-A) is the real-ground oracle: the elevated
+geometry sits inside the reflection-coefficient validity window, its Zin pin
+is bitwise the `perfect`-mode solve (the frozen semantic — real ground moves
+the FIELDS only), and its `power_balance_rel` pin is an honesty observable
+(the ground-loss fraction, never rounded toward zero). The 400×720
 radiation integral runs **only for cards that declare M2 observables**
 (~12 s per card at benchmark sizes; never paid by default). Gain reference:
 accepted power, NUMERICAL_CONVENTIONS §8; grid frozen at the default 5°×5°
@@ -124,5 +129,5 @@ Note: the default card directory also contains the retired v1 cards, so a bare
 not a regression). Gate the active cards explicitly:
 `antfieldbench bench benchmarks/cards/*-v2.json` → rc 0.
 
-Future backends (M3+ GPU, M2 real ground) add their own card gates; the
-pinned v2 values are the M1 FP64 reference contract.
+Future backends (M3+ GPU, M2d-B Sommerfeld-compose ground) add their own card
+gates; the pinned v2 values are the M1 FP64 reference contract.

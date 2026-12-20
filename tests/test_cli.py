@@ -309,21 +309,24 @@ def test_solve_auto_uniform_seg_zero_rc0(tmp_path, capsys):
     assert "N = 19 segments" in out
 
 
-def test_solve_real_ground_refusal_rc3(tmp_path, capsys):
-    """Real ground with layers is schema-legal but unimplemented at M1:
-    honest refusal (rc 3), never a silent PEC approximation."""
+def test_solve_real_ground_accept_rc0(tmp_path, capsys):
+    """M2d-A: real ground (reflection-coefficient fields, PEC-image Z) is
+    implemented for wires standing clear of the plane. The ``cli new``
+    template — 20 m horizontal dipole at 10 m height (0.47 lambda) — sits
+    inside the validity window, so the solve succeeds (rc 0) with the same
+    Zin as perfect ground (the M2d-A semantic: Z never sees the half-space).
+    Contact / sub-plane / multi-layer refusals stay honest (rc 2/3) and are
+    tested in test_m1_numerics.py / test_m2d_ground.py."""
     path = tmp_path / "real.afb.json"
     assert cli.main(["new", str(path)]) == 0
     data = json.loads(path.read_text(encoding="utf-8"))
     data["ground"]["mode"] = "real"
-    # schema requires >= 1 layer for real mode; the M2 refusal happens in
-    # discretization, not in schema validation
     data["ground"]["layers"] = [{"eps": 13.0, "sigma_ms_per_m": 5.0}]
     path.write_text(json.dumps(data), encoding="utf-8")
-    assert cli.main(["solve", str(path)]) == 3
-    err = capsys.readouterr().err
-    assert "not implemented" in err
-    assert "M2" in err
+    assert cli.main(["solve", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "Zin =" in out
+    assert "N = 41 segments" in out
 
 
 def test_bench_v2_cards_pass(capsys):
@@ -331,12 +334,12 @@ def test_bench_v2_cards_pass(capsys):
 
     card_dir = pathlib.Path(__file__).resolve().parents[1] / "benchmarks" / "cards"
     v2 = sorted(str(p) for p in card_dir.glob("*-v2.json"))
-    assert len(v2) == 7  # 001–003 Zin oracles + 004/005 far-field + 006 loads + 007 taper
+    assert len(v2) == 8  # 001–003 Zin + 004/005 far-field + 006 loads + 007 taper + 008 real ground
     rc = cli.main(["bench", *v2])
     assert rc == 0
     out = capsys.readouterr().out
-    assert out.count("[   PASS]") == 7
-    assert "7/7 cards passed" in out
+    assert out.count("[   PASS]") == 8
+    assert "8/8 cards passed" in out
 
 
 def test_bench_json_structure(tmp_path, capsys):

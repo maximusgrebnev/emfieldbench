@@ -59,8 +59,11 @@ def pec_image_segments(model: DiscretizedModel, currents: np.ndarray) -> ImageSe
 
     Parameters
     ----------
-    model : DiscretizedModel — SI-metre discretization (``ground_mode`` is
-        the caller's responsibility: build images only for ``"perfect"``).
+    model : DiscretizedModel — SI-metre discretization. Images exist for
+        ``"perfect"`` ground and for M2d-A ``"real"`` ground (the real
+        half-space reuses the PEC image as its unweighted base: the Fresnel
+        dyad of :mod:`antfieldbench.formulation.ground` is applied on top,
+        and the ε̃ → ∞ limit reduces to exactly this build).
     currents : (N,) complex128 — solved segment currents [A], solve order.
 
     Returns
@@ -68,9 +71,9 @@ def pec_image_segments(model: DiscretizedModel, currents: np.ndarray) -> ImageSe
     ImageSegments with ``amplitudes == -currents`` (the mirrored
     parametrisation amplitude, frozen §4).
     """
-    if model.ground_mode != "perfect":
+    if model.ground_mode not in ("perfect", "real"):
         raise ValueError(
-            f"PEC image segments exist only for ground_mode 'perfect', "
+            f"PEC image segments exist only for ground_mode 'perfect' or 'real', "
             f"got {model.ground_mode!r}"
         )
     currents = np.asarray(currents, dtype=np.complex128)
@@ -103,8 +106,20 @@ def combined_arrays(model: DiscretizedModel, currents: np.ndarray):
     (image set empty). This is the single segment representation consumed
     by both field integrators — vector current per segment is
     ``amplitude * tangent``.
+
+    ``"real"`` ground (M2d-A) refuses this stacked form: its image set
+    carries per-pair Fresnel weights, not the PEC amplitudes, so the field
+    engines consume the SPLIT representation (``pec_image_segments`` +
+    the model's own arrays) instead — a silently unweighted stack would be
+    a free-space answer dressed as real ground.
     """
     currents = np.asarray(currents, dtype=np.complex128)
+    if model.ground_mode == "real":
+        raise ValueError(
+            "real ground (M2d-A) needs the split direct/image representation — "
+            "the image set carries Fresnel weights, not PEC amplitudes; call "
+            "pec_image_segments() directly (the field engines do)"
+        )
     if model.ground_mode != "perfect":
         return (
             model.los,

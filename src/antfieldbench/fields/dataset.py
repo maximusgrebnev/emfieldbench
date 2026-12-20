@@ -23,9 +23,10 @@ Frozen conventions (M2):
   components (spherical components are derivable; Cartesian is stored to keep
   one unambiguous basis per dataset kind).
 - **validity**: ``valid[i] == False`` marks samples outside the physical
-  domain (below a PEC ground plane; real-ground samples until the Sommerfeld
-  field terms land). Invalid samples are computed but must not be exported
-  or gated as physical.
+  domain (below a ground plane in any grounded mode — the PEC half-space
+  shields physically and the M2d-A reflection-coefficient model has no
+  meaning below the plane). Invalid samples are computed but must not be
+  exported or gated as physical.
 - **no solver leakage**: provenance is a plain frozen dataclass of strings
   and floats (no backend objects — PLAN.md §3.3).
 
