@@ -68,10 +68,11 @@ VTK + pyvistaqt in `[gui]`: wire geometry, |I|-colored wires, closed
 gain surface; embeds only where windowed OpenGL exists — offscreen
 runs show a visible reason and still compute the scene). Wire editing
 M8f+M9d: in-table apply-with-guards, undo/redo, add/delete wire,
-rigid transform. Remaining deferrals: PRO 3D options (scales, slices
+rigid transform. The optimizer window landed M9e (Tools ▸ Optimize
+SWR…). Remaining deferrals: PRO 3D options (scales, slices
 + cursor readout, antenna overlay), the modal graphical wire editor
 (connect-closest, split-N, grid snapping), wire/slice dialogs,
-optimizer window, matching-network tools.
+matching-network tools.
 
 ## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|auto|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6; auto M7)
 
@@ -287,6 +288,12 @@ an rc-2 refusal, not a quiet "best so far". Bounds are honored at every
 evaluation (pinned). v1 scope: endpoint coordinates + SWR objective —
 the ARCHITECTURE.md §optimizer taxonomy (radius/polar variables, goals
 mix, evolutionary explore stage) is incremental follow-on.
+
+The GUI optimizer window (M9e, Tools ▸ Optimize SWR…) is a thin shell
+over this exact contract — per-evaluation gated solves, the hard
+budget cap (overrun shows as a visible refusal, nothing is applied),
+a full history table, and Apply-best routed through the M9d undo
+history.
 
 Measured anchor (pinned by gates, 2026-12-22): resonant half-wave
 length for the free u41 dipole at 14.05 MHz → 10.1254 m = **0.4745 λ**

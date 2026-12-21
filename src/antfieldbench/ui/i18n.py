@@ -99,6 +99,23 @@ CATALOG: dict[str, dict[str, str]] = {
         "hf_eps_r": "eps_r",
         "hf_compute": "Compute",
         "hf_result": "result",
+        "m_optimizer": "Optimize SWR…",
+        "opt_title": "SWR optimizer (every evaluation = full gated solve)",
+        "opt_note_params": (
+            "params: wire | endpoint | axis | lo | hi (project units); "
+            "budget exhausted -> refusal, never a truncated answer"),
+        "opt_lbl_evals": "max evaluations",
+        "opt_btn_run": "Optimize",
+        "opt_btn_apply": "Apply best",
+        "opt_status_none": "no result yet (nothing is applied implicitly)",
+        "opt_running": "optimizing… each evaluation is a full gated solve",
+        "opt_status_best": "best (fresh verification solve): SWR {swr:.4f} "
+                           "after {evals} evals; params: {params}",
+        "opt_status_failed": "refused: {err}",
+        "opt_hdr_wire": "wire", "opt_hdr_endpoint": "endpoint",
+        "opt_hdr_axis": "axis", "opt_hdr_lo": "lo", "opt_hdr_hi": "hi",
+        "opt_hdr_eval": "eval", "opt_hdr_params": "params",
+        "opt_hdr_zin": "Zin [Ω]",
         "pat_none": "no data",
         "pat_foot": "normalized to {gmax:.2f} dBi, floor {floor:.0f} dB",
         "pat_title": "gain dBi — {cut} @ {freq:g} MHz, max {gmax:.3f} dBi",
@@ -175,6 +192,26 @@ CATALOG: dict[str, dict[str, str]] = {
         "hf_eps_r": "eps_r",
         "hf_compute": "Расчёт",
         "hf_result": "результат",
+        "m_optimizer": "Оптимизировать КСВ…",
+        "opt_title": "Оптимизатор КСВ (каждая оценка = полное "
+                     "контрольное решение)",
+        "opt_note_params": (
+            "параметры: провод | конец | ось | мин | макс (единицы "
+            "проекта); бюджет исчерпан -> отказ, никогда «урезанный» "
+            "ответ"),
+        "opt_lbl_evals": "макс. оценок",
+        "opt_btn_run": "Оптимизировать",
+        "opt_btn_apply": "Применить лучший",
+        "opt_status_none": "результата нет (ничего не применяется молча)",
+        "opt_running": "оптимизация… каждая оценка — полное контрольное "
+                       "решение",
+        "opt_status_best": "лучший (свежее проверочное решение): КСВ "
+                           "{swr:.4f} за {evals} оценок; параметры: {params}",
+        "opt_status_failed": "отказ: {err}",
+        "opt_hdr_wire": "провод", "opt_hdr_endpoint": "конец",
+        "opt_hdr_axis": "ось", "opt_hdr_lo": "мин", "opt_hdr_hi": "макс",
+        "opt_hdr_eval": "оценка", "opt_hdr_params": "параметры",
+        "opt_hdr_zin": "Zin [Ω]",
         "pat_none": "нет данных",
         "pat_foot": "нормировано к {gmax:.2f} дБи, пол {floor:.0f} дБ",
         "pat_title": "усиление дБи — {cut} @ {freq:g} МГц, max {gmax:.3f} дБи",

@@ -56,7 +56,7 @@ jobs:
           uv run pytest tests/test_gui.py tests/test_m8d_gui.py
           tests/test_m8f_wire_editor.py tests/test_m8g_hfcalc.py
           tests/test_m8i_view3d.py tests/test_m9c_i18n.py
-          tests/test_m9d_editing.py -q
+          tests/test_m9d_editing.py tests/test_m9e_optimizer.py -q
 
   packaging:
     name: packaging smoke (build -> fresh venv -> CLI)

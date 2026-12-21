@@ -6,6 +6,13 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9e: GUI optimizer window (Tools ▸ Optimize SWR…) — thin shell over
+  the frozen M8b contract: bounded endpoint params, every evaluation
+  a full gated solve (history rows == engine eval count), budget
+  overrun a visible refusal that applies nothing, displayed best is
+  the fresh verification solve (gated at the M8b 10.1254 m = 0.4745 λ
+  anchor), Apply-best routed through the M9d undo history, and the
+  exact CLI line logged.
 - M9d: deep wire editing — undo/redo (bounded snapshot history,
   hash-exact round-trips, refusals push nothing), add wire (extends
   the feed wire at an exact-XYZ junction), delete wire (a wire a

@@ -138,9 +138,13 @@ def _make_workbench_class():
             m_tools = self.menuBar().addMenu("")
             self._reg(lambda: m_tools.setTitle(self.T("menu_tools")))
             act = m_tools.addAction("")
-            self._reg(lambda: act.setText(self.T("m_hf")))
+            self._reg(lambda a=act: a.setText(self.T("m_hf")))
             act.triggered.connect(
                 lambda _=False: self.open_hf_tools().show())
+            act = m_tools.addAction("")
+            self._reg(lambda a=act: a.setText(self.T("m_optimizer")))
+            act.triggered.connect(
+                lambda _=False: self.open_optimizer().show())
             m_lang = m_tools.addMenu("")
             self._reg(lambda: m_lang.setTitle(self.T("m_language")))
             for code in ("en", "ru"):
@@ -661,13 +665,13 @@ def _make_workbench_class():
                 f"model {document_model_hash(self.doc)[:18]}…")
 
         # -- computation (worker threads; GUI thread only touches labels)
-        def _start(self, fn, on_ok) -> bool:
+        def _start(self, fn, on_ok, on_fail=None) -> bool:
             if self._worker is not None and self._worker.isRunning():
                 self.log("error: a computation is already running")
                 return False
             self._worker = ComputeWorker(fn, parent=self)
             self._worker.finished_ok.connect(on_ok)
-            self._worker.failed.connect(self._on_failed)
+            self._worker.failed.connect(on_fail or self._on_failed)
             self._worker.start()
             return True
 
@@ -959,6 +963,93 @@ def _make_workbench_class():
                     "Tools > HF calculators — closed-form parity surface, "
                     "no CLI equivalent (formulas: analysis/hfcalc.py)")
             return self._hf_dlg
+
+        # -- optimizer window (M9e): thin shell over analysis.optimizer;
+        #    the engine contract is unchanged (full gated solve per
+        #    evaluation, budget overrun = refusal) ---------------------
+        def open_optimizer(self):
+            from .optimizer_dlg import build_optimizer_dialog
+
+            if getattr(self, "_opt_lang", None) != self.lang:
+                old = getattr(self, "_opt_dlg", None)
+                if old is not None:
+                    old.close()
+                self._opt_dlg = build_optimizer_dialog(
+                    self, self, lang=self.lang)
+                self._opt_lang = self.lang
+            return self._opt_dlg
+
+        def _optimizer_specs(self, dlg):
+            """Dialog table -> WireCoordParam list, or None (logged)."""
+            from ..analysis.optimizer import WireCoordParam
+
+            specs = []
+            for i in range(dlg.param_table.rowCount()):
+                try:
+                    cells = [dlg.param_table.item(i, c)
+                             and dlg.param_table.item(i, c).text().strip()
+                             for c in range(5)]
+                    if not all(cells):
+                        raise ValueError("all five fields are required")
+                    specs.append(WireCoordParam(
+                        int(cells[0]), cells[1], cells[2],
+                        (float(cells[3]), float(cells[4]))))
+                except (ValueError, TypeError) as exc:
+                    self.log(f"error: optimizer param row {i + 1}: {exc}")
+                    return None
+            if not specs:
+                self.log("error: optimizer needs at least one parameter")
+                return None
+            return specs
+
+        def optimize_start(self, dlg) -> bool:
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return False
+            specs = self._optimizer_specs(dlg)
+            if specs is None:
+                return False
+            freq_mhz = self._read_float(dlg.freq_edit, "frequency [MHz]")
+            zref = self._read_float(dlg.zref_edit, "zref [ohm]")
+            evals = self._read_float(dlg.evals_edit, "max evaluations")
+            if not freq_mhz or not zref or not evals or int(evals) < 1:
+                return False
+            freq_hz, zref, max_evals = freq_mhz * 1e6, zref, int(evals)
+            backend = dlg.backend_combo.currentText()
+            doc = self.doc
+            param_strs = [f"{s.wire_id}:{s.endpoint}:{s.axis}:"
+                          f"{s.bounds[0]:g}:{s.bounds[1]:g}" for s in specs]
+            self._log_action(
+                f"antfieldbench optimize "
+                f"{self.project_path or '<project>'} "
+                + " ".join(f"--param {p}" for p in param_strs)
+                + f" --freq {freq_hz:g} --zref {zref:g}"
+                  f" --max-evals {max_evals} --backend {backend}")
+
+            def run():
+                from ..analysis.optimizer import optimize_swr
+
+                return optimize_swr(
+                    doc, specs, freq_hz=freq_hz, zref_ohm=zref,
+                    max_evals=max_evals, backend=backend)
+
+            ok = self._start(run, dlg.show_result, dlg.show_failure)
+            if ok:
+                self.log(f"optimize: {max_evals}-eval budget via "
+                         f"{backend} (each eval = full gated solve)")
+            return ok
+
+        def optimize_apply_best(self, dlg) -> bool:
+            best = getattr(dlg, "_best_doc", None)
+            if best is None:
+                self.log("error: no optimizer result to apply")
+                return False
+            self._push_history()
+            self._log_action(
+                f"antfieldbench check {self.project_path or '<project>'} "
+                f"(verification of GUI-applied optimizer result)")
+            self._commit_doc(best, "optimizer best applied")
+            return True
 
         def _dialog_open(self) -> None:
 
