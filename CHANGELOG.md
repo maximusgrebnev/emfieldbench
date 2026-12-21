@@ -1,0 +1,107 @@
+# Changelog
+
+Format: milestone-level entries (commit-level detail lives in `git log`;
+benchmark-card and numerical-conventions changes are governed by the
+immutability rules in PLAN/AGENTS and not rewritten here).
+
+## Unreleased (M9 in progress)
+
+- M9a: verification-pyramid audit (`docs/VERIFICATION.md`),
+  validated-model envelopes (`docs/VALIDATED_MODELS.md`), CI gui-smoke
+  extension + packaging job — with open gaps stated, not papered over
+  (i18n leak scan pending i18n; hosted CI run pending hosting; native
+  installers not built).
+
+## M8 — Product GUI, editors, interop, optimizer (all landed)
+
+- M8a `nearfield` CLI: points/box window, ground masking as visible
+  masked-invalid rows, canonical long-form CSV — its gates caught and
+  fixed an M2a-era writer bug that had silently dropped every H
+  component row from CSV exports.
+- M8b `optimize`: bounded wire-coordinate SWR optimization; every
+  evaluation is a full gated solve; resonance cross-verified against
+  an independent Im(Z)=0 root (0.06 mm agreement; 0.4745 λ measured).
+- M8c `convert`: clean-room `.maa` ↔ project interop (both surveyed
+  structural variants; honest-report contract; L/C loads refused by
+  name; round-trip pinned at identical model hashes).
+- M8d `gui` workbench: project I/O incl. `.maa`, worker-thread
+  solve/sweep with the auto-policy reason displayed, 2D polar pattern
+  cuts gated against the canonical dataset, parity log; PyVista 3D
+  viewport deferred honestly (not pinned in dev env).
+- M8e `report`: bilingual (EN/RU) vector PDF dossier + PNG/SVG
+  figures; one-payload contract (`--json` prints exactly what the
+  dossier renders); matplotlib pinned as core dependency.
+- M8f wire editor (in-table): apply runs the same guard chain a solve
+  runs (from_dict → audit → discretization); refusal reverts the
+  table — no partial state reaches a solve.
+- M8g Tools ▸ HF calculators: closed-form v1 surface with
+  hand-computed gates; solver-vs-calculator anchor documented.
+- M8h packaging smoke: build → fresh venv → installed console script
+  runs headless CLI; PySide6 provably absent from the base install.
+
+## M7 — Algorithm bake-off + solver selection
+
+- Measured decision deck (`benchmarks/bakeoffs/`), frozen `auto`
+  policy + audit trail, `docs/SOLVER_SELECTION.md`, reproducible
+  dashboard artifacts.
+
+## M6 — Hierarchical prototype (+ self-audit #37)
+
+- Single-level H/ACA with **exact-operator polish and exact residual
+  gate**; measured far-block rank stability vs N; memory 9.3× below
+  dense at N=6401.
+- **Register #37:** the M5 wall-time column was a broken bench
+  artifact — retracted; matrix_free is ~130× slower wall-time than
+  dense LU on this CPU; timing gates now use structural inequalities
+  only.
+
+## M5 — Matrix-free iterative (Strategy D)
+
+- GMRES(m=30) + band LU over the tiled frozen-kernel operator
+  (byte-identical kernel source); measured scaling and the memory
+  story (Z never materialized).
+
+## M4 — Mixed precision (Strategy C)
+
+- TF32/BF16/FP16-mode factorization + FP64 refinement; accuracy
+  envelope vs conditioning measured; only modes passing all checks
+  promoted (`docs/MIXED_PRECISION.md`).
+
+## M3 — GPU baseline (Strategy B)
+
+- `gpu_dense` via lazy CuPy import; bitwise-verified frozen-kernel
+  refactor so CPU/GPU share one kernel source; honest rc-3 refusals
+  on CUDA-less machines; 4090 runbook ready (`docs/GPU_BASELINE.md §3`).
+
+## M2e — NEC-2 engine adapter (Strategy H spike)
+
+- `nec2c` subprocess backend (never bundled) + `nec-export`; live
+  cross-solve gates behind `ANTFIELDBENCH_NEC2C=…`; refuted variants
+  registered (incl. #31: nec2c NAN on some PEC configs).
+
+## M2d-A/B — Ground models
+
+- Real ground with Fresnel reflection-coefficient fields + PEC-image
+  Z (MMANA semantics); Sommerfeld composed ground (NEC2 gn-2
+  semantics) with its own composition inside Z.
+- Fix: near-field adaptive bisection mis-pairing (latent since M2a).
+
+## M2a–M2c — Field engine, loads, tapering
+
+- Far/near field engine on the canonical `FieldDataset`, derived
+  analysis, sweeps, CSV/Touchstone/JSON exports (cards 004–005).
+- Signed pulse offsets + rjx/LC/S loads, passivity enforced (card 006).
+- MMANA tapering segmentation, frozen OK1M recipe, full SEG code set
+  (card 007).
+
+## M1 — Formulation frozen
+
+- `AFB-EFIE-PULSE-1.0` (NUMERICAL_CONVENTIONS §4) + dense CPU FP64
+  reference solver; analytic/NEC/paper cross-validation
+  (`docs/M1_VALIDATION.md`).
+
+## M0 — Foundation
+
+- Repo, packaging (uv+hatchling), CI, `.afb.json` schema v0, CLI/GUI
+  skeletons, numerical conventions, benchmark-card format,
+  dependency/license inventory.
