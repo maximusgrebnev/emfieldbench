@@ -92,7 +92,7 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 473-test suite (448 hermetic +
+> **M2a** field engine (cards 004/005). 479-test suite (454 hermetic +
 > 25 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck + 1
 > packaging-smoke — each names
 > its install path). Evidence:
@@ -125,7 +125,12 @@ the proven engineering patterns of
 > LC, λ/4 transformer, coax Z0) with hand-computed gates;
 > **M8h landed** — packaging smoke: build → fresh venv → installed
 > console script runs headless CLI, PySide6 provably absent from the
-> base install (gated by ANTFIELDBENCH_PACKAGING=1, ~12 s));
+> base install (gated by ANTFIELDBENCH_PACKAGING=1, ~12 s);
+> **M8i landed** — 3D viewport (PyVista + VTK + pyvistaqt in the
+> `[gui]` extra): wire geometry, |I|-colored wires, closed gain
+> surface — scene arrays gated equal to the engine dataset, and
+> `pyvista`/`vtk` now import-gated out of the core; PRO 3D options
+> remain follow-on.
 > The M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
@@ -161,7 +166,7 @@ the proven engineering patterns of
 
 ```bash
 uv sync --group dev          # Python 3.12 + numpy/scipy/matplotlib + pytest/ruff (CPU-only)
-uv run pytest -q             # 448 hermetic tests + 25 gated skips (each names its enable flag)
+uv run pytest -q             # 454 hermetic tests + 25 gated skips (each names its enable flag)
 uv run antfieldbench new dipole.afb.json
 uv run antfieldbench check dipole.afb.json
 uv run antfieldbench solve dipole.afb.json --backend auto   # frozen M7 policy, audit trail

@@ -27,6 +27,8 @@ dependencies = [
 # Desktop GUI (M8 workbench; M0 ships a skeleton). PyVista/VTK/pyvista-qt join at M8.
 gui = [
     "pyside6>=6.6",
+    "pyvista>=0.44",
+    "pyvistaqt>=0.11",
 ]
 # Optional GPU acceleration experiments (M3+). CPU-only operation stays supported.
 gpu = [

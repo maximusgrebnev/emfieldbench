@@ -39,8 +39,10 @@ def test_pyside6_not_imported_outside_ui():
 
     code = (
         "import sys, antfieldbench, antfieldbench.cli, antfieldbench.io.project, "
-        "antfieldbench.model.document, antfieldbench.solver.protocol; "
-        "sys.exit(1 if 'PySide6' in sys.modules else 0)"
+        "antfieldbench.model.document, antfieldbench.solver.protocol, "
+        "antfieldbench.io.report, antfieldbench.analysis.hfcalc; "
+        "leaked = [m for m in ('PySide6', 'pyvista', 'pyvistaqt', 'vtk') "
+        "if m in sys.modules]; sys.exit(1 if leaked else 0)"
     )
     result = subprocess.run([sys.executable, "-c", code], capture_output=True)
     assert result.returncode == 0, result.stderr.decode()

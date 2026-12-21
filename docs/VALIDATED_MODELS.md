@@ -45,7 +45,9 @@ register-#37 discipline).
   VERIFICATION.md packaging row).
 - No native installers claimed (sdist+wheel only, RELEASE.md).
 - GUI i18n: not shipped; EN/RU dossier only.
-- 3D pattern viewer, modal editors, matching-network tools: deferral
-  notes in FEATURE_PARITY / CLI_REFERENCE.
+- Modal editors, matching-network tools, PRO 3D surface options
+  (scales/slices/overlays): deferral notes in FEATURE_PARITY /
+  CLI_REFERENCE. (3D baseline — wires, |I| colors, gain surface —
+  shipped M8i.)
 - Any GPU performance statement: prohibited until
   docs/GPU_BASELINE.md §3 runbook runs on hardware.

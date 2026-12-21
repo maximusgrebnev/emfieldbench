@@ -63,6 +63,7 @@ def _make_workbench_class():
             self._build_geometry_tab()
             self._build_solve_tab()
             self._build_pattern_tab()
+            self._build_view3d_tab()
             self._build_log_tab()
             self.statusBar().showMessage(f"schema {SCHEMA_ID} · no project")
             self.resize(1100, 720)
@@ -168,6 +169,30 @@ def _make_workbench_class():
             self.log_view.setReadOnly(True)
             self.tabs.addTab(self.log_view, "Log")
 
+        def _build_view3d_tab(self) -> None:
+            box = QWidget()
+            lay = QVBoxLayout(box)
+            row = QHBoxLayout()
+            self.pat3d_btn = QPushButton("Pattern surface @ design f")
+            self.pat3d_btn.clicked.connect(self._on_view_pattern)
+            self.cur_btn = QPushButton("Currents on wires")
+            self.cur_btn.clicked.connect(self._on_view_currents)
+            row.addWidget(self.pat3d_btn)
+            row.addWidget(self.cur_btn)
+            lay.addLayout(row)
+            try:
+                from .viewport_qt import Viewport3D
+
+                self.viewport = Viewport3D()
+            except ImportError as exc:
+                self.viewport = None
+                lay.addWidget(QLabel(
+                    "3D viewport unavailable (pyvista/pyvistaqt not "
+                    f"installed: {exc}) — 2D Pattern tab still works"))
+            else:
+                lay.addWidget(self.viewport)
+            self.tabs.addTab(box, "3D View")
+
         def log(self, text: str) -> None:
             self.log_view.appendPlainText(text)
 
@@ -254,6 +279,7 @@ def _make_workbench_class():
             self.sw_stop.setText(f"{doc.meta.freq_hz / 1e6 * 1.02:g}")
             self._refresh_geometry_table()
             self._update_status()
+            self.update_view_wires()
 
         def _refresh_geometry_table(self) -> None:
             wires = [w for a in (self.doc.antennas if self.doc else [])
@@ -532,6 +558,97 @@ def _make_workbench_class():
                 self.log(f"pattern: {title}")
 
             self._start(run, show)
+
+        # -- 3D view (M8i): scenes built from canonical engine outputs ---
+        def update_view_wires(self) -> None:
+            if self.viewport is None or self.doc is None:
+                return
+            try:
+                from ..discretization.segment import discretize_document
+                from .view3d import wires_scene
+
+                model = discretize_document(self.doc, self.doc.meta.freq_hz)
+                self.viewport.show_scene(wires_scene(model))
+            except (ImportError, ValueError, NotImplementedError) as exc:
+                self.log(f"3d wires: {exc}")
+
+        def _view_worker(self, compute, kind: str) -> None:
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return
+
+            def run():
+                return compute()
+
+            def show(payload) -> None:
+                try:
+                    self.viewport.show_scene(payload)
+                except (ImportError, ValueError) as exc:
+                    self.log(f"3d {kind}: {exc}")
+
+            if self._start(run, show):
+                self.log(f"3d {kind}: computing…")
+
+        def _on_view_pattern(self) -> None:
+            if self.viewport is None:
+                self.log("error: 3D viewport unavailable")
+                return
+            doc = self.doc
+            freq = float(doc.meta.freq_hz)
+            backend = self.backend_combo.currentText()
+            self._log_action(
+                f"antfieldbench farfield {self.project_path or '<project>'}"
+                " --zenith-step 5 --azimuth-step 5 (3D surface grid)")
+
+            def compute():
+                from ..analysis.derived import gain_dbi
+                from ..discretization.segment import discretize_document
+                from ..fields.farfield import compute_far_field
+                from ..solver import get_backend
+                from ..solver.protocol import SolveProblem, SolverOptions
+                from .view3d import pattern_scene
+
+                sol = get_backend(backend).solve(
+                    SolveProblem(document=doc, freq_hz=freq),
+                    SolverOptions(backend=backend, precision="fp64"))
+                model = discretize_document(doc, freq)
+                zen = np.repeat(np.linspace(0.0, 180.0, 37), 72)
+                az = np.tile(np.linspace(0.0, 355.0, 72), 37)
+                ds = compute_far_field(
+                    model, sol.currents, sol.provenance, zin=sol.zin,
+                    feed_segment=int(model.feeds[0].segment),
+                    zenith_deg=zen, azimuth_deg=az,
+                    rear_sector_deg=float(doc.setup.fb_rear_sector_deg))
+                gain = gain_dbi(ds.e_theta, ds.e_phi,
+                                float(ds.extras["p_acc_w"]))
+                return pattern_scene(ds, gain)
+
+            self._view_worker(compute, "pattern")
+
+        def _on_view_currents(self) -> None:
+            if self.viewport is None:
+                self.log("error: 3D viewport unavailable")
+                return
+            doc = self.doc
+            freq = float(doc.meta.freq_hz)
+            backend = self.backend_combo.currentText()
+            self._log_action(
+                f"antfieldbench solve {self.project_path or '<project>'}"
+                f" --backend {backend} (current magnitudes)")
+
+            def compute():
+                from ..discretization.segment import discretize_document
+                from ..solver import get_backend
+                from ..solver.protocol import SolveProblem, SolverOptions
+                from .view3d import wires_scene
+
+                sol = get_backend(backend).solve(
+                    SolveProblem(document=doc, freq_hz=freq),
+                    SolverOptions(backend=backend, precision="fp64"))
+                model = discretize_document(doc, freq)
+                return wires_scene(model, sol.currents)
+
+            self._view_worker(compute, "currents")
 
         # -- dialogs (thin wrappers over the programmatic methods) ------
         def open_hf_tools(self):
