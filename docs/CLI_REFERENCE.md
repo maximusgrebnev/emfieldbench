@@ -51,7 +51,7 @@ Launches the skeleton PySide6 window. Requires the `gui` extra
 (`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with install hint.
 Full workbench: M8.
 
-## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6)
+## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|auto|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6; auto M7)
 
 Dense CPU FP64 reference solve, formulation **AFB-EFIE-PULSE-1.0**
 (NUMERICAL_CONVENTIONS §4–§5; validation evidence: docs/M1_VALIDATION.md).
@@ -75,6 +75,13 @@ exact). Provenance `fp64-hmat`; memory ~4× below dense at N=1601.
 Tuning knobs (`block_size`, `eta`, `tol`, `max_rank`, `band_width`) are
 library-level (`SolverOptions.extra`); junction + Sommerfeld decks → rc
 3 refusal (docs/HIERARCHICAL.md).
+`--backend auto` (M7): deterministic policy over the measured envelopes
+— fits dense memory → `reference_dense` (measured CPU wall-time winner
+at all measured N); out of the 4 GiB dense cap → `hmat` (or
+`matrix_free` on junction decks); sommerfeld → dense only; precision ≠
+fp64 → `mixed_dense` (out of cap: refusal by name). The chosen backend's
+provenance is kept verbatim; the decision + reason + feature audit land
+in `diagnostics['auto_selection']` (docs/SOLVER_SELECTION.md §2).
 `--backend nec2c` (M2e, Strategy H) drives an externally installed nec2c
 binary (`ANTFIELDBENCH_NEC2C=/path/to/nec2c` or `nec2c` on PATH) — no
 engine installed → rc 3 refusal naming the env var; results carry
@@ -137,6 +144,20 @@ uv run antfieldbench bench                                   # default dir incl.
 uv run antfieldbench bench benchmarks/cards/bench-001-halfwave-dipole.json
                                                              # v1 → refused, rc 3
 ```
+
+## `antfieldbench bakeoff <path> [--freqs F1,F2,…] [--backends B[:PREC],…] [--repeat N] [--out FILE]`  (M7)
+
+Runs the FULL strategy portfolio over one deck: for every
+`backend[:precision]` spec (default: reference_dense, mixed_dense:fp32,
+matrix_free, hmat, gpu_dense, nec2c) one warmup + `--repeat` timed full
+solves; prints the table and writes a reproducible JSON dashboard
+(schema `antfieldbench/bakeoff@0.1`: env block — platform, numpy/scipy
+versions, dense cap — per-entry min/median wall ms, cross-backend
+parity vs reference (external NEC compared, never parity-gated), and
+refusals recorded BY STATUS — a refusal is data, only harness bugs
+raise). Committed decks + artifacts: `benchmarks/bakeoffs/`; decision
+report: docs/SOLVER_SELECTION.md. Wall times are never pinned by tests;
+the harness structure is.
 
 ## `antfieldbench farfield <path> [--json] [--backend B] [--zenith-step D] [--azimuth-step D] [--out STEM]`  (M2a)
 

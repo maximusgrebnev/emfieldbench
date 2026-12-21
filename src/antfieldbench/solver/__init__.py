@@ -19,6 +19,7 @@ from .protocol import (
     SolverOptions,
 )
 from .reference_dense import ReferenceDenseBackend
+from .selection import AutoBackend
 
 #: backend registry (name -> instance); extended as strategies land (M3+).
 #: ``nec2c`` (Strategy H, M2e spike) is always registered: it refuses
@@ -31,6 +32,7 @@ BACKENDS: dict[str, SolverBackend] = {
     "mixed_dense": MixedDenseBackend(),
     "matrix_free": MatrixFreeBackend(),
     "hmat": HmatBackend(),
+    "auto": AutoBackend(),
 }
 
 
@@ -47,6 +49,7 @@ def get_backend(name: str) -> SolverBackend:
 
 __all__ = [
     "BACKENDS",
+    "AutoBackend",
     "GpuDenseBackend",
     "KNOWN_OUTPUTS",
     "HmatBackend",

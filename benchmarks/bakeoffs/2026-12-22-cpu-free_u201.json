@@ -1,0 +1,151 @@
+{
+ "deck": {
+  "model_hash": "sha256:bc16af691a2f37c7d1a65a4c968c7d00094d946bc333b4cc6826772b919ac7e3",
+  "name": "bakeoff-free_u201"
+ },
+ "env": {
+  "antfieldbench_version": "0.1.0",
+  "cpus": "arm",
+  "dense_memory_cap_bytes": 4294967296,
+  "machine": "Mac",
+  "numpy": "2.5.5",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "processor": "arm",
+  "python": "3.12.16",
+  "scipy": "1.18.1",
+  "timing_policy": "1 warmup + N timed; min/median reported; macOS desktop: no clock-state control (PLAN \u00a712.2)"
+ },
+ "freqs_hz": [
+  14050000.0
+ ],
+ "measured_at": "2026-12-21T10:18:49",
+ "results": [
+  {
+   "backend": "reference_dense",
+   "formulation": "AFB-EFIE-PULSE-1.0",
+   "freq_hz": 14050000.0,
+   "precision": "fp64",
+   "precision_label": "fp64",
+   "status": "ok",
+   "wall_ms_median": 5.421499954536557,
+   "wall_ms_min": 5.357000045478344,
+   "zin_ohm": {
+    "im": -2223.6892953669685,
+    "re": 1.6086004116864976
+   }
+  },
+  {
+   "backend": "mixed_dense",
+   "formulation": "AFB-EFIE-PULSE-1.0",
+   "freq_hz": 14050000.0,
+   "iterations": {
+    "refine_iterations": 2,
+    "used_fp64_fallback": false
+   },
+   "precision": "fp32",
+   "precision_label": "fp32+fp64_refine",
+   "rel_zin_vs_reference": 6.059372152488229e-13,
+   "status": "ok",
+   "wall_ms_median": 5.314416950568557,
+   "wall_ms_min": 5.309334024786949,
+   "zin_ohm": {
+    "im": -2223.689295368316,
+    "re": 1.6086004116861266
+   }
+  },
+  {
+   "backend": "matrix_free",
+   "formulation": "AFB-EFIE-PULSE-1.0",
+   "freq_hz": 14050000.0,
+   "iterations": {
+    "band_width": 12,
+    "iterations": 7,
+    "matvecs": 10,
+    "restarts": 1,
+    "tile_rows": 256
+   },
+   "precision": "fp64",
+   "precision_label": "fp64-iterative",
+   "rel_zin_vs_reference": 3.3080326727925277e-11,
+   "status": "ok",
+   "wall_ms_median": 48.953708028420806,
+   "wall_ms_min": 48.93266689032316,
+   "zin_ohm": {
+    "im": -2223.689295293408,
+    "re": 1.608600411701115
+   }
+  },
+  {
+   "backend": "hmat",
+   "formulation": "AFB-EFIE-PULSE-1.0",
+   "freq_hz": 14050000.0,
+   "iterations": {
+    "approx_iterations": 7,
+    "approx_matvecs": 9,
+    "block_size": 128,
+    "exact_matvecs": 2,
+    "max_rank": 64,
+    "polish_iterations": 0
+   },
+   "precision": "fp64",
+   "precision_label": "fp64-hmat",
+   "rel_zin_vs_reference": 3.3062535115345014e-11,
+   "status": "ok",
+   "wall_ms_median": 18.58024997636676,
+   "wall_ms_min": 18.44658306799829,
+   "zin_ohm": {
+    "im": -2223.6892952934477,
+    "re": 1.6086004117010644
+   }
+  },
+  {
+   "backend": "gpu_dense",
+   "freq_hz": 14050000.0,
+   "message": "gpu_dense backend: no CuPy/CUDA stack on this machine \u2014 install the optional '[gpu]' extra ('cupy-cuda12x', see docs/DEPENDENCIES.md) on an NVIDIA host. The CPU reference backend ('reference_dense') computes the same frozen formulation without a GPU; no silent CPU fallback here \u2014 this backend exists to measure the GPU, not to imitate it (docs/GPU_BASELINE.md)",
+   "precision": "fp64",
+   "status": "refused_not_implemented"
+  },
+  {
+   "backend": "nec2c",
+   "comparison_note": "external engine: compared, NOT parity-gated (convention drift documented, docs/NEC_ADAPTER.md \u00a73)",
+   "formulation": "EXTERNAL-NEC2 (nec2c)",
+   "freq_hz": 14050000.0,
+   "precision": "fp64",
+   "precision_label": "external (engine-fixed, NEC-2 double precision)",
+   "status": "ok",
+   "wall_ms_median": 9.394667111337185,
+   "wall_ms_min": 9.364292025566101,
+   "zin_ohm": {
+    "im": -2290.4,
+    "re": 1.6196
+   }
+  }
+ ],
+ "schema": "antfieldbench/bakeoff@0.1",
+ "specs": [
+  {
+   "backend": "reference_dense",
+   "precision": "fp64"
+  },
+  {
+   "backend": "mixed_dense",
+   "precision": "fp32"
+  },
+  {
+   "backend": "matrix_free",
+   "precision": "fp64"
+  },
+  {
+   "backend": "hmat",
+   "precision": "fp64"
+  },
+  {
+   "backend": "gpu_dense",
+   "precision": "fp64"
+  },
+  {
+   "backend": "nec2c",
+   "precision": "fp64"
+  }
+ ]
+}

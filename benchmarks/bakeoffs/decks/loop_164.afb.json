@@ -1,0 +1,102 @@
+{
+ "schema": "antfieldbench/project@0.1",
+ "meta": {
+  "name": "bakeoff-loop_164",
+  "unit_mode": "m",
+  "freq_hz": 14050000.0,
+  "created": "",
+  "antfieldbench_version": ""
+ },
+ "ground": {
+  "mode": "free",
+  "layers": [],
+  "add_height_m": 0.0,
+  "virtual_ground": false
+ },
+ "setup": {
+  "zref_ohm": 50.0,
+  "fb_rear_sector_deg": 120.0,
+  "seg_defaults": {
+   "mode": "taper"
+  },
+  "ground_impedance_mode": "pec"
+ },
+ "antennas": [
+  {
+   "name": "loop",
+   "wires": [
+    {
+     "id": 1,
+     "p1": {
+      "x": -0.266719,
+      "y": -0.266719,
+      "z": 0.0
+     },
+     "p2": {
+      "x": 0.266719,
+      "y": -0.266719,
+      "z": 0.0
+     },
+     "radius_mm": 1.0,
+     "seg": 41
+    },
+    {
+     "id": 2,
+     "p1": {
+      "x": 0.266719,
+      "y": -0.266719,
+      "z": 0.0
+     },
+     "p2": {
+      "x": 0.266719,
+      "y": 0.266719,
+      "z": 0.0
+     },
+     "radius_mm": 1.0,
+     "seg": 41
+    },
+    {
+     "id": 3,
+     "p1": {
+      "x": 0.266719,
+      "y": 0.266719,
+      "z": 0.0
+     },
+     "p2": {
+      "x": -0.266719,
+      "y": 0.266719,
+      "z": 0.0
+     },
+     "radius_mm": 1.0,
+     "seg": 41
+    },
+    {
+     "id": 4,
+     "p1": {
+      "x": -0.266719,
+      "y": 0.266719,
+      "z": 0.0
+     },
+     "p2": {
+      "x": -0.266719,
+      "y": -0.266719,
+      "z": 0.0
+     },
+     "radius_mm": 1.0,
+     "seg": 41
+    }
+   ],
+   "sources": [
+    {
+     "wire": 1,
+     "pulse": "C0",
+     "voltage_v": 1.0,
+     "phase_deg": 0.0
+    }
+   ],
+   "loads": []
+  }
+ ],
+ "results": [],
+ "optimizer_history": []
+}

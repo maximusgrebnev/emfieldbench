@@ -8,7 +8,20 @@ the proven engineering patterns of
 [FilterBench](https://github.com/maximusgrebnev/filterbench)
 (read-only reference — FilterBench is never modified).
 
-> **Status:** **M6 (hierarchical half) landed** — single-level H-matrix
+> **Status:** **M7 landed** — algorithm bake-off + solver selection:
+> `solve --backend auto` (deterministic policy over the MEASURED
+> envelopes — dense wins CPU wall time everywhere it fits, register
+> #37; out of dense memory → hmat; Sommerfeld → dense only; reduced
+> precision → mixed_dense) with every answer auditing its choice in
+> `diagnostics['auto_selection']`; `antfieldbench bakeoff` —
+> reproducible full-portfolio dashboards (JSON schema
+> `antfieldbench/bakeoff@0.1`, env block, refusals-as-data; six
+> committed decks + artifacts under `benchmarks/bakeoffs/`; decision
+> report docs/SOLVER_SELECTION.md). Headline dashboard rows: reference
+> dense fastest at N=41→3201; hmat the CPU iterative winner (1.5–3.2×
+> over matrix_free, 9.3× less memory than dense at N=6401); Sommerfeld:
+> external nec2c 12.8 ms vs AFB dense quadrature 418 ms (comparison,
+> not parity). Prior: **M6 (hierarchical half) landed** — single-level H-matrix
 > prototype (Strategy E/F): `solve --backend hmat` — spatial block
 > partition, near blocks EXACT (byte-equal `efie.z_pair` grid), far blocks
 > weak-ACA low-rank (measured rank 4–7 for 1e-6 on our frozen matrix —
@@ -79,16 +92,16 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 417-test suite (393 hermetic +
+> **M2a** field engine (cards 004/005). 429-test suite (405 hermetic +
 > 24 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck — each names
 > its install path). Evidence:
 > [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§12 M2e, §11 M2d-B,
 > §10 M2d-A),
-> NUMERICAL_CONVENTIONS §4/§7–§8 (frozen; §11 register #25–#36). M1:
+> NUMERICAL_CONVENTIONS §4/§7–§8 (frozen; §11 register #25–#37). M1:
 > formulation **AFB-EFIE-PULSE-1.0** + dense CPU FP64 reference solver.
-> Next: **M7** (algorithm bake-off; the open M6 half is MLFMA/FMM — the
-> H/ACA data in docs/HIERARCHICAL.md §6 are its decision inputs — plus
-> the matrix-free/hmat GPU operator port; the M3 RTX-4090 runbook
+> Next: **M8** (GUI build-out, optimizer, near-field, .maa interop);
+> GPU bake-off on the 4090 feeds the frozen policy update (the
+> M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
 > `gui`), GUI skeleton, CI.

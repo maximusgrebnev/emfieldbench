@@ -264,6 +264,48 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# M7 command: bakeoff
+# ---------------------------------------------------------------------------
+
+
+def cmd_bakeoff(args: argparse.Namespace) -> int:
+    """Full-portfolio bake-off over one deck (M7 dashboard generator)."""
+    from .analysis.bakeoff import run_bakeoff, save_bakeoff
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    freqs = (
+        [float(x) for x in args.freqs.split(",")]
+        if args.freqs
+        else [doc.meta.freq_hz]
+    )
+    specs = (
+        [tuple(x.split(":", 1)) if ":" in x else (x, "fp64")
+         for x in args.backends.split(",")]
+        if args.backends
+        else None
+    )
+    report = run_bakeoff(doc, freqs, specs=specs, repeat=args.repeat)
+    if args.out:
+        save_bakeoff(report, Path(args.out))
+        print(f"bake-off report: {args.out}")
+    for r in report["results"]:
+        if r["status"] == "ok":
+            extra = ""
+            if "rel_zin_vs_reference" in r:
+                extra = f"  dZin={r['rel_zin_vs_reference']:.1e}"
+            it = r.get("iterations", {})
+            it_s = f"  iters={it}" if it else ""
+            print(f"  {r['backend']:<14} {r['precision']:<7} "
+                  f"{r['wall_ms_min']:9.2f} ms{it_s}{extra}")
+        else:
+            print(f"  {r['backend']:<14} {r['precision']:<7} "
+                  f"{r['status']}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # M2a commands: farfield / sweep / export
 # ---------------------------------------------------------------------------
 
@@ -586,7 +628,8 @@ def build_parser() -> argparse.ArgumentParser:
         default="reference_dense",
         help="solver backend: reference_dense | mixed_dense (Strategy C, M4) | "
         "matrix_free (Strategy D, M5 GMRES) | hmat (Strategy E/F, M6 ACA "
-        "hierarchical) | gpu_dense (Strategy B, M3) | "
+        "hierarchical) | auto (M7 measured policy, docs/SOLVER_SELECTION.md) | "
+        "gpu_dense (Strategy B, M3) | "
         "nec2c (external NEC-2 engine, M2e)",
     )
     p_solve.add_argument(
@@ -619,6 +662,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench.add_argument("--json", action="store_true", help="machine-readable output")
     p_bench.set_defaults(func=cmd_bench)
 
+    p_bo = sub.add_parser(
+        "bakeoff",
+        help="run the full solver portfolio over one deck and emit a "
+             "reproducible benchmark dashboard (M7)",
+    )
+    p_bo.add_argument("path")
+    p_bo.add_argument("--freqs", default=None,
+                      help="comma-separated frequencies in Hz "
+                           "(default: the project freq_hz)")
+    p_bo.add_argument("--backends", default=None,
+                      help="comma-separated backend[:precision] specs "
+                           "(default: the full Strategy portfolio)")
+    p_bo.add_argument("--repeat", type=int, default=3,
+                      help="timed repetitions after one warmup (default 3)")
+    p_bo.add_argument("--out", default=None,
+                      help="write the JSON dashboard artifact to this path")
+    p_bo.set_defaults(func=cmd_bakeoff)
+
     p_ff = sub.add_parser(
         "farfield",
         help="far-field pattern at the design frequency (M2a: gains, power balance, F/B)",
@@ -626,7 +687,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_ff.add_argument("path")
     p_ff.add_argument("--json", action="store_true", help="machine-readable output")
     p_ff.add_argument(
-        "--backend", default="reference_dense", help="solver backend (M1: reference_dense)"
+        "--backend",
+        default="reference_dense",
+        help="solver backend (reference_dense | mixed_dense | matrix_free "
+        "| hmat | auto | gpu_dense | nec2c)",
     )
     p_ff.add_argument(
         "--zenith-step",
@@ -647,7 +711,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_sw.add_argument("path")
     p_sw.add_argument("--json", action="store_true", help="machine-readable output")
     p_sw.add_argument(
-        "--backend", default="reference_dense", help="solver backend (M1: reference_dense)"
+        "--backend",
+        default="reference_dense",
+        help="solver backend (reference_dense | mixed_dense | matrix_free "
+        "| hmat | auto | gpu_dense | nec2c)",
     )
     freq_grp = p_sw.add_mutually_exclusive_group(required=True)
     freq_grp.add_argument("--freqs", help="comma-separated frequencies [Hz]")
@@ -682,7 +749,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_ex.add_argument("--json", action="store_true", help="machine-readable output")
     p_ex.add_argument(
-        "--backend", default="reference_dense", help="solver backend (M1: reference_dense)"
+        "--backend",
+        default="reference_dense",
+        help="solver backend (reference_dense | mixed_dense | matrix_free "
+        "| hmat | auto | gpu_dense | nec2c)",
     )
     ex_freq = p_ex.add_mutually_exclusive_group()
     ex_freq.add_argument("--freqs", help="for kind=sweep: comma-separated frequencies [Hz]")
