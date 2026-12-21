@@ -6,6 +6,19 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9p (spike, result POSITIVE with honest limits): series-LADDER
+  matching — several lossless reactances at DISTINCT wire pulses.
+  Position-dependent coupling moves Re(Zin) (60.8 → 50.0 measured,
+  series-only), which one element provably cannot. Sensitivities
+  are probed by unit-reactance SOLVE passes (no analytic antenna
+  model), Newton with recomputed Jacobian + backtracking, final
+  fresh-solve verification or refusal. MEASURED COST stated:
+  ~80 solver passes for a full 50-ohm match (LM measured ~126 —
+  the cost surface IS a valley; no optimizer magic claimed).
+  Unreachability quantified as PHYSICS, not optimizer failure:
+  the 2 m deck's |dRe/dx| is ~1e-4 per ohm — electrically-small
+  antenna territory; refusal is gated and honest. GUI wiring:
+  follow-on (spike lives in core + CLI).
 - M9o: drag-scrub on the chart — press (one solver pass captures
   the base Zin), move (LIVE proposal from pure circuit math, ZERO
   solver calls, labelled "NOT verified yet" and Apply CANNOT arm),

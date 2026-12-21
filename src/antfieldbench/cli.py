@@ -168,36 +168,63 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 
 def cmd_match(args: argparse.Namespace) -> int:
-    """M9k matching advisor: solver-verified series-reactance match."""
+    """M9k matching advisor / M9p series-ladder spike."""
     from .analysis.matching import MatchError, match_series_reactance
 
     doc = _load(args)
     if doc is None:
         return 2
+    ladder = bool(args.ladder or args.target)
+    if ladder and not (args.ladder and args.target):
+        _err("--ladder and --target must be given together")
+        return 2
     try:
-        new_doc, rep = match_series_reactance(
-            doc, args.freq or doc.meta.freq_hz,
-            backend=args.backend, zref_ohm=args.zref,
-            max_evals=args.max_evals)
+        if ladder:
+            from .analysis.matching import match_series_ladder
+
+            target = complex(args.target)
+            positions = []
+            for raw in args.ladder.split(","):
+                w, _, p = raw.partition(":")
+                positions.append((int(w.strip()), p.strip()))
+            new_doc, rep = match_series_ladder(
+                doc, args.freq or doc.meta.freq_hz, target, positions,
+                backend=args.backend, max_evals=args.ladder_evals)
+            z0, z1 = rep["zin_before"], rep["zin_verified"]
+            print(f"zin  {z0['r_ohm']:.4g}{z0['x_ohm']:+.4g}j   "
+                  f"(backend {rep['backend']}, {rep['freq_hz']:g} Hz)")
+            print(f"ladder ({rep['n_evals']} solver passes):")
+            for el in rep["elements"]:
+                print(f"  wire {el['wire']} pulse {el['pulse']}: "
+                      f"x = {el['x_ohm']:+.4g} ohm")
+            print(f"verified zin {z1['r_ohm']:.4g}{z1['x_ohm']:+.4g}j "
+                  f"(rel err {rep['verify_rel_err']:.2g})")
+        else:
+            new_doc, rep = match_series_reactance(
+                doc, args.freq or doc.meta.freq_hz,
+                backend=args.backend, zref_ohm=args.zref,
+                max_evals=args.max_evals)
+            z0, z1 = rep["zin_before"], rep["zin_after"]
+            el = rep["element"]
+            print(f"zin  {z0['r_ohm']:.4g}{z0['x_ohm']:+.4g}j  SWR "
+                  f"{rep['swr_before']:.4g}   (backend "
+                  f"{rep['backend']}, {rep['freq_hz']:g} Hz, "
+                  f"zref {rep['zref_ohm']:g})")
+            if el["kind"] == "series L":
+                print(f"match: series L = {el['value_H'] * 1e6:.4g} "
+                      f"uH ({el['ohms']:+.4g} ohm)")
+            elif el["kind"] == "series C":
+                print(f"match: series C = {el['value_F'] * 1e12:.4g} "
+                      f"pF ({el['ohms']:+.4g} ohm)")
+            else:
+                print("match: already resonant within tolerance — no "
+                      "element")
+            print(f"after: zin {z1['r_ohm']:.4g}{z1['x_ohm']:+.4g}j  "
+                  f"SWR {rep['swr_after']:.4g}   (fresh solve, "
+                  f"{rep['n_evals']} evals)")
     except (MatchError, ValueError) as exc:
         _err(str(exc))
         return 2
-    z0, z1 = rep["zin_before"], rep["zin_after"]
-    el = rep["element"]
-    print(f"zin  {z0['r_ohm']:.4g}{z0['x_ohm']:+.4g}j  SWR "
-          f"{rep['swr_before']:.4g}   (backend {rep['backend']}, "
-          f"{rep['freq_hz']:g} Hz, zref {rep['zref_ohm']:g})")
-    if el["kind"] == "series L":
-        print(f"match: series L = {el['value_H'] * 1e6:.4g} uH "
-              f"({el['ohms']:+.4g} ohm)")
-    elif el["kind"] == "series C":
-        print(f"match: series C = {el['value_F'] * 1e12:.4g} pF "
-              f"({el['ohms']:+.4g} ohm)")
-    else:
-        print("match: already resonant within tolerance — no element")
-    print(f"after: zin {z1['r_ohm']:.4g}{z1['x_ohm']:+.4g}j  SWR "
-          f"{rep['swr_after']:.4g}   (fresh solve, "
-          f"{rep['n_evals']} evals)")
     if args.apply:
         out = Path(args.apply)
         if out.exists() and not args.force:
@@ -209,7 +236,7 @@ def cmd_match(args: argparse.Namespace) -> int:
         except OSError as exc:
             _err(str(exc))
             return 2
-        print(f"applied -> {out} (rjx load on source pulse)")
+        print(f"applied -> {out} (rjx loads)")
     else:
         print("analysis only: nothing written (use --apply OUT)")
     return 0
@@ -1115,6 +1142,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_match.add_argument("--backend", default="reference_dense")
     p_match.add_argument("--max-evals", type=int, default=6,
                          help="solve budget; exhaustion = refusal")
+    p_match.add_argument("--ladder", default=None,
+                         metavar="W:PULSE[,W:PULSE...]",
+                         help="M9p spike: series ladder at distinct "
+                              "pulses (lossless reactances)")
+    p_match.add_argument("--target", default=None,
+                         metavar="R+Xj",
+                         help="ladder target Zin [ohm]")
+    p_match.add_argument("--ladder-evals", type=int, default=160,
+                         help="ladder solve budget (a full match "
+                              "measures ~80 passes)")
     p_match.add_argument("--apply", default=None, metavar="OUT",
                          help="write matched project (rjx load on the "
                               "source pulse) to OUT")

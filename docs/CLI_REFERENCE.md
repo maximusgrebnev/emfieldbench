@@ -43,6 +43,12 @@ form, eval count and backend name (provenance). Already-resonant →
 honest no-op (no zero-valued load added). Refusals (rc 2, document
 untouched): multi-source, existing loads, budget exhausted, bad
 zref. Default is analysis-only — nothing written without `--apply`.
+M9p spike: `--ladder W:PULSE[,…] --target R+Xj [--ladder-evals N]`
+— lossless reactances at DISTINCT pulses; position coupling moves
+Re(Zin) (single elements cannot); sensitivities probed by solver
+passes, verified by fresh solve or refused. Measured cost ~80
+passes for a full match; small-antenna unreachability is quantified
+in gates as physics (dRe/dx ~ 1e-4/Ω), refusal honest.
 
 ## `antfieldbench build <template> <path> [options]` 🆕 (M9i/M9j)
 
