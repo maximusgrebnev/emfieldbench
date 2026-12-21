@@ -33,12 +33,24 @@ class Viewport3D(QWidget):
         self._drag: dict | None = None
         lay = QVBoxLayout(self)
         try:
+            from PySide6.QtGui import QGuiApplication
+
+            if QGuiApplication.platformName() == "offscreen":
+                # deterministic on every CI/test run: the offscreen
+                # Qt platform provides no GL context; attempting VTK
+                # there only fabricates half-broken plotters
+                raise RuntimeError(
+                    "offscreen Qt platform: no GL context")
             from pyvistaqt import QtInteractor
 
             interactor = QtInteractor(self)
-            if not hasattr(interactor, "plotter"):
+            # pyvistaqt >= 0.9: the interactor IS the plotter
+            # (older versions exposed .plotter); gate on the API
+            # we actually call, never on a version assumption
+            pl = getattr(interactor, "plotter", interactor)
+            if not hasattr(pl, "add_mesh"):
                 raise RuntimeError("VTK render window unavailable")
-            self._plotter = interactor.plotter
+            self._plotter = pl
             self.gl_ok = True
             lay.addWidget(interactor)
             self._install_drag_style()
@@ -213,7 +225,15 @@ class Viewport3D(QWidget):
                     pl.add_mesh(block, color="steelblue", show_edges=False,
                                 line_width=2)
             for h in self._handles():  # draggable handles (GL only)
-                pl.add_points([h["xyz"]], color="red", render_points_as_spheres=True,
+                # pyvista >= 0.49 refuses to wrap bare lists: build
+                # an explicit PolyData (the old add_points([x,y,z])
+                # raised here — never executed until the on-screen
+                # macOS check that motivated this slice)
+                import pyvista as pv
+
+                pl.add_points(pv.PolyData([tuple(h["xyz"])]),
+                              color="red",
+                              render_points_as_spheres=True,
                               point_size=12)
         elif scene["kind"] == "pattern":
             pl.add_mesh(scene["mesh"], scalars="gain_dbi", cmap="viridis",

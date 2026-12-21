@@ -6,6 +6,21 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9u (fix, motivated by the user's first on-screen macOS run): the
+  3D viewport's WHOLE GL branch was untested code — every CI run is
+  offscreen, and on the Mac it showed the fallback label. Three
+  real bugs, all on the previously-dead path: (1) pyvistaqt >= 0.9
+  interactors ARE the plotter (no .plotter attribute — the old
+  hasattr check always failed); (2) pyvista >= 0.49 refuses to wrap
+  bare lists in add_points (handles crashed); (3) no deterministic
+  honesty gate — Viewport3D now refuses the offscreen Qt platform
+  explicitly instead of pretending VTK might work. Fixed in
+  ui/viewport_qt.py; verified RENDERING on macOS (Apple Silicon,
+  VTK 9.7/Qt 6.12) and gated by a new on-screen end-to-end test
+  (real GL context + scenes + handles) that skips honestly on
+  headless CI — the skip bucket is now 26, named. Lesson recorded:
+  a fallback path exercised by 100% of tests is a code path tested
+  by ZERO of them.
 - M9t (harvest from an external MININEC-style prototype the user
   supplied): physics-layer negative pair — the tamper gate proving
   our power/passivity gates are NOT vacuous. Flipping the kernel

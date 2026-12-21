@@ -144,6 +144,39 @@ def test_viewport3d_offscreen_degrades_honestly():
     vp.close()
 
 
+def test_viewport3d_onscreen_gl_end_to_end():
+    """Runs ONLY on a real windowed platform (dev box: run without
+    QT_QPA_PLATFORM=offscreen). Honest skip on CI/headless. This is
+    the gate that the M8i offscreen runs could NEVER provide: real
+    GL context, real VTK render window, handle PolyData (pyvista
+    >=0.49 refuses bare lists), custom interactor install.
+    Motivation: the user's first on-screen macOS run exposed the
+    whole GL branch as untested code (wrong plotter-API assumption:
+    pyvistaqt >=0.9 interactors ARE the plotter)."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    from PySide6.QtGui import QGuiApplication
+
+    if QGuiApplication.platformName() == "offscreen":
+        pytest.skip("needs a windowed platform "
+                    "(unset QT_QPA_PLATFORM on a desktop session)")
+    from antfieldbench.ui.main_window import build_main_window
+
+    win = build_main_window(str(DECKS / "free_u41.afb.json"))
+    try:
+        assert win.viewport is not None
+        assert win.viewport.gl_ok is True, win.viewport.gl_reason
+        win._on_view_currents()   # real scene -> add_mesh + handles
+        assert win.wait_for_work()
+        assert win.viewport.scene["kind"] == "wires"
+        win._on_view_pattern()    # real pattern mesh render
+        assert win.wait_for_work()
+        assert win.viewport.scene["kind"] == "pattern"
+    finally:
+        win.close()
+
+
 def test_workbench_3d_integration_offscreen():
     from PySide6.QtWidgets import QApplication
 
