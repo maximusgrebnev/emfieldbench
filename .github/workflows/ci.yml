@@ -39,9 +39,33 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install uv
         run: pip install uv
+      - name: Qt offscreen system deps (Ubuntu)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-cursor0
       - name: Sync (with gui extra)
         run: uv sync --group dev --extra gui
-      - name: GUI skeleton smoke test
+      - name: Workbench smoke (M8d/M8f/M8g)
         env:
           QT_QPA_PLATFORM: "offscreen"
-        run: uv run pytest tests/test_gui.py -q
+          MPLBACKEND: "Agg"
+        run: >
+          uv run pytest tests/test_gui.py tests/test_m8d_gui.py
+          tests/test_m8f_wire_editor.py tests/test_m8g_hfcalc.py -q
+
+  packaging:
+    name: packaging smoke (build -> fresh venv -> CLI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: pip install uv
+      - name: Sync (dev)
+        run: uv sync --group dev
+      - name: Build/install/run the built artifact
+        env:
+          ANTFIELDBENCH_PACKAGING: "1"
+        run: uv run pytest tests/test_m8h_packaging.py -q

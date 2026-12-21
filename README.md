@@ -148,20 +148,30 @@ the proven engineering patterns of
 5. **[docs/M1_VALIDATION.md](docs/M1_VALIDATION.md)** — M1 gate evidence:
    fidelity vs the frozen prototype, convergence ladder, power/reciprocity
    checks, size envelope, refuted-variant highlights.
+6. **[docs/SOLVER_SELECTION.md](docs/SOLVER_SELECTION.md)** — M7 measured
+   bake-off decision table + the frozen `--backend auto` policy (and the
+   4090-input protocol that can change it).
+7. **[docs/VERIFICATION.md](docs/VERIFICATION.md)** — M9 audit of the
+   6-layer verification pyramid, artifact by artifact, gaps included.
+8. **[docs/VALIDATED_MODELS.md](docs/VALIDATED_MODELS.md)** — model classes
+   and operating envelopes AntFieldBench may claim today — and the
+   explicit non-claims.
 
-## Quick start (M2c)
+## Quick start (M8)
 
 ```bash
-uv sync --group dev          # Python 3.12 + numpy/scipy + pytest/ruff (CPU-only)
-uv run pytest -q             # 217 tests: schema/CLI/protocol/cards + M1 numerics + M2 fields + M2c taper
+uv sync --group dev          # Python 3.12 + numpy/scipy/matplotlib + pytest/ruff (CPU-only)
+uv run pytest -q             # 448 hermetic tests + 25 gated skips (each names its enable flag)
 uv run antfieldbench new dipole.afb.json
 uv run antfieldbench check dipole.afb.json
-uv run antfieldbench solve dipole.afb.json    # dense CPU FP64 reference solve
+uv run antfieldbench solve dipole.afb.json --backend auto   # frozen M7 policy, audit trail
 uv run antfieldbench farfield dipole.afb.json --out out/ant   # pattern + §5 dataset
 uv run antfieldbench sweep dipole.afb.json --range 13e6 15e6 41 --out out/sweep.csv
-uv run antfieldbench export dipole.afb.json currents --out out/dipole
-uv run antfieldbench bench benchmarks/cards/*-v2.json   # 7 card gates → rc 0
-uv run python validation/fidelity_gate.py     # M1 fidelity + envelope evidence
+uv run antfieldbench nearfield dipole.afb.json --box -1,-1,0,1,1,2 --samples 5,5,5
+uv run antfieldbench optimize dipole.afb.json --param 1:p2:y:0.3:6.0 --out tuned.afb.json
+uv run antfieldbench convert model.maa project.afb.json      # clean-room .maa interop
+uv run antfieldbench report dipole.afb.json --out report.pdf --figs figs
+uv run antfieldbench bench benchmarks/cards/*-v2.json        # 9 card gates → rc 0
 uv run antfieldbench gui     # workbench (needs: uv sync --extra gui)
 ```
 

@@ -1,0 +1,91 @@
+# Verification pyramid audit (M9a)
+
+Audited at HEAD after M8h (suite: 448 hermetic + 25 gated skips; 9/9
+v2 benchmark cards; ruff clean). Each pyramid layer
+(docs/ARCHITECTURE.md §9) maps to concrete, named artifacts — and the
+gaps stay visible, exactly as loudly as the coverage.
+
+## Layer 1 — Analytical oracles
+
+| Oracle | Artifact | Status |
+|---|---|---|
+| λ/2 dipole Rin ≈ 73 Ω (thin-wire) | `bench-001-halfwave-dipole-v2`, `tests/test_m1_numerics.py` | covered |
+| λ/4 monopole over PEC (image, Rin ≈ 36.5 Ω) | `bench-002-quarterwave-monopole-pec-v2` | covered |
+| Small loop radiation resistance closed form | `bench-003-small-square-loop-v2` | covered |
+| HF closed-form identities (λ↔f, LC, QWT, coax Z0) | `tests/test_m8g_hfcalc.py` (hand-computed) | covered |
+| Optimizer resonance vs independent brentq root of Im(Zin)=0 | `tests/test_m8b_optimizer.py` (0.06 mm agreement) | covered |
+
+## Layer 2 — Convergence
+
+| Claim | Artifact | Status |
+|---|---|---|
+| Segment-refinement asymptotics (Z, gain) with tolerances | docs/M1_VALIDATION.md §5; convergence suite in `test_m1_numerics.py` | covered |
+| Taper-vs-uniform segmentation | `bench-007-dipole-taper-seg-v2` (M2c, frozen OK1M recipe, NUMERICAL_CONVENTIONS §7) | covered |
+| Iterative/hierarchical convergence (krylov iters, ACA rank vs η) | `test_m5_matrix_free.py`, `test_m6_hmat.py` (iteration pins, ladder); docs/MATRIX_FREE.md, docs/HIERARCHICAL.md | covered |
+| Mixed-precision accuracy envelope + refinement convergence | docs/MIXED_PRECISION.md, `test_m4_mixed_precision.py` | covered |
+
+## Layer 3 — Physics invariants
+
+| Invariant | Artifact | Status |
+|---|---|---|
+| Power balance (accepted vs radiated; reported on every far-field export) | `test_m2_fields.py`; `extras["power_balance_rel"]` asserted | covered |
+| Reciprocity (two-source) | `test_m1_numerics.py` | covered |
+| Load passivity (negative-R refusal by name) | `test_m2b_loads.py` | covered |
+| Ground-image symmetry | `test_m2d_ground.py` | covered |
+| Near-field conductor masking + equatorial symmetry (bitwise) | `test_m8a_nearfield.py` | covered |
+
+## Layer 4 — External cross-validation (NEC class)
+
+| Claim | Artifact | Status |
+|---|---|---|
+| nec2c cross-solves within documented tolerances (ground-semantics aware) | `test_m2e_nec_adapter.py` (19 gated tests → live with `ANTFIELDBENCH_NEC2C=…`), cards 001/002/008/009 | covered (gated) |
+| External engine REFUSALS are data too (nec2c GN-0 NAN on PEC h=0.2λ; register #31) | docs/NEC_ADAPTER.md, bakeoff deck `sommerfeld_u41` | covered |
+| Bundling rule: subprocess + file exchange only, never linked | `test_m2e_nec_adapter.py` + docs/NEC_ADAPTER.md | covered |
+
+## Layer 5 — CLI/GUI parity & localization
+
+| Claim | Artifact | Status |
+|---|---|---|
+| CLI exit-code contract (`test_cli.py`, docs/CLI_REFERENCE.md) | frozen rc table + per-command tests | covered |
+| GUI actions log their exact CLI equivalent; displayed Z == direct core solve | `test_m8d_gui.py` (byte-path formatting equality, `$ antfieldbench …` log pins) | covered |
+| Offscreen GUI renders (window, pattern cut == engine dataset) | `test_gui.py`, `test_m8d_gui.py` (QT_QPA_PLATFORM=offscreen) | covered |
+| Report one-payload contract (json == what PDF renders) | `test_m8e_report.py` | covered |
+| **RU/EN UI leak scan** | — | **GAP: GUI i18n not shipped** (GUI is EN-only; report EN/RU dossier exists and both languages are gated as distinct artifacts). The leak-scan layer activates with the i18n slice; no claim made before then. |
+
+## Layer 6 — Tamper suite
+
+| Pairing | Artifact | Status |
+|---|---|---|
+| Schema tamper (unknown keys, dangling refs, malformed pulses) | `test_schema.py` | covered |
+| Card format tamper (missing required keys, observable-conditional requirements) | `test_benchmark_cards.py` | covered |
+| Refusal-by-name paths (LC loads in .maa, unknown report language, budget overrun, conductor-penetrating near-field samples, L=insulated r=0 links) | `test_m8c_maa.py`, `test_m8e_report.py`, `test_m8b_optimizer.py`, `test_m8a_nearfield.py`, `test_m8f_wire_editor.py` | covered |
+| Negative results REGISTER (refuted variants never silently dropped) | NUMERICAL_CONVENTIONS §11 register #25–#37, incl. **#37 self-retraction of the M5 wall-time column** | covered |
+| Timing gates use structural inequalities, never absolute ms (post-#37 discipline) | e.g. `test_tiled_matvec_pays_recompute_cost_structurally` | covered |
+
+## Packaging & platform matrix
+
+| Claim | Artifact | Status |
+|---|---|---|
+| Build → fresh venv → installed CLI, headless rule at artifact level | `test_m8h_packaging.py` (gated `ANTFIELDBENCH_PACKAGING=1`, ~12 s) | covered locally |
+| Cross-platform CI (ubuntu/macos/windows matrix + gui smoke) | `.github/workflows/ci.yml` | **GAP: the repo has no git remote yet — the workflows have never actually RUN.** CI configuration is delivered; platform-matrix RESULTS are pending hosting. Do not claim green cross-platform until the first hosted run. |
+| Native installers (PyInstaller exe/dmg/AppImage) | docs/ARCHITECTURE.md §10 plan | **GAP: not built.** Release artifacts for v0.1 are sdist+wheel + SHA256SUMS (docs/RELEASE.md); native bundles are post-CI work. |
+
+## Honesty-mechanism audit (meta-layer)
+
+- Every numerical claim in docs names its deck, hardware ("CPU, this
+  machine") and tolerance; wall-time claims carry the #37 discipline.
+- Benchmark cards are immutable once used (v1 cards retired to
+  rc-3-by-design, v2 cards frozen; `ls benchmarks/cards` shows the
+  generations).
+- GPU features ship as code + rc-3 refusals on this machine; the
+  4090 runbooks (docs/GPU_BASELINE.md §3, docs/SOLVER_SELECTION.md §4)
+  execute when hardware exists — still true after M8.
+
+## Gap roll-up (M9 follow-ons)
+
+1. GUI i18n (EN/RU) + leak scan — until then Layer 5 stays partial.
+2. Hosted CI run → cross-platform evidence.
+3. Native bundles (PyInstaller) — post-CI.
+4. Modal wire/element editors, undo stack, 3D viewport, matching
+   networks (tracked in FEATURE_PARITY deferral notes) — feature
+   scope, not verification scope.
