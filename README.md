@@ -92,7 +92,7 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 429-test suite (405 hermetic +
+> **M2a** field engine (cards 004/005). 445-test suite (421 hermetic +
 > 24 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck — each names
 > its install path). Evidence:
 > [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§12 M2e, §11 M2d-B,
@@ -105,7 +105,10 @@ the proven engineering patterns of
 > fixed a writer bug that had silently dropped every H component row;
 > **M8b landed** — `optimize`: SWR optimizer over bounded wire
 > coordinates, every evaluation a full gated solve, resonance pinned
-> against an independent root (0.4745 λ, 0.06 mm agreement));
+> against an independent root (0.4745 λ, 0.06 mm agreement);
+> **M8c landed** — `convert`: clean-room `.maa` ↔ project interop
+> (both surveyed variants, honest-report contract, round-trip hash
+> gates; L/C loads refused by name));
 > the M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/

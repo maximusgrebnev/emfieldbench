@@ -272,11 +272,23 @@ length for the free u41 dipole at 14.05 MHz → 10.1254 m = **0.4745 λ**
 Im(Zin)=0 root (10.12544 m): agreement 0.06 mm (gate: < 2 mm);
 98 evaluations, 0.05 s.
 
+## `antfieldbench convert <src> <dst>`  (M8c)
+
+Clean-room `.maa`/`.mma` ↔ `.afb.json` interoperability — one `.maa`
+side, one project side (direction inferred from extensions). Import
+handles both surveyed structural variants, SEG taper markers, C/B/E
+designator sources, rjx loads, segmentation parameters and the ground
+row; the import report prints the **honest readings** (field-2
+conductivity ambiguity, eps_r-from-soil derivation, comment capture)
+and unknown sections are listed as ignored, never guessed. L/C and
+S-parameter loads are refused by name (rc 2). Export emits canonical
+variant B; non-metric projects are refused until converted. Full
+contract + provenance: docs/FILE_FORMATS.md §2.
+
 ## Planned (honest stubs — rc 3 until delivered)
 
 | Command | Milestone |
 |---|---|
-| `convert` | M8 — `.maa` interoperability |
 | PDF report export | M8 (`report.pdf`, FILE_FORMATS §4) |
 
 ## Examples

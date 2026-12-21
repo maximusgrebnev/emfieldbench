@@ -92,37 +92,47 @@ M1 additions (additive within schema major 0 — old files keep loading):
 
 ## 2. `.maa` — MMANA-GAL model interoperability (clean-room)
 
-Text format documented in MMANA's own manual; sections observed in the wild:
+**Shipped M8c** (`io/maa.py`, CLI `convert`), built exclusively from
+public format descriptions — the OpenNEC project's survey of 935 real
+files (two structural variants) and MMANA manual feature semantics.
+No MMANA code, assets or help text consulted (PLAN §11). The M0-era
+precaution "importer behind `--best-effort` until review" is retired:
+the clean-room provenance is now established and recorded in the
+module docstring itself.
 
-```
-*    14.15    ***Comment***
-***Wires***
-1    0.0,  -2.46, 10.0,   0.0,   2.46, 10.0,   0.8,  -1
-***Source***
-1,   1     w1c,   0.0,    1.0
-***Load***
-1,   1     w2c,   0,      0.03,  0.0,  0.0
-***Segmentation***
-200,   20,   2.0,   1
-***G/H/M/R/AzEl/X***
-2,   0.0,   4,   50.0,   120,   60,   0.0
-```
+Both surveyed variants import (A: combined `nw nl ns` counts line;
+B: `***Wires***` header + per-section counts, optional title line —
+letters anywhere, Cyrillic titles occur in the wild). Wire rows
+(X1..Z2 [m], R [m], SEG codes `+n/0/−1/−2/−3` — the document IR has
+carried the full code set + DM1/DM2/SC/EC taper recipe since M2c),
+sources (`w<N><C|B|E><offset>` designators AND the variant-A numeric
+form), rjx loads, segmentation row (DM1, DM2, SC, EC), G/H/M/R/AzEl/X
+ground row (type 0 free / 1 perfect / 2 real→MININEC = AFB `pec` /
+−1 real→SN = AFB `sommerfeld`), `###Comment###` blocks.
 
-Semantics to support on **import**: wire rows (X1..Z2, R mm, SEG codes
-+1/0/−1/−2/−3 — the full code set and the DM1/DM2/SC/EC taper recipe are
-implemented in the document IR as of M2c), negative R (taper marker,
-resolved M2c), R=0 (insulated, still refused), source rows
-(`w<N><C|B|E><offset>`), load rows (LC with Q, R+jX, S-parameter),
-segmentation row (DM1, DM2, SC, EC), G/H/M/R/AzEl/X row (ground/polarization
-setup), comment lines, λ-mode files (dimensions in wavelengths).
+**Honesty contract (every import reports, never silently resolves):**
+* G/H line field 2 read as **conductivity [mS/m]** (OpenNEC reading);
+  some community docs label it "height" — the chosen reading is
+  reported per import as a warning.
+* `.maa` stores no permittivity: eps_r is derived from the standard
+  NEC soil-conductivity correlation and reported in the note.
+* Comments are kept **in the import report only** (project schema has
+  no comment field).
+* L/C loads and S-parameter loads are **refused by name** (AFB models
+  rjx only) — reactive elements are never silently dropped.
 
-On **export**: emit canonical MMANA-compatible text so user models remain
-usable in MMANA-GAL. Parity gate: `convert in.maa → .afb.json → out.maa`
-round-trip must re-solve to identical Z (tolerance documented) before the
-writer is enabled by default.
+**Export** emits canonical variant-B text (geometry, SEG markers,
+designator sources, rjx loads, segmentation params, ground type,
+zref). Unit guard: `.maa` is always metres; non-metric projects are
+refused until converted.
 
-⚠️ Legal flag (PLAN §11): importer ships behind `--best-effort` until review;
-no MMANA binaries/assets distributed.
+**v1 scope honesty (follow-on):** λ-mode files (dimensions in
+wavelengths) are NOT detected — import assumes metres like every
+surveyed-variant tool; non-rjx loads; MMANA's combined one-line
+count+entry layout was not among the surveyed structures and is not
+parsed. Round-trip parity is gated harder than the M0 promise
+("re-solve to identical Z"): the gates pin **identical model hashes**
+across `in.maa → .afb.json → out.maa → .afb.json`.
 
 ## 3. NEC card export (`.in`) — cross-validation & ecosystem
 

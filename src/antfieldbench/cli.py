@@ -34,9 +34,7 @@ from .model.document import SCHEMA_ID, ProjectFileError
 from .model.errors import ModelGuardError
 
 #: commands not implemented at M2a -> milestone that delivers them (PLAN.md §7)
-_PLANNED: dict[str, str] = {
-    "convert": "M8 (.maa interoperability)",
-}
+_PLANNED: dict[str, str] = {}
 
 #: default benchmark-card directory (repo layout: <root>/benchmarks/cards)
 _DEFAULT_CARDS_DIR = Path(__file__).resolve().parents[2] / "benchmarks" / "cards"
@@ -515,6 +513,51 @@ def _swr_of(doc, freq_hz: float, zref_ohm: float, backend: str) -> float:
 
 
 # ---------------------------------------------------------------------------
+# M8 command: convert
+# ---------------------------------------------------------------------------
+
+
+def cmd_convert(args: argparse.Namespace) -> int:
+    """Clean-room .maa <-> .afb.json interoperability (M8c)."""
+    from .io.maa import document_to_maa, maa_to_document
+
+    src, dst = Path(args.src), Path(args.dst)
+    if not src.is_file():
+        _err(f"input file not found: {src}")
+        return 2
+    src_is_maa = src.suffix.lower() in (".maa", ".mma")
+    dst_is_maa = dst.suffix.lower() in (".maa", ".mma")
+    if src_is_maa == dst_is_maa:
+        _err("convert needs exactly one .maa/.mma side and one .afb.json side")
+        return 2
+
+    if src_is_maa:
+        doc, report = maa_to_document(src.read_text(encoding="utf-8"))
+        dst.write_text(json.dumps(doc.to_dict(), indent=1) + "\n",
+                       encoding="utf-8")
+        print(f"imported .maa variant {report.variant}: "
+              f"{doc.meta.name} @ {doc.meta.freq_hz:.6g} Hz")
+        if report.ground_soil_note:
+            print(f"  note: {report.ground_soil_note}")
+        for w in report.warnings:
+            print(f"  warning: {w}")
+        for s in report.ignored_sections:
+            print(f"  ignored: {s}")
+    else:
+        args.path = str(src)
+        doc = _load(args)
+        if doc is None:
+            return 2
+        try:
+            dst.write_text(document_to_maa(doc), encoding="utf-8")
+        except ValueError as exc:
+            _err(str(exc))
+            return 2
+        print(f"exported variant B: {doc.meta.name} -> {dst}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # M2a commands: farfield / sweep / export
 # ---------------------------------------------------------------------------
 
@@ -946,6 +989,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_opt.add_argument("--json", action="store_true",
                        help="machine-readable output")
     p_opt.set_defaults(func=cmd_optimize)
+
+    p_cv = sub.add_parser(
+        "convert",
+        help="clean-room .maa <-> .afb.json interoperability (M8c)",
+    )
+    p_cv.add_argument("src", help="input (.maa/.mma or .afb.json)")
+    p_cv.add_argument("dst", help="output (.afb.json or .maa)")
+    p_cv.set_defaults(func=cmd_convert)
 
     p_ff = sub.add_parser(
         "farfield",
