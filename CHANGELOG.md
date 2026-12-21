@@ -6,6 +6,15 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9r: lossy-pad match — one series r+jX lands Zin EXACTLY on zref
+  (fresh-solve verified, rel err ~3e-13 measured on the 2 m deck),
+  and the EFFICIENCY is reported, never hidden: the deck pads to
+  50 ohm at 3.4% efficiency (96.6% dissipated — that is the honest
+  headline). Refusal by physics, gated: when Re(Zin) > zref a
+  series pad cannot help (it only raises Re; lowering needs a
+  shunt arm the wire kernel does not model) — refused with the
+  reason, not approximated. CLI `match --pad`, GUI Tools ▸ Lossy
+  pad…, verified-before-Apply + hash-pin + undo as everywhere.
 - M9q: series-ladder wiring in the GUI — Tools ▸ "Series ladder
   (reactances)…": target Zin, pulse positions (defaults derived from
   the source wire: 25%/75% along it) and the solve budget are user

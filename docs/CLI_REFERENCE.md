@@ -48,7 +48,12 @@ M9p spike: `--ladder W:PULSE[,…] --target R+Xj [--ladder-evals N]`
 Re(Zin) (single elements cannot); sensitivities probed by solver
 passes, verified by fresh solve or refused. Measured cost ~80
 passes for a full match; small-antenna unreachability is quantified
-in gates as physics (dRe/dx ~ 1e-4/Ω), refusal honest.
+in gates as physics (dRe/dx ~ 1e-4/Ω), refusal honest. M9r: `--pad`
+— one series r+jX matches Zin to `--zref` exactly (verified by a
+fresh solve); efficiency and pad dissipation are PRINTED (2 m deck:
+3.4% efficiency — honest headline); Re(Zin) > zref refused with the
+physics reason (series pads only raise Re; shunt arms stay
+unrepresentable).
 
 ## `antfieldbench build <template> <path> [options]` 🆕 (M9i/M9j)
 

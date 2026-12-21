@@ -156,6 +156,10 @@ def _make_workbench_class():
             act.triggered.connect(
                 lambda _=False: self.open_ladder_dialog().show())
             act = m_tools.addAction("")
+            self._reg(lambda a=act: a.setText(self.T("m_pad")))
+            act.triggered.connect(
+                lambda _=False: self.open_pad_dialog().show())
+            act = m_tools.addAction("")
             self._reg(lambda a=act: a.setText(self.T("m_optimizer")))
             act.triggered.connect(
                 lambda _=False: self.open_optimizer().show())
@@ -1577,6 +1581,102 @@ def _make_workbench_class():
             lay.addWidget(apply_btn)
             self._lad_dlg = dlg
             self._lad_lang = self.lang
+            return dlg
+
+        # -- lossy pad (M9r): match to zref via one series r+jX; the
+        #    dissipation is reported, never hidden --
+        def open_pad_dialog(self):
+            from PySide6.QtWidgets import (
+                QDialog,
+                QLabel,
+                QLineEdit,
+                QPushButton,
+                QVBoxLayout,
+            )
+
+            if getattr(self, "_pad_lang", None) == self.lang:
+                return self._pad_dlg
+            old = getattr(self, "_pad_dlg", None)
+            if old is not None:
+                old.close()
+            dlg = QDialog(self)
+            tr = CATALOG[self.lang]
+            dlg.setWindowTitle(tr["pad_title"])
+            lay = QVBoxLayout(dlg)
+            lay.addWidget(QLabel(tr["pad_note"]))
+            zr = QLineEdit(
+                f"{self.doc.setup.zref_ohm:g}" if self.doc
+                else "50")
+            lay.addWidget(QLabel(tr["pad_lbl_zref"]))
+            lay.addWidget(zr)
+            report = QLabel("")
+            report.setObjectName("pad_report")
+            report.setWordWrap(True)
+            lay.addWidget(report)
+
+            def do_run() -> None:
+                self._pad_new_dd = self._pad_base_hash = None
+                apply_btn.setEnabled(False)
+                if self.doc is None:
+                    report.setText(tr["we_err_refused"].format(
+                        reason="no project"))
+                    return
+                try:
+                    zref = float(zr.text())
+                except ValueError as exc:
+                    report.setText(tr["we_err_refused"].format(
+                        reason=str(exc)))
+                    return
+                from ..analysis.matching import pad_match
+                from ..model.hashing import document_model_hash
+
+                try:
+                    new_doc, rep = pad_match(
+                        self.doc, self.doc.meta.freq_hz,
+                        zref_ohm=zref)
+                except ValueError as exc:
+                    report.setText(tr["we_err_refused"].format(
+                        reason=str(exc)))
+                    return
+                self._pad_new_dd = new_doc.to_dict()
+                self._pad_base_hash = document_model_hash(self.doc)
+                p, a = rep["pad"], rep["zin_after"]
+                report.setText(
+                    f"{tr['pad_lbl_pad']} r={p['r_ohm']:.4g}, "
+                    f"x={p['x_ohm']:+.4g}\n"
+                    f"{tr['pad_lbl_eff']} "
+                    f"{rep['efficiency'] * 100:.4g}% "
+                    f"({tr['pad_lbl_loss']} "
+                    f"{rep['pad_dissipated_fraction'] * 100:.4g}%)\n"
+                    f"{tr['smith_lbl_verified']} {a['r_ohm']:.4g}"
+                    f"{a['x_ohm']:+.4g}j "
+                    f"(rel {rep['verify_rel_err']:.2g})")
+                apply_btn.setEnabled(True)
+
+            def do_apply() -> None:
+                from ..model.hashing import document_model_hash
+
+                if self._pad_new_dd is None or (
+                        self._pad_base_hash
+                        != document_model_hash(self.doc)):
+                    report.setText(tr["we_err_refused"].format(
+                        reason="stale candidate"))
+                    return
+                if self.apply_candidate(
+                        self._pad_new_dd, "pad rjx load applied"):
+                    report.setText(tr["pad_applied"])
+                    apply_btn.setEnabled(False)
+                    self._pad_new_dd = self._pad_base_hash = None
+
+            run_btn = QPushButton(tr["match_btn_run"])
+            apply_btn = QPushButton(tr["pad_btn_apply"])
+            apply_btn.setEnabled(False)
+            run_btn.clicked.connect(do_run)
+            apply_btn.clicked.connect(do_apply)
+            lay.addWidget(run_btn)
+            lay.addWidget(apply_btn)
+            self._pad_dlg = dlg
+            self._pad_lang = self.lang
             return dlg
 
         # -- modal wire editor (M9f): pending coord edits commit via

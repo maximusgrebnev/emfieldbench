@@ -26,7 +26,7 @@ from ..solver.protocol import SolveProblem, SolverOptions
 from .derived import swr_from_zin
 
 __all__ = ["MatchError", "match_series_reactance", "series_to_target",
-           "match_series_ladder"]
+           "match_series_ladder", "pad_match"]
 
 
 class MatchError(ValueError):
@@ -348,5 +348,75 @@ def match_series_ladder(doc, freq_hz: float, target_zin_ohm: complex,
         "zin_verified": {"r_ohm": z.real, "x_ohm": z.imag},
         "verify_rel_err": err,
         "n_evals": n_evals,
+    }
+    return new_doc, report
+
+
+def pad_match(doc, freq_hz: float, *, zref_ohm: float = 50.0,
+              backend: str = "reference_dense",
+              verify_rel: float = 1e-6) -> tuple[Any, dict]:
+    """M9r lossy-pad match: ONE series r+jX (on the source pulse)
+    that lands Zin exactly on zref, accepting the dissipation and
+    REPORTING it honestly.
+
+    The pad can only RAISE Re(Zin): when Re(Zin) > zref the target
+    needs negative R (non-passive) — refused with the reason, no
+    pretending a series element does what only a shunt arm does.
+    When Re(Zin) <= zref the pad is UNIQUE (dz = zref - Zin): zero
+    optimization, two solves total, and the design efficiency is
+    EXACT algebra under the frozen port-transparency semantics
+    (same series current before/after): eff = Re(Zin0) / zref.
+    A fresh solve PROVES the landing before anything is returned.
+    """
+    dd = doc.to_dict()
+    ant = dd["antennas"][0]
+    if len(ant["sources"]) != 1:
+        raise MatchError(
+            f"pad match needs exactly one source, found "
+            f"{len(ant['sources'])}")
+    if ant["loads"]:
+        raise MatchError(
+            f"document already has {len(ant['loads'])} load(s) — "
+            "pad onto existing loads is deferred (no silent "
+            "stacking)")
+    if zref_ohm <= 0.0:
+        raise MatchError(f"zref must be positive, got {zref_ohm}")
+    src = ant["sources"][0]
+    z0 = _solve_zin(doc, freq_hz, backend)
+    if z0.real > zref_ohm:
+        raise MatchError(
+            f"Re(Zin) = {z0.real:.6g} > zref = {zref_ohm:.6g}: a "
+            "SERIES pad can only raise the real part — lowering it "
+            "needs a shunt arm (no ground terminal in the wire "
+            "kernel) or antenna resizing; refused, not approximated")
+    dzr = zref_ohm - z0.real
+    dzx = -z0.imag
+
+    trial = copy.deepcopy(dd)
+    trial["antennas"][0]["loads"] = [{
+        "kind": "rjx", "wire": src["wire"], "pulse": src["pulse"],
+        "params": {"r_ohm": float(dzr), "x_ohm": float(dzx)},
+    }]
+    from ..model.document import AntennaDocument
+
+    new_doc = AntennaDocument.from_dict(trial)  # guards decide
+    z1 = _solve_zin(new_doc, freq_hz, backend)
+    err = abs(z1 - zref_ohm) / max(zref_ohm, 1e-9)
+    if err > verify_rel:
+        raise MatchError(
+            f"verification FAILED: fresh solve gives {z1:.6g}, "
+            f"zref {zref_ohm:.6g} (rel err {err:.3g} > "
+            f"{verify_rel}) — nothing applied")
+    eff = z0.real / zref_ohm
+    report = {
+        "freq_hz": float(freq_hz), "backend": backend,
+        "zref_ohm": float(zref_ohm),
+        "zin_before": {"r_ohm": z0.real, "x_ohm": z0.imag},
+        "pad": {"r_ohm": float(dzr), "x_ohm": float(dzx)},
+        "zin_after": {"r_ohm": z1.real, "x_ohm": z1.imag},
+        "efficiency": eff,
+        "pad_dissipated_fraction": 1.0 - eff,
+        "verify_rel_err": err,
+        "n_evals": 2,
     }
     return new_doc, report

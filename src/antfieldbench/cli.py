@@ -178,8 +178,31 @@ def cmd_match(args: argparse.Namespace) -> int:
     if ladder and not (args.ladder and args.target):
         _err("--ladder and --target must be given together")
         return 2
+    if args.pad and ladder:
+        _err("--pad cannot combine with --ladder/--target")
+        return 2
     try:
-        if ladder:
+        if args.pad:
+            from .analysis.matching import pad_match
+
+            zref = (args.zref if args.zref is not None
+                    else doc.setup.zref_ohm)
+            new_doc, rep = pad_match(
+                doc, args.freq or doc.meta.freq_hz,
+                zref_ohm=zref, backend=args.backend)
+            b, a, p = (rep["zin_before"], rep["zin_after"],
+                       rep["pad"])
+            print(f"zin  {b['r_ohm']:.4g}{b['x_ohm']:+.4g}j   "
+                  f"(backend {rep['backend']}, {rep['freq_hz']:g} Hz)")
+            print(f"pad: series r = {p['r_ohm']:.4g}, x = "
+                  f"{p['x_ohm']:+.4g} ohm")
+            print(f"EFFICIENCY {rep['efficiency'] * 100:.4g}% "
+                  f"(pad dissipates "
+                  f"{rep['pad_dissipated_fraction'] * 100:.4g}%)")
+            print(f"after: zin {a['r_ohm']:.4g}{a['x_ohm']:+.4g}j "
+                  f"(verified, rel err {rep['verify_rel_err']:.2g}, "
+                  f"{rep['n_evals']} solves)")
+        elif ladder:
             from .analysis.matching import match_series_ladder
 
             target = complex(args.target)
@@ -1152,6 +1175,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_match.add_argument("--ladder-evals", type=int, default=160,
                          help="ladder solve budget (a full match "
                               "measures ~80 passes)")
+    p_match.add_argument("--pad", action="store_true",
+                         help="M9r lossy pad: one series r+jX lands "
+                              "Zin on --zref exactly; efficiency is "
+                              "reported, never hidden")
     p_match.add_argument("--apply", default=None, metavar="OUT",
                          help="write matched project (rjx load on the "
                               "source pulse) to OUT")
