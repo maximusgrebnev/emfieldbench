@@ -25,7 +25,7 @@ from ..solver import get_backend
 from ..solver.protocol import SolveProblem, SolverOptions
 from .derived import swr_from_zin
 
-__all__ = ["MatchError", "match_series_reactance"]
+__all__ = ["MatchError", "match_series_reactance", "series_to_target"]
 
 
 class MatchError(ValueError):
@@ -139,5 +139,67 @@ def match_series_reactance(doc, freq_hz: float, *,
         "zin_after": {"r_ohm": z1.real, "x_ohm": z1.imag},
         "swr_after": swr_from_zin(z1, zref),
         "n_evals": n_evals,
+    }
+    return new_doc, report
+
+
+def series_to_target(doc, freq_hz: float, target_zin_ohm: complex, *,
+                     backend: str = "reference_dense",
+                     verify_rel: float = 1e-6) -> tuple[Any, dict]:
+    """One series rjx element (on the source pulse) that moves Zin to
+    the requested target — used by the chart's click-to-design flow.
+
+    Refusals (document untouched, MatchError by name):
+    - multi-source / existing loads (same v1 scope as the advisor);
+    - target needs NEGATIVE series resistance: non-passive, the
+      load guards refuse it and we do not pretend otherwise.
+    Verification is NOT optional: a fresh solve of the result must
+    land on the target within verify_rel (it does exactly under the
+    frozen port-transparency semantics; the solve still PROVES it).
+    """
+    dd = doc.to_dict()
+    ant = dd["antennas"][0]
+    if len(ant["sources"]) != 1:
+        raise MatchError(
+            f"chart redesign needs exactly one source, found "
+            f"{len(ant['sources'])}")
+    if ant["loads"]:
+        raise MatchError(
+            f"document already has {len(ant['loads'])} load(s) — "
+            "redesign onto existing loads is deferred (no silent "
+            "stacking)")
+    src = ant["sources"][0]
+    z0 = _solve_zin(doc, freq_hz, backend)
+    z_t = complex(target_zin_ohm)
+    dz = z_t - z0
+    if dz.real < 0.0:
+        raise MatchError(
+            f"target {z_t:.6g} needs series R = {dz.real:.6g} ohm "
+            "(negative — non-passive); the load guards refuse it: "
+            "pick a target with R >= current R")
+
+    trial = copy.deepcopy(dd)
+    trial["antennas"][0]["loads"] = [{
+        "kind": "rjx", "wire": src["wire"], "pulse": src["pulse"],
+        "params": {"r_ohm": float(dz.real), "x_ohm": float(dz.imag)},
+    }]
+    from ..model.document import AntennaDocument
+
+    new_doc = AntennaDocument.from_dict(trial)  # guards decide
+    z1 = _solve_zin(new_doc, freq_hz, backend)
+    err = abs(z1 - z_t) / max(abs(z_t), 1e-9)
+    if err > verify_rel:
+        raise MatchError(
+            f"verification FAILED: fresh solve gives {z1:.6g}, "
+            f"target {z_t:.6g} (rel err {err:.3g} > {verify_rel}) — "
+            "nothing applied")
+    report = {
+        "freq_hz": float(freq_hz), "backend": backend,
+        "zin_before": {"r_ohm": z0.real, "x_ohm": z0.imag},
+        "target": {"r_ohm": z_t.real, "x_ohm": z_t.imag},
+        "element": {"r_ohm": float(dz.real), "x_ohm": float(dz.imag)},
+        "zin_verified": {"r_ohm": z1.real, "x_ohm": z1.imag},
+        "verify_rel_err": err,
+        "n_evals": 2,
     }
     return new_doc, report

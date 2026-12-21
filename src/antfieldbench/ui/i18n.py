@@ -153,6 +153,12 @@ CATALOG: dict[str, dict[str, str]] = {
                        "clipped at |Γ| = 1"),
         "smith_foot_match": ("  |  match candidate X = {x:+.4g} Ω "
                              "(dashed, gold = design f)"),
+        "smith_hint": ("click inside the disc to pick a target Zin "
+                       "(one series r + jX element, solver-verified)"),
+        "smith_btn_apply_target": "Apply target element",
+        "smith_applied_target": "target element applied (undoable)",
+        "smith_lbl_target": "target:",
+        "smith_lbl_verified": "verified:",
         "build_title": "Build antenna (parametric, guard-valid)",
         "build_lbl_template": "template",
         "build_lbl_freq": "frequency [Hz]",
@@ -312,6 +318,13 @@ CATALOG: dict[str, dict[str, str]] = {
                        "ограничена |Γ| = 1"),
         "smith_foot_match": ("  |  кандидат X = {x:+.4g} Ом "
                              "(пунктир, золото = расчётная f)"),
+        "smith_hint": ("кликните в круге, чтобы задать целевой Zin "
+                       "(один последовательный элемент r + jX, "
+                       "проверено решателем)"),
+        "smith_btn_apply_target": "Применить элемент цели",
+        "smith_applied_target": ("элемент цели применён (отменяемо)"),
+        "smith_lbl_target": "цель:",
+        "smith_lbl_verified": "проверено:",
         "build_title": "Построить антенну (параметрически, валидно)",
         "build_lbl_template": "шаблон",
         "build_lbl_freq": "частота [Гц]",

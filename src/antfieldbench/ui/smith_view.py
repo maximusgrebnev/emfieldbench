@@ -26,12 +26,20 @@ def smith_gamma(z_ohm: complex, zref_ohm: float) -> complex:
     return (z_ohm - zref_ohm) / (z_ohm + zref_ohm)
 
 
+def smith_z_from_gamma(gamma: complex, zref_ohm: float) -> complex:
+    """Exact inverse: z = zref (1 + G) / (1 - G). Raises
+    ZeroDivisionError at G = 1 (z = infinity)."""
+    return zref_ohm * (1.0 + gamma) / (1.0 - gamma)
+
+
 class SmithPlot(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._gammas: list[complex] = []
         self._match_gammas: list[complex] = []
         self._match_idx = -1
+        self._target: complex | None = None
+        self._on_target = None
         self._outside = 0
         self._zref = 0.0
         self._title = "no sweep data"
@@ -65,6 +73,31 @@ class SmithPlot(QWidget):
 
     def match_data(self) -> tuple[list[complex], int]:
         return list(self._match_gammas), self._match_idx
+
+    # -- click-to-target (M9n interactive redesign) --------------------
+    def enable_target(self, callback) -> None:
+        """Clicks inside the disc call callback(gamma). Pure inverse
+        math via gamma_at; painting the crosshair is display only."""
+        self._on_target = callback
+
+    def gamma_at(self, px: float, py: float) -> complex:
+        """EXACT inverse of the _to_px mapping (gated: round-trip)."""
+        cx, cy, rr = self._geom()
+        return complex((px - cx) / rr, (cy - py) / rr)
+
+    def set_target(self, gamma: complex | None) -> None:
+        self._target = None if gamma is None else complex(gamma)
+        self.update()
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if (self._on_target is not None
+                and event.button() == Qt.MouseButton.LeftButton):
+            g = self.gamma_at(event.position().x(),
+                              event.position().y())
+            if abs(g) <= 1.0:
+                self.set_target(g)
+                self._on_target(g)
+        super().mousePressEvent(event)
 
     def texts(self) -> tuple[str, str, str]:
         return self._title, self._none_text, self._foot
@@ -137,6 +170,14 @@ class SmithPlot(QWidget):
                 p.setBrush(QColor(255, 215, 0))
                 p.drawEllipse(mp, 6, 6)
                 p.setBrush(Qt.NoBrush)
+
+        # target crosshair (M9n click-to-design)
+        if self._target is not None:
+            tp = self._to_px(cx, cy, rr, self._target)
+            p.setPen(QPen(QColor(200, 30, 160), 2.0))
+            p.drawLine(tp - QPointF(8, 0), tp + QPointF(8, 0))
+            p.drawLine(tp - QPointF(0, 8), tp + QPointF(0, 8))
+            p.drawEllipse(tp, 6, 6)
 
         # title + footnote
         p.setPen(QPen(QColor(30, 30, 30)))

@@ -6,6 +6,16 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9n: interactive chart redesign — click a target on the Smith
+  chart; the required ONE series r+jX element is computed, REFUSED
+  by name when it would need negative resistance (non-passive — the
+  load guards decide, we don't pretend), and VERIFIED by a fresh
+  solve (rel err <= 1e-6) before the Apply button enables. The
+  applied document is bit-identical to the core path's
+  (ULP-honest: the comparison follows the exact inverse-transform
+  arithmetic the widget performed), undoable through the shared
+  guarded path; a mutated document makes the candidate stale and
+  the Apply refuses.
 - M9m: match candidate ON the Smith chart — the advisor's document
   is RE-SWEPT by the real engine on the same grid (dashed trace,
   gold design-frequency marker) and hash-pinned: if the current

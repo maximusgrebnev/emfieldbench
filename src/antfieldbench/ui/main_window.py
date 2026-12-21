@@ -939,10 +939,19 @@ def _make_workbench_class():
         def _on_smith(self) -> None:
             """Smith chart of the LAST sweep (points are the engine
             dataset verbatim; a changed model clears it)."""
-            from PySide6.QtWidgets import QDialog, QVBoxLayout
+            from PySide6.QtWidgets import (
+                QDialog,
+                QLabel,
+                QPushButton,
+                QVBoxLayout,
+            )
 
             from ..model.hashing import document_model_hash
-            from .smith_view import SmithPlot, smith_gamma
+            from .smith_view import (
+                SmithPlot,
+                smith_gamma,
+                smith_z_from_gamma,
+            )
 
             tr = CATALOG[self.lang]
             zref = (float(self.doc.setup.zref_ohm)
@@ -998,7 +1007,70 @@ def _make_workbench_class():
                                 x=self._match_report["x_ohm"]))
             lay = QVBoxLayout(dlg)
             lay.addWidget(plot)
-            dlg.resize(460, 460)
+            lay.addWidget(QLabel(tr["smith_hint"]))
+            report = QLabel("")
+            report.setWordWrap(True)
+            lay.addWidget(report)
+            apply_btn = QPushButton(tr["smith_btn_apply_target"])
+            apply_btn.setEnabled(False)
+            lay.addWidget(apply_btn)
+
+            state = {"dd": None, "h": None}
+
+            def do_target(gamma: complex) -> None:
+                if self.doc is None:
+                    report.setText(tr["we_err_refused"].format(
+                        reason="no project"))
+                    return
+                try:
+                    z_t = smith_z_from_gamma(gamma, zref)
+                except ZeroDivisionError:
+                    report.setText(tr["we_err_refused"].format(
+                        reason="G = 1 (open circuit)"))
+                    return
+                from ..analysis.matching import series_to_target
+
+                try:
+                    new_doc, rep = series_to_target(
+                        self.doc, self.doc.meta.freq_hz, z_t)
+                except ValueError as exc:
+                    state["dd"] = state["h"] = None
+                    apply_btn.setEnabled(False)
+                    report.setText(tr["we_err_refused"].format(
+                        reason=str(exc)))
+                    return
+                el, t, v = (rep["element"], rep["target"],
+                            rep["zin_verified"])
+                state["dd"] = new_doc.to_dict()
+                state["h"] = document_model_hash(self.doc)
+                report.setText(
+                    f"{tr['smith_lbl_target']} {t['r_ohm']:.4g}"
+                    f"{t['x_ohm']:+.4g}j\n"
+                    f"{tr['match_lbl_element']} "
+                    f"r={el['r_ohm']:.4g}, x={el['x_ohm']:+.4g}\n"
+                    f"{tr['smith_lbl_verified']} {v['r_ohm']:.4g}"
+                    f"{v['x_ohm']:+.4g}j "
+                    f"(rel {rep['verify_rel_err']:.2g})")
+                apply_btn.setEnabled(True)
+
+            def do_apply() -> None:
+                if state["dd"] is None or (
+                        state["h"] != document_model_hash(self.doc)):
+                    report.setText(tr["we_err_refused"].format(
+                        reason="stale candidate"))
+                    return
+                if self.apply_candidate(state["dd"],
+                                        "target rjx element applied"):
+                    report.setText(tr["smith_applied_target"])
+                    apply_btn.setEnabled(False)
+                    state["dd"] = state["h"] = None
+                else:
+                    report.setText(tr["we_err_refused"].format(
+                        reason="see log"))
+
+            apply_btn.clicked.connect(do_apply)
+            plot.enable_target(do_target)
+            dlg.resize(460, 520)
             self._smith_dlg = dlg
             dlg.show()
 
