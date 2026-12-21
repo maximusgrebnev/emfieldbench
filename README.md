@@ -99,9 +99,11 @@ the proven engineering patterns of
 > §10 M2d-A),
 > NUMERICAL_CONVENTIONS §4/§7–§8 (frozen; §11 register #25–#37). M1:
 > formulation **AFB-EFIE-PULSE-1.0** + dense CPU FP64 reference solver.
-> Next: **M8** (GUI build-out, optimizer, near-field, .maa interop);
-> GPU bake-off on the 4090 feeds the frozen policy update (the
-> M3 RTX-4090 runbook
+> Next: **M8** (GUI build-out, optimizer, .maa interop; **M8a landed** —
+> `nearfield` CLI window: points/box sampling, ground masking as visible
+> masked-invalid rows, canonical long-form CSV — its gates caught and
+> fixed a writer bug that had silently dropped every H component row);
+> the M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
 > `gui`), GUI skeleton, CI.

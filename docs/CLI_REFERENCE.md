@@ -243,11 +243,21 @@ ANTFIELDBENCH_NEC2C=/path/to/nec2c \
   antfieldbench solve dipole.afb.json --backend nec2c       # live external solve
 ```
 
+## `antfieldbench nearfield <path> (--points "x,y,z;…" | --box x0,y0,z0,x1,y1,z1 [--samples nx,ny,nz]) [--backend B] [--out FILE] [--json]`  (M8; engine M2a)
+
+Near-field E/H samples at the design frequency, metres, project frame
+(z-up). `--box` builds a grid (default 5,5,5; ≤ 100 000 samples).
+Samples inside a conductor → rc 2 refusal; samples below a ground plane
+are **masked invalid** (reported as masked rows — never silently
+zeroed). `--out` writes the canonical long-form CSV: six component rows
+per valid sample (E_x,E_y,E_z,H_x,H_y,H_z — a real bug silently dropped
+all H rows until the M8a gates pinned it). Full conventions:
+docs/FILE_FORMATS.md §4.
+
 ## Planned (honest stubs — rc 3 until delivered)
 
 | Command | Milestone |
 |---|---|
-| `nearfield` | M8 — near-field window (engine lands M2a as a library; CLI in M8) |
 | `optimize` | M8 — optimizer |
 | `convert` | M8 — `.maa` interoperability |
 | PDF report export | M8 (`report.pdf`, FILE_FORMATS §4) |

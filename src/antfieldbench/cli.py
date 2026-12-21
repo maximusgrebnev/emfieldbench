@@ -35,7 +35,6 @@ from .model.errors import ModelGuardError
 
 #: commands not implemented at M2a -> milestone that delivers them (PLAN.md §7)
 _PLANNED: dict[str, str] = {
-    "nearfield": "M8 (near-field window; engine ships at M2a as library)",
     "optimize": "M8 (optimizer)",
     "convert": "M8 (.maa interoperability)",
 }
@@ -302,6 +301,125 @@ def cmd_bakeoff(args: argparse.Namespace) -> int:
         else:
             print(f"  {r['backend']:<14} {r['precision']:<7} "
                   f"{r['status']}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# M8 command: nearfield
+# ---------------------------------------------------------------------------
+
+
+def _parse_nearfield_points(args: argparse.Namespace) -> np.ndarray | None:
+    """--points 'x,y,z;...' or --box x0,y0,z0,x1,y1,z1 --samples nx,ny,nz.
+
+    Metres, project frame (z-up; samples below a ground plane are masked
+    invalid by the engine, never silently zeroed).
+    """
+    if args.points:
+        rows = [r for r in args.points.replace(" ", "").split(";") if r]
+        pts = np.array([[float(x) for x in r.split(",")] for r in rows], dtype=float)
+        if pts.ndim != 2 or pts.shape[1] != 3:
+            _err("--points needs 'x,y,z' triples separated by ';'")
+            return None
+        return pts
+    if args.box:
+        vals = [float(x) for x in args.box.replace(" ", "").split(",")]
+        if len(vals) != 6:
+            _err("--box needs x0,y0,z0,x1,y1,z1 (metres)")
+            return None
+        (x0, y0, z0, x1, y1, z1) = vals
+        ns = [int(s) for s in (args.samples or "5,5,5").split(",")]
+        if len(ns) != 3 or any(s < 1 for s in ns):
+            _err("--samples needs three positive integers nx,ny,nz")
+            return None
+        if ns[0] * ns[1] * ns[2] > 100_000:
+            _err("near-field grid exceeds 100000 samples — narrow the window")
+            return None
+        gx = np.linspace(x0, x1, ns[0])
+        gy = np.linspace(y0, y1, ns[1])
+        gz = np.linspace(z0, z1, ns[2])
+        xx, yy, zz = np.meshgrid(gx, gy, gz, indexing="ij")
+        return np.column_stack([xx.ravel(), yy.ravel(), zz.ravel()])
+    _err("nearfield needs --points or --box (sample window, metres)")
+    return None
+
+
+def cmd_nearfield(args: argparse.Namespace) -> int:
+    """Near-field E/H samples at the design frequency (M8; engine M2a)."""
+    from .discretization.segment import discretize_document
+    from .fields.nearfield import compute_near_field
+    from .io.exports import json_safe, write_nearfield_csv
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    pts = _parse_nearfield_points(args)
+    if pts is None:
+        return 2
+    solution = _solve_design(doc, args.backend)
+    try:
+        model = discretize_document(doc, float(doc.meta.freq_hz))
+        ds = compute_near_field(
+            model, solution.currents, solution.provenance, points=pts
+        )
+    except ValueError as exc:  # ModelGuardError is a ValueError
+        _err(str(exc))
+        return 2
+
+    written: list[str] = []
+    if args.out:
+        written = [str(write_nearfield_csv(ds, args.out))]
+
+    e = np.asarray(ds.e_xyz)
+    h = np.asarray(ds.h_xyz)
+    valid = np.asarray(ds.valid)
+    if args.json:
+        payload = {
+            "kind": "nearfield",
+            "freq_hz": ds.freq_hz,
+            "normalization": ds.normalization,
+            "units": ds.units,
+            "n_samples": ds.n_samples,
+            "valid_samples": int(valid.sum()),
+            "samples": [
+                {
+                    "point": [float(x) for x in ds.coords[i]],
+                    "valid": bool(valid[i]),
+                    "e_v_per_m": [
+                        {"re": float(c.real), "im": float(c.imag)} for c in e[i]
+                    ],
+                    "h_a_per_m": [
+                        {"re": float(c.real), "im": float(c.imag)} for c in h[i]
+                    ],
+                }
+                for i in range(ds.n_samples)
+            ],
+            "provenance": json_safe(asdict(ds.provenance)),
+            "written": written,
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    print(
+        f"Near field @ {ds.freq_hz:.6g} Hz "
+        f"({ds.n_samples} samples, {int(valid.sum())} valid; "
+        f"{ds.provenance.backend}, {ds.provenance.precision})"
+    )
+    for i in range(ds.n_samples):
+        x, y, z = ds.coords[i]
+        if not valid[i]:
+            print(f"  [{i + 1:4d}] ({x:8.3f},{y:8.3f},{z:8.3f}) m  masked invalid")
+            continue
+        # |E| per component re/im for the dominant component (engineering view):
+        jdom = int(np.argmax(np.abs(e[i])))
+        print(
+            f"  [{i + 1:4d}] ({x:8.3f},{y:8.3f},{z:8.3f}) m  "
+            f"|E|={np.linalg.norm(e[i]):10.4e} V/m  "
+            f"|H|={np.linalg.norm(h[i]):10.4e} A/m  "
+            f"E{'xyz'[jdom]}={e[i][jdom].real:+.4e}{e[i][jdom].imag:+.4e}j"
+        )
+    if written:
+        print(f"  written: {', '.join(written)}")
     return 0
 
 
@@ -679,6 +797,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_bo.add_argument("--out", default=None,
                       help="write the JSON dashboard artifact to this path")
     p_bo.set_defaults(func=cmd_bakeoff)
+
+    p_nf = sub.add_parser(
+        "nearfield",
+        help="near-field E/H samples at the design frequency (engine M2a, "
+             "CLI window M8)",
+    )
+    p_nf.add_argument("path")
+    p_nf.add_argument(
+        "--points", default=None,
+        help="'x,y,z;x,y,z,…' sample points in metres (project frame)",
+    )
+    p_nf.add_argument(
+        "--box", default=None,
+        help="window 'x0,y0,z0,x1,y1,z1' in metres (grid via --samples)",
+    )
+    p_nf.add_argument("--samples", default="5,5,5",
+                      help="grid points per axis, nx,ny,nz (default 5,5,5)")
+    p_nf.add_argument(
+        "--backend",
+        default="reference_dense",
+        help="solver backend (reference_dense | mixed_dense | matrix_free "
+        "| hmat | auto | gpu_dense | nec2c)",
+    )
+    p_nf.add_argument("--out", default=None,
+                      help="write near-field CSV to this path")
+    p_nf.add_argument("--json", action="store_true",
+                      help="machine-readable output")
+    p_nf.set_defaults(func=cmd_nearfield)
 
     p_ff = sub.add_parser(
         "farfield",

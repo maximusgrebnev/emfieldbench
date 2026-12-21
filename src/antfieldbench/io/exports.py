@@ -237,7 +237,13 @@ def write_nearfield_csv(dataset: FieldDataset, path: str | Path) -> Path:
     if not mask.any():
         raise ValueError("near-field dataset has no valid samples to export")
     pts = np.asarray(dataset.coords)[mask]
-    comps = np.vstack([np.asarray(dataset.e_xyz)[mask], np.asarray(dataset.h_xyz)[mask]])
+    # SIX component rows per valid sample: E_x,E_y,E_z,H_x,H_y,H_z.
+    # (M8a fix: vstack here used to append H as extra SAMPLE rows the
+    # loop never reached — H was silently missing from every export;
+    # no gate covered this function until the M8a CLI suite.)
+    e = np.asarray(dataset.e_xyz)[mask]
+    h = np.asarray(dataset.h_xyz)[mask]
+    comps = np.hstack([e, h])  # (M, 6)
 
     path = Path(path)
     header = [

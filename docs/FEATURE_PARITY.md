@@ -67,7 +67,7 @@ difference to document · ❌ = deliberately not replicated (see notes).
 
 | MMANA-GAL | AntFieldBench | Milestone | Notes |
 |---|---|---|---|
-| Calc grid: start/stop/step X,Y,Z; field E/H/E+H; power list | CLI `nearfield` + GUI dialog, same params | M8 | Canonical `FieldDataset` (PLAN §9) |
+| Calc grid: start/stop/step X,Y,Z; field E/H/E+H; power list | CLI `nearfield` delivered M8a (points/box window, ground masking, canonical CSV); GUI dialog pending | M8 | Canonical `FieldDataset` (PLAN §9) |
 | Scales: dB / linear / dBµV; Normalized/Auto; Selected-slice auto-max | Same | M8 | |
 | X/Y/Z slice sliders + cursor, flat 2D view, 3D surface/grid | Same | M8 | |
 | `.nfd` save/open; CSV export (X,Y,Z,Re,Im,\|E\|,phase) | Own documented format first (`.afb.nf.json` + binary sidecars); `.nfd` compatibility later after format evidence; MMANA-column CSV now | M8 | PLAN §9 policy |
