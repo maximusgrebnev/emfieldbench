@@ -585,7 +585,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--backend",
         default="reference_dense",
         help="solver backend: reference_dense | mixed_dense (Strategy C, M4) | "
-        "matrix_free (Strategy D, M5 GMRES) | gpu_dense (Strategy B, M3) | "
+        "matrix_free (Strategy D, M5 GMRES) | hmat (Strategy E/F, M6 ACA "
+        "hierarchical) | gpu_dense (Strategy B, M3) | "
         "nec2c (external NEC-2 engine, M2e)",
     )
     p_solve.add_argument(

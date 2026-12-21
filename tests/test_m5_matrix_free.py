@@ -486,3 +486,36 @@ def test_precision_and_output_refusals():
         )
     with pytest.raises(NotImplementedError, match="jacobi"):
         _solve_mf(doc, precond="jacobi")
+
+
+# ---------------------------------------------------------------------------
+# register #37 (self-audit): wall-time honesty
+# ---------------------------------------------------------------------------
+
+
+def test_tiled_matvec_pays_recompute_cost_structurally():
+    """Register #37: the M5 docs once claimed matrix_free beat dense LU
+    wall time at N=801 — a broken bench artifact, retracted. Pin the
+    honest structure with a machine-robust MARGIN (no absolute ms
+    thresholds): every tiled matvec RECOMPUTES the O(N^2) kernel entries,
+    costing at least 8x a BLAS matvec of the materialized Z (measured
+    ~200x at N=401). If a future change caches Z inside the operator to
+    win wall time, it breaks the constant-memory contract — and must
+    then edit this gate AND register #37 together, which is the point."""
+    import time
+
+    m_ = discretize_document(_DECKS["free_u401"], FREQ)
+    n = m_.n_segments
+    v = np.ones(n, dtype=np.complex128)
+    op = ImpedanceOperator(m_, tile_rows=256)
+    op.matvec(v)  # warm
+    t0 = time.perf_counter()
+    for _ in range(3):
+        op.matvec(v)
+    t_tiled = (time.perf_counter() - t0) / 3
+    z = assemble_impedance(m_)
+    t0 = time.perf_counter()
+    for _ in range(3):
+        z @ v
+    t_blas = (time.perf_counter() - t0) / 3
+    assert t_tiled >= 8.0 * t_blas

@@ -1,7 +1,8 @@
 # AntFieldBench — Matrix-Free Iterative Solves (M5, Strategy D)
 
-Status: **delivered + measured on CPU (this machine, 2026-12-21); GPU
-operator port pending the 4090 (M6).** Code: `src/antfieldbench/solver/
+Status: **delivered + measured on CPU (this machine, 2026-12-21;
+wall-time column corrected 2026-12-22, register #37); GPU operator
+port pending the 4090 (M7).** Code: `src/antfieldbench/solver/
 matrix_free/` — GMRES core, tiled operator, banded preconditioner,
 canonical backend (`solve --backend matrix_free`). CLI ``--backend
 matrix_free``; sweep works via ``sweep_frequencies(..., backend_name=
@@ -36,33 +37,62 @@ naive "mirror the upper triangle" band builder fails the gate.
 | free | ✅ matrix-free tiled | ✅ band | measured family |
 | perfect (PEC image) | ✅ | ✅ | same block path |
 | real + pec mode | ✅ | ✅ | `real_pec_h02` deck |
-| real + sommerfeld | ❌ refused by name | ❌ | dense global remainder (M2d-B); hierarchical treatment M6 |
-| junction decks | ✅ (T inside operator) | ⚠ band built from the dense reduced operator (those decks are small; T-folding of the band is M6) | loop_164 measured |
+| real + sommerfeld | ❌ refused by name | ❌ | dense global remainder (M2d-B); hierarchical treatment still open (M6 scope) |
+| junction decks | ✅ (T inside operator) | ⚠ band built from the dense reduced operator (those decks are small; T-folding of the band is M7) | loop_164 measured |
 
 Precision: FP64 arithmetic only at M5 (reduced-mode Krylov awaits the
 4090 Tensor Core measurements — MIXED_PRECISION §4). Outputs: zin +
 currents, same as the reference.
 
-## 3. The measured envelope (this machine, 2026-12-21)
+## 3. The measured envelope (this machine)
+
+### Iterations (test-pinned, measured 2026-12-21, unchanged)
 
 λ/2 dipole, seg = N, radius scaled to keep the thin-wire guard Δ/a ≥ 8;
 feed-column RHS; GMRES(m=30), rtol 1e-9, band LU half-width 12. Iters /
-restarts per RHS; `LU` is the dense FP64 solve phase for comparison.
+restarts per RHS (41–401 pinned exactly by `test_measured_envelope_map`):
 
-| N | κ(Z) | LU ms | GMRES none | GMRES jacobi | GMRES band12 | band12 ms |
-|---|---|---|---|---|---|---|
-| 41 | 4.0e2 | 0.0 | 21/1 | 21/1 | **4/1** | 0.2 |
-| 101 | 1.7e3 | 0.1 | 360/12 | 360/12 | **6/1** | 0.4 |
-| 201 | 4.7e3 | 0.3 | 1410/47 | 1410/47 | **7/1** | 0.7 |
-| 401 | 1.7e4 | 1.5 | **stall** (3.4e-4) | stall | **10/1** | 1.5 |
-| 801 | 6.1e4 | 7.7 | **stall** (1.1e-2) | stall | **14/1** | 3.8 |
+| N | κ(Z) | GMRES none | GMRES jacobi | GMRES band12 |
+|---|---|---|---|---|
+| 41 | 4.0e2 | 21/1 | 21/1 | **4/1** |
+| 101 | 1.7e3 | 360/12 | 360/12 | **6/1** |
+| 201 | 4.7e3 | 1410/47 | 1410/47 | **7/1** |
+| 401 | 1.7e4 | **stall** (3.4e-4) | stall | **10/1** |
+| 801 | 6.1e4 | **stall** (1.1e-2) | stall | **12/1** (bench 2026-12-22, unpinned) |
 
 Reading: unpreconditioned restarted GMRES does NOT scale on this
-family (restart stagnation from N≈200); the band LU does — 4→14
-iterations across a 20× size range, single restart, already faster than
-LU at N=801 (and LU grows O(N³) while matvec grows O(N²)). This is why
+family (restart stagnation from N≈200); the band LU does — 4→12
+iterations across a 20× size range, single restart. This is why
 `matrix_free` defaults to `precond=band`: the matrix-free path is only
 practical WITH a strong preconditioner, measured.
+
+### Wall time — RETRACTED then re-measured (2026-12-22, register #37)
+
+The original §3 carried `LU ms` / `band12 ms` columns claiming band12
+GMRES "already faster than LU at N=801" (3.8 vs 7.7 ms). **That timing
+column was an artifact of an unverified ad-hoc bench script** (its
+GMRES timing loop omitted the matvec cost). Re-measured honestly
+(same deck family, wall-clock, whole solve phase):
+
+| N | assemble ms | dense LU ms | tiled matvec ms/iter | GMRES band12 wall ms | iters |
+|---|---|---|---|---|---|
+| 201 | 7.1 | 0.4 | 6.2 | 56.5 | 7/1 |
+| 401 | 24.8 | 1.7 | 23.2 | 261.0 | 9/1 |
+| 801 | 103.1 | 10.4 | 96.1 | 1331.3 | 12/1 |
+
+The honest CPU picture: `matrix_free` is **not a CPU throughput win at
+measured sizes** — it is ~130× slower than dense LU at N=801, because
+each Python-level matvec recomputes O(N²) kernel entries (~150 ns per
+entry) while LAPACK factorizes at ~1 ns per flop. The asymptotics
+(matvec O(N²)·iters vs LU O(N³)) do eventually cross — measured
+ratio GMRES/LU falls ~1/N, putting parity around N≈1e5 segments, which
+is EXTRAPOLATION beyond the measured range and stated as such. What
+`matrix_free` delivers today, measured: constant memory (no N×N
+materialization, band O(N·bw)) and the operator foundation the GPU
+matvec (M7) and the hmat exact-polish leg (M6) consume. Lesson
+registered: wall-time claims get the same gate discipline as
+numerical claims — pinned structurally by
+`test_tiled_matvec_pays_recompute_cost_structurally`.
 
 Conditioning (free_u201, measured): κ(Z) = 4.7e3; band12 → κ(M⁻¹A) =
 **5.5** (≈850× reduction). Jacobi: κ(Z·D⁻¹) = 4.7e3 — **unchanged**
@@ -111,7 +141,7 @@ were entirely #33. Reorthogonalization stays (cheap: measured identical
 iteration count, 7 on u201 band12) but the attribution is REFUTED and
 pinned both ways in `test_reorthogonalization_is_iteration_neutral`.
 
-## 5. GPU (M6) port path
+## 5. GPU (M7) port path
 
 `ImpedanceOperator` consumes the xp-parameterized frozen blocks — the
 same call the M3 GPU assembly uses — so the port is: host arrays to

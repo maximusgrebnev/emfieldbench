@@ -78,7 +78,7 @@ performance claim names its hardware, driver and clock state.
   this hardware.
 - matrix-free iterative (Strategy D) landed on CPU at M5
   (`--backend matrix_free`, docs/MATRIX_FREE.md); the GPU port path is
-  M6 — the tiled operator consumes the SAME xp-parameterized frozen
+  M7 — the tiled operator consumes the SAME xp-parameterized frozen
   blocks this backend assembles, so device matvec is the mechanical
   step; the CPU iteration law (MATRIX_FREE §3) is the prediction the
   device run must confirm or refute before any throughput claim.

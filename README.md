@@ -8,14 +8,29 @@ the proven engineering patterns of
 [FilterBench](https://github.com/maximusgrebnev/filterbench)
 (read-only reference — FilterBench is never modified).
 
-> **Status:** **M5 landed** — matrix-free iterative backend (Strategy D):
+> **Status:** **M6 (hierarchical half) landed** — single-level H-matrix
+> prototype (Strategy E/F): `solve --backend hmat` — spatial block
+> partition, near blocks EXACT (byte-equal `efie.z_pair` grid), far blocks
+> weak-ACA low-rank (measured rank 4–7 for 1e-6 on our frozen matrix —
+> the MLFMA premise validated on OUR matrices), GMRES on the approximate
+> operator + **polish on the EXACT operator + exact residual gate** (the
+> M4 discipline lifted to the algorithm level: the approximation can
+> never reach the reported answer). Measured: eta is the accuracy knob
+> (matvec err 2.7e-3 → 5.5e-14 from eta 1 → 2), the ACA stop tolerance
+> is NOT an error bound (register #36); memory 5.8× below dense at
+> N=3201, hmat matvec 475× cheaper than matrix-free recompute after
+> build, hmat-vs-matrix_free crossover measured-bracketed N=1601..3201 —
+> but CPU wall time still belongs to LAPACK at all measured N (docs/
+> HIERARCHICAL.md; MLFMA/FMM remains open M6 scope). Prior: **M5 landed** — matrix-free iterative backend (Strategy D):
 > `solve --backend matrix_free` — GMRES(m=30) over a TILED operator that
 > never materializes Z (row windows of the same frozen formulation blocks;
 > banded-LU preconditioner built from `efie.z_band` diagonals, byte-equal
 > to the dense assembly), convergence judged on TRUE residuals, stall =
 > refusal. Measured envelope (docs/MATRIX_FREE.md §3): band12 converges
-> 4→14 iterations single-restart across N = 41→801 (κ(M⁻¹A) = 5.5),
-> beating dense LU already at N=801; unpreconditioned GMRES and Jacobi
+> 4→12 iterations single-restart across N = 41→801 (κ(M⁻¹A) = 5.5),
+> constant memory (Z never materialized); NOT a CPU throughput win at
+> measured sizes — the recompute cost was first understated by a broken
+> bench (retracted + re-measured, register #37); unpreconditioned GMRES and Jacobi
 > stall at fine N — Jacobi measured a no-op on κ (register #35). Two
 > GMRES traps recorded: the silent M⁻¹r₀-seeding wrong-answer (#33) and
 > a refuted lost-orthogonality attribution (#34). Prior: **M4 landed** —
@@ -64,15 +79,16 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 401-test suite (377 hermetic +
+> **M2a** field engine (cards 004/005). 417-test suite (393 hermetic +
 > 24 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck — each names
 > its install path). Evidence:
 > [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§12 M2e, §11 M2d-B,
 > §10 M2d-A),
-> NUMERICAL_CONVENTIONS §4/§7–§8 (frozen; §11 register #25–#35). M1:
+> NUMERICAL_CONVENTIONS §4/§7–§8 (frozen; §11 register #25–#36). M1:
 > formulation **AFB-EFIE-PULSE-1.0** + dense CPU FP64 reference solver.
-> Next: **M6** (hierarchical / sub-quadratic methods + the matrix-free
-> GPU operator port; the M3 RTX-4090 runbook
+> Next: **M7** (algorithm bake-off; the open M6 half is MLFMA/FMM — the
+> H/ACA data in docs/HIERARCHICAL.md §6 are its decision inputs — plus
+> the matrix-free/hmat GPU operator port; the M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
 > `gui`), GUI skeleton, CI.

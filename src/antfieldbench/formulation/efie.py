@@ -199,6 +199,77 @@ def assemble_impedance(model: DiscretizedModel) -> np.ndarray:
     return z
 
 
+def z_pair(model: DiscretizedModel, i_sel: np.ndarray, j_sel: np.ndarray) -> np.ndarray:
+    """Z[i, j] entrywise for index PAIRS (M5 band construction, M6 ACA).
+
+    Vectorized pairwise evaluation with the EXACT frozen evaluation order
+    of the blocks (associativity and subtraction order matter for the
+    byte-parity gates — the dense Z is itself only ulp-symmetric because
+    the zs bracket evaluates as (a - b - c) + d at (i, j) but
+    (a - c - b) + d at (j, i); this function reproduces whichever order
+    the (i_sel, j_sel) roles dictate, so Z[i,j] here is BYTE-equal to
+    assemble_impedance(model)[i, j]).
+
+    Ground envelope: free + PEC image (same as z_band); Sommerfeld
+    refused by name (dense global remainder, M6 hierarchical territory).
+    """
+    if model.ground_mode == "real" and model.ground_impedance_mode == "sommerfeld":
+        raise NotImplementedError(
+            "z_pair: Sommerfeld ground is a dense global remainder (M2d-B) — "
+            "pairwise entry evaluation is not valid for it; use the dense "
+            "reference_dense/mixed_dense path (hierarchical treatment planned M6)"
+        )
+    los, his, mids = model.los, model.his, model.mids
+    tans, radii, lengths = model.tangents, model.radii, model.lengths
+    k, omega = model.k, model.omega
+    pec_image = model.ground_mode == "perfect" or (
+        model.ground_mode == "real" and model.ground_impedance_mode == "pec"
+    )
+
+    c_v = 1j * omega * MU0
+    c_s = 1j * omega * EPS0
+    zv = (c_v * (lengths[i_sel] * lengths[j_sel])
+          * np.einsum("ij,ij->i", tans[i_sel], tans[j_sel])
+          * psi_pairs(
+              mids[i_sel], mids[j_sel], lengths[i_sel], lengths[j_sel],
+              radii[i_sel], radii[j_sel], k,
+          ))
+    zs = (
+        psi_pairs(his[i_sel], his[j_sel], lengths[i_sel], lengths[j_sel],
+                  radii[i_sel], radii[j_sel], k)
+        - psi_pairs(los[i_sel], his[j_sel], lengths[i_sel], lengths[j_sel],
+                    radii[i_sel], radii[j_sel], k)
+        - psi_pairs(his[i_sel], los[j_sel], lengths[i_sel], lengths[j_sel],
+                    radii[i_sel], radii[j_sel], k)
+        + psi_pairs(los[i_sel], los[j_sel], lengths[i_sel], lengths[j_sel],
+                    radii[i_sel], radii[j_sel], k)
+    ) / c_s
+    val = zv + zs
+    if pec_image:
+        los_i = los * _IMAGE_FLIP
+        his_i = his * _IMAGE_FLIP
+        mids_i = mids * _IMAGE_FLIP
+        tans_i = tans * _IMAGE_TANGENT_FLIP
+        zv_i = (c_v * (lengths[i_sel] * lengths[j_sel])
+                * np.einsum("ij,ij->i", tans[i_sel], tans_i[j_sel])
+                * psi_pairs(
+                    mids[i_sel], mids_i[j_sel], lengths[i_sel], lengths[j_sel],
+                    radii[i_sel], radii[j_sel], k,
+                ))
+        zs_i = -(
+            psi_pairs(his[i_sel], his_i[j_sel], lengths[i_sel], lengths[j_sel],
+                      radii[i_sel], radii[j_sel], k)
+            - psi_pairs(los[i_sel], his_i[j_sel], lengths[i_sel], lengths[j_sel],
+                        radii[i_sel], radii[j_sel], k)
+            - psi_pairs(his[i_sel], los_i[j_sel], lengths[i_sel], lengths[j_sel],
+                        radii[i_sel], radii[j_sel], k)
+            + psi_pairs(los[i_sel], los_i[j_sel], lengths[i_sel], lengths[j_sel],
+                        radii[i_sel], radii[j_sel], k)
+        ) / c_s
+        val = val + zv_i + zs_i
+    return val
+
+
 def z_band(model: DiscretizedModel, half_width: int) -> np.ndarray:
     """LAPACK banded storage of the FROZEN impedance Z (M5, matrix-free).
 
@@ -226,77 +297,21 @@ def z_band(model: DiscretizedModel, half_width: int) -> np.ndarray:
             "reference_dense/mixed_dense path (hierarchical treatment planned M6)"
         )
 
-    los, his, mids = model.los, model.his, model.mids
-    tans, radii, lengths = model.tangents, model.radii, model.lengths
-    k, omega = model.k, model.omega
-    n = los.shape[0]
+    n = model.n_segments
     bw = min(int(half_width), n - 1) if n else 0
-
-    pec_image = model.ground_mode == "perfect" or (
-        model.ground_mode == "real" and model.ground_impedance_mode == "pec"
-    )
-    los_i = los * _IMAGE_FLIP
-    his_i = his * _IMAGE_FLIP
-    mids_i = mids * _IMAGE_FLIP
-    tans_i = tans * _IMAGE_TANGENT_FLIP
 
     ab = np.zeros((2 * bw + 1, n), dtype=np.complex128)
     center = bw
-
-    def _pairs(i_sel, j_sel):
-        # EXACT evaluation order of the frozen blocks (associativity and
-        # subtraction order matter for the byte-parity gate — the dense Z is
-        # itself only ulp-symmetric because the zs bracket evaluates as
-        # (a - b - c) + d at (i, j) but (a - c - b) + d at (j, i)):
-        # zv = (((1j*omega * MU0) * (La*Lb)) * tan_dot) * psi
-        c_v = 1j * omega * MU0
-        c_s = 1j * omega * EPS0
-        zv = (c_v * (lengths[i_sel] * lengths[j_sel])
-              * np.einsum("ij,ij->i", tans[i_sel], tans[j_sel])
-              * psi_pairs(
-                  mids[i_sel], mids[j_sel], lengths[i_sel], lengths[j_sel],
-                  radii[i_sel], radii[j_sel], k,
-              ))
-        zs = (
-            psi_pairs(his[i_sel], his[j_sel], lengths[i_sel], lengths[j_sel],
-                      radii[i_sel], radii[j_sel], k)
-            - psi_pairs(los[i_sel], his[j_sel], lengths[i_sel], lengths[j_sel],
-                        radii[i_sel], radii[j_sel], k)
-            - psi_pairs(his[i_sel], los[j_sel], lengths[i_sel], lengths[j_sel],
-                        radii[i_sel], radii[j_sel], k)
-            + psi_pairs(los[i_sel], los[j_sel], lengths[i_sel], lengths[j_sel],
-                        radii[i_sel], radii[j_sel], k)
-        ) / c_s
-        val = zv + zs
-        if pec_image:
-            zv_i = (c_v * (lengths[i_sel] * lengths[j_sel])
-                    * np.einsum("ij,ij->i", tans[i_sel], tans_i[j_sel])
-                    * psi_pairs(
-                        mids[i_sel], mids_i[j_sel], lengths[i_sel], lengths[j_sel],
-                        radii[i_sel], radii[j_sel], k,
-                    ))
-            zs_i = -(
-                psi_pairs(his[i_sel], his_i[j_sel], lengths[i_sel], lengths[j_sel],
-                          radii[i_sel], radii[j_sel], k)
-                - psi_pairs(los[i_sel], his_i[j_sel], lengths[i_sel], lengths[j_sel],
-                            radii[i_sel], radii[j_sel], k)
-                - psi_pairs(his[i_sel], los_i[j_sel], lengths[i_sel], lengths[j_sel],
-                            radii[i_sel], radii[j_sel], k)
-                + psi_pairs(los[i_sel], los_i[j_sel], lengths[i_sel], lengths[j_sel],
-                            radii[i_sel], radii[j_sel], k)
-            ) / c_s
-            val = val + zv_i + zs_i
-        return val
-
     for off in range(0, bw + 1):
         m = n - off
         idx = np.arange(m)
-        ab[center - off, off:] = _pairs(idx, idx + off)  # Z[i, i+off]
+        # upper diagonal Z[i, i+off] and lower diagonal Z[i+off, i] are
+        # evaluated DIRECTLY (not mirrored): the ulp-level evaluation-order
+        # asymmetry of the dense bracket is REAL and the byte-parity gate
+        # preserves it
+        ab[center - off, off:] = z_pair(model, idx, idx + off)
         if off > 0:
-            # lower diagonal evaluated directly (NOT mirrored): ulp-level
-            # evaluation-order asymmetry of the dense bracket is REAL and
-            # the byte-parity gate preserves it
-            ab[center + off, :m] = _pairs(idx + off, idx)  # Z[i+off, i]
+            ab[center + off, :m] = z_pair(model, idx + off, idx)
     return ab
 
 
@@ -306,4 +321,5 @@ __all__ = [
     "free_z_block",
     "image_z_block",
     "z_band",
+    "z_pair",
 ]

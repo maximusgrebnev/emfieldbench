@@ -51,7 +51,7 @@ Launches the skeleton PySide6 window. Requires the `gui` extra
 (`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with install hint.
 Full workbench: M8.
 
-## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5)
+## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6)
 
 Dense CPU FP64 reference solve, formulation **AFB-EFIE-PULSE-1.0**
 (NUMERICAL_CONVENTIONS §4–§5; validation evidence: docs/M1_VALIDATION.md).
@@ -61,9 +61,20 @@ the audit trail (`solver_extra`) and honest FP64 fallback outside the
 measured envelope (docs/MIXED_PRECISION.md).
 `--backend matrix_free` (M5, Strategy D): GMRES(m=30) over a tiled
 matrix-free operator + banded-LU preconditioner — Z never materialized;
-measured 4→14 iterations for N = 41→801, faster than dense LU from
-N≈800 and without the N² memory wall; stall → rc 2 refusal naming the
+measured 4→12 iterations for N = 41→801 with constant memory (Z never
+materialized) — but NOT a CPU throughput win at measured sizes (~130×
+slower than dense LU at N=801; retracted timing claim + re-measured,
+register #37; the path is memory + the GPU/M6 operator foundation);
+stall → rc 2 refusal naming the
 residual; Sommerfeld ground → rc 3 refusal (docs/MATRIX_FREE.md).
+`--backend hmat` (M6, Strategy E/F prototype): single-level H-matrix —
+near blocks exact, far blocks low-rank ACA, GMRES on the approximation
++ polish on the EXACT operator + exact residual gate (the approximation
+can never reach the reported answer; saturation → warning, answer still
+exact). Provenance `fp64-hmat`; memory ~4× below dense at N=1601.
+Tuning knobs (`block_size`, `eta`, `tol`, `max_rank`, `band_width`) are
+library-level (`SolverOptions.extra`); junction + Sommerfeld decks → rc
+3 refusal (docs/HIERARCHICAL.md).
 `--backend nec2c` (M2e, Strategy H) drives an externally installed nec2c
 binary (`ANTFIELDBENCH_NEC2C=/path/to/nec2c` or `nec2c` on PATH) — no
 engine installed → rc 3 refusal naming the env var; results carry

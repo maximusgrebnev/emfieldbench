@@ -56,8 +56,8 @@ from .operator import BandPreconditioner, ImpedanceOperator
 #: defaults measured on this machine (docs/MATRIX_FREE.md §3)
 _DEFAULT_TILE_ROWS = 256
 _DEFAULT_BAND_WIDTH = 12
-_GMRES_M = 30
-_GMRES_MAX_RESTARTS = 50
+GMRES_M = 30
+GMRES_MAX_RESTARTS = 50
 #: matrix-free workspace refusal cap (operator tile + Krylov basis)
 _WORKSPACE_CAP_BYTES = 8 * 1024**3
 
@@ -88,7 +88,7 @@ class MatrixFreeBackend(ReferenceDenseBackend):
 
         # memory preflight for the matrix-free workspace (never dense N^2)
         op_ws = ImpedanceOperator(model, tile_rows=tile_rows).peak_workspace_bytes()
-        krylov_ws = 16 * n * (_GMRES_M + 1) * 2  # V basis + temporaries
+        krylov_ws = 16 * n * (GMRES_M + 1) * 2  # V basis + temporaries
         need = op_ws + krylov_ws
         if need > _WORKSPACE_CAP_BYTES:
             raise ModelGuardError(
@@ -160,8 +160,8 @@ class MatrixFreeBackend(ReferenceDenseBackend):
             result = gmres(
                 operator.matvec,
                 rhs,
-                m=_GMRES_M,
-                max_restarts=_GMRES_MAX_RESTARTS,
+                m=GMRES_M,
+                max_restarts=GMRES_MAX_RESTARTS,
                 rtol=options.rtol,
                 apply_precond=apply_precond,
             )
@@ -169,7 +169,7 @@ class MatrixFreeBackend(ReferenceDenseBackend):
                 raise ModelGuardError(
                     f"matrix_free GMRES stalled at relative residual "
                     f"{result.residual_rel:.3e} after {result.iterations} "
-                    f"iterations ({_GMRES_M} x {_GMRES_MAX_RESTARTS} budget) — "
+                    f"iterations ({GMRES_M} x {GMRES_MAX_RESTARTS} budget) — "
                     f"refusing to report a stalled Krylov solve; use "
                     f"'reference_dense' (direct FP64) for this problem"
                 )
@@ -232,7 +232,7 @@ class MatrixFreeBackend(ReferenceDenseBackend):
                 "solve": t_solve,
             },
             "solver_extra": {
-                "algorithm": f"gmres(m={_GMRES_M}, right-preconditioned)",
+                "algorithm": f"gmres(m={GMRES_M}, right-preconditioned)",
                 "precond": precond,
                 "band_width": band_width if precond == "band" else None,
                 "tile_rows": tile_rows,
