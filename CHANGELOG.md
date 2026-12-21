@@ -6,6 +6,12 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9c: GUI i18n — EN/RU workbench chrome (Tools ▸ Language live
+  switch, `gui --lang`), HF-calculator and 2D-canvas prose translated;
+  action log + core diagnostics English BY DECISION (CLI-parity
+  transcript); verification layer 5 leak scan ACTIVE
+  (`test_m9c_i18n.py`): catalog parity, Cyrillic-or-whitelisted-token
+  rules, anti-hiding whitelist audit, bidirectional live widget scans.
 - M9a: verification-pyramid audit (`docs/VERIFICATION.md`),
   validated-model envelopes (`docs/VALIDATED_MODELS.md`), CI gui-smoke
   extension + packaging job — with open gaps stated, not papered over

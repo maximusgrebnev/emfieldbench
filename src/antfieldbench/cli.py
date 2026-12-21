@@ -147,7 +147,7 @@ def cmd_nec_export(args: argparse.Namespace) -> int:
 def cmd_gui(args: argparse.Namespace) -> int:
     from .ui.main_window import run_gui
 
-    return run_gui(args.path)
+    return run_gui(args.path, lang=args.lang)
 
 
 def cmd_solve(args: argparse.Namespace) -> int:
@@ -921,6 +921,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_gui = sub.add_parser("gui", help="launch the desktop GUI (requires the gui extra)")
     p_gui.add_argument("path", nargs="?", default=None)
+    p_gui.add_argument("--lang", default="en", choices=("en", "ru"),
+                       help="workbench language (M9c; action log stays English)")
     p_gui.set_defaults(func=cmd_gui)
 
     p_solve = sub.add_parser(

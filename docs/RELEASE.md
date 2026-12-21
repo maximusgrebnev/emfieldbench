@@ -50,7 +50,6 @@ rehearsal verifies what was already true.
 (From `docs/VERIFICATION.md` — these stay open and named until done.)
 
 - Hosted CI run (repo push) → first real cross-platform evidence.
-- GUI i18n (EN/RU) + the leak-scan layer.
 - 4090 runbooks (docs/GPU_BASELINE.md §3, SOLVER_SELECTION §4) →
   GPU claims and policy updates.
 - Native installers.

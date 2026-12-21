@@ -30,7 +30,16 @@ class PatternPlot(QWidget):
         self._angles: list[float] = []
         self._gain: list[float] = []
         self._title = "no pattern computed"
+        self._none_text = "no data"
+        self._foot_fmt = "normalized to {gmax:.2f} dBi, floor {floor:.0f} dB"
         self.setMinimumSize(360, 360)
+
+    def set_texts(self, none_text: str, foot_fmt: str) -> None:
+        """Canvas prose follows the workbench language (M9c); titles are
+        supplied per-cut by the caller."""
+        self._none_text = none_text
+        self._foot_fmt = foot_fmt
+        self.update()
 
     # -- data ----------------------------------------------------------
     def set_cut(self, angles_deg, gain_dbi, title: str) -> None:
@@ -43,6 +52,11 @@ class PatternPlot(QWidget):
     def data(self) -> tuple[list[float], list[float]]:
         """The plotted values (test seam: pin against the engine dataset)."""
         return list(self._angles), list(self._gain)
+
+    def texts(self) -> tuple[str, str, str]:
+        """(title, no-data text, footnote template) — test seam for the
+        i18n canvas gate (M9c)."""
+        return self._title, self._none_text, self._foot_fmt
 
     # -- painting ------------------------------------------------------
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt naming)
@@ -62,7 +76,7 @@ class PatternPlot(QWidget):
 
         finite = [g for g in self._gain if math.isfinite(g)]
         if len(finite) < 2:
-            p.drawText(self.rect(), Qt.AlignCenter, "no data")
+            p.drawText(self.rect(), Qt.AlignCenter, self._none_text)
             return
         gmax = max(finite)
         pen = QPen(QColor(190, 40, 40))
@@ -82,7 +96,7 @@ class PatternPlot(QWidget):
         p.setPen(QColor(60, 60, 60))
         p.drawText(8, 16, self._title)
         p.drawText(8, self.height() - 8,
-                   f"normalized to {gmax:.2f} dBi, floor {FLOOR_DB:.0f} dB")
+                   self._foot_fmt.format(gmax=gmax, floor=FLOOR_DB))
 
     @staticmethod
     def _point(cx: float, cy: float, r: float, angle_deg: float):

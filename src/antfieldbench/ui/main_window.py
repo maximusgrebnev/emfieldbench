@@ -1,11 +1,15 @@
 """M8 workbench window: project I/O (incl. .maa), geometry table,
-solve/sweep controls on QThread workers, 2D pattern plot, action log
-with the exact CLI-equivalent of every action (GUI/CLI parity, ARCHITECTURE §7).
+solve/sweep controls on QThread workers, 2D pattern plot + 3D viewport
+(M8i), action log with the exact CLI-equivalent of every action
+(GUI/CLI parity, ARCHITECTURE §7).
 
-Deferred honestly (documented in docs/FEATURE_PARITY.md): the PRO-parity
-3D viewport (PyVista+VTK) is not installed here and not claimed; wire
-EDITING (undo stack) is a follow-on — the geometry table is inspection-
-only in v1. PySide6 stays confined to ``ui/`` (headless-core rule).
+i18n (M9c): all chrome strings go through ``ui/i18n.py`` (EN/RU, live
+switch via Tools menu); the action LOG stays English by decision —
+logged commands must match CLI output in every language (parity), and
+the leak-scan gate (docs/VERIFICATION.md layer 5) enforces the
+catalog. Deferred honestly (docs/FEATURE_PARITY.md): undo stack,
+add/remove wire, modal editors, PRO 3D options. PySide6 stays confined
+to ``ui/`` (headless-core rule).
 """
 from __future__ import annotations
 
@@ -18,6 +22,7 @@ from ..io.project import (
     save_project,
 )
 from ..model.document import SCHEMA_ID, AntennaDocument
+from .i18n import CATALOG
 from .pattern_view import PatternPlot
 from .workers import ComputeWorker
 
@@ -51,13 +56,19 @@ def _make_workbench_class():
     )
 
     class WorkbenchWindow(QMainWindow):
-        def __init__(self, project_path: str | None = None) -> None:
+        def __init__(self, project_path: str | None = None,
+                     lang: str = "en") -> None:
             super().__init__()
+            assert lang in CATALOG
+            self.lang = lang
+            self._retranslators: list = []
+            # window title is a technical token (leak-scan allowlisted)
             self.setWindowTitle(f"AntFieldBench {__version__} — workbench")
             self.doc: AntennaDocument | None = None
             self.project_path: str | None = None
             self._worker: ComputeWorker | None = None
 
+            self._build_menus()
             self.tabs = QTabWidget()
             self.setCentralWidget(self.tabs)
             self._build_geometry_tab()
@@ -65,27 +76,92 @@ def _make_workbench_class():
             self._build_pattern_tab()
             self._build_view3d_tab()
             self._build_log_tab()
-            self.statusBar().showMessage(f"schema {SCHEMA_ID} · no project")
+            self._update_status()
             self.resize(1100, 720)
             if project_path:
                 self.open_project(project_path)
 
+        # -- i18n (M9c): chrome strings, live switch; log stays English --
+        def T(self, key: str) -> str:
+            return CATALOG[self.lang][key]
+
+        def _reg(self, fn) -> None:
+            """Register a retranslate callback and apply it immediately."""
+            self._retranslators.append(fn)
+            fn()
+
+        def set_lang(self, code: str) -> None:
+            if code not in CATALOG or code == self.lang:
+                return
+            self.lang = code
+            for fn in self._retranslators:
+                fn()
+            self._update_status()  # status bar message follows language
+            # the LOG is intentionally English in every language:
+            # logged CLI-equivalents must match CLI output verbatim
+            self.log(f"language -> {code} "
+                     "(action log stays English: CLI parity)")
+
+        def _build_menus(self) -> None:
+            m_file = self.menuBar().addMenu("")
+            self._reg(lambda: m_file.setTitle(self.T("menu_file")))
+            for key, fn in (
+                ("m_open", self._dialog_open),
+                ("m_import_maa", self._dialog_open_maa),
+                ("m_save", self.save_project),
+                ("m_save_as", self._dialog_save_as),
+                ("m_export_maa", self._dialog_export_maa),
+            ):
+                act = m_file.addAction("")
+                self._reg(lambda k=key, a=act: a.setText(self.T(k)))
+                act.triggered.connect(
+                    lambda _=False, f=fn: f())  # swallow the checked bool
+
+            m_tools = self.menuBar().addMenu("")
+            self._reg(lambda: m_tools.setTitle(self.T("menu_tools")))
+            act = m_tools.addAction("")
+            self._reg(lambda: act.setText(self.T("m_hf")))
+            act.triggered.connect(
+                lambda _=False: self.open_hf_tools().show())
+            m_lang = m_tools.addMenu("")
+            self._reg(lambda: m_lang.setTitle(self.T("m_language")))
+            for code in ("en", "ru"):
+                a = m_lang.addAction("English" if code == "en" else "Русский")
+                a.triggered.connect(
+                    lambda _=False, c=code: self.set_lang(c))
+
         # -- tabs ------------------------------------------------------
+        def _add_tab(self, widget, key: str) -> None:
+            i = self.tabs.addTab(widget, "")
+            self._reg(lambda i=i, k=key: self.tabs.setTabText(i, self.T(k)))
+
+        def _table_headers(self, table, keys: list[str]) -> None:
+            self._reg(lambda t=table, ks=keys: t.setHorizontalHeaderLabels(
+                [self.T(k) for k in ks]))
+
+        def _lbl(self, key: str) -> QLabel:
+            w = QLabel("")
+            self._reg(lambda w=w, k=key: w.setText(self.T(k)))
+            return w
+
+        def _btn(self, key: str, slot) -> QPushButton:
+            b = QPushButton("")
+            b.clicked.connect(slot)
+            self._reg(lambda b=b, k=key: b.setText(self.T(k)))
+            return b
+
         def _build_geometry_tab(self) -> None:
             from PySide6.QtCore import Qt
 
             self.wire_table = QTableWidget(0, 9)
-            self.wire_table.setHorizontalHeaderLabels(
-                ["id", "x1", "y1", "z1", "x2", "y2", "z2", "r [mm]", "seg"])
+            self._table_headers(self.wire_table, [
+                "hdr_id", "hdr_x1", "hdr_y1", "hdr_z1", "hdr_x2",
+                "hdr_y2", "hdr_z2", "hdr_r", "hdr_seg"])
             self.wire_table.horizontalHeader().setSectionResizeMode(
                 QHeaderView.Stretch)
             self._id_flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable
-            note = QLabel("geometry (project units) — edit cells, then "
-                          "Apply; the document guards decide (invalid -> "
-                          "refusal, table reverts). Undo / add/remove wire: "
-                          "follow-on")
-            btn = QPushButton("Apply edits")
-            btn.clicked.connect(self._apply_geometry)
+            note = self._lbl("geometry_note")
+            btn = self._btn("apply_edits", self._apply_geometry)
             hdr = QHBoxLayout()
             hdr.addWidget(note)
             hdr.addWidget(btn)
@@ -93,7 +169,7 @@ def _make_workbench_class():
             lay = QVBoxLayout(box)
             lay.addLayout(hdr)
             lay.addWidget(self.wire_table)
-            self.tabs.addTab(box, "Geometry")
+            self._add_tab(box, "tab_geometry")
 
         def _build_solve_tab(self) -> None:
             box = QWidget()
@@ -104,13 +180,12 @@ def _make_workbench_class():
             self.zref_edit = QLineEdit()
             self.backend_combo = QComboBox()
             self.backend_combo.addItems(BACKENDS)
-            self.solve_btn = QPushButton("Solve")
-            self.solve_btn.clicked.connect(self._on_solve)
-            for lbl, w in (("freq [MHz]", self.freq_edit),
-                           ("zref [Ω]", self.zref_edit)):
-                row.addWidget(QLabel(lbl))
-                row.addWidget(w)
-            row.addWidget(QLabel("backend"))
+            self.solve_btn = self._btn("btn_solve", self._on_solve)
+            row.addWidget(self._lbl("lbl_freq"))
+            row.addWidget(self.freq_edit)
+            row.addWidget(self._lbl("lbl_zref"))
+            row.addWidget(self.zref_edit)
+            row.addWidget(self._lbl("lbl_backend"))
             row.addWidget(self.backend_combo)
             row.addWidget(self.solve_btn)
             lay.addLayout(row)
@@ -120,11 +195,12 @@ def _make_workbench_class():
             self.swr_lbl = QLabel("—")
             self.gain_lbl = QLabel("—")
             self.auto_lbl = QLabel("")
-            for lbl, w in (("Zin [Ω]", self.zin_lbl), ("SWR", self.swr_lbl),
-                           ("max gain / F-B", self.gain_lbl),
-                           ("auto policy", self.auto_lbl)):
-                form.addRow(lbl, w)
-            group = QGroupBox("result (fresh gated solve, own provenance)")
+            form.addRow(self._lbl("lbl_zin"), self.zin_lbl)
+            form.addRow(self._lbl("lbl_swr"), self.swr_lbl)
+            form.addRow(self._lbl("lbl_gain_fb"), self.gain_lbl)
+            form.addRow(self._lbl("lbl_auto"), self.auto_lbl)
+            group = QGroupBox()
+            self._reg(lambda g=group: g.setTitle(self.T("grp_results")))
             group.setLayout(form)
             lay.addWidget(group)
 
@@ -132,51 +208,62 @@ def _make_workbench_class():
             self.sw_start = QLineEdit()
             self.sw_stop = QLineEdit()
             self.sw_points = QLineEdit("5")
-            self.sweep_btn = QPushButton("Sweep")
-            self.sweep_btn.clicked.connect(self._on_sweep)
-            for lbl, w in (("start [MHz]", self.sw_start),
-                           ("stop [MHz]", self.sw_stop),
-                           ("points", self.sw_points)):
-                srow.addWidget(QLabel(lbl))
+            self.sweep_btn = self._btn("btn_sweep", self._on_sweep)
+            row_sweep = [("lbl_sw_start", self.sw_start),
+                         ("lbl_sw_stop", self.sw_stop),
+                         ("lbl_sw_points", self.sw_points)]
+            for k, w in row_sweep:
+                srow.addWidget(self._lbl(k))
                 srow.addWidget(w)
             srow.addWidget(self.sweep_btn)
             lay.addLayout(srow)
 
             self.sweep_table = QTableWidget(0, 5)
-            self.sweep_table.setHorizontalHeaderLabels(
-                ["f [MHz]", "R [Ω]", "jX [Ω]", "|Z| [Ω]", "SWR"])
+            self._table_headers(self.sweep_table, [
+                "hdr_f", "hdr_r_ohm", "hdr_jx", "hdr_absz", "hdr_swr"])
             lay.addWidget(self.sweep_table)
-            self.tabs.addTab(box, "Solve / Sweep")
+            self._add_tab(box, "tab_solve")
 
         def _build_pattern_tab(self) -> None:
             box = QWidget()
             lay = QVBoxLayout(box)
             row = QHBoxLayout()
             self.cut_combo = QComboBox()
-            self.cut_combo.addItems(["azimuth cut (el = 0°)",
-                                     "elevation cut (az = 0°)"])
-            self.pattern_btn = QPushButton("Compute pattern")
-            self.pattern_btn.clicked.connect(self._on_pattern)
+            self._reg_cut_items()
+            self.pattern_btn = self._btn("btn_pattern", self._on_pattern)
             row.addWidget(self.cut_combo)
             row.addWidget(self.pattern_btn)
             lay.addLayout(row)
             self.pattern_plot = PatternPlot()
+            self._reg(lambda: self.pattern_plot.set_texts(
+                self.T("pat_none"), self.T("pat_foot")))
             lay.addWidget(self.pattern_plot)
-            self.tabs.addTab(box, "Pattern")
+            self._add_tab(box, "tab_pattern")
+
+        def _reg_cut_items(self) -> None:
+            def fill() -> None:
+                idx = self.cut_combo.currentIndex()
+                self.cut_combo.blockSignals(True)
+                self.cut_combo.clear()
+                self.cut_combo.addItems(
+                    [self.T("cut_az"), self.T("cut_el")])
+                self.cut_combo.setCurrentIndex(idx if idx >= 0 else 0)
+                self.cut_combo.blockSignals(False)
+
+            self._retranslators.append(fill)
+            fill()
 
         def _build_log_tab(self) -> None:
             self.log_view = QPlainTextEdit()
             self.log_view.setReadOnly(True)
-            self.tabs.addTab(self.log_view, "Log")
+            self._add_tab(self.log_view, "tab_log")
 
         def _build_view3d_tab(self) -> None:
             box = QWidget()
             lay = QVBoxLayout(box)
             row = QHBoxLayout()
-            self.pat3d_btn = QPushButton("Pattern surface @ design f")
-            self.pat3d_btn.clicked.connect(self._on_view_pattern)
-            self.cur_btn = QPushButton("Currents on wires")
-            self.cur_btn.clicked.connect(self._on_view_currents)
+            self.pat3d_btn = self._btn("btn_pat3d", self._on_view_pattern)
+            self.cur_btn = self._btn("btn_currents", self._on_view_currents)
             row.addWidget(self.pat3d_btn)
             row.addWidget(self.cur_btn)
             lay.addLayout(row)
@@ -184,14 +271,12 @@ def _make_workbench_class():
                 from .viewport_qt import Viewport3D
 
                 self.viewport = Viewport3D()
-            except ImportError as exc:
+            except ImportError:
                 self.viewport = None
-                lay.addWidget(QLabel(
-                    "3D viewport unavailable (pyvista/pyvistaqt not "
-                    f"installed: {exc}) — 2D Pattern tab still works"))
+                lay.addWidget(self._lbl("viewport_unavailable"))
             else:
                 lay.addWidget(self.viewport)
-            self.tabs.addTab(box, "3D View")
+            self._add_tab(box, "tab_view3d")
 
         def log(self, text: str) -> None:
             self.log_view.appendPlainText(text)
@@ -363,7 +448,8 @@ def _make_workbench_class():
             from ..model.hashing import document_model_hash
 
             if self.doc is None:
-                self.statusBar().showMessage(f"schema {SCHEMA_ID} · no project")
+                self.statusBar().showMessage(
+                    f"schema {SCHEMA_ID} · {self.T('status_none')}")
                 return
             self.statusBar().showMessage(
                 f"schema {SCHEMA_ID} · {self.project_path or 'unsaved'} · "
@@ -546,16 +632,19 @@ def _make_workbench_class():
                 }
 
             def show(payload) -> None:
-                cut = ("azimuth cut, el=0°" if azimuth_cut
-                       else "elevation cut, az=0°")
-                title = (f"gain dBi — {cut} @ {freq_mhz:g} MHz, "
-                         f"max {payload['max_gain']:.3f} dBi")
+                cut_key = "cut_az" if azimuth_cut else "cut_el"
+                fmt = dict(freq=freq_mhz, gmax=payload["max_gain"])
+                title = self.T("pat_title").format(cut=self.T(cut_key),
+                                                   **fmt)
                 self.pattern_plot.set_cut(payload["angles"], payload["gain"],
                                           title)
                 self.gain_lbl.setText(
-                    f"max {payload['max_gain']:.3f} dBi · "
+                    f"{payload['max_gain']:.3f} dBi · "
                     f"F/B {payload['fb_db']:.2f} dB")
-                self.log(f"pattern: {title}")
+                # the LOG title is English in every language (CLI parity)
+                en = CATALOG["en"]
+                self.log("pattern: " + en["pat_title"].format(
+                    cut=en[cut_key], **fmt))
 
             self._start(run, show)
 
@@ -654,8 +743,13 @@ def _make_workbench_class():
         def open_hf_tools(self):
             from .hf_tools import build_hf_tools_dialog
 
-            if not hasattr(self, "_hf_dlg"):
-                self._hf_dlg = build_hf_tools_dialog(self)
+            if getattr(self, "_hf_lang", None) != self.lang:
+                old = getattr(self, "_hf_dlg", None)
+                if old is not None:
+                    old.close()
+                self._hf_dlg = build_hf_tools_dialog(
+                    self, title=self.T("hf_title"), lang=self.lang)
+                self._hf_lang = self.lang
                 self._log_action(
                     "Tools > HF calculators — closed-form parity surface, "
                     "no CLI equivalent (formulas: analysis/hfcalc.py)")
@@ -690,37 +784,16 @@ def _make_workbench_class():
             if path:
                 self.export_maa(path)
 
-    # menus
-    def _install_menus(win: WorkbenchWindow) -> None:  # noqa: ANN001
-        m_file = win.menuBar().addMenu("&File")
-        for text, fn in (
-            ("Open project…", win._dialog_open),
-            ("Import .maa…", win._dialog_open_maa),
-            ("Save", win.save_project),
-            ("Save as…", win._dialog_save_as),
-            ("Export .maa…", win._dialog_export_maa),
-        ):
-            act = m_file.addAction(text)
-            # 'triggered' passes a checked bool — swallow it so save_project
-            # is never called with path=True
-            act.triggered.connect(lambda _=False, f=fn: f())
-
-        m_tools = win.menuBar().addMenu("&Tools")
-        m_tools.addAction("HF calculators…").triggered.connect(
-            lambda _=False: win.open_hf_tools().show())
-
-    return WorkbenchWindow, _install_menus
+    return WorkbenchWindow
 
 
-def build_main_window(project_path: str | None = None):
+def build_main_window(project_path: str | None = None, lang: str = "en"):
     """Construct the workbench window (caller owns the QApplication)."""
-    cls, install_menus = _make_workbench_class()
-    win = cls(project_path)
-    install_menus(win)
-    return win
+    cls = _make_workbench_class()
+    return cls(project_path, lang=lang)
 
 
-def run_gui(project_path: str | None = None) -> int:
+def run_gui(project_path: str | None = None, lang: str = "en") -> int:
     """Launch the workbench. Returns a process exit code."""
     import sys
 
@@ -734,6 +807,6 @@ def run_gui(project_path: str | None = None) -> int:
         )
         return 2
     app = QApplication.instance() or QApplication(sys.argv[:1])
-    win = build_main_window(project_path)
+    win = build_main_window(project_path, lang=lang)
     win.show()
     return int(app.exec())

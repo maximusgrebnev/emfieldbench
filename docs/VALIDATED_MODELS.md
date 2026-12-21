@@ -44,7 +44,9 @@ register-#37 discipline).
 - No cross-platform CI RESULTS yet (workflows exist, repo un-hosted —
   VERIFICATION.md packaging row).
 - No native installers claimed (sdist+wheel only, RELEASE.md).
-- GUI i18n: not shipped; EN/RU dossier only.
+- GUI i18n: chrome EN/RU shipped (M9c, leak-scan gated); action log
+  and core diagnostics are English by design (CLI parity). The report
+  dossier is EN/RU (M8e).
 - Modal editors, matching-network tools, PRO 3D surface options
   (scales/slices/overlays): deferral notes in FEATURE_PARITY /
   CLI_REFERENCE. (3D baseline — wires, |I| colors, gain surface —

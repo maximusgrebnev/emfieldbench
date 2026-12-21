@@ -49,10 +49,10 @@ gaps stay visible, exactly as loudly as the coverage.
 | CLI exit-code contract (`test_cli.py`, docs/CLI_REFERENCE.md) | frozen rc table + per-command tests | covered |
 | GUI actions log their exact CLI equivalent; displayed Z == direct core solve | `test_m8d_gui.py` (byte-path formatting equality, `$ antfieldbench …` log pins) | covered |
 | Offscreen GUI renders (window, pattern cut == engine dataset) | `test_gui.py`, `test_m8d_gui.py` (QT_QPA_PLATFORM=offscreen) | covered |
-| 3D scene data == engine dataset (wires/|I|/gain surface; honest offscreen degradation) | `test_m8i_view3d.py` (M8i) | covered |
+| 3D scene data == engine dataset (wires/\|I\|/gain surface; honest offscreen degradation) | `test_m8i_view3d.py` (M8i) | covered |
 | `pyvista`/`vtk`/`PySide6` never leak into core imports | `test_gui.py` subprocess gate (extended M8i) | covered |
 | Report one-payload contract (json == what PDF renders) | `test_m8e_report.py` | covered |
-| **RU/EN UI leak scan** | — | **GAP: GUI i18n not shipped** (GUI is EN-only; report EN/RU dossier exists and both languages are gated as distinct artifacts). The leak-scan layer activates with the i18n slice; no claim made before then. |
+| **RU/EN UI leak scan** | `test_m9c_i18n.py` (M9c): catalog key parity, RU-values-are-Cyrillic-or-whitelisted-tokens, whitelist can't hide untranslated strings, live offscreen chrome scans both directions, canvas prose, log-stays-English decision | covered (layer ACTIVE since M9c) |
 
 ## Layer 6 — Tamper suite
 
@@ -85,7 +85,9 @@ gaps stay visible, exactly as loudly as the coverage.
 
 ## Gap roll-up (M9 follow-ons)
 
-1. GUI i18n (EN/RU) + leak scan — until then Layer 5 stays partial.
+1. ~~GUI i18n (EN/RU) + leak scan~~ — **closed M9c** (Layer 5 active:
+   `test_m9c_i18n.py`; the action log is English by documented decision,
+   CLI parity — the scan exempts it, not hides it).
 2. Hosted CI run → cross-platform evidence.
 3. Native bundles (PyInstaller) — post-CI.
 4. Modal wire/element editors, undo stack, matching networks, PRO 3D

@@ -133,6 +133,7 @@ difference to document · ❌ = deliberately not replicated (see notes).
 | Setup: F/B rear range, Zref, hairpin helper, current direction, last-files count, max pulses | Same settings persisted (FilterBench `settings.py` pattern) | M2, M8 | |
 | Activation/licensing flow | ❌ none — Apache-2.0, zero telemetry, offline | — | Differentiator |
 | Tab-based main screen (Geometry/Calculate/View/Plots/FarField) | Same tab/dock workbench layout familiarity (PySide6 + PyVistaQt) | M8 | + Logs tab w/ CLI parity command |
+| MMANA interface language localization (EN/RU interface) | Workbench chrome EN/RU (Tools ▸ Language, `--lang`), live switch, leak-scan gated; action log + core diagnostics English BY DESIGN (CLI parity transcript) | M9c | 2D canvas prose translated too; report dossier EN/RU since M8e |
 
 ## 11. Explicit non-goals / deferred
 

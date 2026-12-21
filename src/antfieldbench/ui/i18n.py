@@ -1,0 +1,166 @@
+"""M9c GUI localization (EN/RU) — chrome strings only.
+
+Decision (documented, not incidental): the action LOG stays English —
+it is a technical transcript mirroring CLI output (GUI/CLI parity
+means the logged commands must match what the CLI prints, in every
+language). User-facing chrome (tabs, menus, labels, headers, buttons,
+status bar) is fully translated.
+
+The leak-scan gate (docs/VERIFICATION.md layer 5) enforces: key sets
+equal; every RU string contains Cyrillic unless it is a whitelisted
+technical token; EN strings never contain Cyrillic; and the live
+offscreen workbench shows no EN leaks under RU (and no Cyrillic under
+EN).
+"""
+from __future__ import annotations
+
+__all__ = ["CATALOG", "LANGUAGE_NAMES", "TECHNICAL_TOKENS", "has_cyrillic"]
+
+#: strings that are legitimately Latin in both languages (unit
+#: notation, schema ids) — the leak scan's only exemption
+TECHNICAL_TOKENS = frozenset({
+    "id", "x1", "y1", "z1", "x2", "y2", "z2", "Zin [Ω]", "jX [Ω]",
+    "|Z| [Ω]", "R [Ω]", "AntFieldBench", "—", "λ ↔ f", "k (0.3–0.5)",
+    "eps_r",
+})
+
+#: by convention the language picker shows native names in BOTH
+#: languages — the only chrome exemption from the live scans
+LANGUAGE_NAMES = frozenset({"English", "Русский"})
+
+CATALOG: dict[str, dict[str, str]] = {
+    "en": {
+        "menu_file": "&File",
+        "menu_tools": "&Tools",
+        "m_open": "Open project…",
+        "m_import_maa": "Import .maa…",
+        "m_save": "Save",
+        "m_save_as": "Save as…",
+        "m_export_maa": "Export .maa…",
+        "m_hf": "HF calculators…",
+        "m_language": "Language",
+        "tab_geometry": "Geometry",
+        "tab_solve": "Solve / Sweep",
+        "tab_pattern": "Pattern",
+        "tab_view3d": "3D View",
+        "tab_log": "Log",
+        "geometry_note": (
+            "geometry (project units) — edit cells, then Apply; the "
+            "document guards decide (invalid -> refusal, table reverts). "
+            "Undo / add/remove wire: follow-on"),
+        "apply_edits": "Apply edits",
+        "hdr_id": "id", "hdr_x1": "x1", "hdr_y1": "y1", "hdr_z1": "z1",
+        "hdr_x2": "x2", "hdr_y2": "y2", "hdr_z2": "z2",
+        "hdr_r": "r [mm]", "hdr_seg": "seg",
+        "lbl_freq": "freq [MHz]", "lbl_zref": "zref [Ω]",
+        "lbl_backend": "backend", "btn_solve": "Solve",
+        "grp_results": "result (fresh gated solve, own provenance)",
+        "lbl_zin": "Zin [Ω]", "lbl_swr": "SWR",
+        "lbl_gain_fb": "max gain / F-B", "lbl_auto": "auto policy",
+        "lbl_sw_start": "start [MHz]", "lbl_sw_stop": "stop [MHz]",
+        "lbl_sw_points": "points", "btn_sweep": "Sweep",
+        "hdr_f": "f [MHz]", "hdr_r_ohm": "R [Ω]", "hdr_jx": "jX [Ω]",
+        "hdr_absz": "|Z| [Ω]", "hdr_swr": "SWR",
+        "cut_az": "azimuth cut (el = 0°)",
+        "cut_el": "elevation cut (az = 0°)",
+        "btn_pattern": "Compute pattern",
+        "btn_pat3d": "Pattern surface @ design f",
+        "btn_currents": "Currents on wires",
+        "viewport_unavailable": (
+            "3D viewport unavailable (pyvista/pyvistaqt not installed)"
+            " — 2D Pattern tab still works"),
+        "status_none": "no project",
+        "hf_title": "HF calculators (closed-form, public formulas)",
+        "hf_wl": "λ ↔ f",
+        "hf_el": "electrical length",
+        "hf_dp": "λ/2 dipole",
+        "hf_lc": "LC resonance",
+        "hf_qwt": "λ/4 transformer",
+        "hf_coax": "coax Z0",
+        "hf_len": "len [m]",
+        "hf_velocity": "velocity",
+        "hf_k": "k (0.3–0.5)",
+        "hf_zin_ohm": "Zin [Ω]",
+        "hf_zload": "Z_load [Ω]",
+        "hf_l_uh": "L [µH]",
+        "hf_c_pf": "C [pF]",
+        "hf_d_in": "d inner [mm]",
+        "hf_D_out": "D outer [mm]",
+        "hf_eps_r": "eps_r",
+        "hf_compute": "Compute",
+        "hf_result": "result",
+        "pat_none": "no data",
+        "pat_foot": "normalized to {gmax:.2f} dBi, floor {floor:.0f} dB",
+        "pat_title": "gain dBi — {cut} @ {freq:g} MHz, max {gmax:.3f} dBi",
+    },
+    "ru": {
+        "menu_file": "&Файл",
+        "menu_tools": "&Сервис",
+        "m_open": "Открыть проект…",
+        "m_import_maa": "Импорт .maa…",
+        "m_save": "Сохранить",
+        "m_save_as": "Сохранить как…",
+        "m_export_maa": "Экспорт .maa…",
+        "m_hf": "ВЧ-калькуляторы…",
+        "m_language": "Язык",
+        "tab_geometry": "Геометрия",
+        "tab_solve": "Расчёт / Развёртка",
+        "tab_pattern": "ДН",
+        "tab_view3d": "3D-вид",
+        "tab_log": "Журнал",
+        "geometry_note": (
+            "геометрия (единицы проекта) — правьте ячейки, затем "
+            "«Применить»; решение принимают валидаторы документа "
+            "(ошибка -> отказ, таблица откатывается). Отмена / "
+            "добавление провода: далее"),
+        "apply_edits": "Применить правки",
+        "hdr_id": "id", "hdr_x1": "x1", "hdr_y1": "y1", "hdr_z1": "z1",
+        "hdr_x2": "x2", "hdr_y2": "y2", "hdr_z2": "z2",
+        "hdr_r": "r [мм]", "hdr_seg": "сег.",
+        "lbl_freq": "частота [МГц]", "lbl_zref": "Zref [Ом]",
+        "lbl_backend": "метод", "btn_solve": "Расчёт",
+        "grp_results": "результат (свежее контрольное решение, своя "
+                       "провенанс-информация)",
+        "lbl_zin": "Zin [Ω]", "lbl_swr": "КСВ",
+        "lbl_gain_fb": "max усиление / КНД", "lbl_auto": "авто-политика",
+        "lbl_sw_start": "старт [МГц]", "lbl_sw_stop": "стоп [МГц]",
+        "lbl_sw_points": "точек", "btn_sweep": "Развёртка",
+        "hdr_f": "f [МГц]", "hdr_r_ohm": "R [Ω]", "hdr_jx": "jX [Ω]",
+        "hdr_absz": "|Z| [Ω]", "hdr_swr": "КСВ",
+        "cut_az": "срез азимут (el = 0°)",
+        "cut_el": "срез место (az = 0°)",
+        "btn_pattern": "Построить ДН",
+        "btn_pat3d": "3D-поверхность ДН",
+        "btn_currents": "Токи на проводах",
+        "viewport_unavailable": (
+            "3D-вид недоступен (pyvista/pyvistaqt не установлены) — "
+            "вкладка «ДН» в 2D работает"),
+        "status_none": "проект не открыт",
+        "hf_title": "ВЧ-калькуляторы (замкнутые формы, публичные формулы)",
+        "hf_wl": "λ ↔ f",
+        "hf_el": "электрическая длина",
+        "hf_dp": "λ/2 вибратор",
+        "hf_lc": "резонанс LC",
+        "hf_qwt": "λ/4 трансформатор",
+        "hf_coax": "Z0 коаксиала",
+        "hf_len": "длина [м]",
+        "hf_velocity": "укорочение",
+        "hf_k": "k (0.3–0.5)",
+        "hf_zin_ohm": "Zin [Ω]",
+        "hf_zload": "Z_нагр [Ω]",
+        "hf_l_uh": "L [мкГн]",
+        "hf_c_pf": "C [пФ]",
+        "hf_d_in": "d внутр. [мм]",
+        "hf_D_out": "D внешн. [мм]",
+        "hf_eps_r": "eps_r",
+        "hf_compute": "Расчёт",
+        "hf_result": "результат",
+        "pat_none": "нет данных",
+        "pat_foot": "нормировано к {gmax:.2f} дБи, пол {floor:.0f} дБ",
+        "pat_title": "усиление дБи — {cut} @ {freq:g} МГц, max {gmax:.3f} дБи",
+    },
+}
+
+
+def has_cyrillic(s: str) -> bool:
+    return any("Ѐ" <= ch <= "ӿ" for ch in s)

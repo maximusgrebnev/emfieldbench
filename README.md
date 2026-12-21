@@ -92,7 +92,7 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 479-test suite (454 hermetic +
+> **M2a** field engine (cards 004/005). 488-test suite (463 hermetic +
 > 25 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck + 1
 > packaging-smoke — each names
 > its install path). Evidence:
@@ -130,7 +130,13 @@ the proven engineering patterns of
 > `[gui]` extra): wire geometry, |I|-colored wires, closed gain
 > surface — scene arrays gated equal to the engine dataset, and
 > `pyvista`/`vtk` now import-gated out of the core; PRO 3D options
-> remain follow-on.
+> remain follow-on;
+> **M9c landed** — GUI i18n: all workbench chrome (tabs, menus,
+> labels, headers, HF calculators, 2D-canvas prose) switches EN/RU
+> live (`--lang en|ru`), with the verification pyramid's leak-scan
+> layer ACTIVE (`test_m9c_i18n.py`); the action log and core
+> diagnostics stay English by documented decision — they mirror CLI
+> output verbatim.
 > The M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
@@ -166,7 +172,7 @@ the proven engineering patterns of
 
 ```bash
 uv sync --group dev          # Python 3.12 + numpy/scipy/matplotlib + pytest/ruff (CPU-only)
-uv run pytest -q             # 454 hermetic tests + 25 gated skips (each names its enable flag)
+uv run pytest -q             # 463 hermetic tests + 25 gated skips (each names its enable flag)
 uv run antfieldbench new dipole.afb.json
 uv run antfieldbench check dipole.afb.json
 uv run antfieldbench solve dipole.afb.json --backend auto   # frozen M7 policy, audit trail
@@ -177,7 +183,7 @@ uv run antfieldbench optimize dipole.afb.json --param 1:p2:y:0.3:6.0 --out tuned
 uv run antfieldbench convert model.maa project.afb.json      # clean-room .maa interop
 uv run antfieldbench report dipole.afb.json --out report.pdf --figs figs
 uv run antfieldbench bench benchmarks/cards/*-v2.json        # 9 card gates → rc 0
-uv run antfieldbench gui     # workbench (needs: uv sync --extra gui)
+uv run antfieldbench gui     # workbench (needs: uv sync --extra gui); --lang en|ru
 ```
 
 Engineering rules: [AGENTS.md](AGENTS.md) · CLI: [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) ·

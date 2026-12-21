@@ -6,7 +6,10 @@ from __future__ import annotations
 from ..analysis import hfcalc
 
 
-def build_hf_tools_dialog(parent=None):
+def build_hf_tools_dialog(parent=None, title: str = "", lang: str = "en"):
+    """Qt shell over hfcalc. Field/tab chrome follows ``lang`` (M9c);
+    computation ERROR text comes from the headless core (English by
+    design — same message the CLI prints)."""
     from PySide6.QtWidgets import (
         QDialog,
         QFormLayout,
@@ -18,8 +21,11 @@ def build_hf_tools_dialog(parent=None):
         QWidget,
     )
 
+    from .i18n import CATALOG
+
+    tr = CATALOG[lang if lang in CATALOG else "en"]
     dlg = QDialog(parent)
-    dlg.setWindowTitle("HF calculators (closed-form, public formulas)")
+    dlg.setWindowTitle(title or tr["hf_title"])
     dlg.resize(420, 300)
     lay = QVBoxLayout(dlg)
     tabs = QTabWidget()
@@ -30,12 +36,12 @@ def build_hf_tools_dialog(parent=None):
         form.addRow(label, e)
         return e
 
-    def _mk(title: str, labels, fn, unit: str) -> dict:
+    def _mk(key: str, label_keys, fn, unit: str) -> dict:
         w = QWidget()
         form = QFormLayout(w)
-        eds = [_row(form, lbl) for lbl in labels]
+        eds = [_row(form, tr[k]) for k in label_keys]
         out = QLabel("—")
-        btn = QPushButton("Compute")
+        btn = QPushButton(tr["hf_compute"])
 
         def compute() -> None:
             try:
@@ -45,22 +51,22 @@ def build_hf_tools_dialog(parent=None):
 
         btn.clicked.connect(compute)
         form.addRow("", btn)
-        form.addRow("result", out)
-        tabs.addTab(w, title)
+        form.addRow(tr["hf_result"], out)
+        tabs.addTab(w, tr[key])
         return {"eds": eds, "out": out, "compute": compute}
 
-    d_wl = _mk("λ ↔ f", ["f [MHz]"],
+    d_wl = _mk("hf_wl", ["lbl_freq"],
                lambda f: hfcalc.wavelength_m(f * 1e6), "m")
-    d_el = _mk("electrical length", ["len [m]", "f [MHz]", "velocity"],
+    d_el = _mk("hf_el", ["lbl_freq", "hf_len", "hf_velocity"],
                lambda ln, f, v: hfcalc.electrical_length_deg(ln, f * 1e6, v),
                "deg")
-    d_dp = _mk("λ/2 dipole", ["f [MHz]", "k (0.3–0.5)"],
+    d_dp = _mk("hf_dp", ["lbl_freq", "hf_k"],
                lambda f, k: hfcalc.dipole_halfwave_length_m(f * 1e6, k), "m")
-    d_lc = _mk("LC resonance", ["L [µH]", "C [pF]"],
+    d_lc = _mk("hf_lc", ["hf_l_uh", "hf_c_pf"],
                hfcalc.lc_resonance_hz, "Hz")
-    d_qwt = _mk("λ/4 transformer", ["Z_in [Ω]", "Z_load [Ω]"],
+    d_qwt = _mk("hf_qwt", ["hf_zin_ohm", "hf_zload"],
                 hfcalc.quarter_wave_z0_ohm, "Ω")
-    d_coax = _mk("coax Z0", ["d inner [mm]", "D outer [mm]", "eps_r"],
+    d_coax = _mk("hf_coax", ["hf_d_in", "hf_D_out", "hf_eps_r"],
                  hfcalc.coax_z0_ohm, "Ω")
     dlg._calc = {"wl": d_wl, "el": d_el, "dp": d_dp, "lc": d_lc,
                  "qwt": d_qwt, "coax": d_coax}

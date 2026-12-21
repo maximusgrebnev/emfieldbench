@@ -50,11 +50,15 @@ antenna/wire/source/load counts).
 ## `antfieldbench gui [path]`  (M8d workbench)
 
 Launches the workbench: project open/save, `.maa` import/export (full
-honest report in the GUI log), read-only geometry table, solve + sweep
+honest report in the GUI log), editable geometry table (M8f: apply
+runs the solver's own guard chain; refusal reverts), solve + sweep
 on worker threads with the full backend portfolio — including `auto`
 with the M7 policy reason displayed verbatim — 2D polar pattern cuts,
-and a log tab recording the exact CLI equivalent of every action
-(GUI/CLI parity). Requires the `gui` extra
+3D viewport (M8i: wires, |I| colors, gain surface), Tools ▸ HF
+calculators (M8g), and a log tab recording the exact CLI equivalent
+of every action (GUI/CLI parity). `--lang en|ru` (M9c) switches all
+workbench chrome; the action log and core diagnostics stay English by
+design (they mirror CLI output verbatim). Requires the `gui` extra
 (`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with
 install hint.
 
