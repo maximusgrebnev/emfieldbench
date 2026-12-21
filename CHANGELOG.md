@@ -6,6 +6,12 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9m: match candidate ON the Smith chart — the advisor's document
+  is RE-SWEPT by the real engine on the same grid (dashed trace,
+  gold design-frequency marker) and hash-pinned: if the current
+  model differs from the one the advisor saw, the candidate is
+  dropped (gated). Never an interpolated or in-place fiction; a
+  refused candidate re-sweep logs and skips honestly.
 - M9l: Smith chart view of the sweep (Solve tab ▸ Plot Smith chart) —
   QPainter canvas, no new dependencies, pattern_view's seam doctrine:
   the plotted gammas ARE the engine sweep dataset (pinned rel

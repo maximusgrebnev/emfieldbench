@@ -30,6 +30,8 @@ class SmithPlot(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._gammas: list[complex] = []
+        self._match_gammas: list[complex] = []
+        self._match_idx = -1
         self._outside = 0
         self._zref = 0.0
         self._title = "no sweep data"
@@ -52,6 +54,17 @@ class SmithPlot(QWidget):
     def data(self) -> tuple[list[complex], float, int]:
         """(gammas as plotted, zref, count outside |Gamma|<=1)."""
         return list(self._gammas), self._zref, self._outside
+
+    def set_match_trace(self, gammas, design_idx: int) -> None:
+        """Second trace: the ADVISOR CANDIDATE document re-swept by
+        the SAME engine on the SAME grid — never interpolated, never
+        drawn in place. design_idx marks the matched point."""
+        self._match_gammas = [complex(g) for g in gammas]
+        self._match_idx = int(design_idx)
+        self.update()
+
+    def match_data(self) -> tuple[list[complex], int]:
+        return list(self._match_gammas), self._match_idx
 
     def texts(self) -> tuple[str, str, str]:
         return self._title, self._none_text, self._foot
@@ -111,6 +124,19 @@ class SmithPlot(QWidget):
         else:
             p.setPen(QPen(QColor(160, 40, 40)))
             p.drawText(self.rect(), Qt.AlignCenter, self._none_text)
+
+        # advisor candidate trace: dashed orange + gold design point
+        if self._match_gammas:
+            p.setPen(QPen(QColor(230, 120, 20), 1.6, Qt.DashLine))
+            mpts = [self._to_px(cx, cy, rr, g) for g in self._match_gammas]
+            for a, b in zip(mpts, mpts[1:], strict=False):  # pairwise
+                p.drawLine(a, b)
+            if 0 <= self._match_idx < len(mpts):
+                mp = mpts[self._match_idx]
+                p.setPen(QPen(QColor(200, 160, 0), 2.0))
+                p.setBrush(QColor(255, 215, 0))
+                p.drawEllipse(mp, 6, 6)
+                p.setBrush(Qt.NoBrush)
 
         # title + footnote
         p.setPen(QPen(QColor(30, 30, 30)))

@@ -36,6 +36,7 @@ gaps stay visible, exactly as loudly as the coverage.
 | Builder form physics (loop R orientation invariance, small-loop inductive input, inverted-V feed-R drop, radial/arm/top coupling presence, exact junction clusters; REFUTED expectation documented: inv-L top-loading sign claim — gates made sign-agnostic; on-ground radials refused as formulation-degenerate) | `test_m9j_builder_forms.py` (M9j) | covered |
 | Matching advisor: rjx-on-source-pulse PORT TRANSPARENCY pinned as exact algebra (rel 1e-9); report provenance (before-zin == our own fresh solve); SWR improvement + radiation-R unchanged < 20 % (reactance cancellation must not rebuild the antenna); refusals (multi-source, existing loads, budget) change NOTHING; GUI apply == core hash exactly + undo exact | `test_m9k_matching.py` (M9k) | covered |
 | Smith chart: gamma math vs hand-computed values (incl. z=jX ON |Γ|=1); plotted gammas == engine sweep dataset (rel 1e-12); passive outside-count == 0; mutation clears the stale plot; RU canvas + paint smoke | `test_m9l_smith.py` (M9l) | covered |
+| Smith match candidate: dashed trace == core matched-sweep gammas value-by-value (rel 1e-12); design-f marker ON the real axis (|Im| < 1e-3) and inside the disc; hash-pin: mutated document drops the candidate (footnote too); refusal re-sweep logs + skips | `test_m9m_match_marker.py` (M9m) | covered |
 | Near-field conductor masking + equatorial symmetry (bitwise) | `test_m8a_nearfield.py` | covered |
 
 ## Layer 4 — External cross-validation (NEC class)

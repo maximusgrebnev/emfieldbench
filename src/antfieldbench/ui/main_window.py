@@ -941,6 +941,7 @@ def _make_workbench_class():
             dataset verbatim; a changed model clears it)."""
             from PySide6.QtWidgets import QDialog, QVBoxLayout
 
+            from ..model.hashing import document_model_hash
             from .smith_view import SmithPlot, smith_gamma
 
             tr = CATALOG[self.lang]
@@ -951,6 +952,7 @@ def _make_workbench_class():
             dlg.setWindowTitle(title)
             plot = SmithPlot()
             ds = self._last_sweep
+            foot = ""
             if ds is None or self.doc is None:
                 plot.set_points([], zref, title, tr["smith_none"], "")
             else:
@@ -958,10 +960,42 @@ def _make_workbench_class():
                           for p in ds.points]
                 f0 = ds.points[0].freq_hz / 1e6
                 f1 = ds.points[-1].freq_hz / 1e6
-                plot.set_points(
-                    gammas, zref, title, tr["smith_none"],
-                    tr["smith_foot"].format(n=len(gammas), f0=f0,
-                                            f1=f1))
+                foot = tr["smith_foot"].format(n=len(gammas), f0=f0,
+                                               f1=f1)
+                plot.set_points(gammas, zref, title, tr["smith_none"],
+                                foot)
+                # advisor candidate trace — ONLY if the candidate was
+                # made from THIS document (hash-pinned), and it is a
+                # real second sweep, never an interpolated fiction
+                mdd = getattr(self, "_match_new_dd", None)
+                if mdd is not None and (
+                        self._match_base_hash
+                        == document_model_hash(self.doc)):
+                    from ..analysis.sweep import sweep_frequencies
+                    from ..model.document import AntennaDocument
+
+                    try:
+                        mds = sweep_frequencies(
+                            AntennaDocument.from_dict(mdd),
+                            ds.freqs_hz,
+                            backend_name=ds.backend)
+                    except (ValueError, NotImplementedError) as exc:
+                        self.log(f"smith: candidate re-sweep refused "
+                                 f"({exc}) — trace skipped")
+                        mds = None
+                    if mds is not None:
+                        mg = [smith_gamma(p.zin_ohm, zref)
+                              for p in mds.points]
+                        fdes = self.doc.meta.freq_hz
+                        idx = min(
+                            range(len(ds.points)),
+                            key=lambda i: abs(ds.points[i].freq_hz
+                                              - fdes))
+                        plot.set_match_trace(mg, idx)
+                        plot.set_points(
+                            gammas, zref, title, tr["smith_none"],
+                            foot + tr["smith_foot_match"].format(
+                                x=self._match_report["x_ohm"]))
             lay = QVBoxLayout(dlg)
             lay.addWidget(plot)
             dlg.resize(460, 460)
@@ -1253,6 +1287,9 @@ def _make_workbench_class():
                 f"SWR {rep['swr_after']:g} ({rep['n_evals']} evals)")
             self._match_new_dd = new_doc.to_dict()
             self._match_report = rep
+            from ..model.hashing import document_model_hash
+
+            self._match_base_hash = document_model_hash(self.doc)
             return True
 
         def open_match_dialog(self):

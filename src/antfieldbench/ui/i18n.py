@@ -151,6 +151,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "smith_none": "no sweep data — run a sweep first",
         "smith_foot": ("{n} points, {f0:.3f}–{f1:.3f} MHz, grid "
                        "clipped at |Γ| = 1"),
+        "smith_foot_match": ("  |  match candidate X = {x:+.4g} Ω "
+                             "(dashed, gold = design f)"),
         "build_title": "Build antenna (parametric, guard-valid)",
         "build_lbl_template": "template",
         "build_lbl_freq": "frequency [Hz]",
@@ -308,6 +310,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "smith_none": "нет данных развёртки — выполните развёртку",
         "smith_foot": ("{n} точек, {f0:.3f}–{f1:.3f} МГц, сетка "
                        "ограничена |Γ| = 1"),
+        "smith_foot_match": ("  |  кандидат X = {x:+.4g} Ом "
+                             "(пунктир, золото = расчётная f)"),
         "build_title": "Построить антенну (параметрически, валидно)",
         "build_lbl_template": "шаблон",
         "build_lbl_freq": "частота [Гц]",
