@@ -92,8 +92,9 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 470-test suite (446 hermetic +
-> 24 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck — each names
+> **M2a** field engine (cards 004/005). 473-test suite (448 hermetic +
+> 25 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck + 1
+> packaging-smoke — each names
 > its install path). Evidence:
 > [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§12 M2e, §11 M2d-B,
 > §10 M2d-A),
@@ -121,7 +122,10 @@ the proven engineering patterns of
 > exactly what the dossier renders — no drift channel;
 > **M8g landed** — Tools ▸ HF calculators: closed-form v1 (λ↔f,
 > electrical length, λ/2 dipole anchored to the measured 0.4745 λ,
-> LC, λ/4 transformer, coax Z0) with hand-computed gates);
+> LC, λ/4 transformer, coax Z0) with hand-computed gates;
+> **M8h landed** — packaging smoke: build → fresh venv → installed
+> console script runs headless CLI, PySide6 provably absent from the
+> base install (gated by ANTFIELDBENCH_PACKAGING=1, ~12 s));
 > The M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
