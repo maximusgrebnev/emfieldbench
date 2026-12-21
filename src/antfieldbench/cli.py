@@ -513,6 +513,59 @@ def _swr_of(doc, freq_hz: float, zref_ohm: float, backend: str) -> float:
 
 
 # ---------------------------------------------------------------------------
+# M8 command: report
+# ---------------------------------------------------------------------------
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    """Bilingual vector PDF dossier + figures (M8e)."""
+    from .io.report import collect_report_data, write_figures, write_pdf_report
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    band = None
+    if args.band:
+        if len(args.band) != 2 or not (0 < args.band[0] < args.band[1]):
+            _err("--band needs 'F1 F2' (Hz) with 0 < F1 < F2")
+            return 2
+        band = (args.band[0], args.band[1])
+    try:
+        payload = collect_report_data(
+            doc, freq_hz=args.freq, backend=args.backend,
+            sweep_band=band, sweep_points=args.points)
+    except ValueError as exc:
+        _err(str(exc))
+        return 2
+
+    written: list[str] = []
+    if args.out:
+        written.append(str(write_pdf_report(payload, args.out,
+                                           lang=args.lang)))
+    if args.figs:
+        written.extend(str(p) for p in write_figures(
+            payload, args.figs, fmt=args.fig_format, lang=args.lang))
+
+    if args.json:
+        from .io.exports import json_safe
+
+        print(json.dumps(json_safe(payload), indent=2, default=str))
+        return 0
+
+    g = payload["max_gain_dbi"]
+    print(f"report: {payload['project']} @ {payload['freq_hz']:.6g} Hz "
+          f"({payload['backend']}, {payload['formulation']})")
+    print(f"  Zin {payload['zin_re']:+.4f}{payload['zin_im']:+.4f}j ohm   "
+          f"SWR {payload['swr']:.4f}   "
+          f"max gain {g if g is None else f'{g:.3f}'} dBi")
+    if written:
+        print("  written: " + ", ".join(written))
+    else:
+        print("  (nothing written: add --out report.pdf and/or --figs STEM)")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # M8 command: convert
 # ---------------------------------------------------------------------------
 
@@ -997,6 +1050,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_cv.add_argument("src", help="input (.maa/.mma or .afb.json)")
     p_cv.add_argument("dst", help="output (.afb.json or .maa)")
     p_cv.set_defaults(func=cmd_convert)
+
+    p_rp = sub.add_parser(
+        "report",
+        help="bilingual (en/ru) vector PDF dossier + PNG/SVG figures (M8e)",
+    )
+    p_rp.add_argument("path")
+    p_rp.add_argument("--freq", type=float, default=None,
+                      help="report frequency Hz (default: project freq_hz)")
+    p_rp.add_argument("--backend", default="reference_dense",
+                      help="solver backend (reference_dense | mixed_dense | "
+                           "matrix_free | hmat | auto | gpu_dense | nec2c)")
+    p_rp.add_argument("--band", type=float, nargs=2, default=None,
+                      metavar=("F1", "F2"),
+                      help="sweep band Hz (default: design ±1%%)")
+    p_rp.add_argument("--points", type=int, default=7,
+                      help="sweep points (default 7)")
+    p_rp.add_argument("--lang", default="en", choices=("en", "ru"),
+                      help="report language (default en)")
+    p_rp.add_argument("--out", default=None, help="write vector PDF here")
+    p_rp.add_argument("--figs", default=None, metavar="STEM",
+                      help="write sweep+pattern figures as STEM_sweep/STEM_pattern")
+    p_rp.add_argument("--fig-format", default="png", choices=("png", "svg"))
+    p_rp.add_argument("--json", action="store_true",
+                      help="print the exact payload the dossier renders")
+    p_rp.set_defaults(func=cmd_report)
 
     p_ff = sub.add_parser(
         "farfield",

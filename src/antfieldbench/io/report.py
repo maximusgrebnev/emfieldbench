@@ -1,0 +1,304 @@
+"""M8 vector PDF dossier + PNG/SVG figures.
+
+Bilingual (EN/RU) engineering report: model tables, fresh gated solve
+results with full provenance, sweep curves, pattern cuts. The
+"executive-summary page + vector plots via matplotlib PdfPages +
+label-table localization" approach follows the FilterBench pdf_report
+*pattern* (Apache-2.0, © FilterBench authors) — independent
+implementation for antenna data, no code copied.
+
+Self-verifying by construction: the PDF and figures are rendered from
+ONE payload that ``collect_report_data`` computes with real gated
+solves; ``--json`` prints that same payload, so the printed dossier and
+the machine-readable answer can never drift apart.
+"""
+from __future__ import annotations
+
+import datetime
+from pathlib import Path
+
+import numpy as np
+from matplotlib.figure import Figure
+
+from ..model.document import SCHEMA_ID, AntennaDocument
+from ..model.hashing import document_model_hash
+
+__all__ = ["collect_report_data", "write_pdf_report", "write_figures"]
+
+_LANGS: dict[str, dict[str, str]] = {
+    "en": {
+        "banner": "AntFieldBench engineering report",
+        "project": "Project", "freq": "Design frequency", "zref": "Zref",
+        "ground": "Ground", "segments": "Segments (solve)",
+        "model_hash": "Model hash", "formulation": "Formulation",
+        "backend": "Backend", "generated": "Generated",
+        "repro": "Reproduce with:",
+        "wires": "Wires", "wl": "wire", "radius_mm": "r [mm]",
+        "sources": "Sources", "loads": "Loads",
+        "results": "Solve results (fresh gated solve, own provenance)",
+        "zin": "Zin [ohm]", "swr": "SWR", "gain": "max gain [dBi]",
+        "gain_dir": "max-gain direction (zen/az) [deg]", "fb": "F/B [dB]",
+        "pwr": "P_rad / P_acc [W]", "balance": "power balance (rel)",
+        "sweep": "Frequency sweep (Z, SWR)", "pattern": "Gain cuts [dBi]",
+        "azcut": "azimuth cut, el = 0 deg", "elcut": "elevation cut, az = 0 deg",
+        "deferred": "3D pattern views: not included (see docs/FEATURE_PARITY.md)",
+    },
+    "ru": {
+        "banner": "Инженерный отчёт AntFieldBench",
+        "project": "Проект", "freq": "Расчётная частота", "zref": "Zref",
+        "ground": "Грунт", "segments": "Сегментов (решение)",
+        "model_hash": "Хэш модели", "formulation": "Формулировка",
+        "backend": "Метод", "generated": "Сформирован",
+        "repro": "Повторить командой:",
+        "wires": "Провода", "wl": "пров.", "radius_mm": "r [мм]",
+        "sources": "Генераторы", "loads": "Нагрузки",
+        "results": "Результаты (свежее контрольное решение)",
+        "zin": "Zin [Ом]", "swr": "КСВ", "gain": "max усиление [dBi]",
+        "gain_dir": "направление max (зен/аз) [град]", "fb": "КНД [дБ]",
+        "pwr": "P_rad / P_acc [Вт]", "balance": "баланс мощности (отн.)",
+        "sweep": "Частотная зависимость (Z, КСВ)",
+        "pattern": "Диаграммы усиления [dBi]",
+        "azcut": "срез азимут, el = 0 град", "elcut": "срез место, az = 0 град",
+        "deferred": "3D-просмотры ДН: не включены (docs/FEATURE_PARITY.md)",
+    },
+}
+
+
+def _norm_lang(lang: str | None) -> str:
+    s = str(lang or "en").strip().lower()
+    if s.startswith("ru"):
+        return "ru"
+    if s == "en":
+        return "en"
+    raise ValueError(f"unsupported report language {lang!r} (en | ru)")
+
+
+def collect_report_data(
+    doc: AntennaDocument,
+    *,
+    freq_hz: float | None = None,
+    backend: str = "reference_dense",
+    sweep_band: tuple[float, float] | None = None,
+    sweep_points: int = 7,
+) -> dict:
+    """Compute every number the dossier shows — one gated pass."""
+    from ..analysis.derived import swr_from_zin
+    from ..analysis.sweep import sweep_frequencies
+    from ..discretization.segment import discretize_document
+    from ..fields.farfield import compute_far_field
+    from ..solver import get_backend
+    from ..solver.protocol import SolveProblem, SolverOptions
+
+    freq = float(freq_hz or doc.meta.freq_hz)
+    zref = float(doc.setup.zref_ohm)
+    sol = get_backend(backend).solve(
+        SolveProblem(document=doc, freq_hz=freq),
+        SolverOptions(backend=backend, precision="fp64"))
+    prov = sol.provenance
+    assert prov is not None
+
+    band = sweep_band or (freq * 0.99, freq * 1.01)
+    ds_sw = sweep_frequencies(
+        doc, np.linspace(band[0], band[1], int(sweep_points)),
+        backend_name=backend)
+
+    model = discretize_document(doc, freq)
+    common = dict(zin=sol.zin, feed_segment=int(model.feeds[0].segment),
+                  rear_sector_deg=float(doc.setup.fb_rear_sector_deg))
+    az_cut = compute_far_field(
+        model, sol.currents, prov, zenith_deg=np.full(72, 90.0),
+        azimuth_deg=np.linspace(0.0, 355.0, 72), **common)
+    el_cut = compute_far_field(
+        model, sol.currents, prov, zenith_deg=np.linspace(0.0, 180.0, 73),
+        azimuth_deg=np.zeros(73), **common)
+
+    def gains(ds):
+        from ..analysis.derived import gain_dbi
+
+        g = gain_dbi(ds.e_theta, ds.e_phi, float(ds.extras["p_acc_w"]))
+        return np.where(np.asarray(ds.valid), g, np.nan)
+
+    mg = az_cut.extras["max_gain_dbi"]
+    return {
+        "kind": "report",
+        "generated_utc": datetime.datetime.now(
+            datetime.UTC).isoformat(timespec="seconds"),
+        "project": doc.meta.name,
+        "schema": SCHEMA_ID,
+        "model_hash": document_model_hash(doc),
+        "formulation": prov.formulation,
+        "backend": prov.backend,
+        "freq_hz": freq,
+        "zref_ohm": zref,
+        "ground_mode": doc.ground.mode,
+        "n_segments": int(sol.diagnostics.get("n_segments", 0)),
+        "wires": [
+            {"id": w.id,
+             "p1": [w.p1.x, w.p1.y, w.p1.z],
+             "p2": [w.p2.x, w.p2.y, w.p2.z],
+             "radius_mm": w.radius_mm, "seg": int(w.seg)}
+            for a in doc.antennas for w in a.wires],
+        "sources": [
+            {"wire": s.wire, "pulse": s.pulse, "v": s.voltage_v,
+             "phase_deg": s.phase_deg}
+            for a in doc.antennas for s in a.sources],
+        "loads": [
+            {"kind": ld.kind, "wire": ld.wire, "pulse": ld.pulse,
+             "params": dict(ld.params)}
+            for a in doc.antennas for ld in a.loads],
+        "zin_re": sol.zin.real, "zin_im": sol.zin.imag,
+        "swr": swr_from_zin(sol.zin, zref),
+        "max_gain_dbi": mg,
+        "max_gain_dir_deg": [az_cut.extras["max_gain_direction_zenith_deg"],
+                             az_cut.extras["max_gain_direction_azimuth_deg"]],
+        "fb_db": az_cut.extras["fb_db"],
+        "p_rad_w": az_cut.extras["p_rad_w"],
+        "p_acc_w": az_cut.extras["p_acc_w"],
+        "power_balance_rel": az_cut.extras["power_balance_rel"],
+        "sweep": {"freq_hz": [p.freq_hz for p in ds_sw.points],
+                  "r_ohm": [p.zin_ohm.real for p in ds_sw.points],
+                  "x_ohm": [p.zin_ohm.imag for p in ds_sw.points],
+                  "swr": [p.swr for p in ds_sw.points]},
+        "cuts": {
+            "azimuth": {"angle_deg": [float(a) for a in az_cut.azimuth_deg],
+                        "gain_dbi": gains(az_cut).tolist()},
+            "elevation": {"angle_deg": [float(a) for a in el_cut.zenith_deg],
+                          "gain_dbi": gains(el_cut).tolist()},
+        },
+        "provenance": {"solver": prov.solver, "precision": prov.precision,
+                       "backend": prov.backend, "formulation": prov.formulation,
+                       "model_hash": prov.model_hash,
+                       "antfieldbench_version": prov.antfieldbench_version},
+    }
+
+
+def _fig_sweep(payload: dict, lang: str):
+    t = _LANGS[lang]
+    fig = Figure(figsize=(8.27, 5.0))
+    ax = fig.add_subplot(111)
+    f = np.asarray(payload["sweep"]["freq_hz"]) / 1e6
+    ax.plot(f, payload["sweep"]["r_ohm"], "o-", label="R")
+    ax.plot(f, payload["sweep"]["x_ohm"], "s-", label="jX")
+    ax.set_xlabel("f [MHz]")
+    ax.set_ylabel("Z [ohm]")
+    ax2 = ax.twinx()
+    ax2.plot(f, payload["sweep"]["swr"], "^--", color="crimson",
+             label="SWR")
+    ax2.set_ylabel("SWR")
+    ax.grid(True, alpha=0.3)
+    lines = ax.get_lines() + ax2.get_lines()
+    ax.legend(lines, [ln.get_label() for ln in lines], loc="best")
+    ax.set_title(t["sweep"])
+    return fig
+
+
+def _fig_cuts(payload: dict, lang: str):
+    t = _LANGS[lang]
+    fig = Figure(figsize=(8.27, 5.0))
+    for col, (key, lbl) in enumerate((("azimuth", t["azcut"]),
+                                      ("elevation", t["elcut"]))):
+        ax = fig.add_subplot(1, 2, col + 1)
+        ax.plot(payload["cuts"][key]["angle_deg"],
+                payload["cuts"][key]["gain_dbi"], "-")
+        ax.set_xlabel(lbl)
+        ax.set_ylabel("gain [dBi]")
+        ax.grid(True, alpha=0.3)
+    fig.suptitle(t["pattern"])
+    fig.tight_layout()
+    return fig
+
+
+def write_pdf_report(payload: dict, path: str | Path, *,
+                     lang: str = "en") -> Path:
+    """Render the dossier to vector PDF; returns the written path."""
+    from matplotlib.backends.backend_pdf import PdfPages
+
+    lang = _norm_lang(lang)
+    t = _LANGS[lang]
+    out = Path(path)
+    fig1 = Figure(figsize=(8.27, 11.69))
+    ax = fig1.add_subplot(111)
+    ax.axis("off")
+
+    state = {"y": 0.96}
+
+    def line(s: str, size: float = 10, bold: bool = False,
+             step: float | None = None) -> None:
+        ax.text(0.05, state["y"], s, fontsize=size,
+                fontweight="bold" if bold else "normal")
+        state["y"] -= step if step is not None else size * 0.0012 + 0.006
+
+    line(f"{t['banner']} — {payload['project']}", 15, True, step=0.030)
+    line(f"{t['generated']}: {payload['generated_utc']}  ·  "
+         f"schema {payload['schema']}", step=0.020)
+    line(f"{t['freq']}: {payload['freq_hz']:.6g} Hz   "
+         f"{t['zref']}: {payload['zref_ohm']:g} ohm   "
+         f"{t['ground']}: {payload['ground_mode']}   "
+         f"{t['segments']}: {payload['n_segments']}", step=0.020)
+    line(f"{t['formulation']}: {payload['formulation']}   "
+         f"{t['backend']}: {payload['backend']}", step=0.012)
+    line(f"{t['model_hash']}: {payload['model_hash']}", 8, step=0.022)
+
+    line(t["results"], 12, True, step=0.018)
+    line(f"{t['zin']}: {payload['zin_re']:+.4f}{payload['zin_im']:+.4f}j"
+         f"    {t['swr']}: {payload['swr']:.4f}", step=0.014)
+    g = payload["max_gain_dbi"]
+    gd = payload["max_gain_dir_deg"]
+    fb = payload["fb_db"]
+    line(f"{t['gain']}: {g if g is None else f'{g:.3f}'}   "
+         f"{t['gain_dir']}: {gd[0]} / {gd[1]}   "
+         f"{t['fb']}: {fb if fb is None else f'{fb:.2f}'}", step=0.014)
+    line(f"{t['pwr']}: {payload['p_rad_w']:.6e} / "
+         f"{payload['p_acc_w']:.6e}   "
+         f"{t['balance']}: {payload['power_balance_rel']:.3e}", step=0.022)
+
+    line(t["wires"], 12, True, step=0.014)
+    for w in payload["wires"]:
+        p1 = ", ".join(f"{v:g}" for v in w["p1"])
+        p2 = ", ".join(f"{v:g}" for v in w["p2"])
+        if state["y"] < 0.05:
+            break
+        line(f"  {t['wl']} {w['id']}: ({p1}) -> ({p2})   "
+             f"{t['radius_mm']}: {w['radius_mm']:g}   seg: {w['seg']}", 9,
+             step=0.011)
+    state["y"] -= 0.008
+    if payload["sources"]:
+        line(t["sources"], 12, True, step=0.014)
+        for s in payload["sources"]:
+            line(f"  w{s['wire']} {s['pulse']}: {s['v']:g} V, "
+                 f"{s['phase_deg']:g} deg", 9, step=0.011)
+    if payload["loads"]:
+        line(t["loads"], 12, True, step=0.014)
+        for ld in payload["loads"]:
+            line(f"  w{ld['wire']} {ld['pulse']}: {ld['kind']} "
+                 f"{ld['params']}", 9, step=0.011)
+    state["y"] -= 0.010
+    line(f"{t['repro']} antfieldbench report <project> "
+         f"--backend {payload['backend']}", 9)
+    ax.text(0.05, state["y"] - 0.012, t["deferred"], fontsize=8)
+
+    with PdfPages(out) as pdf:
+        pdf.savefig(fig1)
+        pdf.savefig(_fig_sweep(payload, lang))
+        pdf.savefig(_fig_cuts(payload, lang))
+        meta = {"Title": f"AntFieldBench report — {payload['project']}",
+                "Author": "AntFieldBench",
+                "CreationDate": datetime.datetime.now(datetime.UTC)}
+        pdf.metadata = meta
+    return out
+
+
+def write_figures(payload: dict, stem: str | Path, *,
+                  fmt: str = "png", lang: str = "en") -> list[Path]:
+    """Sweep + pattern-cut figures (png or svg — vector when svg)."""
+    fmt = fmt.lower()
+    if fmt not in ("png", "svg"):
+        raise ValueError(f"fig format must be png or svg, got {fmt!r}")
+    stem = Path(stem)
+    written = []
+    for name, fig in (("sweep", _fig_sweep(payload, _norm_lang(lang))),
+                      ("pattern", _fig_cuts(payload, _norm_lang(lang)))):
+        out = stem.parent / f"{stem.stem}_{name}.{fmt}"
+        fig.savefig(out, format=fmt)
+        written.append(out)
+    return written

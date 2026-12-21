@@ -4,9 +4,11 @@ Headless entry point: `antfieldbench` (console script → `antfieldbench.cli:mai
 The GUI shows the exact reproducible CLI command for every action from M8
  onward (CLI ↔ GUI parity, AGENTS.md §1).
 
-Coverage: M0 commands (`new`, `check`, `info`, `gui`) + M1 commands
-(`solve`, `bench`) + M2a field commands (`farfield`, `sweep`, `export`).
-Everything else stays an honest stub (rc 3).
+Coverage (through M8): M0 (`new`, `check`, `info`, `gui`),
+M1 (`solve`, `bench`), M2a field commands (`farfield`, `sweep`,
+`export`), M2e (`nec-export`), M8 (`nearfield`, `optimize`, `convert`,
+`report`; `gui` is the M8d workbench). No command is an honest stub
+(rc 3) right now — the mechanism stays for future milestones.
 
 ## Exit codes — FROZEN
 
@@ -296,11 +298,21 @@ S-parameter loads are refused by name (rc 2). Export emits canonical
 variant B; non-metric projects are refused until converted. Full
 contract + provenance: docs/FILE_FORMATS.md §2.
 
+## `antfieldbench report <path> [--freq F] [--backend B] [--band F1 F2] [--points N] [--lang en|ru] [--out report.pdf] [--figs STEM] [--fig-format png|svg] [--json]`  (M8e)
+
+Bilingual (EN/RU) vector PDF dossier: model/setup/wire tables, fresh
+gated solve results with full provenance (formulation, model hash,
+backend), reproduction command; then sweep curves (Z + SWR) and gain
+cuts (azimuth/elevation) as vector pages. `--figs` additionally writes
+PNG/SVG figures. **One-payload contract (gated):** `--json` prints
+exactly the payload the PDF/figures render — the machine answer and
+the printed dossier can never drift. Unknown language is a refusal,
+not a silent fallback. matplotlib (core dependency since M8e).
+
 ## Planned (honest stubs — rc 3 until delivered)
 
-| Command | Milestone |
-|---|---|
-| PDF report export | M8 (`report.pdf`, FILE_FORMATS §4) |
+None right now — every planned M8 command has landed. The rc-3 stub
+mechanism stays in place for future milestones.
 
 ## Examples
 

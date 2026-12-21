@@ -160,8 +160,8 @@ Non-finite tokens: `inf` / `-inf` / `nan` in CSV, `null` in JSON.
 | `*_nf.csv` | X, Y, Z, component, Re, Im, magnitude, phase_deg | near-field CSV (same columns) |
 | `*_sweep.csv` | freq_hz, r_ohm, x_ohm, swr, ga_dbi, fb_db (Ga/F-B empty without `--far-field`) | frequency characteristics CSV |
 | `*.s1p` | Touchstone 1-port: `# Hz Z RI R z0` at the design frequency | 🆕 (FilterBench `exports.py` pattern) |
-| `report.pdf` | bilingual vector dossier (model, setup, curves, patterns, diffs) — M8 | 🆕 (FilterBench `pdf_report.py` pattern) |
-| `*.png` / `*.svg` | figures (2D cuts, 3D views, geometry) — M8 GUI | replaces bitmap copy |
+| `report.pdf` | bilingual vector dossier (model, setup, curves, patterns, diffs) — **delivered M8e** (`io/report.py`, CLI `report`); diff pages pending | 🆕 (FilterBench `pdf_report.py` pattern, Apache-2.0, attribution-cited — independent implementation) |
+| `*.png` / `*.svg` | figures (2D cuts, 3D views, geometry) — sweep + pattern cuts **delivered M8e** (`report --figs STEM --fig-format`); 3D/geometry figures pending with the 3D viewport | replaces bitmap copy |
 
 ## 5. Field dataset files (`.afb.ff.json` / `.afb.nf.json`) — FROZEN M2a
 

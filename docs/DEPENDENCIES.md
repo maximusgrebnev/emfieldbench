@@ -11,7 +11,7 @@ input). Project license: **Apache-2.0** (LICENSE + NOTICE).
 |---|---|---|---|
 | numpy | ≥1.26 | BSD-3-Clause | Array core — headless solver dependency |
 | scipy | ≥1.11 | BSD-3-Clause | Sparse/LAPACK solves, special functions |
-| matplotlib | (M2+) | Matplotlib license (PSF-based) | 2D plots, PDF figures |
+| matplotlib | ≥3.8 | Matplotlib license (PSF-based) | 2D plots, PDF figures — **pinned M8e** (`io/report.py`, `report` command) |
 
 ## `[gui]` extra (M0 skeleton → M8 workbench)
 

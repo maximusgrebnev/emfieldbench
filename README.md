@@ -92,7 +92,7 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 454-test suite (430 hermetic +
+> **M2a** field engine (cards 004/005). 459-test suite (435 hermetic +
 > 24 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck — each names
 > its install path). Evidence:
 > [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§12 M2e, §11 M2d-B,
@@ -112,8 +112,11 @@ the proven engineering patterns of
 > **M8d landed** — `gui` workbench: project I/O incl. .maa, worker-thread
 > solve/sweep with the auto-policy reason shown, 2D polar pattern cuts
 > gated against the canonical dataset, parity log (every action = exact
-> CLI command); PyVista 3D viewport + wire editing deferred honestly);
-> the M3 RTX-4090 runbook
+> CLI command); PyVista 3D viewport + wire editing deferred honestly;
+> **M8e landed** — `report`: bilingual (EN/RU) vector PDF dossier +
+> PNG/SVG figures, one-payload contract (gated): `--json` prints
+> exactly what the dossier renders — no drift channel.
+> The M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
 > `gui`), GUI skeleton, CI.
