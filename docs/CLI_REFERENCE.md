@@ -51,7 +51,8 @@ antenna/wire/source/load counts).
 
 Launches the workbench: project open/save, `.maa` import/export (full
 honest report in the GUI log), editable geometry table (M8f: apply
-runs the solver's own guard chain; refusal reverts), solve + sweep
+runs the solver's own guard chain; refusal reverts — M9d: undo/redo,
+add/delete wire, rotate/translate with the same guards), solve + sweep
 on worker threads with the full backend portfolio — including `auto`
 with the M7 policy reason displayed verbatim — 2D polar pattern cuts,
 3D viewport (M8i: wires, |I| colors, gain surface), Tools ▸ HF
@@ -62,13 +63,15 @@ design (they mirror CLI output verbatim). Requires the `gui` extra
 (`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with
 install hint.
 
-**Deferred honestly (M8d–M8i):** the 3D viewport landed M8i (PyVista +
+**Deferred honestly (M8d–M9d):** the 3D viewport landed M8i (PyVista +
 VTK + pyvistaqt in `[gui]`: wire geometry, |I|-colored wires, closed
 gain surface; embeds only where windowed OpenGL exists — offscreen
-runs show a visible reason and still compute the scene). Remaining
-deferrals: PRO 3D options (scales, slices + cursor readout, antenna
-overlay), undo stack, add/remove wire, the modal Wire/Element editors,
-wire/slice dialogs, optimizer window, matching-network tools.
+runs show a visible reason and still compute the scene). Wire editing
+M8f+M9d: in-table apply-with-guards, undo/redo, add/delete wire,
+rigid transform. Remaining deferrals: PRO 3D options (scales, slices
++ cursor readout, antenna overlay), the modal graphical wire editor
+(connect-closest, split-N, grid snapping), wire/slice dialogs,
+optimizer window, matching-network tools.
 
 ## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|auto|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6; auto M7)
 

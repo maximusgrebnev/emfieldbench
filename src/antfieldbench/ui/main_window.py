@@ -67,6 +67,12 @@ def _make_workbench_class():
             self.doc: AntennaDocument | None = None
             self.project_path: str | None = None
             self._worker: ComputeWorker | None = None
+            # M9d edit history: full validated document snapshots (the
+            # unit of truth). Loading a project RESETS history (a fresh
+            # file is not a user edit) — documented, not incidental.
+            self._undo_stack: list[dict] = []
+            self._redo_stack: list[dict] = []
+            self._history_limit = 50
 
             self._build_menus()
             self.tabs = QTabWidget()
@@ -114,6 +120,18 @@ def _make_workbench_class():
             ):
                 act = m_file.addAction("")
                 self._reg(lambda k=key, a=act: a.setText(self.T(k)))
+                act.triggered.connect(
+                    lambda _=False, f=fn: f())  # swallow the checked bool
+
+            m_edit = self.menuBar().addMenu("")
+            self._reg(lambda: m_edit.setTitle(self.T("menu_edit")))
+            for key, fn, sc in (
+                ("m_undo", self.undo, "Ctrl+Z"),
+                ("m_redo", self.redo, "Ctrl+Shift+Z"),
+            ):
+                act = m_edit.addAction("")
+                self._reg(lambda k=key, a=act: a.setText(self.T(k)))
+                act.setShortcut(sc)
                 act.triggered.connect(
                     lambda _=False, f=fn: f())  # swallow the checked bool
 
@@ -165,9 +183,30 @@ def _make_workbench_class():
             hdr = QHBoxLayout()
             hdr.addWidget(note)
             hdr.addWidget(btn)
+            # M9d structural edits + transform
+            brow = QHBoxLayout()
+            for key, fn in (
+                ("btn_add_wire", self.add_wire),
+                ("btn_del_wire", self.delete_selected_wire),
+                ("btn_undo", self.undo),
+                ("btn_redo", self.redo),
+            ):
+                brow.addWidget(self._btn(key, fn))
+            hdr.addLayout(brow)
+            trow = QHBoxLayout()
+            self.tr_dx = QLineEdit("0")
+            self.tr_dy = QLineEdit("0")
+            self.tr_dz = QLineEdit("0")
+            self.tr_rz = QLineEdit("0")
+            for key, w in (("lbl_dx", self.tr_dx), ("lbl_dy", self.tr_dy),
+                           ("lbl_dz", self.tr_dz), ("lbl_rz", self.tr_rz)):
+                trow.addWidget(self._lbl(key))
+                trow.addWidget(w)
+            trow.addWidget(self._btn("btn_transform", self.transform_geometry))
             box = QWidget()
             lay = QVBoxLayout(box)
             lay.addLayout(hdr)
+            lay.addLayout(trow)
             lay.addWidget(self.wire_table)
             self._add_tab(box, "tab_geometry")
 
@@ -358,6 +397,7 @@ def _make_workbench_class():
                 self._log_action(cli)
             self.doc = doc
             self.project_path = path
+            self._reset_history()  # loading a file is not a user edit
             self.freq_edit.setText(f"{doc.meta.freq_hz / 1e6:g}")
             self.zref_edit.setText(f"{doc.setup.zref_ohm:g}")
             self.sw_start.setText(f"{doc.meta.freq_hz / 1e6 * 0.98:g}")
@@ -381,12 +421,195 @@ def _make_workbench_class():
                         it.setFlags(self._id_flags)  # ids are fixed
                     self.wire_table.setItem(i, j, it)
 
+        # -- document mutations (M9d): every one runs the SAME guard
+        #    chain a solve runs; success pushes the prior snapshot on
+        #    the undo stack; refusal changes nothing ------------------
+        def _guard_candidate(self, dd: dict) -> AntennaDocument:
+            """dict -> validated document, or ValueError (refusal)."""
+            new_doc = AntennaDocument.from_dict(dd)  # guard validation
+            errors, _warnings = new_doc.audit()
+            if errors:
+                raise ValueError("check FAILED: " + "; ".join(errors))
+            # deep guard = exactly what a solve runs first:
+            # discretization (catches e.g. insulated r=0 links,
+            # zero-length wires) — NotImplementedError surfaces as a
+            # plain refusal, not a crash
+            from ..discretization.segment import discretize_document
+
+            try:
+                discretize_document(new_doc, new_doc.meta.freq_hz)
+            except NotImplementedError as exc:
+                raise ValueError(f"discretization refused: {exc}") \
+                    from None
+            return new_doc
+
+        def _push_history(self) -> None:
+            assert self.doc is not None
+            self._undo_stack.append(self.doc.to_dict())
+            if len(self._undo_stack) > self._history_limit:
+                del self._undo_stack[0]
+            self._redo_stack.clear()
+
+        def _commit_doc(self, new_doc: AntennaDocument, action: str) -> None:
+            from ..model.hashing import document_model_hash
+
+            self.doc = new_doc
+            self._refresh_geometry_table()
+            self._update_status()
+            self.update_view_wires()
+            self.log(f"{action}; model hash now "
+                     f"{document_model_hash(new_doc)[:18]}…")
+
+        def _reset_history(self) -> None:
+            self._undo_stack.clear()
+            self._redo_stack.clear()
+
+        def undo(self) -> bool:
+            return self._step_history(self._undo_stack, self._redo_stack,
+                                      "undo")
+
+        def redo(self) -> bool:
+            return self._step_history(self._redo_stack, self._undo_stack,
+                                      "redo")
+
+        def _step_history(self, src: list, dst: list, what: str) -> bool:
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return False
+            if not src:
+                self.log(f"{what}: nothing to {what}")
+                return False
+            dst.append(self.doc.to_dict())
+            snap = src.pop()
+            try:
+                new_doc = AntennaDocument.from_dict(snap)
+                errors, _ = new_doc.audit()
+                if errors:
+                    raise ValueError("; ".join(errors))
+            except ValueError as exc:
+                # must not happen: snapshots are only taken from
+                # guarded documents — if it ever does, change nothing
+                src.append(dst.pop())
+                self.log(f"error: {what} snapshot rejected: {exc} "
+                         "— document NOT modified")
+                return False
+            self._commit_doc(new_doc, what)
+            return True
+
+        def add_wire(self) -> bool:
+            """Append a wire continuing the feed wire (MMANA-style
+            extension: shares the feed wire's far endpoint, so the new
+            wire joins the structure at an exact-XYZ junction)."""
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return False
+            dd = self.doc.to_dict()
+            ant = dd["antennas"][0]
+            wires = ant["wires"]
+            feed_id = ant["sources"][0]["wire"]
+            fw = next(w for w in wires if w["id"] == feed_id)
+            new_id = max(w["id"] for w in wires) + 1
+            p1 = dict(fw["p2"])
+            p2 = {ax: fw["p2"][ax] + (fw["p2"][ax] - fw["p1"][ax])
+                  for ax in ("x", "y", "z")}
+            wires.append({"id": new_id, "p1": p1, "p2": p2,
+                          "radius_mm": fw["radius_mm"], "seg": fw["seg"]})
+            try:
+                new_doc = self._guard_candidate(dd)
+            except ValueError as exc:
+                self.log(f"error: {exc} — document NOT modified")
+                self._refresh_geometry_table()  # revert visible state
+                return False
+            self._push_history()
+            self._log_action(
+                f"antfieldbench check {self.project_path or '<project>'} "
+                f"(verification of GUI-added wire {new_id})")
+            self._commit_doc(new_doc, f"wire {new_id} added")
+            return True
+
+        def delete_selected_wire(self) -> bool:
+            row = self.wire_table.currentRow()
+            if row < 0:
+                self.log("error: select a wire row first")
+                return False
+            return self.delete_wire_row(row)
+
+        def delete_wire_row(self, row: int) -> bool:
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return False
+            item = self.wire_table.item(row, 0)
+            if item is None:
+                self.log("error: cannot resolve wire id for row")
+                return False
+            wire_id = int(item.text())
+            dd = self.doc.to_dict()
+            ant = dd["antennas"][0]
+            ant["wires"] = [w for w in ant["wires"] if w["id"] != wire_id]
+            try:
+                new_doc = self._guard_candidate(dd)
+            except ValueError as exc:
+                # e.g. a source/load still references the wire — the
+                # schema guard refuses BY NAME; nothing changes
+                self.log(f"error: {exc} — document NOT modified")
+                return False
+            self._push_history()
+            self._log_action(
+                f"antfieldbench check {self.project_path or '<project>'} "
+                f"(verification of GUI-deleted wire {wire_id})")
+            self._commit_doc(new_doc, f"wire {wire_id} deleted")
+            return True
+
+        def transform_geometry(self) -> bool:
+            """Rotate all wires about the z axis (project axes), then
+            translate — endpoints only; ids/feed references untouched."""
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return False
+            vals = {}
+            for edit, key in ((self.tr_dx, "dx"), (self.tr_dy, "dy"),
+                              (self.tr_dz, "dz"), (self.tr_rz, "rz")):
+                try:
+                    vals[key] = float(edit.text() or 0.0)
+                except ValueError:
+                    self.log(f"error: {key} is not a number: "
+                             f"{edit.text()!r}")
+                    return False
+                if not np.isfinite(vals[key]):
+                    self.log(f"error: {key} must be finite")
+                    return False
+            ang = np.radians(vals["rz"])
+            cos_a, sin_a = float(np.cos(ang)), float(np.sin(ang))
+            dd = self.doc.to_dict()
+            for a in dd["antennas"]:
+                for w in a["wires"]:
+                    for pt in ("p1", "p2"):
+                        x, y, z = (w[pt][ax] for ax in ("x", "y", "z"))
+                        w[pt]["x"] = cos_a * x - sin_a * y + vals["dx"]
+                        w[pt]["y"] = sin_a * x + cos_a * y + vals["dy"]
+                        w[pt]["z"] = z + vals["dz"]
+            try:
+                new_doc = self._guard_candidate(dd)
+            except ValueError as exc:
+                self.log(f"error: {exc} — document NOT modified")
+                self._refresh_geometry_table()
+                return False
+            self._push_history()
+            self._log_action(
+                f"antfieldbench check {self.project_path or '<project>'} "
+                f"(verification of GUI transform rz={vals['rz']:g}deg "
+                f"d=({vals['dx']:g},{vals['dy']:g},{vals['dz']:g}))")
+            self._commit_doc(
+                new_doc,
+                f"transform rz={vals['rz']:g}° "
+                f"d=({vals['dx']:g},{vals['dy']:g},{vals['dz']:g})")
+            return True
+
         def _apply_geometry(self) -> bool:
             """Validate table -> document through the document guards.
 
             A refusal keeps the OLD document and reverts the table —
-            there is no partially-applied state. Undo stack / add /
-            remove wire: follow-on (documented)."""
+            there is no partially-applied state."""
             if self.doc is None:
                 self.log("error: no project loaded")
                 return False
@@ -414,34 +637,16 @@ def _make_workbench_class():
                             raise ValueError(
                                 f"segment count must be an integer, got "
                                 f"{s.text()!r}") from None
-                new_doc = AntennaDocument.from_dict(dd)  # guard validation
-                errors, _warnings = new_doc.audit()
-                if errors:
-                    raise ValueError("check FAILED: " + "; ".join(errors))
-                # deep guard = exactly what a solve runs first:
-                # discretization (catches e.g. insulated r=0 links,
-                # zero-length wires) — NotImplementedError surfaces as a
-                # plain refusal, not a crash
-                from ..discretization.segment import discretize_document
-
-                try:
-                    discretize_document(new_doc, new_doc.meta.freq_hz)
-                except NotImplementedError as exc:
-                    raise ValueError(f"discretization refused: {exc}") \
-                        from None
+                new_doc = self._guard_candidate(dd)
             except (ValueError, TypeError) as exc:
                 self.log(f"error: {exc} — document NOT modified")
                 self._refresh_geometry_table()  # revert visible state
                 return False
-            self.doc = new_doc
-            from ..model.hashing import document_model_hash
-
+            self._push_history()
             self._log_action(
                 f"antfieldbench check {self.project_path or '<project>'} "
                 f"(verification of GUI-applied geometry)")
-            self.log(f"geometry applied; model hash now "
-                     f"{document_model_hash(new_doc)[:18]}…")
-            self._update_status()
+            self._commit_doc(new_doc, "geometry applied")
             return True
 
         def _update_status(self) -> None:

@@ -21,7 +21,7 @@ __all__ = ["CATALOG", "LANGUAGE_NAMES", "TECHNICAL_TOKENS", "has_cyrillic"]
 TECHNICAL_TOKENS = frozenset({
     "id", "x1", "y1", "z1", "x2", "y2", "z2", "Zin [Ω]", "jX [Ω]",
     "|Z| [Ω]", "R [Ω]", "AntFieldBench", "—", "λ ↔ f", "k (0.3–0.5)",
-    "eps_r",
+    "eps_r", "dx", "dy", "dz",
 })
 
 #: by convention the language picker shows native names in BOTH
@@ -31,6 +31,9 @@ LANGUAGE_NAMES = frozenset({"English", "Русский"})
 CATALOG: dict[str, dict[str, str]] = {
     "en": {
         "menu_file": "&File",
+        "menu_edit": "&Edit",
+        "m_undo": "&Undo",
+        "m_redo": "&Redo",
         "menu_tools": "&Tools",
         "m_open": "Open project…",
         "m_import_maa": "Import .maa…",
@@ -47,8 +50,15 @@ CATALOG: dict[str, dict[str, str]] = {
         "geometry_note": (
             "geometry (project units) — edit cells, then Apply; the "
             "document guards decide (invalid -> refusal, table reverts). "
-            "Undo / add/remove wire: follow-on"),
+            "Undo/Redo, add/delete wire, transform: live (M9d); "
+            "modal editors: follow-on"),
         "apply_edits": "Apply edits",
+        "btn_add_wire": "Add wire",
+        "btn_del_wire": "Delete wire",
+        "btn_undo": "Undo",
+        "btn_redo": "Redo",
+        "btn_transform": "Transform",
+        "lbl_dx": "dx", "lbl_dy": "dy", "lbl_dz": "dz", "lbl_rz": "rz [°]",
         "hdr_id": "id", "hdr_x1": "x1", "hdr_y1": "y1", "hdr_z1": "z1",
         "hdr_x2": "x2", "hdr_y2": "y2", "hdr_z2": "z2",
         "hdr_r": "r [mm]", "hdr_seg": "seg",
@@ -95,6 +105,9 @@ CATALOG: dict[str, dict[str, str]] = {
     },
     "ru": {
         "menu_file": "&Файл",
+        "menu_edit": "&Правка",
+        "m_undo": "&Отменить",
+        "m_redo": "&Повторить",
         "menu_tools": "&Сервис",
         "m_open": "Открыть проект…",
         "m_import_maa": "Импорт .maa…",
@@ -111,9 +124,16 @@ CATALOG: dict[str, dict[str, str]] = {
         "geometry_note": (
             "геометрия (единицы проекта) — правьте ячейки, затем "
             "«Применить»; решение принимают валидаторы документа "
-            "(ошибка -> отказ, таблица откатывается). Отмена / "
-            "добавление провода: далее"),
+            "(ошибка -> отказ, таблица откатывается). Отмена/Повтор, "
+            "добавление/удаление провода, трансформация: работают "
+            "(M9d); модальные редакторы: далее"),
         "apply_edits": "Применить правки",
+        "btn_add_wire": "Добавить провод",
+        "btn_del_wire": "Удалить провод",
+        "btn_undo": "Отменить",
+        "btn_redo": "Повторить",
+        "btn_transform": "Преобразовать",
+        "lbl_dx": "dx", "lbl_dy": "dy", "lbl_dz": "dz", "lbl_rz": "rz [град]",
         "hdr_id": "id", "hdr_x1": "x1", "hdr_y1": "y1", "hdr_z1": "z1",
         "hdr_x2": "x2", "hdr_y2": "y2", "hdr_z2": "z2",
         "hdr_r": "r [мм]", "hdr_seg": "сег.",

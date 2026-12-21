@@ -51,6 +51,7 @@ gaps stay visible, exactly as loudly as the coverage.
 | Offscreen GUI renders (window, pattern cut == engine dataset) | `test_gui.py`, `test_m8d_gui.py` (QT_QPA_PLATFORM=offscreen) | covered |
 | 3D scene data == engine dataset (wires/\|I\|/gain surface; honest offscreen degradation) | `test_m8i_view3d.py` (M8i) | covered |
 | `pyvista`/`vtk`/`PySide6` never leak into core imports | `test_gui.py` subprocess gate (extended M8i) | covered |
+| GUI edit integrity (undo/redo hash-exact, refusals push no history, guard chain on every mutation, Zin invariant under rigid transform) | `test_m9d_editing.py` (M9d) | covered |
 | Report one-payload contract (json == what PDF renders) | `test_m8e_report.py` | covered |
 | **RU/EN UI leak scan** | `test_m9c_i18n.py` (M9c): catalog key parity, RU-values-are-Cyrillic-or-whitelisted-tokens, whitelist can't hide untranslated strings, live offscreen chrome scans both directions, canvas prose, log-stays-English decision | covered (layer ACTIVE since M9c) |
 
@@ -90,7 +91,8 @@ gaps stay visible, exactly as loudly as the coverage.
    CLI parity — the scan exempts it, not hides it).
 2. Hosted CI run → cross-platform evidence.
 3. Native bundles (PyInstaller) — post-CI.
-4. Modal wire/element editors, undo stack, matching networks, PRO 3D
-   surface options (M8i delivered the 3D baseline) — tracked in
-   FEATURE_PARITY deferral notes; feature scope, not verification
-   scope.
+4. Modal wire/element editors (graphical connect-closest, split-N),
+   matching networks, PRO 3D surface options (M8i delivered the 3D
+   baseline; M9d delivered undo/add/delete/transform in-table) —
+   tracked in FEATURE_PARITY deferral notes; feature scope, not
+   verification scope.

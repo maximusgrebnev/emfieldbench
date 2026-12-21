@@ -27,7 +27,7 @@ difference to document · ❌ = deliberately not replicated (see notes).
 
 | MMANA-GAL | AntFieldBench | Milestone | Notes |
 |---|---|---|---|
-| Geometry table: X1,Y1,Z1,X2,Y2,Z2,R(mm),SEG | Same IR (`model/` document), table editor — **basic in-table editing delivered M8f** (apply = from_dict guards + audit + discretization; refusal reverts table, no partial state) | M8 | Identical column semantics; undo stack + add/remove wire follow-on |
+| Geometry table: X1,Y1,Z1,X2,Y2,Z2,R(mm),SEG | Same IR (`model/` document), table editor — **basic in-table editing delivered M8f** (apply = from_dict guards + audit + discretization; refusal reverts table, no partial state); **deep editing M9d**: undo/redo (bounded snapshot history, hash-exact round-trips), add wire (extends feed wire at an exact-XYZ junction), delete wire (referenced wire refused BY NAME), rigid rotate-about-z + translate — every path runs the solve's guard chain | M8 | Identical column semantics; Zin invariance under rigid transform gated (physics, rel < 1e-9); modal editor / connect-closest / split-N: follow-on |
 | Equations in cells: `+ - * / ( )`, constants `R`=λ, `I`=1", `F`=1 ft | Same equation engine, evaluated at edit time, stored as expression + value | M8 | `.afb.json` keeps both |
 | λ-mode vs metre-mode (radius mm) | Same two unit modes per project | M8 | Stored in project header |
 | Wire connection = exactly equal XYZ | Same connectivity rule + graph analysis | M2 | Auto-check builds on it |
@@ -77,7 +77,7 @@ difference to document · ❌ = deliberately not replicated (see notes).
 
 | MMANA-GAL | AntFieldBench | Milestone | Notes |
 |---|---|---|---|
-| Wire editor: 3D + XY/XZ/YZ views, zoom, new wire/loop, edit, connect/disjoint-to-closest, split-into-N, grid step/origin, centering, shift/ctrl constraints, Len readout | Same toolset, modern viewport (PyVista) | M8 | |
+| Wire editor: 3D + XY/XZ/YZ views, zoom, new wire/loop, edit, connect/disjoint-to-closest, split-into-N, grid step/origin, centering, shift/ctrl constraints, Len readout | Same toolset, modern viewport (PyVista) | M8 | M9d covers add/delete/transform/undo in-table; the modal graphical editor (connect-closest, split-N, grid snapping): follow-on |
 | Element editor: parametric forms (H-line, V-quad, triangle, loops…), width/length/perimeter/spacing, base element, add/delete/change-form, endpoints-only vs proportional, spacing vs from-first, λ checkbox, CSV save/print | Same generators + new parametric library (Yagi, quad, loop, fan, GP radials…) 🆕 | M8 | Generators emit IR wires |
 | Search & Replace (mirror-aware, axis swap) | Same | M8 | |
 | Wire Scale (rescale to freq, keep-connected, axis select) | Same | M8 | |

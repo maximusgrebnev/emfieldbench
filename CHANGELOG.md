@@ -6,6 +6,13 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9d: deep wire editing — undo/redo (bounded snapshot history,
+  hash-exact round-trips, refusals push nothing), add wire (extends
+  the feed wire at an exact-XYZ junction), delete wire (a wire a
+  source/load references is refused BY NAME, never re-pointed),
+  rigid rotate-about-z + translate; every path runs the solve's own
+  guard chain, and the transform gate is a PHYSICS gate: Zin of the
+  free-space deck invariant under rigid motion (rel < 1e-9).
 - M9c: GUI i18n — EN/RU workbench chrome (Tools ▸ Language live
   switch, `gui --lang`), HF-calculator and 2D-canvas prose translated;
   action log + core diagnostics English BY DECISION (CLI-parity
