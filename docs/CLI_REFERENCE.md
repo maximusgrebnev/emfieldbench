@@ -254,11 +254,28 @@ per valid sample (E_x,E_y,E_z,H_x,H_y,H_z — a real bug silently dropped
 all H rows until the M8a gates pinned it). Full conventions:
 docs/FILE_FORMATS.md §4.
 
+## `antfieldbench optimize <path> --param WIRE:ENDPOINT:AXIS:LO:HI[:INIT] [--param …] [--freq F] [--zref Z] [--max-evals N] [--backend B] [--out NEW.afb.json] [--json]`  (M8b)
+
+Single-frequency SWR minimization over bounded wire-endpoint coordinates
+(project length units). Derivative-free Nelder-Mead (the pipeline is a
+black box); **every evaluation is a full gated solve** — the reported
+answer is a fresh re-solve of the winning document (own provenance),
+never the optimizer's word. Evaluation budget is a hard cap: overrun is
+an rc-2 refusal, not a quiet "best so far". Bounds are honored at every
+evaluation (pinned). v1 scope: endpoint coordinates + SWR objective —
+the ARCHITECTURE.md §optimizer taxonomy (radius/polar variables, goals
+mix, evolutionary explore stage) is incremental follow-on.
+
+Measured anchor (pinned by gates, 2026-12-22): resonant half-wave
+length for the free u41 dipole at 14.05 MHz → 10.1254 m = **0.4745 λ**
+(textbook ≈ 0.474), cross-checked against the independently computed
+Im(Zin)=0 root (10.12544 m): agreement 0.06 mm (gate: < 2 mm);
+98 evaluations, 0.05 s.
+
 ## Planned (honest stubs — rc 3 until delivered)
 
 | Command | Milestone |
 |---|---|
-| `optimize` | M8 — optimizer |
 | `convert` | M8 — `.maa` interoperability |
 | PDF report export | M8 (`report.pdf`, FILE_FORMATS §4) |
 

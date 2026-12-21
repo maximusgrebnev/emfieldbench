@@ -35,7 +35,6 @@ from .model.errors import ModelGuardError
 
 #: commands not implemented at M2a -> milestone that delivers them (PLAN.md §7)
 _PLANNED: dict[str, str] = {
-    "optimize": "M8 (optimizer)",
     "convert": "M8 (.maa interoperability)",
 }
 
@@ -421,6 +420,98 @@ def cmd_nearfield(args: argparse.Namespace) -> int:
     if written:
         print(f"  written: {', '.join(written)}")
     return 0
+
+
+# ---------------------------------------------------------------------------
+# M8 command: optimize
+# ---------------------------------------------------------------------------
+
+
+def _parse_param_spec(raw: str):
+    from .analysis.optimizer import WireCoordParam
+
+    parts = raw.split(":")
+    if len(parts) not in (5, 6):
+        _err("--param needs WIRE:ENDPOINT:AXIS:LO:HI[:INIT], got "
+             f"{raw!r}")
+        return None
+    try:
+        wire_id = int(parts[0])
+        lo, hi = float(parts[3]), float(parts[4])
+        init = float(parts[5]) if len(parts) == 6 else None
+    except ValueError:
+        _err(f"--param: non-numeric field in {raw!r}")
+        return None
+    return WireCoordParam(wire_id, parts[1], parts[2], (lo, hi), init)
+
+
+def cmd_optimize(args: argparse.Namespace) -> int:
+    """Single-frequency SWR optimizer over wire-endpoint coordinates (M8b)."""
+    from .analysis.optimizer import optimize_swr
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    specs = []
+    for raw in args.param:
+        spec = _parse_param_spec(raw)
+        if spec is None:
+            return 2
+        specs.append(spec)
+    try:
+        result = optimize_swr(
+            doc, specs,
+            freq_hz=args.freq, zref_ohm=args.zref,
+            max_evals=args.max_evals, backend=args.backend,
+        )
+    except ValueError as exc:  # ModelGuardError is a ValueError
+        _err(str(exc))
+        return 2
+
+    if args.out:
+        payload_doc = result.best_document.to_dict()
+        Path(args.out).write_text(
+            json.dumps(payload_doc, indent=1) + "\n", encoding="utf-8"
+        )
+
+    start = _swr_of(doc, args.freq or doc.meta.freq_hz,
+                    args.zref if args.zref is not None else doc.setup.zref_ohm,
+                    args.backend)
+    if args.json:
+        from .io.exports import json_safe
+
+        print(json.dumps({
+            "best_params": result.best_params,
+            "swr_start_doc": json_safe(start),
+            "swr_final": result.swr,
+            "zin_ohm": {"re": result.zin_ohm.real, "im": result.zin_ohm.imag},
+            "evals": result.evals,
+            "provenance": json_safe(asdict(result.best_solution.provenance)),
+            "written": [str(args.out)] if args.out else [],
+        }, indent=2))
+        return 0
+
+    print(f"optimize: {len(specs)} parameter(s), {result.evals} full-solve "
+          f"evaluations")
+    for spec, v in zip(specs, result.best_params, strict=True):
+        print(f"  wire {spec.wire_id} {spec.endpoint}.{spec.axis} -> {v:.6f}")
+    print(f"  SWR {start:.4f} -> {result.swr:.6f}   Zin "
+          f"{result.zin_ohm.real:+.6f}{result.zin_ohm.imag:+.6f}j ohm")
+    if args.out:
+        print(f"  optimized document written: {args.out}")
+    return 0
+
+
+def _swr_of(doc, freq_hz: float, zref_ohm: float, backend: str) -> float:
+    from .analysis.derived import swr_from_zin
+    from .solver import get_backend
+    from .solver.protocol import SolveProblem, SolverOptions
+
+    sol = get_backend(backend).solve(
+        SolveProblem(document=doc, freq_hz=freq_hz),
+        SolverOptions(backend=backend),
+    )
+    return swr_from_zin(sol.zin, zref_ohm)
 
 
 # ---------------------------------------------------------------------------
@@ -825,6 +916,36 @@ def build_parser() -> argparse.ArgumentParser:
     p_nf.add_argument("--json", action="store_true",
                       help="machine-readable output")
     p_nf.set_defaults(func=cmd_nearfield)
+
+    p_opt = sub.add_parser(
+        "optimize",
+        help="single-frequency SWR optimizer over bounded wire-endpoint "
+             "coordinates (M8b; every evaluation is a full gated solve)",
+    )
+    p_opt.add_argument("path")
+    p_opt.add_argument(
+        "--param", action="append", required=True, metavar="SPEC",
+        help="WIRE:ENDPOINT:AXIS:LO:HI[:INIT] (project length units), "
+             "repeatable, e.g. 1:p2:y:0.3:6.0",
+    )
+    p_opt.add_argument("--freq", type=float, default=None,
+                       help="target frequency Hz (default: project freq_hz)")
+    p_opt.add_argument("--zref", type=float, default=None,
+                       help="SWR reference ohm (default: setup.zref_ohm)")
+    p_opt.add_argument("--max-evals", type=int, default=300,
+                       help="hard cap on full-solve evaluations (refusal on "
+                            "overrun, default 300)")
+    p_opt.add_argument(
+        "--backend",
+        default="reference_dense",
+        help="solver backend (reference_dense | mixed_dense | matrix_free "
+        "| hmat | auto | gpu_dense | nec2c)",
+    )
+    p_opt.add_argument("--out", default=None,
+                       help="write the optimized project to this path")
+    p_opt.add_argument("--json", action="store_true",
+                       help="machine-readable output")
+    p_opt.set_defaults(func=cmd_optimize)
 
     p_ff = sub.add_parser(
         "farfield",

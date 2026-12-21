@@ -78,10 +78,10 @@ def test_check_detects_model_error_rc2(tmp_path, capsys):
     assert "zero length" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("command", ["optimize", "convert"])
+@pytest.mark.parametrize("command", ["convert"])
 def test_planned_commands_are_honest_stubs_rc3(command, capsys):
-    # ('nearfield' left this list at M8a: real command, gated in
-    # test_m8a_nearfield.py)
+    # ('nearfield' left this list at M8a, 'optimize' at M8b: real
+    # commands, gated in test_m8a_nearfield.py / test_m8b_optimizer.py)
     assert cli.main([command, "whatever.afb.json"]) == 3
     err = capsys.readouterr().err
     assert "error:" in err
