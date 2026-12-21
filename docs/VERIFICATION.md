@@ -55,6 +55,7 @@ gaps stay visible, exactly as loudly as the coverage.
 | GUI optimizer preserves the M8b engine contract (history rows == evals, budget overrun = visible refusal applying nothing, displayed best == fresh verification solve at the M8b measured anchor, apply through undo history, exact CLI line logged) | `test_m9e_optimizer.py` (M9e) | covered |
 | GUI modal wire editor (drag == transform-inverse consistency via grid snap; connect exact-equality; split id-preserving + centre-pulse odd-N audit honored; refusals keep dialog open, change nothing) | `test_m9f_wire_editor.py` (M9f) | covered |
 | 3D edit path == pure data, gated WITHOUT GL (projection/pick/drag math pinned via synthetic camera; guarded commit + undo; zero-length drag refused, no history); interactor style is GL-only forwarding | `test_m9g_3d_edit.py` (M9g) | covered (interactor wiring itself untestable headless — stated, not hidden) |
+| GUI sources/loads editing (pulse regex refused by name; trap param errors surface the schema's exact message; removing the last source refused; GUI-built doc solves BIT-IDENTICAL to the core-built equivalent; tables revert on refusal) | `test_m9h_elements.py` (M9h) | covered |
 | Report one-payload contract (json == what PDF renders) | `test_m8e_report.py` | covered |
 | **RU/EN UI leak scan** | `test_m9c_i18n.py` (M9c): catalog key parity, RU-values-are-Cyrillic-or-whitelisted-tokens, whitelist can't hide untranslated strings, live offscreen chrome scans both directions, canvas prose, log-stays-English decision | covered (layer ACTIVE since M9c) |
 

@@ -43,6 +43,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "m_hf": "HF calculators…",
         "m_language": "Language",
         "tab_geometry": "Geometry",
+        "tab_elements": "Elements",
         "tab_solve": "Solve / Sweep",
         "tab_pattern": "Pattern",
         "tab_view3d": "3D View",
@@ -133,6 +134,16 @@ CATALOG: dict[str, dict[str, str]] = {
         "we_err_noother": "refused: no other wire to connect to",
         "we_err_split": "refused: split needs N >= 2",
         "we_already": "already connected (exact-XYZ junction)",
+        "el_note": (
+            "sources & loads reference wires by ID; pulse = C/B/E + "
+            "signed offset; params = JSON; Apply runs the same guards "
+            "a solve runs"),
+        "el_hdr_wire": "wire", "el_hdr_pulse": "pulse",
+        "el_hdr_v": "V", "el_hdr_phase": "phase [°]",
+        "el_hdr_kind": "kind", "el_hdr_params": "params (JSON)",
+        "el_btn_add_src": "Add source", "el_btn_del_src": "Remove source",
+        "el_btn_add_load": "Add load", "el_btn_del_load": "Remove load",
+        "el_btn_apply": "Apply elements",
         "pat_none": "no data",
         "pat_foot": "normalized to {gmax:.2f} dBi, floor {floor:.0f} dB",
         "pat_title": "gain dBi — {cut} @ {freq:g} MHz, max {gmax:.3f} dBi",
@@ -151,6 +162,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "m_hf": "ВЧ-калькуляторы…",
         "m_language": "Язык",
         "tab_geometry": "Геометрия",
+        "tab_elements": "Элементы",
         "tab_solve": "Расчёт / Развёртка",
         "tab_pattern": "ДН",
         "tab_view3d": "3D-вид",
@@ -246,6 +258,18 @@ CATALOG: dict[str, dict[str, str]] = {
         "we_err_noother": "отказ: нет другого провода для соединения",
         "we_err_split": "отказ: нужно N >= 2",
         "we_already": "уже соединено (точное совпадение XYZ)",
+        "el_note": (
+            "источники и нагрузки ссылаются на провода по ID; импульс "
+            "= C/B/E + знаковое смещение; параметры = JSON; «Применить» "
+            "выполняет те же валидаторы, что и расчёт"),
+        "el_hdr_wire": "провод", "el_hdr_pulse": "импульс",
+        "el_hdr_v": "В", "el_hdr_phase": "фаза [°]",
+        "el_hdr_kind": "тип", "el_hdr_params": "параметры (JSON)",
+        "el_btn_add_src": "Добавить источник",
+        "el_btn_del_src": "Удалить источник",
+        "el_btn_add_load": "Добавить нагрузку",
+        "el_btn_del_load": "Удалить нагрузку",
+        "el_btn_apply": "Применить элементы",
         "pat_none": "нет данных",
         "pat_foot": "нормировано к {gmax:.2f} дБи, пол {floor:.0f} дБ",
         "pat_title": "усиление дБи — {cut} @ {freq:g} МГц, max {gmax:.3f} дБи",

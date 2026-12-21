@@ -92,7 +92,7 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 512-test suite (487 hermetic +
+> **M2a** field engine (cards 004/005). 519-test suite (494 hermetic +
 > 25 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck + 1
 > packaging-smoke — each names
 > its install path). Evidence:
@@ -151,7 +151,12 @@ the proven engineering patterns of
 > screen-plane drag and guarded commit are pure-data and gated
 > headless (no GL needed to test the decisions); the VTK interactor
 > only forwards events where GL exists. Zero-length drags refused,
-> successful drags undo exactly.
+> successful drags undo exactly;
+> **M9h landed** — Elements tab: sources (wire/pulse/V/phase) and
+> loads (kind + JSON params) edited in the GUI through the same
+> guarded commit; invalid pulses/params refused BY NAME, tables
+> revert, and GUI-built documents solve BIT-IDENTICAL to core-built
+> equivalents (gated).
 > The M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
@@ -187,7 +192,7 @@ the proven engineering patterns of
 
 ```bash
 uv sync --group dev          # Python 3.12 + numpy/scipy/matplotlib + pytest/ruff (CPU-only)
-uv run pytest -q             # 487 hermetic tests + 25 gated skips (each names its enable flag)
+uv run pytest -q             # 494 hermetic tests + 25 gated skips (each names its enable flag)
 uv run antfieldbench new dipole.afb.json
 uv run antfieldbench check dipole.afb.json
 uv run antfieldbench solve dipole.afb.json --backend auto   # frozen M7 policy, audit trail

@@ -78,6 +78,7 @@ def _make_workbench_class():
             self.tabs = QTabWidget()
             self.setCentralWidget(self.tabs)
             self._build_geometry_tab()
+            self._build_elements_tab()
             self._build_solve_tab()
             self._build_pattern_tab()
             self._build_view3d_tab()
@@ -409,6 +410,7 @@ def _make_workbench_class():
             self.sw_start.setText(f"{doc.meta.freq_hz / 1e6 * 0.98:g}")
             self.sw_stop.setText(f"{doc.meta.freq_hz / 1e6 * 1.02:g}")
             self._refresh_geometry_table()
+            self._refresh_elements_tables()
             self._update_status()
             self.update_view_wires()
 
@@ -426,6 +428,144 @@ def _make_workbench_class():
                     if j == 0:
                         it.setFlags(self._id_flags)  # ids are fixed
                     self.wire_table.setItem(i, j, it)
+
+        # -- elements (M9h): sources & loads tables, same guard chain --
+        def _build_elements_tab(self) -> None:
+            box = QWidget()
+            lay = QVBoxLayout(box)
+            self.el_note_lbl = self._lbl("el_note")
+            lay.addWidget(self.el_note_lbl)
+
+            srcrow = QHBoxLayout()
+            self.src_add_btn = self._btn("el_btn_add_src",
+                                         self.add_source_row)
+            self.src_del_btn = self._btn("el_btn_del_src",
+                                         self.remove_source_row)
+            srcrow.addWidget(self.src_add_btn)
+            srcrow.addWidget(self.src_del_btn)
+            lay.addLayout(srcrow)
+            self.src_table = QTableWidget(0, 4)
+            self._table_headers(self.src_table, ["el_hdr_wire",
+                                                 "el_hdr_pulse",
+                                                 "el_hdr_v",
+                                                 "el_hdr_phase"])
+            lay.addWidget(self.src_table)
+
+            ldrow = QHBoxLayout()
+            self.ld_add_btn = self._btn("el_btn_add_load",
+                                        self.add_load_row)
+            self.ld_del_btn = self._btn("el_btn_del_load",
+                                        self.remove_load_row)
+            ldrow.addWidget(self.ld_add_btn)
+            ldrow.addWidget(self.ld_del_btn)
+            lay.addLayout(ldrow)
+            self.ld_table = QTableWidget(0, 4)
+            self._table_headers(self.ld_table, ["el_hdr_kind",
+                                                "el_hdr_wire",
+                                                "el_hdr_pulse",
+                                                "el_hdr_params"])
+            lay.addWidget(self.ld_table)
+
+            lay.addWidget(self._btn("el_btn_apply", self.apply_elements))
+            self._add_tab(box, "tab_elements")
+
+        def _refresh_elements_tables(self) -> None:
+            import json as _json
+
+            if self.doc is None:
+                self.src_table.setRowCount(0)
+                self.ld_table.setRowCount(0)
+                return
+            ant = self.doc.to_dict()["antennas"][0]
+            self.src_table.setRowCount(len(ant["sources"]))
+            for i, s in enumerate(ant["sources"]):
+                for c, v in enumerate([s["wire"], s["pulse"],
+                                       s["voltage_v"], s["phase_deg"]]):
+                    self.src_table.setItem(i, c, QTableWidgetItem(
+                        str(v) if not isinstance(v, float)
+                        else f"{v:g}"))
+            loads = ant["loads"]
+            self.ld_table.setRowCount(len(loads))
+            for i, ld in enumerate(loads):
+                vals = [ld["kind"], ld["wire"], ld["pulse"],
+                        _json.dumps(ld["params"], sort_keys=True)]
+                for c, v in enumerate(vals):
+                    self.ld_table.setItem(i, c, QTableWidgetItem(str(v)))
+
+        def _cell(self, table, row, col, default=""):
+            item = table.item(row, col)
+            return item.text().strip() if item is not None else default
+
+        def add_source_row(self) -> None:
+            r = self.src_table.rowCount()
+            self.src_table.insertRow(r)
+            for c, v in enumerate(["1", "C0", "1", "0"]):
+                self.src_table.setItem(r, c, QTableWidgetItem(v))
+
+        def remove_source_row(self) -> None:
+            r = self.src_table.currentRow()
+            if r >= 0:
+                self.src_table.removeRow(r)
+
+        def add_load_row(self) -> None:
+            import json as _json
+
+            r = self.ld_table.rowCount()
+            self.ld_table.insertRow(r)
+            vals = ["rjx", "1", "C0",
+                    _json.dumps({"r_ohm": 50.0, "x_ohm": 0.0},
+                                sort_keys=True)]
+            for c, v in enumerate(vals):
+                self.ld_table.setItem(r, c, QTableWidgetItem(v))
+
+        def remove_load_row(self) -> None:
+            r = self.ld_table.currentRow()
+            if r >= 0:
+                self.ld_table.removeRow(r)
+
+        def apply_elements(self) -> bool:
+            """Tables -> antenna[0] sources/loads through the shared
+            guarded commit. Refusal: tables revert, nothing else."""
+            import json as _json
+
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return False
+            dd = self.doc.to_dict()
+            ant = dd["antennas"][0]
+            try:
+                sources = []
+                for i in range(self.src_table.rowCount()):
+                    sources.append({
+                        "wire": int(self._cell(self.src_table, i, 0)),
+                        "pulse": self._cell(self.src_table, i, 1),
+                        "voltage_v": float(
+                            self._cell(self.src_table, i, 2, "1")),
+                        "phase_deg": float(
+                            self._cell(self.src_table, i, 3, "0")),
+                    })
+                loads = []
+                for i in range(self.ld_table.rowCount()):
+                    params = _json.loads(
+                        self._cell(self.ld_table, i, 3, "{}"))
+                    if not isinstance(params, dict):
+                        raise ValueError(
+                            "load params must be a JSON object")
+                    loads.append({
+                        "kind": self._cell(self.ld_table, i, 0),
+                        "wire": int(self._cell(self.ld_table, i, 1)),
+                        "pulse": self._cell(self.ld_table, i, 2),
+                        "params": params,
+                    })
+            except (ValueError, TypeError) as exc:
+                self.log(f"error: elements: {exc} — document NOT "
+                         "modified")
+                self._refresh_elements_tables()
+                return False
+            ant["sources"] = sources
+            ant["loads"] = loads
+            # refusal: apply_candidate reverts BOTH tables
+            return self.apply_candidate(dd, "elements applied")
 
         # -- document mutations (M9d): every one runs the SAME guard
         #    chain a solve runs; success pushes the prior snapshot on
@@ -461,6 +601,7 @@ def _make_workbench_class():
 
             self.doc = new_doc
             self._refresh_geometry_table()
+            self._refresh_elements_tables()
             self._update_status()
             self.update_view_wires()
             self.log(f"{action}; model hash now "
@@ -482,6 +623,7 @@ def _make_workbench_class():
             except (ValueError, TypeError) as exc:
                 self.log(f"error: {exc} — document NOT modified")
                 self._refresh_geometry_table()
+                self._refresh_elements_tables()
                 return False
             self._push_history()
             self._log_action(

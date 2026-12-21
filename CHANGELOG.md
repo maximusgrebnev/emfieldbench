@@ -6,6 +6,12 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9h: GUI Elements tab — sources (wire/pulse/V/phase) and loads
+  (kind/JSON params) edited in the workbench through the shared
+  guarded commit; tables are a VIEW over the schema (garbage pulses,
+  invalid trap params and feed removal are refused BY NAME and the
+  tables revert); the equivalence gate pins a GUI-built document to
+  BIT-IDENTICAL solve results vs the core-built equivalent.
 - M9g: 3D viewport editing — drag wire endpoints in the PyVista
   viewport. Doctrine keeps it honest: the whole edit path (handle
   projection, 12-px pick, screen-plane drag, guarded commit) is PURE
