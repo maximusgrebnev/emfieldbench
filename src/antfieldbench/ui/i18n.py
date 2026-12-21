@@ -182,6 +182,16 @@ CATALOG: dict[str, dict[str, str]] = {
             "need a path to ground the wire model does not have — "
             "deferred with reason, not approximated"),
         "match_btn_run": "Analyze", "match_btn_apply": "Apply matched load",
+        "m_ladder": "Series ladder (reactances)…",
+        "lad_title": "Series ladder: lossless reactances at pulses",
+        "lad_note": ("several series jX at DISTINCT pulses — position "
+                     "coupling moves Re(Zin) too; every result is "
+                     "verified by a fresh solve before Apply"),
+        "lad_lbl_target": "target Zin [ohm] (e.g. 50+0j):",
+        "lad_lbl_positions": "positions wire:pulse (e.g. 1:B4,1:B12):",
+        "lad_lbl_evals": "solve budget (full match measures ~80):",
+        "lad_btn_apply": "Apply ladder loads",
+        "lad_applied": "ladder loads applied (undoable)",
         "match_lbl_before": "before:", "match_lbl_after": "after:",
         "match_lbl_element": "element:", "match_lbl_evals": "solver passes:",
         "match_noop": "already resonant — no element",
@@ -354,6 +364,16 @@ CATALOG: dict[str, dict[str, str]] = {
             "аппроксимируется"),
         "match_btn_run": "Рассчитать",
         "match_btn_apply": "Применить согласованную нагрузку",
+        "m_ladder": "Лестница последовательных реактивностей…",
+        "lad_title": "Лестница: реактивности без потерь в импульсах",
+        "lad_note": ("несколько последовательных jX в РАЗНЫХ импульсах — "
+                     "связь по положению меняет и Re(Zin); результат "
+                     "проверяется свежим решением до применения"),
+        "lad_lbl_target": "целевой Zin [Ом] (напр. 50+0j):",
+        "lad_lbl_positions": "позиции провод:импульс (напр. 1:B4,1:B12):",
+        "lad_lbl_evals": "бюджет решателя (полная ~80 проходов):",
+        "lad_btn_apply": "Применить элементы лестницы",
+        "lad_applied": "элементы лестницы применены (отменяемо)",
         "match_lbl_before": "до:", "match_lbl_after": "после:",
         "match_lbl_element": "элемент:",
         "match_lbl_evals": "проходов решателя:",

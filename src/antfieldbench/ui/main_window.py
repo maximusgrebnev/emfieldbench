@@ -152,6 +152,10 @@ def _make_workbench_class():
             act.triggered.connect(
                 lambda _=False: self.open_match_dialog().show())
             act = m_tools.addAction("")
+            self._reg(lambda a=act: a.setText(self.T("m_ladder")))
+            act.triggered.connect(
+                lambda _=False: self.open_ladder_dialog().show())
+            act = m_tools.addAction("")
             self._reg(lambda a=act: a.setText(self.T("m_optimizer")))
             act.triggered.connect(
                 lambda _=False: self.open_optimizer().show())
@@ -1459,6 +1463,120 @@ def _make_workbench_class():
             lay.addWidget(apply_btn)
             self._match_dlg = dlg
             self._match_lang = self.lang
+            return dlg
+
+        # -- series ladder (M9q): GUI wiring of the M9p spike; every
+        #    accepted ladder is solver-verified BEFORE Apply can arm --
+        def _ladder_default_positions(self) -> str:
+            if self.doc is None:
+                return "1:B4,1:B12"
+            w = self.doc.antennas[0].sources[0].wire
+            seg = self.doc.antennas[0].wires[w - 1].seg
+            q = max(1, (seg if seg > 0 else 16) // 4)
+            return f"{w}:B{q},{w}:B{3 * q}"
+
+        def open_ladder_dialog(self):
+            from PySide6.QtWidgets import (
+                QDialog,
+                QLabel,
+                QLineEdit,
+                QPushButton,
+                QVBoxLayout,
+            )
+
+            if getattr(self, "_lad_lang", None) == self.lang:
+                return self._lad_dlg
+            old = getattr(self, "_lad_dlg", None)
+            if old is not None:
+                old.close()
+            dlg = QDialog(self)
+            tr = CATALOG[self.lang]
+            dlg.setWindowTitle(tr["lad_title"])
+            lay = QVBoxLayout(dlg)
+            lay.addWidget(QLabel(tr["lad_note"]))
+            tgt = QLineEdit("50+0j")
+            pos = QLineEdit(self._ladder_default_positions())
+            ev = QLineEdit("160")
+            for key, wid in (("lad_lbl_target", tgt),
+                             ("lad_lbl_positions", pos),
+                             ("lad_lbl_evals", ev)):
+                lay.addWidget(QLabel(tr[key]))
+                lay.addWidget(wid)
+            report = QLabel("")
+            report.setObjectName("lad_report")
+            report.setWordWrap(True)
+            lay.addWidget(report)
+
+            def do_run() -> None:
+                self._lad_new_dd = self._lad_base_hash = None
+                apply_btn.setEnabled(False)
+                if self.doc is None:
+                    report.setText(tr["we_err_refused"].format(
+                        reason="no project"))
+                    return
+                try:
+                    target = complex(tgt.text())
+                    positions = []
+                    for raw in pos.text().split(","):
+                        w, _, p = raw.partition(":")
+                        positions.append((int(w.strip()), p.strip()))
+                    budget = int(ev.text())
+                except ValueError as exc:
+                    report.setText(tr["we_err_refused"].format(
+                        reason=str(exc)))
+                    return
+                from ..analysis.matching import match_series_ladder
+                from ..model.hashing import document_model_hash
+
+                try:
+                    new_doc, rep = match_series_ladder(
+                        self.doc, self.doc.meta.freq_hz, target,
+                        positions, max_evals=budget)
+                except ValueError as exc:
+                    report.setText(tr["we_err_refused"].format(
+                        reason=str(exc)))
+                    return
+                self._lad_new_dd = new_doc.to_dict()
+                self._lad_base_hash = document_model_hash(self.doc)
+                lines = [f"{tr['smith_lbl_target']} "
+                         f"{target.real:.4g}{target.imag:+.4g}j"]
+                for el in rep["elements"]:
+                    lines.append(
+                        f"wire {el['wire']} pulse {el['pulse']}: "
+                        f"x = {el['x_ohm']:+.4g}")
+                v = rep["zin_verified"]
+                lines.append(
+                    f"{tr['smith_lbl_verified']} {v['r_ohm']:.4g}"
+                    f"{v['x_ohm']:+.4g}j "
+                    f"(rel {rep['verify_rel_err']:.2g}, "
+                    f"{tr['match_lbl_evals']} {rep['n_evals']})")
+                report.setText("\n".join(lines))
+                apply_btn.setEnabled(True)
+
+            def do_apply() -> None:
+                from ..model.hashing import document_model_hash
+
+                if self._lad_new_dd is None or (
+                        self._lad_base_hash
+                        != document_model_hash(self.doc)):
+                    report.setText(tr["we_err_refused"].format(
+                        reason="stale candidate"))
+                    return
+                if self.apply_candidate(
+                        self._lad_new_dd, "ladder rjx loads applied"):
+                    report.setText(tr["lad_applied"])
+                    apply_btn.setEnabled(False)
+                    self._lad_new_dd = self._lad_base_hash = None
+
+            run_btn = QPushButton(tr["match_btn_run"])
+            apply_btn = QPushButton(tr["lad_btn_apply"])
+            apply_btn.setEnabled(False)
+            run_btn.clicked.connect(do_run)
+            apply_btn.clicked.connect(do_apply)
+            lay.addWidget(run_btn)
+            lay.addWidget(apply_btn)
+            self._lad_dlg = dlg
+            self._lad_lang = self.lang
             return dlg
 
         # -- modal wire editor (M9f): pending coord edits commit via

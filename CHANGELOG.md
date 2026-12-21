@@ -6,6 +6,15 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9q: series-ladder wiring in the GUI — Tools ▸ "Series ladder
+  (reactances)…": target Zin, pulse positions (defaults derived from
+  the source wire: 25%/75% along it) and the solve budget are user
+  inputs; Run shows the per-element x and the FRESH-SOLVE-verified
+  Zin, and Apply only arms after that verification. The applied
+  document is bit-identical to the core path's (deterministic;
+  gated), hash-pinned against staleness, undoable through the one
+  guarded path. Small-deck refusal is fast (measured ~0.1 s at the
+  default budget) and honest: Apply never enables.
 - M9p (spike, result POSITIVE with honest limits): series-LADDER
   matching — several lossless reactances at DISTINCT wire pulses.
   Position-dependent coupling moves Re(Zin) (60.8 → 50.0 measured,
