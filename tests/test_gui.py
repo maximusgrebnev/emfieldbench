@@ -1,5 +1,10 @@
-"""GUI skeleton smoke test (offscreen). Skipped entirely when PySide6 absent —
-CPU-only installs must never need the GUI extra (AGENTS.md §1.6)."""
+"""GUI smoke tests (offscreen). Skipped entirely when PySide6 absent —
+CPU-only installs must never need the GUI extra (AGENTS.md §1.6).
+
+M8d: the M0 skeleton grew into the workbench; the workbench itself is
+gated in test_m8d_gui.py — this file keeps the two M0 invariants:
+the window builds offscreen, and PySide6 never leaks into the
+headless core."""
 from __future__ import annotations
 
 import os
@@ -11,16 +16,17 @@ import pytest  # noqa: E402
 pytest.importorskip("PySide6")
 
 
-def test_skeleton_window_builds_offscreen():
+def test_workbench_window_builds_offscreen():
     from PySide6.QtWidgets import QApplication
 
     from antfieldbench.ui.main_window import build_main_window
 
-    _app = QApplication.instance() or QApplication([])  # keep the singleton alive
+    _app = QApplication.instance() or QApplication([])  # keep singleton alive
     win = build_main_window("/tmp/example.afb.json")
     try:
-        assert "AntFieldBench" in win.windowTitle()
-        assert "M0" in win.windowTitle()
+        title = win.windowTitle()
+        assert "AntFieldBench" in title
+        assert "workbench" in title  # M0 skeleton replaced at M8d
         assert win.centralWidget() is not None
     finally:
         win.close()

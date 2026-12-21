@@ -45,11 +45,22 @@ Connectivity, junction graph, and wire-crossing checks arrive at M2.
 Prints project summary (schema, name, unit mode, frequency, ground, Zref,
 antenna/wire/source/load counts).
 
-## `antfieldbench gui [path]`
+## `antfieldbench gui [path]`  (M8d workbench)
 
-Launches the skeleton PySide6 window. Requires the `gui` extra
-(`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with install hint.
-Full workbench: M8.
+Launches the workbench: project open/save, `.maa` import/export (full
+honest report in the GUI log), read-only geometry table, solve + sweep
+on worker threads with the full backend portfolio — including `auto`
+with the M7 policy reason displayed verbatim — 2D polar pattern cuts,
+and a log tab recording the exact CLI equivalent of every action
+(GUI/CLI parity). Requires the `gui` extra
+(`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with
+install hint.
+
+**Deferred honestly (M8d):** the PyVista+VTK 3D viewport (PLAN §9
+decision) is not installed/pinned here — 2D QPainter cuts ship first;
+wire EDITING (undo stack) is a follow-on slice — the table is
+inspection-only; wire/slice dialogs, optimizer window, HF-components
+tools: follow-on.
 
 ## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|auto|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6; auto M7)
 

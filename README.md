@@ -92,7 +92,7 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 445-test suite (421 hermetic +
+> **M2a** field engine (cards 004/005). 454-test suite (430 hermetic +
 > 24 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck — each names
 > its install path). Evidence:
 > [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§12 M2e, §11 M2d-B,
@@ -108,7 +108,11 @@ the proven engineering patterns of
 > against an independent root (0.4745 λ, 0.06 mm agreement);
 > **M8c landed** — `convert`: clean-room `.maa` ↔ project interop
 > (both surveyed variants, honest-report contract, round-trip hash
-> gates; L/C loads refused by name));
+> gates; L/C loads refused by name);
+> **M8d landed** — `gui` workbench: project I/O incl. .maa, worker-thread
+> solve/sweep with the auto-policy reason shown, 2D polar pattern cuts
+> gated against the canonical dataset, parity log (every action = exact
+> CLI command); PyVista 3D viewport + wire editing deferred honestly);
 > the M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
@@ -145,7 +149,7 @@ uv run antfieldbench sweep dipole.afb.json --range 13e6 15e6 41 --out out/sweep.
 uv run antfieldbench export dipole.afb.json currents --out out/dipole
 uv run antfieldbench bench benchmarks/cards/*-v2.json   # 7 card gates → rc 0
 uv run python validation/fidelity_gate.py     # M1 fidelity + envelope evidence
-uv run antfieldbench gui     # skeleton window (needs: uv sync --extra gui)
+uv run antfieldbench gui     # workbench (needs: uv sync --extra gui)
 ```
 
 Engineering rules: [AGENTS.md](AGENTS.md) · CLI: [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) ·

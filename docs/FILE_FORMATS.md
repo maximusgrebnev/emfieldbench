@@ -123,8 +123,12 @@ ground row (type 0 free / 1 perfect / 2 real→MININEC = AFB `pec` /
 
 **Export** emits canonical variant-B text (geometry, SEG markers,
 designator sources, rjx loads, segmentation params, ground type,
-zref). Unit guard: `.maa` is always metres; non-metric projects are
-refused until converted.
+zref). The Segmentation line is always spelled out in full — omitted
+parameters are filled from the discretizer's defaults (an equivalent
+model; a sparse project re-imports NOT byte-identical, so hash-exact
+round-trip gates use explicitly-parameterized documents). Unit guard:
+`.maa` is always metres; non-metric projects are refused until
+converted.
 
 **v1 scope honesty (follow-on):** λ-mode files (dimensions in
 wavelengths) are NOT detected — import assumes metres like every

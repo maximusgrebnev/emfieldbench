@@ -18,7 +18,7 @@ input). Project license: **Apache-2.0** (LICENSE + NOTICE).
 | Package | Floor | License | Role / notes |
 |---|---|---|---|
 | PySide6 | ≥6.6 | LGPL-3.0 | Qt for Python. Compliance: dynamic linking only, no modification of the library; frozen builds must allow library replacement (documented in packaging notes at M8) |
-| PyVista | (M8) | MIT | Planned 3D visualization API |
+| PyVista | (M8, deferred) | MIT | Planned 3D visualization API. **M8d status:** NOT pinned/installed in the dev env — GUI ships 2D QPainter cuts; 3D viewport is gated work, not claimed |
 | pyvista-qt | (M8) | MIT | Planned Qt embedding |
 | VTK | (M8, via PyVista) | Apache-2.0 | Rendering engine; keep VTK objects out of solver/model (PLAN.md §9) |
 

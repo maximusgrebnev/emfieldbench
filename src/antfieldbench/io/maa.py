@@ -350,7 +350,11 @@ def document_to_maa(doc: AntennaDocument) -> str:
         p = ld.params
         out.append(f"{ld.wire}, {seg}, {_f(p.get('r_ohm', 0.0))}, "
                    f"{_f(p.get('x_ohm', 0.0))}, 0, 0")
-    sd = doc.setup.seg_defaults
+    # fill any omitted taper parameters from the discretizer's defaults
+    # (single source of truth) — documents may carry only {"mode": ...}
+    from ..discretization.segment import TAPER_PARAM_DEFAULTS
+
+    sd = {**TAPER_PARAM_DEFAULTS, **(doc.setup.seg_defaults or {})}
     out.append("***Segmentation***")
     out.append(f"{int(sd['dm1'])}, {int(sd['dm2'])}, {sd['sc']}, {int(sd['ec'])}")
     g = doc.ground
