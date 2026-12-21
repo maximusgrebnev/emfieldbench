@@ -6,6 +6,12 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9o: drag-scrub on the chart — press (one solver pass captures
+  the base Zin), move (LIVE proposal from pure circuit math, ZERO
+  solver calls, labelled "NOT verified yet" and Apply CANNOT arm),
+  release inside the disc (solver verification arms Apply). A
+  release outside aborts cleanly. Chose "no solver mid-drag" over
+  "throttled solver": nothing unverified can ever look verified.
 - M9n: interactive chart redesign — click a target on the Smith
   chart; the required ONE series r+jX element is computed, REFUSED
   by name when it would need negative resistance (non-passive — the

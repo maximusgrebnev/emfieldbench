@@ -1009,13 +1009,45 @@ def _make_workbench_class():
             lay.addWidget(plot)
             lay.addWidget(QLabel(tr["smith_hint"]))
             report = QLabel("")
+            report.setObjectName("smith_report")
             report.setWordWrap(True)
             lay.addWidget(report)
             apply_btn = QPushButton(tr["smith_btn_apply_target"])
             apply_btn.setEnabled(False)
             lay.addWidget(apply_btn)
 
-            state = {"dd": None, "h": None}
+            state = {"dd": None, "h": None, "zbase": None}
+
+            def do_press(gamma: complex) -> None:
+                state["zbase"] = None
+                if self.doc is None:
+                    return
+                from ..solver import get_backend
+                from ..solver.protocol import SolveProblem, SolverOptions
+
+                try:
+                    sol = get_backend("reference_dense").solve(
+                        SolveProblem(document=self.doc,
+                                     freq_hz=self.doc.meta.freq_hz),
+                        SolverOptions())
+                    state["zbase"] = complex(sol.zin)
+                except (ValueError, NotImplementedError):
+                    state["zbase"] = None
+
+            def do_propose(gamma: complex) -> None:
+                zb = state["zbase"]
+                if zb is None:
+                    return
+                try:
+                    z_t = smith_z_from_gamma(gamma, zref)
+                except ZeroDivisionError:
+                    return
+                report.setText(
+                    f"{tr['smith_lbl_proposed']} "
+                    f"r={z_t.real - zb.real:.4g}, "
+                    f"x={z_t.imag - zb.imag:+.4g}  "
+                    f"{tr['smith_unverified']}")
+                apply_btn.setEnabled(False)
 
             def do_target(gamma: complex) -> None:
                 if self.doc is None:
@@ -1069,7 +1101,7 @@ def _make_workbench_class():
                         reason="see log"))
 
             apply_btn.clicked.connect(do_apply)
-            plot.enable_target(do_target)
+            plot.enable_scrub(do_press, do_propose, do_target)
             dlg.resize(460, 520)
             self._smith_dlg = dlg
             dlg.show()

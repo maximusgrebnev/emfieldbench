@@ -40,6 +40,10 @@ class SmithPlot(QWidget):
         self._match_idx = -1
         self._target: complex | None = None
         self._on_target = None
+        self._cb_press = None
+        self._cb_propose = None
+        self._cb_commit = None
+        self._scrubbing = False
         self._outside = 0
         self._zref = 0.0
         self._title = "no sweep data"
@@ -74,11 +78,23 @@ class SmithPlot(QWidget):
     def match_data(self) -> tuple[list[complex], int]:
         return list(self._match_gammas), self._match_idx
 
-    # -- click-to-target (M9n interactive redesign) --------------------
+    # -- click/drag-to-target (M9n click, M9o scrub redesign) ----------
     def enable_target(self, callback) -> None:
-        """Clicks inside the disc call callback(gamma). Pure inverse
-        math via gamma_at; painting the crosshair is display only."""
-        self._on_target = callback
+        """Compat: click only (press==commit). M9o code uses
+        enable_scrub for the three-phase flow."""
+        self.enable_scrub(callback, None, callback)
+
+    def enable_scrub(self, on_press, on_propose, on_commit) -> None:
+        """Three-phase scrub: press captures (1 solve for the base
+        Zin, done by the caller), move shows an UNVERIFIED live
+        proposal (pure circuit math, ZERO solver calls), release
+        commits (the caller re-solves to verify before arming).
+        Releasing OUTSIDE the disc aborts: never a half-truth."""
+        self._cb_press = on_press
+        self._cb_propose = on_propose
+        self._cb_commit = on_commit
+        self._on_target = on_commit
+        self._scrubbing = False
 
     def gamma_at(self, px: float, py: float) -> complex:
         """EXACT inverse of the _to_px mapping (gated: round-trip)."""
@@ -89,15 +105,56 @@ class SmithPlot(QWidget):
         self._target = None if gamma is None else complex(gamma)
         self.update()
 
+    # public scrub entry points (mouse handlers AND tests/keyboard)
+    def scrub_press(self, g: complex) -> None:
+        if self._cb_press is None or abs(g) > 1.0:
+            return
+        self._scrubbing = True
+        self.set_target(g)
+        self._cb_press(g)
+
+    def scrub_move(self, g: complex) -> None:
+        if not self._scrubbing:
+            return
+        if abs(g) > 1.0:
+            self.set_target(None)  # live: outside = no proposal
+            return
+        self.set_target(g)
+        if self._cb_propose is not None:
+            self._cb_propose(g)
+
+    def scrub_release(self, g: complex) -> None:
+        if not self._scrubbing:
+            return
+        self._scrubbing = False
+        if abs(g) > 1.0:
+            self.set_target(None)  # aborted release: no commit
+            return
+        self.set_target(g)
+        if self._cb_commit is not None:
+            self._cb_commit(g)
+
     def mousePressEvent(self, event) -> None:  # noqa: N802
-        if (self._on_target is not None
-                and event.button() == Qt.MouseButton.LeftButton):
+        if event.button() == Qt.MouseButton.LeftButton:
             g = self.gamma_at(event.position().x(),
                               event.position().y())
-            if abs(g) <= 1.0:
-                self.set_target(g)
-                self._on_target(g)
+            self.scrub_press(g)
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._scrubbing:
+            g = self.gamma_at(event.position().x(),
+                              event.position().y())
+            self.scrub_move(g)
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self._scrubbing and event.button() \
+                == Qt.MouseButton.LeftButton:
+            g = self.gamma_at(event.position().x(),
+                              event.position().y())
+            self.scrub_release(g)
+        super().mouseReleaseEvent(event)
 
     def texts(self) -> tuple[str, str, str]:
         return self._title, self._none_text, self._foot

@@ -48,7 +48,7 @@ jobs:
             libxcb-shape0 libxcb-cursor0
       - name: Sync (with gui extra)
         run: uv sync --group dev --extra gui
-      - name: Workbench smoke (M8d/M8f/M8g/M8i/M9c–M9l)
+      - name: Workbench smoke (M8d/M8f/M8g/M8i/M9c–M9o)
         env:
           QT_QPA_PLATFORM: "offscreen"
           MPLBACKEND: "Agg"
@@ -61,7 +61,7 @@ jobs:
           tests/test_m9h_elements.py tests/test_m9i_builders.py
           tests/test_m9j_builder_forms.py tests/test_m9k_matching.py
           tests/test_m9l_smith.py tests/test_m9m_match_marker.py
-          tests/test_m9n_redesign.py -q
+          tests/test_m9n_redesign.py tests/test_m9o_scrub.py -q
 
   packaging:
     name: packaging smoke (build -> fresh venv -> CLI)

@@ -159,6 +159,9 @@ CATALOG: dict[str, dict[str, str]] = {
         "smith_applied_target": "target element applied (undoable)",
         "smith_lbl_target": "target:",
         "smith_lbl_verified": "verified:",
+        "smith_lbl_proposed": "proposed:",
+        "smith_unverified": ("(live proposal — NOT verified yet; "
+                             "release to verify)"),
         "build_title": "Build antenna (parametric, guard-valid)",
         "build_lbl_template": "template",
         "build_lbl_freq": "frequency [Hz]",
@@ -325,6 +328,9 @@ CATALOG: dict[str, dict[str, str]] = {
         "smith_applied_target": ("элемент цели применён (отменяемо)"),
         "smith_lbl_target": "цель:",
         "smith_lbl_verified": "проверено:",
+        "smith_lbl_proposed": "предлагается:",
+        "smith_unverified": ("(живое предложение — ЕЩЁ не проверено; "
+                             "отпустите для проверки)"),
         "build_title": "Построить антенну (параметрически, валидно)",
         "build_lbl_template": "шаблон",
         "build_lbl_freq": "частота [Гц]",
