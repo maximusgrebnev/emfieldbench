@@ -92,7 +92,7 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 577-test suite (552 hermetic +
+> **M2a** field engine (cards 004/005). 583-test suite (558 hermetic +
 > 25 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck + 1
 > packaging-smoke — each names
 > its install path). Evidence:
@@ -191,7 +191,12 @@ the proven engineering patterns of
 > **M9r landed** — lossy pad: Zin to exact zref, EFFICIENCY PRINTED
 > (2 m deck: 3.4%, rest dissipated in the pad — the honest
 > headline); Re-above-zref refused with the physics reason. Within
-> the kernel's series-only world the matching story is COMPLETE.
+> the kernel's series-only world the matching story is COMPLETE;
+> **M9s landed** — preset library (built-ins REBUILD through the
+> builders — every printed CLI command replayed to the same model
+> hash, gated) + filterbench-style side panels (left work / right
+> charts / bottom transcript; layout pattern from FilterBench,
+> Apache-2.0, attribution kept).
 > The M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
@@ -227,7 +232,7 @@ the proven engineering patterns of
 
 ```bash
 uv sync --group dev          # Python 3.12 + numpy/scipy/matplotlib + pytest/ruff (CPU-only)
-uv run pytest -q             # 552 hermetic tests + 25 gated skips (each names its enable flag)
+uv run pytest -q             # 558 hermetic tests + 25 gated skips (each names its enable flag)
 uv run antfieldbench new dipole.afb.json
 uv run antfieldbench check dipole.afb.json
 uv run antfieldbench solve dipole.afb.json --backend auto   # frozen M7 policy, audit trail

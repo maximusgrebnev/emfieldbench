@@ -6,6 +6,21 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9s: preset library + filterbench-style side panels. Core
+  presets.py (headless): 12 grouped built-in designs that REBUILD
+  through the guarded builders at the solver-measured physics
+  anchors (never dead JSON), and user presets storing FULL
+  validated documents (from_dict guards on save AND load;
+  malformed stores refuse to half-load). THE honesty gate: every
+  built-in's printed CLI command is replayed through the real CLI
+  parser and must hit the SAME model hash — the specs card is not
+  decoration (floats print via repr for exact round-trip). CLI
+  `presets list|show|build|save|rm`; GUI Presets tab with grouped
+  combo + honesty card (badge/summary/specs/$cli), Load/Save/
+  Delete (built-ins protected). Layout: work area is now a
+  left-work / right-charts QSplitter with captioned WorkPanes
+  (layout pattern follows FilterBench, Apache-2.0 reference) and
+  the transcript as a bottom panel — log semantics unchanged.
 - M9r: lossy-pad match — one series r+jX lands Zin EXACTLY on zref
   (fresh-solve verified, rel err ~3e-13 measured on the 2 m deck),
   and the EFFICIENCY is reported, never hidden: the deck pads to

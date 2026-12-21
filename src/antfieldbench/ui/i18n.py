@@ -50,6 +50,17 @@ CATALOG: dict[str, dict[str, str]] = {
         "tab_pattern": "Pattern",
         "tab_view3d": "3D View",
         "tab_log": "Log",
+        "tab_presets": "Presets",
+        "panel_left": "MODEL & SOLVE",
+        "panel_right": "RESULTS",
+        "panel_log": "TRANSCRIPT (English — CLI parity)",
+        "pre_note": ("built-ins REBUILD through the guarded builders; "
+                     "user presets store the full validated document"),
+        "pre_btn_load": "Load preset into project",
+        "pre_btn_save": "Save current as preset…",
+        "pre_btn_delete": "Delete user preset",
+        "pre_save_title": "Save preset",
+        "pre_save_label": "preset name:",
         "geometry_note": (
             "geometry (project units) — edit cells, then Apply; the "
             "document guards decide (invalid -> refusal, table reverts). "
@@ -232,6 +243,18 @@ CATALOG: dict[str, dict[str, str]] = {
         "tab_pattern": "ДН",
         "tab_view3d": "3D-вид",
         "tab_log": "Журнал",
+        "tab_presets": "Пресеты",
+        "panel_left": "МОДЕЛЬ И РАСЧЁТ",
+        "panel_right": "РЕЗУЛЬТАТЫ",
+        "panel_log": "ЖУРНАЛ (англ. — как CLI)",
+        "pre_note": ("встроенные пресеты СТРОЯТСЯ через защищённые "
+                     "билдеры; пользовательские хранят полный "
+                     "проверенный документ"),
+        "pre_btn_load": "Загрузить пресет в проект",
+        "pre_btn_save": "Сохранить текущий как пресет…",
+        "pre_btn_delete": "Удалить пользовательский пресет",
+        "pre_save_title": "Сохранить пресет",
+        "pre_save_label": "имя пресета:",
         "geometry_note": (
             "геометрия (единицы проекта) — правьте ячейки, затем "
             "«Применить»; решение принимают валидаторы документа "

@@ -79,6 +79,19 @@ rule is enforced AT BUILD TIME), `--force`. Prints the model hash.
 Refusals name the bad input (`perimeter_lambda`, `source_index`,
 `0.1*lambda`, `element 0 needs numeric x and length`…) → rc 2.
 
+## `antfieldbench presets list|show KEY|build KEY [--out OUT]|save KEY --from FILE [--summary S]|rm KEY [--store PATH]` 🆕 (M9s)
+
+Grouped preset library. Built-ins are BUILDER CALLS, not stored
+geometry: `build` rebuilds through the guarded builders at the
+solver-measured anchors, so the printed `cli` line on every preset
+card is a REAL command — gated by replaying it through this very
+parser and demanding the same model hash (floats print as repr for
+exact round-trip). User presets (`save`) store the full document
+validated by the model guards on save AND load; `rm` protects
+built-ins and never deletes unknown keys. Default user store is
+per-user (`~/.config/antfieldbench/presets.json`; macOS
+Application Support; Windows APPDATA); `--store` overrides.
+
 ## `antfieldbench check <path> [--json]`
 
 Loads + strictly validates the project schema, then runs the structural

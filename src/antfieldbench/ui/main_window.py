@@ -48,6 +48,7 @@ def _make_workbench_class():
         QMainWindow,
         QPlainTextEdit,
         QPushButton,
+        QSplitter,
         QTableWidget,
         QTableWidgetItem,
         QTabWidget,
@@ -76,16 +77,38 @@ def _make_workbench_class():
             self._history_limit = 50
 
             self._build_menus()
+            # M9s: filterbench-style side panels (layout pattern
+            # follows FilterBench's left-work / right-charts split,
+            # Apache-2.0 reference project; transcript moved from a
+            # tab to a bottom panel — log semantics unchanged)
+            from PySide6.QtCore import Qt
+
             self.tabs = QTabWidget()
-            self.setCentralWidget(self.tabs)
+            self.tabs_out = QTabWidget()
+            self.pane_left = self._pane("panel_left", self.tabs)
+            self.pane_right = self._pane("panel_right", self.tabs_out)
+            self.panes = QSplitter(Qt.Orientation.Horizontal)
+            self.panes.addWidget(self.pane_left)
+            self.panes.addWidget(self.pane_right)
+            self.panes.setSizes([560, 620])
+            self.log_view = QPlainTextEdit()
+            self.log_view.setReadOnly(True)
+            vsplit = QSplitter(Qt.Orientation.Vertical)
+            vsplit.addWidget(self.panes)
+            vsplit.addWidget(self._pane("panel_log", self.log_view))
+            vsplit.setSizes([560, 150])
+            self.setCentralWidget(vsplit)
+            self.setStyleSheet(
+                "QFrame#WorkPane { border: 1px solid palette(mid); }"
+                "QLabel#PaneCaption { font-weight: bold; }")
             self._build_geometry_tab()
             self._build_elements_tab()
             self._build_solve_tab()
+            self._build_presets_tab()
             self._build_pattern_tab()
             self._build_view3d_tab()
-            self._build_log_tab()
             self._update_status()
-            self.resize(1100, 720)
+            self.resize(1280, 800)
             if project_path:
                 self.open_project(project_path)
 
@@ -171,9 +194,27 @@ def _make_workbench_class():
                     lambda _=False, c=code: self.set_lang(c))
 
         # -- tabs ------------------------------------------------------
-        def _add_tab(self, widget, key: str) -> None:
-            i = self.tabs.addTab(widget, "")
-            self._reg(lambda i=i, k=key: self.tabs.setTabText(i, self.T(k)))
+        def _pane(self, key: str, inner):
+            """WorkPane frame with a caption — the filterbench-style
+            side panel (objectName styled in the window stylesheet)."""
+            from PySide6.QtWidgets import QFrame
+
+            f = QFrame()
+            f.setObjectName("WorkPane")
+            lay = QVBoxLayout(f)
+            lay.setContentsMargins(6, 4, 6, 6)
+            cap = QLabel("")
+            cap.setObjectName("PaneCaption")
+            self._reg(lambda c=cap, k=key: c.setText(self.T(k)))
+            lay.addWidget(cap)
+            lay.addWidget(inner)
+            return f
+
+        def _add_tab(self, widget, key: str, out: bool = False) -> None:
+            tabs = self.tabs_out if out else self.tabs
+            i = tabs.addTab(widget, "")
+            self._reg(lambda i=i, k=key, t=tabs: t.setTabText(
+                i, self.T(k)))
 
         def _table_headers(self, table, keys: list[str]) -> None:
             self._reg(lambda t=table, ks=keys: t.setHorizontalHeaderLabels(
@@ -302,7 +343,7 @@ def _make_workbench_class():
             self._reg(lambda: self.pattern_plot.set_texts(
                 self.T("pat_none"), self.T("pat_foot")))
             lay.addWidget(self.pattern_plot)
-            self._add_tab(box, "tab_pattern")
+            self._add_tab(box, "tab_pattern", out=True)
 
         def _reg_cut_items(self) -> None:
             def fill() -> None:
@@ -316,11 +357,6 @@ def _make_workbench_class():
 
             self._retranslators.append(fill)
             fill()
-
-        def _build_log_tab(self) -> None:
-            self.log_view = QPlainTextEdit()
-            self.log_view.setReadOnly(True)
-            self._add_tab(self.log_view, "tab_log")
 
         def _build_view3d_tab(self) -> None:
             box = QWidget()
@@ -341,7 +377,7 @@ def _make_workbench_class():
             else:
                 lay.addWidget(self.viewport)
                 self.viewport.set_edit_target(self)
-            self._add_tab(box, "tab_view3d")
+            self._add_tab(box, "tab_view3d", out=True)
 
         def log(self, text: str) -> None:
             self.log_view.appendPlainText(text)
@@ -1374,6 +1410,132 @@ def _make_workbench_class():
             self.log(f"built {template}: model hash now "
                      f"{document_model_hash(doc)[:18]}…")
             return True
+
+        # -- preset library (M9s): built-ins REBUILD through the
+        #    builders; user presets replay guarded documents --
+        def _build_presets_tab(self) -> None:
+            box = QWidget()
+            lay = QVBoxLayout(box)
+            lay.addWidget(self._lbl("pre_note"))
+            self.preset_combo = QComboBox()
+            self.preset_combo.currentIndexChanged.connect(
+                self._on_preset_pick)
+            lay.addWidget(self.preset_combo)
+            self.preset_info = QLabel("")
+            self.preset_info.setWordWrap(True)
+            self.preset_info.setObjectName("preset_info")
+            lay.addWidget(self.preset_info)
+            row = QHBoxLayout()
+            row.addWidget(self._btn("pre_btn_load",
+                                    self._on_preset_load))
+            row.addWidget(self._btn("pre_btn_save",
+                                    self._on_preset_save))
+            row.addWidget(self._btn("pre_btn_delete",
+                                    self._on_preset_delete))
+            lay.addLayout(row)
+            lay.addStretch(1)
+            self._add_tab(box, "tab_presets")
+            self._refresh_presets()
+
+        def _refresh_presets(self, keep: str | None = None) -> None:
+            from PySide6.QtCore import Qt
+            from PySide6.QtGui import QStandardItem
+
+            from .. import presets as P
+
+            keep = keep or self._preset_key()
+            self.preset_combo.blockSignals(True)
+            self.preset_combo.clear()
+            for group, items in P.grouped_presets():
+                head = QStandardItem(group)
+                head.setEnabled(False)
+                self.preset_combo.model().appendRow(head)
+                for e in items:
+                    row = QStandardItem(f"  {e['preset_label']}")
+                    row.setData(e["key"], Qt.ItemDataRole.UserRole)
+                    self.preset_combo.model().appendRow(row)
+            self.preset_combo.blockSignals(False)
+            if keep:
+                for i in range(self.preset_combo.count()):
+                    if self.preset_combo.itemData(i) == keep:
+                        self.preset_combo.setCurrentIndex(i)
+                        break
+            self._on_preset_pick()
+
+        def _preset_key(self) -> str | None:
+            i = self.preset_combo.currentIndex()
+            return self.preset_combo.itemData(i) if i >= 0 else None
+
+        def _on_preset_pick(self) -> None:
+            from .. import presets as P
+
+            key = self._preset_key()
+            entry = P.find_preset(key) if key else None
+            if entry is None:
+                self.preset_info.setText("")
+                return
+            lines = [entry["title"], f"[{entry['badge']}]"]
+            if entry.get("summary"):
+                lines.append(entry["summary"])
+            if entry.get("specs"):
+                lines.append(entry["specs"])
+            if entry.get("cli"):
+                lines.append("$ " + entry["cli"])
+            self.preset_info.setText("\n".join(lines))
+
+        def _on_preset_load(self) -> None:
+            from .. import presets as P
+            from ..model.hashing import document_model_hash
+
+            key = self._preset_key()
+            entry = P.find_preset(key) if key else None
+            if entry is None:
+                self.log("error: preset: no selection")
+                return
+            try:
+                doc = P.preset_document(entry)
+            except (ValueError, TypeError) as exc:
+                self.log(f"error: preset {key}: {exc}")
+                return
+            doc.meta.antfieldbench_version = __version__
+            self._adopt(doc, None,
+                        f"antfieldbench presets build {key} <memory>")
+            self.log(f"preset {key} loaded: model hash now "
+                     f"{document_model_hash(doc)[:18]}…")
+
+        def _on_preset_save(self) -> None:
+            from PySide6.QtWidgets import QInputDialog
+
+            from .. import presets as P
+
+            if self.doc is None:
+                self.log("error: preset save: no project loaded")
+                return
+            name, ok = QInputDialog.getText(
+                self, self.T("pre_save_title"),
+                self.T("pre_save_label"))
+            if not ok or not name.strip():
+                return
+            try:
+                entry = P.save_user_preset(name, self.doc.to_dict())
+            except (ValueError, TypeError) as exc:
+                self.log(f"error: preset save: {exc}")
+                return
+            self._refresh_presets(keep=entry["key"])
+            self.log(f"preset saved: {entry['key']}")
+
+        def _on_preset_delete(self) -> None:
+            from .. import presets as P
+
+            key = self._preset_key()
+            if key is None:
+                return
+            if P.delete_user_preset(key):
+                self.log(f"preset deleted: {key}")
+                self._refresh_presets()
+            else:
+                self.log(f"error: preset delete: {key} is a built-in "
+                         "(protected) or unknown — nothing removed")
 
         # -- matching advisor (M9k): numbers only from fresh solves;
         #    Apply goes through apply_candidate (guards + history) --

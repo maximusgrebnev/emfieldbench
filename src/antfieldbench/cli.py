@@ -70,6 +70,81 @@ def cmd_new(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_presets(args: argparse.Namespace) -> int:
+    """M9s preset library: grouped built-ins + user-saved designs."""
+    from . import presets as P
+    from .model.hashing import document_model_hash
+
+    store = args.store
+    if args.action == "list":
+        for group, items in P.grouped_presets(store):
+            print(f"[{group}]")
+            for e in items:
+                print(f"  {e['key']:22s} {e['preset_label']}")
+        return 0
+    if args.key is None:
+        _err(f"{args.action} needs a preset key")
+        return 2
+    if args.action == "save" and not args.from_project:
+        _err("save needs --from PROJECT")
+        return 2
+    if args.action == "show":
+        entry = P.find_preset(args.key, store)
+        if entry is None:
+            _err(f"no preset {args.key!r}")
+            return 2
+        for f in ("title", "badge", "summary", "specs", "cli"):
+            if entry.get(f):
+                print(f"{f}: {entry[f]}")
+        return 0
+    if args.action == "build":
+        entry = P.find_preset(args.key, store)
+        if entry is None:
+            _err(f"no preset {args.key!r}")
+            return 2
+        try:
+            doc = P.preset_document(entry)
+        except (ValueError, TypeError) as exc:
+            _err(str(exc))
+            return 2
+        print(f"preset {entry['key']}: model hash "
+              f"{document_model_hash(doc)[:18]}…")
+        if args.out:
+            out = Path(args.out)
+            if out.exists() and not args.force:
+                _err(f"{out} already exists (use --force)")
+                return 2
+            doc.meta.antfieldbench_version = __version__
+            try:
+                save_project(doc, out)
+            except (ProjectFileError, OSError) as exc:
+                _err(str(exc))
+                return 2
+            print(f"saved -> {out}")
+        else:
+            print("analysis only: nothing written (use --out OUT)")
+        return 0
+    if args.action == "save":
+        doc = load_project(args.from_project)
+        try:
+            entry = P.save_user_preset(args.key, doc.to_dict(),
+                                       summary=args.summary or "",
+                                       path=store)
+        except (ValueError, TypeError) as exc:
+            _err(str(exc))
+            return 2
+        print(f"saved user preset {entry['key']!r} "
+              f"(model hash {document_model_hash(doc)[:18]}…)")
+        return 0
+    # rm
+    if P.delete_user_preset(args.key, store):
+        print(f"deleted user preset {args.key!r}")
+        return 0
+    _err(f"cannot delete {args.key!r} (built-ins are protected; "
+         "unknown keys are not deleted)")
+    return 2
+
+
 def cmd_build(args: argparse.Namespace) -> int:
     """Parametric builders (M9i/M9j): guard-valid documents from templates."""
     from .model import builders
@@ -1151,6 +1226,25 @@ def build_parser() -> argparse.ArgumentParser:
                          help="yagi: driven element index")
     p_build.add_argument("--force", action="store_true")
     p_build.set_defaults(func=cmd_build)
+
+    p_pre = sub.add_parser(
+        "presets", help="M9s preset library: grouped built-ins + "
+        "user-saved designs (full validated documents)")
+    p_pre.add_argument("action", choices=("list", "show", "build",
+                                          "save", "rm"))
+    p_pre.add_argument("key", nargs="?", default=None,
+                       help="preset key (from list)")
+    p_pre.add_argument("--out", default=None,
+                       help="build: save the design to this file")
+    p_pre.add_argument("--from", dest="from_project", default=None,
+                       help="save: project file to capture")
+    p_pre.add_argument("--summary", default=None,
+                       help="save: one-line summary")
+    p_pre.add_argument("--store", default=None,
+                       help="user preset store JSON (default: the "
+                            "per-user antfieldbench presets.json)")
+    p_pre.add_argument("--force", action="store_true")
+    p_pre.set_defaults(func=cmd_presets)
 
     p_match = sub.add_parser(
         "match", help="solver-verified series-reactance matching "
