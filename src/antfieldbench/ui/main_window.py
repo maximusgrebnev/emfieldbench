@@ -143,6 +143,10 @@ def _make_workbench_class():
             act.triggered.connect(
                 lambda _=False: self.open_hf_tools().show())
             act = m_tools.addAction("")
+            self._reg(lambda a=act: a.setText(self.T("m_build")))
+            act.triggered.connect(
+                lambda _=False: self.open_build_dialog().show())
+            act = m_tools.addAction("")
             self._reg(lambda a=act: a.setText(self.T("m_optimizer")))
             act.triggered.connect(
                 lambda _=False: self.open_optimizer().show())
@@ -1094,6 +1098,92 @@ def _make_workbench_class():
                     "Tools > HF calculators — closed-form parity surface, "
                     "no CLI equivalent (formulas: analysis/hfcalc.py)")
             return self._hf_dlg
+
+        # -- builder (M9i): parametric templates -> guard-valid docs,
+        #    adopted like an opened project (history resets, undo of
+        #    the previous document is NOT across builds — documented) --
+        def open_build_dialog(self):
+            from PySide6.QtWidgets import (
+                QComboBox,
+                QDialog,
+                QFormLayout,
+                QLabel,
+                QLineEdit,
+                QPushButton,
+                QVBoxLayout,
+            )
+
+            if getattr(self, "_build_lang", None) != self.lang:
+                old = getattr(self, "_build_dlg", None)
+                if old is not None:
+                    old.close()
+                dlg = QDialog(self)
+                tr = CATALOG[self.lang]
+                dlg.setWindowTitle(tr["build_title"])
+                lay = QVBoxLayout(dlg)
+                lay.addWidget(QLabel(tr["build_note"]))
+                form = QFormLayout()
+                tpl = QComboBox()
+                tpl.addItems(["dipole", "loop", "vertical", "yagi"])
+                freq = QLineEdit("14050000")
+                params = QLineEdit("{}")
+                form.addRow(tr["build_lbl_template"], tpl)
+                form.addRow(tr["build_lbl_freq"], freq)
+                form.addRow(tr["build_lbl_params"], params)
+                lay.addLayout(form)
+                status = QLabel("")
+                status.setWordWrap(True)
+                lay.addWidget(status)
+                btn = QPushButton(tr["build_btn"])
+                lay.addWidget(btn)
+
+                def do_build() -> None:
+                    ok = self.build_antenna(tpl.currentText(), freq.text(),
+                                            params.text())
+                    if ok:
+                        status.setText(tr["build_done"].format(
+                            tpl=tpl.currentText()))
+                        dlg.close()
+                    else:
+                        status.setText(
+                            tr["we_err_refused"].format(
+                                reason="see log"))
+
+                btn.clicked.connect(do_build)
+                self._build_dlg = dlg
+                self._build_lang = self.lang
+            return self._build_dlg
+
+        def build_antenna(self, template: str, freq_text: str,
+                          params_text: str) -> bool:
+            import json as _json
+
+            from ..model import builders
+
+            try:
+                freq = float(freq_text)
+                params = _json.loads(params_text or "{}")
+                if not isinstance(params, dict):
+                    raise ValueError("params must be a JSON object")
+                fn = getattr(builders, f"build_{template}", None)
+                if fn is None:
+                    raise ValueError(f"unknown template {template!r}")
+                doc = fn(freq, **params)
+            except (ValueError, TypeError) as exc:
+                self.log(f"error: build {template}: {exc}")
+                return False
+            doc.meta.antfieldbench_version = __version__
+            from ..model.hashing import document_model_hash
+
+            param_str = _json.dumps(params, sort_keys=True)
+            self._adopt(doc, None,
+                        f"antfieldbench build {template} <unsaved> "
+                        f"--freq {freq:g}"
+                        + (f"  # params {param_str}"
+                           if params else ""))
+            self.log(f"built {template}: model hash now "
+                     f"{document_model_hash(doc)[:18]}…")
+            return True
 
         # -- modal wire editor (M9f): pending coord edits commit via
         #    apply_candidate; connect/split are guarded structural ops --

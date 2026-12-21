@@ -41,6 +41,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "m_save_as": "Save as…",
         "m_export_maa": "Export .maa…",
         "m_hf": "HF calculators…",
+        "m_build": "Build antenna…",
         "m_language": "Language",
         "tab_geometry": "Geometry",
         "tab_elements": "Elements",
@@ -144,6 +145,16 @@ CATALOG: dict[str, dict[str, str]] = {
         "el_btn_add_src": "Add source", "el_btn_del_src": "Remove source",
         "el_btn_add_load": "Add load", "el_btn_del_load": "Remove load",
         "el_btn_apply": "Apply elements",
+        "build_title": "Build antenna (parametric, guard-valid)",
+        "build_lbl_template": "template",
+        "build_lbl_freq": "frequency [Hz]",
+        "build_lbl_params": "params (JSON kwargs, e.g. {\"length_m\": 9.9})",
+        "build_btn": "Build into project",
+        "build_note": (
+            "templates: dipole | loop | vertical | yagi (yagi needs "
+            "\"elements\": [{\"x\":m,\"length\":m}]); defaults use the "
+            "solver-MEASURED resonance 0.4745λ; refusals change nothing"),
+        "build_done": "built {tpl} into the project (unsaved) — undoable",
         "pat_none": "no data",
         "pat_foot": "normalized to {gmax:.2f} dBi, floor {floor:.0f} dB",
         "pat_title": "gain dBi — {cut} @ {freq:g} MHz, max {gmax:.3f} dBi",
@@ -160,6 +171,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "m_save_as": "Сохранить как…",
         "m_export_maa": "Экспорт .maa…",
         "m_hf": "ВЧ-калькуляторы…",
+        "m_build": "Построить антенну…",
         "m_language": "Язык",
         "tab_geometry": "Геометрия",
         "tab_elements": "Элементы",
@@ -270,6 +282,19 @@ CATALOG: dict[str, dict[str, str]] = {
         "el_btn_add_load": "Добавить нагрузку",
         "el_btn_del_load": "Удалить нагрузку",
         "el_btn_apply": "Применить элементы",
+        "build_title": "Построить антенну (параметрически, валидно)",
+        "build_lbl_template": "шаблон",
+        "build_lbl_freq": "частота [Гц]",
+        "build_lbl_params": (
+            "параметры (JSON kwargs, напр. {\"length_m\": 9.9})"),
+        "build_btn": "Построить в проект",
+        "build_note": (
+            "шаблоны: dipole | loop | vertical | yagi (нужны "
+            "\"elements\": [{\"x\":м,\"length\":м}]); значения по "
+            "умолчанию используют ИЗМЕРЕННЫЙ резонанс 0.4745λ; "
+            "отказы ничего не меняют"),
+        "build_done": "{tpl} построен в проект (не сохранён) — "
+                      "отменяемо",
         "pat_none": "нет данных",
         "pat_foot": "нормировано к {gmax:.2f} дБи, пол {floor:.0f} дБ",
         "pat_title": "усиление дБи — {cut} @ {freq:g} МГц, max {gmax:.3f} дБи",

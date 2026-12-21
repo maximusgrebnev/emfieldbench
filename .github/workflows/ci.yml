@@ -58,7 +58,7 @@ jobs:
           tests/test_m8i_view3d.py tests/test_m9c_i18n.py
           tests/test_m9d_editing.py tests/test_m9e_optimizer.py
           tests/test_m9f_wire_editor.py tests/test_m9g_3d_edit.py
-          tests/test_m9h_elements.py -q
+          tests/test_m9h_elements.py tests/test_m9i_builders.py -q
 
   packaging:
     name: packaging smoke (build -> fresh venv -> CLI)

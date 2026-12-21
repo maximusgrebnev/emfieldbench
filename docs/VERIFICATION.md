@@ -32,6 +32,7 @@ gaps stay visible, exactly as loudly as the coverage.
 | Reciprocity (two-source) | `test_m1_numerics.py` | covered |
 | Load passivity (negative-R refusal by name) | `test_m2b_loads.py` | covered |
 | Ground-image symmetry | `test_m2d_ground.py` | covered |
+| Builder physics windows (independent expectations, not fitted outputs: image-theory Rin factor ~2 vs free dipole, 0.1λ-loop R < 1 Ω per card bench-003 class, short-vs-long dipole Im ordering, parasitic coupling > 10 Ω shift, junctions EXACT-XYZ, GUI build == core build hash) | `test_m9i_builders.py` (M9i) | covered |
 | Near-field conductor masking + equatorial symmetry (bitwise) | `test_m8a_nearfield.py` | covered |
 
 ## Layer 4 — External cross-validation (NEC class)

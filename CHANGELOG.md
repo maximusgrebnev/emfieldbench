@@ -6,6 +6,19 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9i: parametric builders (core `model/builders.py` + CLI `build`
+  subcommand + GUI Tools ▸ Build antenna…) — dipole, loop, vertical,
+  Yagi. The schema guards ARE the builder contract (every template
+  returns `from_dict(...)`), and two findings are kept in the record:
+  the book shorthand defaults were WRONG against our own measurements
+  (0.47λ default dipole came out +31 Ω imaginary; geometric λ/4
+  monopole was strongly inductive at 556+j1187) — defaults now use
+  the SOLVER-MEASURED resonance 0.4745λ (and half of it for the
+  monopole), and SEG defaults are ODD because the frozen §5 audit
+  rule rejects centre pulses on even auto-N wires. Physics-window
+  gates (never tuned-to-output): junction exactness, image-theory
+  factor ~2, parasitic coupling > 10 Ω shift, refusal-by-name,
+  determinism, and GUI build == core build model hash exactly.
 - M9h: GUI Elements tab — sources (wire/pulse/V/phase) and loads
   (kind/JSON params) edited in the workbench through the shared
   guarded commit; tables are a VIEW over the schema (garbage pulses,

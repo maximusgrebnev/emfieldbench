@@ -70,6 +70,58 @@ def cmd_new(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_build(args: argparse.Namespace) -> int:
+    """Parametric builders (M9i): guard-valid documents from templates."""
+    from .model import builders
+
+    path = Path(args.path)
+    if path.exists() and not args.force:
+        _err(f"{path} already exists (use --force to overwrite)")
+        return 2
+    try:
+        if args.template == "dipole":
+            doc = builders.build_dipole(
+                args.freq, length_m=args.length,
+                radius_mm=args.radius_mm, seg=args.seg,
+                zref_ohm=args.zref)
+        elif args.template == "loop":
+            doc = builders.build_loop(
+                args.freq, perimeter_lambda=args.perimeter_lambda,
+                radius_mm=args.radius_mm, seg=args.seg,
+                zref_ohm=args.zref)
+        elif args.template == "vertical":
+            doc = builders.build_vertical(
+                args.freq, height_m=args.height,
+                radius_mm=args.radius_mm, seg=args.seg,
+                zref_ohm=args.zref)
+        else:  # yagi
+            elements = []
+            for raw in args.element:
+                parts = raw.split(":")
+                if len(parts) not in (2, 3):
+                    _err("--element needs X:LEN[:SEG], got "
+                         f"{raw!r}")
+                    return 2
+                el: dict = {"x": float(parts[0]),
+                            "length": float(parts[1])}
+                if len(parts) == 3:
+                    el["seg"] = int(parts[2])
+                elements.append(el)
+            doc = builders.build_yagi(
+                args.freq, elements, source_index=args.source_index,
+                radius_mm=args.radius_mm, zref_ohm=args.zref)
+        doc.meta.antfieldbench_version = __version__
+        save_project(doc, path)
+    except (ProjectFileError, OSError, ValueError) as exc:
+        _err(str(exc))
+        return 2
+    from .model.hashing import document_model_hash
+
+    print(f"built {args.template} -> {path} "
+          f"(model {document_model_hash(doc)[:18]}…)")
+    return 0
+
+
 def _load(args: argparse.Namespace):
     """Load a project or return None after reporting the error (rc 2)."""
     try:
@@ -908,6 +960,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_new.add_argument("--unit", choices=("m", "lambda"), default="m")
     p_new.add_argument("--force", action="store_true", help="overwrite existing file")
     p_new.set_defaults(func=cmd_new)
+
+    p_build = sub.add_parser(
+        "build", help="parametric antenna templates -> guard-valid "
+                      "projects (M9i)")
+    p_build.add_argument("template", choices=("dipole", "loop",
+                                              "vertical", "yagi"))
+    p_build.add_argument("path")
+    p_build.add_argument("--freq", type=float, default=14.05e6,
+                         help="design frequency [Hz]")
+    p_build.add_argument("--zref", type=float, default=50.0)
+    p_build.add_argument("--radius-mm", type=float, default=1.0)
+    p_build.add_argument("--seg", type=int, default=-1,
+                         help="MMANA SEG code (default -1: taper)")
+    p_build.add_argument("--length", type=float, default=None,
+                         help="dipole: total length [m] "
+                              "(default 0.47*lambda)")
+    p_build.add_argument("--perimeter-lambda", type=float, default=0.1,
+                         help="loop: perimeter in wavelengths "
+                             "(validated envelope (0, 0.3])")
+    p_build.add_argument("--height", type=float, default=None,
+                         help="vertical: height [m] (default 0.25*lambda)")
+    p_build.add_argument("--element", action="append", default=[],
+                         metavar="X:LEN[:SEG]",
+                         help="yagi: repeatable element spec")
+    p_build.add_argument("--source-index", type=int, default=0,
+                         help="yagi: driven element index")
+    p_build.add_argument("--force", action="store_true")
+    p_build.set_defaults(func=cmd_build)
 
     p_check = sub.add_parser("check", help="validate a project file and audit the model")
     p_check.add_argument("path")

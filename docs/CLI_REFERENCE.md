@@ -33,6 +33,21 @@ Creates a template `.afb.json` project (center-fed 20 m dipole at 10 m,
 14.05 MHz default, ground mode `free`). Refuses to overwrite without
 `--force` (rc 2).
 
+## `antfieldbench build <template> <path> [options]` 🆕 (M9i)
+
+Parametric templates → guard-valid projects (the schema guards ARE the
+builder contract — nothing emitted that a solve would later refuse).
+Templates: `dipole` (`--length` m; default = solver-MEASURED resonance
+0.4745·λ, the M8b anchor), `loop` (`--perimeter-lambda` ∈ (0, 0.3],
+validated envelope of card bench-003), `vertical` (`--height` m;
+default = measured resonance halved, over PERFECT ground), `yagi`
+(repeatable `--element X:LEN[:SEG]`, `--source-index`; wires only —
+no boom modeled). Common: `--freq` Hz, `--zref`, `--radius-mm`,
+`--seg` (default ODD manual count — the §5 centre-pulse audit rule is
+enforced AT BUILD TIME), `--force`. Prints the model hash of the
+built document. Refusals name the bad input (`perimeter_lambda`,
+`source_index`, `element 0 needs numeric x and length`…) → rc 2.
+
 ## `antfieldbench check <path> [--json]`
 
 Loads + strictly validates the project schema, then runs the structural
