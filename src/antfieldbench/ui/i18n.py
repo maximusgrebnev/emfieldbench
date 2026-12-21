@@ -42,6 +42,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "m_export_maa": "Export .maa…",
         "m_hf": "HF calculators…",
         "m_build": "Build antenna…",
+        "m_match": "Match advisor…",
         "m_language": "Language",
         "tab_geometry": "Geometry",
         "tab_elements": "Elements",
@@ -158,6 +159,17 @@ CATALOG: dict[str, dict[str, str]] = {
             "refused by the ground-formulation guards); refusals "
             "change nothing"),
         "build_done": "built {tpl} into the project (unsaved) — undoable",
+        "match_title": "Match advisor (series reactance)",
+        "match_note": (
+            "one series reactive element on the source pulse; every "
+            "number is a fresh solver pass. Shunt (L/pi) networks "
+            "need a path to ground the wire model does not have — "
+            "deferred with reason, not approximated"),
+        "match_btn_run": "Analyze", "match_btn_apply": "Apply matched load",
+        "match_lbl_before": "before:", "match_lbl_after": "after:",
+        "match_lbl_element": "element:", "match_lbl_evals": "solver passes:",
+        "match_noop": "already resonant — no element",
+        "match_applied": "matched load applied (undoable)",
         "pat_none": "no data",
         "pat_foot": "normalized to {gmax:.2f} dBi, floor {floor:.0f} dB",
         "pat_title": "gain dBi — {cut} @ {freq:g} MHz, max {gmax:.3f} dBi",
@@ -175,6 +187,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "m_export_maa": "Экспорт .maa…",
         "m_hf": "ВЧ-калькуляторы…",
         "m_build": "Построить антенну…",
+        "m_match": "Согласующий адаптер…",
         "m_language": "Язык",
         "tab_geometry": "Геометрия",
         "tab_elements": "Элементы",
@@ -298,6 +311,21 @@ CATALOG: dict[str, dict[str, str]] = {
             "отказы ничего не меняют"),
         "build_done": "{tpl} построен в проект (не сохранён) — "
                       "отменяемо",
+        "match_title": "Согласующий адаптер (последовательная "
+                       "реактивность)",
+        "match_note": (
+            "один последовательный реактивный элемент на импульсе "
+            "питания; каждое число — свежий проход решателя. "
+            "Г- и П-образные схемы нуждаются в пути к земле, которого "
+            "нет у проволочной модели — отложено с причиной, не "
+            "аппроксимируется"),
+        "match_btn_run": "Рассчитать",
+        "match_btn_apply": "Применить согласованную нагрузку",
+        "match_lbl_before": "до:", "match_lbl_after": "после:",
+        "match_lbl_element": "элемент:",
+        "match_lbl_evals": "проходов решателя:",
+        "match_noop": "уже в резонансе — элемент не нужен",
+        "match_applied": "согласованная нагрузка применена (отменяемо)",
         "pat_none": "нет данных",
         "pat_foot": "нормировано к {gmax:.2f} дБи, пол {floor:.0f} дБ",
         "pat_title": "усиление дБи — {cut} @ {freq:g} МГц, max {gmax:.3f} дБи",

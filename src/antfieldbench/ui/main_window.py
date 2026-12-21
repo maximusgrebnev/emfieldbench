@@ -147,6 +147,10 @@ def _make_workbench_class():
             act.triggered.connect(
                 lambda _=False: self.open_build_dialog().show())
             act = m_tools.addAction("")
+            self._reg(lambda a=act: a.setText(self.T("m_match")))
+            act.triggered.connect(
+                lambda _=False: self.open_match_dialog().show())
+            act = m_tools.addAction("")
             self._reg(lambda a=act: a.setText(self.T("m_optimizer")))
             act.triggered.connect(
                 lambda _=False: self.open_optimizer().show())
@@ -1186,6 +1190,97 @@ def _make_workbench_class():
             self.log(f"built {template}: model hash now "
                      f"{document_model_hash(doc)[:18]}…")
             return True
+
+        # -- matching advisor (M9k): numbers only from fresh solves;
+        #    Apply goes through apply_candidate (guards + history) --
+        def match_advisor(self) -> bool:
+            from ..analysis.matching import match_series_reactance
+
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return False
+            try:
+                new_doc, rep = match_series_reactance(
+                    self.doc, self.doc.meta.freq_hz)
+            except ValueError as exc:
+                self.log(f"error: match: {exc}")
+                return False
+            b, a = rep["zin_before"], rep["zin_after"]
+            self.log(  # CLI-parity line (logs stay English by decision)
+                f"$ antfieldbench match <memory> --freq "
+                f"{rep['freq_hz']:g} --zref {rep['zref_ohm']:g} "
+                f"--backend {rep['backend']}  # zin {b['r_ohm']:g}"
+                f"{b['x_ohm']:+g}j SWR {rep['swr_before']:g} -> "
+                f"X {rep['x_ohm']:+g} -> zin {a['r_ohm']:g}{a['x_ohm']:+g}j "
+                f"SWR {rep['swr_after']:g} ({rep['n_evals']} evals)")
+            self._match_new_dd = new_doc.to_dict()
+            self._match_report = rep
+            return True
+
+        def open_match_dialog(self):
+            from PySide6.QtWidgets import (
+                QDialog,
+                QLabel,
+                QPushButton,
+                QVBoxLayout,
+            )
+
+            if getattr(self, "_match_lang", None) == self.lang:
+                return self._match_dlg
+            old = getattr(self, "_match_dlg", None)
+            if old is not None:
+                old.close()
+            dlg = QDialog(self)
+            tr = CATALOG[self.lang]
+            dlg.setWindowTitle(tr["match_title"])
+            lay = QVBoxLayout(dlg)
+            lay.addWidget(QLabel(tr["match_note"]))
+            report = QLabel("")
+            report.setWordWrap(True)
+            lay.addWidget(report)
+
+            def el_str(rep) -> str:
+                el = rep["element"]
+                if el["kind"] == "series L":
+                    return (f"L = {el['value_H'] * 1e6:.4g} uH "
+                            f"({el['ohms']:+.4g} ohm)")
+                if el["kind"] == "series C":
+                    return (f"C = {el['value_F'] * 1e12:.4g} pF "
+                            f"({el['ohms']:+.4g} ohm)")
+                return tr["match_noop"]
+
+            def do_analyze() -> None:
+                if not self.match_advisor():
+                    report.setText(tr["we_err_refused"].format(
+                        reason="see log"))
+                    return
+                rep = self._match_report
+                b, a = rep["zin_before"], rep["zin_after"]
+                report.setText(
+                    f"{tr['match_lbl_before']} {b['r_ohm']:.4g}"
+                    f"{b['x_ohm']:+.4g}j, SWR {rep['swr_before']:.4g}\n"
+                    f"{tr['match_lbl_element']} {el_str(rep)}\n"
+                    f"{tr['match_lbl_after']} {a['r_ohm']:.4g}"
+                    f"{a['x_ohm']:+.4g}j, SWR {rep['swr_after']:.4g}\n"
+                    f"{tr['match_lbl_evals']} {rep['n_evals']}")
+                apply_btn.setEnabled(True)
+
+            def do_apply() -> None:
+                if self.apply_candidate(
+                        self._match_new_dd, "matched rjx load applied"):
+                    report.setText(tr["match_applied"])
+                    apply_btn.setEnabled(False)
+
+            run_btn = QPushButton(tr["match_btn_run"])
+            apply_btn = QPushButton(tr["match_btn_apply"])
+            apply_btn.setEnabled(False)
+            run_btn.clicked.connect(do_analyze)
+            apply_btn.clicked.connect(do_apply)
+            lay.addWidget(run_btn)
+            lay.addWidget(apply_btn)
+            self._match_dlg = dlg
+            self._match_lang = self.lang
+            return dlg
 
         # -- modal wire editor (M9f): pending coord edits commit via
         #    apply_candidate; connect/split are guarded structural ops --

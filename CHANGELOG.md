@@ -6,6 +6,20 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9k: matching advisor (CLI `match` + GUI Tools ▸ Match advisor…) —
+  SERIES-REACTANCE only, and honestly so: the frozen M2b load
+  semantics make an rjx load on the source pulse PORT-TRANSPARENT —
+  Zin_after == Zin_before + jX exactly — a fact pinned by an exact
+  gate, not assumed. The value is chosen by the solver (secant
+  fallback for future perturbing backends) and verified by a fresh
+  solve; already-resonant is an honest no-op (no zero load added);
+  multi-source / existing-load / budget refusals change nothing.
+  L/pi/T networks with shunt arms need a two-terminal path to ground
+  the wire kernel does not model: refused with reason, never
+  approximated. One wrong assumption caught mid-slice: I called the
+  raw 2 m deck "anchored resonant" — the anchor is the OPTIMIZED
+  deck; the gate now asserts the raw deck really is far off
+  resonance and gets a real match through the guarded GUI path.
 - M9j: more builder forms — vquad, triangle (delta), fan, gp,
   inverted-V, inverted-L (CLI + GUI + core). Three findings kept in
   the record: (1) radials ON real ground are formulation-degenerate

@@ -93,6 +93,7 @@ difference to document · ❌ = deliberately not replicated (see notes).
 | MMANA-GAL | AntFieldBench | Milestone | Notes |
 |---|---|---|---|
 | Goals: jX, SWR, gain, F/B, elevation, current, matching (hairpin/cap/Z-target) | Same goal set + arbitrary Z target w/ `*` ignore-markers | M8 | |
+| Matching tools (hairpin/cap; network design) | **Series-reactance matching advisor M9k** (CLI `match` + GUI Match advisor…): the element value is chosen AND verified by fresh solver passes (budgeted, refusal changes nothing); port transparency of an rjx load on the source pulse pinned as EXACT algebra; already-resonant input = honest no-op | M8 | L/pi/T networks need a two-terminal path to ground the wire kernel does not model — refused with reason, not approximated; lossy pads + multi-element matching: follow-on |
 | Priority sliders per goal; Advanced goals; multi-band + band-edge | Same (weighted scalarization, explicit) | M8 | |
 | Up to 128 variables: wire coords/radius, polar len/az/el, element params, loads, height, frequency, source V/phase, stack spacing | Same variable taxonomy, no hard 128 cap 🆕 | M8 | |
 | Association: 0 free / ±n linked / equations (`1*1.05`, `2-1.5`…) | Same expression-based association engine | M8 | |

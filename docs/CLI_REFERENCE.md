@@ -33,6 +33,17 @@ Creates a template `.afb.json` project (center-fed 20 m dipole at 10 m,
 14.05 MHz default, ground mode `free`). Refuses to overwrite without
 `--force` (rc 2).
 
+## `antfieldbench match <path> [--freq HZ] [--zref OHM] [--backend B] [--max-evals N] [--apply OUT] [--force]` 🆕 (M9k)
+
+Series-reactance matching advisor. Adds ONE `rjx` load (r = 0) on
+the SOURCE pulse; the value is chosen and then VERIFIED by fresh
+solves (secant fallback under the frozen port-transparency result).
+Prints before/after `zin` + SWR, the element in L (µH) / C (pF)
+form, eval count and backend name (provenance). Already-resonant →
+honest no-op (no zero-valued load added). Refusals (rc 2, document
+untouched): multi-source, existing loads, budget exhausted, bad
+zref. Default is analysis-only — nothing written without `--apply`.
+
 ## `antfieldbench build <template> <path> [options]` 🆕 (M9i/M9j)
 
 Parametric templates → guard-valid projects (the schema guards ARE the
@@ -97,7 +108,9 @@ connect-closest, split-N). The optimizer window landed M9e (Tools ▸
 Optimize SWR…). 3D editing M9g: endpoint dragging in the viewport
 (edit path headless-gated). Remaining deferrals: PRO 3D options
 (scales, slices + cursor readout, antenna overlay), 3D-drag
-axis-lock/snap, wire/slice dialogs, matching-network tools.
+axis-lock/snap, wire/slice dialogs. Matching M9k: series-reactance
+advisor (solver-verified); shunt-arm networks refused with reason
+(no ground terminal in the wire kernel).
 
 ## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|auto|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6; auto M7)
 

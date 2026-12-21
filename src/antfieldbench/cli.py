@@ -167,6 +167,54 @@ def cmd_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_match(args: argparse.Namespace) -> int:
+    """M9k matching advisor: solver-verified series-reactance match."""
+    from .analysis.matching import MatchError, match_series_reactance
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    try:
+        new_doc, rep = match_series_reactance(
+            doc, args.freq or doc.meta.freq_hz,
+            backend=args.backend, zref_ohm=args.zref,
+            max_evals=args.max_evals)
+    except (MatchError, ValueError) as exc:
+        _err(str(exc))
+        return 2
+    z0, z1 = rep["zin_before"], rep["zin_after"]
+    el = rep["element"]
+    print(f"zin  {z0['r_ohm']:.4g}{z0['x_ohm']:+.4g}j  SWR "
+          f"{rep['swr_before']:.4g}   (backend {rep['backend']}, "
+          f"{rep['freq_hz']:g} Hz, zref {rep['zref_ohm']:g})")
+    if el["kind"] == "series L":
+        print(f"match: series L = {el['value_H'] * 1e6:.4g} uH "
+              f"({el['ohms']:+.4g} ohm)")
+    elif el["kind"] == "series C":
+        print(f"match: series C = {el['value_F'] * 1e12:.4g} pF "
+              f"({el['ohms']:+.4g} ohm)")
+    else:
+        print("match: already resonant within tolerance — no element")
+    print(f"after: zin {z1['r_ohm']:.4g}{z1['x_ohm']:+.4g}j  SWR "
+          f"{rep['swr_after']:.4g}   (fresh solve, "
+          f"{rep['n_evals']} evals)")
+    if args.apply:
+        out = Path(args.apply)
+        if out.exists() and not args.force:
+            _err(f"{out} already exists (use --force to overwrite)")
+            return 2
+        new_doc.meta.antfieldbench_version = __version__
+        try:
+            save_project(new_doc, out)
+        except OSError as exc:
+            _err(str(exc))
+            return 2
+        print(f"applied -> {out} (rjx load on source pulse)")
+    else:
+        print("analysis only: nothing written (use --apply OUT)")
+    return 0
+
+
 def _load(args: argparse.Namespace):
     """Load a project or return None after reporting the error (rc 2)."""
     try:
@@ -1053,6 +1101,25 @@ def build_parser() -> argparse.ArgumentParser:
                          help="yagi: driven element index")
     p_build.add_argument("--force", action="store_true")
     p_build.set_defaults(func=cmd_build)
+
+    p_match = sub.add_parser(
+        "match", help="solver-verified series-reactance matching "
+                      "advisor (M9k)")
+    p_match.add_argument("path")
+    p_match.add_argument("--freq", type=float, default=None,
+                         help="match frequency [Hz] "
+                              "(default: meta.freq_hz)")
+    p_match.add_argument("--zref", type=float, default=None,
+                         help="reference Z [ohm] "
+                              "(default: setup.zref_ohm)")
+    p_match.add_argument("--backend", default="reference_dense")
+    p_match.add_argument("--max-evals", type=int, default=6,
+                         help="solve budget; exhaustion = refusal")
+    p_match.add_argument("--apply", default=None, metavar="OUT",
+                         help="write matched project (rjx load on the "
+                              "source pulse) to OUT")
+    p_match.add_argument("--force", action="store_true")
+    p_match.set_defaults(func=cmd_match)
 
     p_check = sub.add_parser("check", help="validate a project file and audit the model")
     p_check.add_argument("path")
