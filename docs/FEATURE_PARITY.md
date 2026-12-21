@@ -77,7 +77,7 @@ difference to document · ❌ = deliberately not replicated (see notes).
 
 | MMANA-GAL | AntFieldBench | Milestone | Notes |
 |---|---|---|---|
-| Wire editor: 3D + XY/XZ/YZ views, zoom, new wire/loop, edit, connect/disjoint-to-closest, split-into-N, grid step/origin, centering, shift/ctrl constraints, Len readout | Same toolset, modern viewport (PyVista) | M8 | M9d covers add/delete/transform/undo in-table; the modal graphical editor (connect-closest, split-N, grid snapping): follow-on |
+| Wire editor: 3D + XY/XZ/YZ views, zoom, new wire/loop, edit, connect/disjoint-to-closest, split-into-N, grid step/origin, centering, shift/ctrl constraints, Len readout | **Modal wire editor delivered M9f**: three 2D projection views (XY/XZ/YZ) with draggable endpoint handles, numeric fields, grid step + snap-to-grid, connect-to-nearest (EXACT-XYZ junction rule, asserted with ==), split-into-N (first sub keeps the wire id so feed references survive; centre-pulse odd-N audit rule honored), all commits guarded + undoable | M9 | 3D-viewport editing, centering/origin controls, constraint modifiers, live length readout: follow-on |
 | Element editor: parametric forms (H-line, V-quad, triangle, loops…), width/length/perimeter/spacing, base element, add/delete/change-form, endpoints-only vs proportional, spacing vs from-first, λ checkbox, CSV save/print | Same generators + new parametric library (Yagi, quad, loop, fan, GP radials…) 🆕 | M8 | Generators emit IR wires |
 | Search & Replace (mirror-aware, axis swap) | Same | M8 | |
 | Wire Scale (rescale to freq, keep-connected, axis select) | Same | M8 | |

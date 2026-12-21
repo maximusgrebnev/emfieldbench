@@ -192,6 +192,7 @@ def _make_workbench_class():
             for key, fn in (
                 ("btn_add_wire", self.add_wire),
                 ("btn_del_wire", self.delete_selected_wire),
+                ("btn_edit_wire", self.edit_selected_wire),
                 ("btn_undo", self.undo),
                 ("btn_redo", self.redo),
             ):
@@ -468,6 +469,26 @@ def _make_workbench_class():
             self._undo_stack.clear()
             self._redo_stack.clear()
 
+        def apply_candidate(self, dd: dict, action: str) -> bool:
+            """Public commit path (also used by the modal wire editor):
+            guard the candidate document, and only on success push
+            history + commit. Refusal: nothing changes, error logged."""
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return False
+            try:
+                new_doc = self._guard_candidate(dd)
+            except (ValueError, TypeError) as exc:
+                self.log(f"error: {exc} — document NOT modified")
+                self._refresh_geometry_table()
+                return False
+            self._push_history()
+            self._log_action(
+                f"antfieldbench check {self.project_path or '<project>'} "
+                f"(verification of GUI: {action})")
+            self._commit_doc(new_doc, action)
+            return True
+
         def undo(self) -> bool:
             return self._step_history(self._undo_stack, self._redo_stack,
                                       "undo")
@@ -518,18 +539,7 @@ def _make_workbench_class():
                   for ax in ("x", "y", "z")}
             wires.append({"id": new_id, "p1": p1, "p2": p2,
                           "radius_mm": fw["radius_mm"], "seg": fw["seg"]})
-            try:
-                new_doc = self._guard_candidate(dd)
-            except ValueError as exc:
-                self.log(f"error: {exc} — document NOT modified")
-                self._refresh_geometry_table()  # revert visible state
-                return False
-            self._push_history()
-            self._log_action(
-                f"antfieldbench check {self.project_path or '<project>'} "
-                f"(verification of GUI-added wire {new_id})")
-            self._commit_doc(new_doc, f"wire {new_id} added")
-            return True
+            return self.apply_candidate(dd, f"wire {new_id} added")
 
         def delete_selected_wire(self) -> bool:
             row = self.wire_table.currentRow()
@@ -550,19 +560,9 @@ def _make_workbench_class():
             dd = self.doc.to_dict()
             ant = dd["antennas"][0]
             ant["wires"] = [w for w in ant["wires"] if w["id"] != wire_id]
-            try:
-                new_doc = self._guard_candidate(dd)
-            except ValueError as exc:
-                # e.g. a source/load still references the wire — the
-                # schema guard refuses BY NAME; nothing changes
-                self.log(f"error: {exc} — document NOT modified")
-                return False
-            self._push_history()
-            self._log_action(
-                f"antfieldbench check {self.project_path or '<project>'} "
-                f"(verification of GUI-deleted wire {wire_id})")
-            self._commit_doc(new_doc, f"wire {wire_id} deleted")
-            return True
+            # a still-referenced wire is refused BY NAME by the schema
+            # guard inside apply_candidate — never silently re-pointed
+            return self.apply_candidate(dd, f"wire {wire_id} deleted")
 
         def transform_geometry(self) -> bool:
             """Rotate all wires about the z axis (project axes), then
@@ -592,22 +592,10 @@ def _make_workbench_class():
                         w[pt]["x"] = cos_a * x - sin_a * y + vals["dx"]
                         w[pt]["y"] = sin_a * x + cos_a * y + vals["dy"]
                         w[pt]["z"] = z + vals["dz"]
-            try:
-                new_doc = self._guard_candidate(dd)
-            except ValueError as exc:
-                self.log(f"error: {exc} — document NOT modified")
-                self._refresh_geometry_table()
-                return False
-            self._push_history()
-            self._log_action(
-                f"antfieldbench check {self.project_path or '<project>'} "
-                f"(verification of GUI transform rz={vals['rz']:g}deg "
-                f"d=({vals['dx']:g},{vals['dy']:g},{vals['dz']:g}))")
-            self._commit_doc(
-                new_doc,
+            return self.apply_candidate(
+                dd,
                 f"transform rz={vals['rz']:g}° "
                 f"d=({vals['dx']:g},{vals['dy']:g},{vals['dz']:g})")
-            return True
 
         def _apply_geometry(self) -> bool:
             """Validate table -> document through the document guards.
@@ -963,6 +951,19 @@ def _make_workbench_class():
                     "Tools > HF calculators — closed-form parity surface, "
                     "no CLI equivalent (formulas: analysis/hfcalc.py)")
             return self._hf_dlg
+
+        # -- modal wire editor (M9f): pending coord edits commit via
+        #    apply_candidate; connect/split are guarded structural ops --
+        def edit_selected_wire(self):
+            from .wire_editor import build_wire_editor_dialog
+
+            row = self.wire_table.currentRow()
+            if row < 0 and self.wire_table.rowCount() == 1:
+                row = 0
+            dlg = build_wire_editor_dialog(self, row, lang=self.lang)
+            if dlg is not None:
+                dlg.show()
+            return dlg
 
         # -- optimizer window (M9e): thin shell over analysis.optimizer;
         #    the engine contract is unchanged (full gated solve per

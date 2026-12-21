@@ -6,6 +6,15 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9f: modal wire editor — three 2D projections (XY/XZ/YZ) with
+  draggable endpoint handles, numeric fields, grid step + snap,
+  connect-to-nearest (EXACT-XYZ junction equality, asserted with ==),
+  split-into-N. Two real findings surfaced by the guards during the
+  slice: split initially broke the C0 centre-pulse audit rule (even N
+  → refusal — the first sub-wire now preserves the feed wire's id AND
+  odd manual count), and connect refuses to pollute history when the
+  junction already exists. All commits share one guarded path
+  (apply_candidate) with the M9d undo history.
 - M9e: GUI optimizer window (Tools ▸ Optimize SWR…) — thin shell over
   the frozen M8b contract: bounded endpoint params, every evaluation
   a full gated solve (history rows == engine eval count), budget

@@ -63,16 +63,16 @@ design (they mirror CLI output verbatim). Requires the `gui` extra
 (`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with
 install hint.
 
-**Deferred honestly (M8d–M9d):** the 3D viewport landed M8i (PyVista +
+**Deferred honestly (M8d–M9f):** the 3D viewport landed M8i (PyVista +
 VTK + pyvistaqt in `[gui]`: wire geometry, |I|-colored wires, closed
 gain surface; embeds only where windowed OpenGL exists — offscreen
 runs show a visible reason and still compute the scene). Wire editing
-M8f+M9d: in-table apply-with-guards, undo/redo, add/delete wire,
-rigid transform. The optimizer window landed M9e (Tools ▸ Optimize
-SWR…). Remaining deferrals: PRO 3D options (scales, slices
-+ cursor readout, antenna overlay), the modal graphical wire editor
-(connect-closest, split-N, grid snapping), wire/slice dialogs,
-matching-network tools.
+M8f+M9d+M9f: in-table apply-with-guards, undo/redo, add/delete wire,
+rigid transform, and the modal editor (3 projections, drag, grid snap,
+connect-closest, split-N). The optimizer window landed M9e (Tools ▸
+Optimize SWR…). Remaining deferrals: PRO 3D options (scales, slices
++ cursor readout, antenna overlay), 3D-viewport geometry editing,
+wire/slice dialogs, matching-network tools.
 
 ## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|auto|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6; auto M7)
 
