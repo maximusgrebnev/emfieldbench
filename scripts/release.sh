@@ -9,14 +9,15 @@ echo "== lint =="
 uv run ruff check src tests
 
 echo "== hermetic suite =="
-uv run pytest -q
+QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg uv run pytest -q
 
 echo "== benchmark cards (v2, immutable) =="
 uv run antfieldbench bench benchmarks/cards/*-v2.json
 
 echo "== live NEC cross-validation (skips cleanly if engine absent) =="
-ANTFIELDBENCH_NEC2C="${ANTFIELDBENCH_NEC2C:-$HOME/dev-tools/nec2c-master/nec2c}" \
-  uv run pytest -q
+QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg \
+  ANTFIELDBENCH_NEC2C="${ANTFIELDBENCH_NEC2C:-$HOME/dev-tools/nec2c-master/nec2c}" \
+  uv run pytest tests/test_m2e_nec_adapter.py -q
 
 echo "== packaging smoke (build -> fresh venv -> installed CLI) =="
 ANTFIELDBENCH_PACKAGING=1 uv run pytest tests/test_m8h_packaging.py -q
@@ -26,10 +27,14 @@ rm -rf dist
 uv build --out-dir dist
 
 echo "== SBOM (exact resolved dependency set) =="
-uv export --format requirements-txt --no-hashes -o dist/sbom-requirements.txt
+uv export --format requirements-txt --no-dev --no-emit-project --no-hashes -o dist/sbom-requirements.txt
 
 echo "== checksums =="
-(cd dist && shasum -a 256 $(ls | grep -v SHA256SUMS) > SHA256SUMS)
+if command -v sha256sum >/dev/null 2>&1; then
+  (cd dist && sha256sum $(ls | grep -v SHA256SUMS) > SHA256SUMS)
+else
+  (cd dist && shasum -a 256 $(ls | grep -v SHA256SUMS) > SHA256SUMS)
+fi
 
 echo
 echo "Artifacts in dist/:"

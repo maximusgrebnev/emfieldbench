@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -76,73 +77,65 @@ def cmd_presets(args: argparse.Namespace) -> int:
     from .model.hashing import document_model_hash
 
     store = args.store
-    if args.action == "list":
-        for group, items in P.grouped_presets(store):
-            print(f"[{group}]")
-            for e in items:
-                print(f"  {e['key']:22s} {e['preset_label']}")
-        return 0
-    if args.key is None:
-        _err(f"{args.action} needs a preset key")
-        return 2
-    if args.action == "save" and not args.from_project:
-        _err("save needs --from PROJECT")
-        return 2
-    if args.action == "show":
-        entry = P.find_preset(args.key, store)
-        if entry is None:
-            _err(f"no preset {args.key!r}")
+    try:
+        if args.action == "list":
+            for group, items in P.grouped_presets(store):
+                print(f"[{group}]")
+                for e in items:
+                    print(f"  {e['key']:22s} {e['preset_label']}")
+            return 0
+        if args.key is None:
+            _err(f"{args.action} needs a preset key")
             return 2
-        for f in ("title", "badge", "summary", "specs", "cli"):
-            if entry.get(f):
-                print(f"{f}: {entry[f]}")
-        return 0
-    if args.action == "build":
-        entry = P.find_preset(args.key, store)
-        if entry is None:
-            _err(f"no preset {args.key!r}")
+        if args.action == "save" and not args.from_project:
+            _err("save needs --from PROJECT")
             return 2
-        try:
+        if args.action == "show":
+            entry = P.find_preset(args.key, store)
+            if entry is None:
+                _err(f"no preset {args.key!r}")
+                return 2
+            for f in ("title", "badge", "summary", "specs", "cli"):
+                if entry.get(f):
+                    print(f"{f}: {entry[f]}")
+            return 0
+        if args.action == "build":
+            entry = P.find_preset(args.key, store)
+            if entry is None:
+                _err(f"no preset {args.key!r}")
+                return 2
             doc = P.preset_document(entry)
-        except (ValueError, TypeError) as exc:
-            _err(str(exc))
-            return 2
-        print(f"preset {entry['key']}: model hash "
-              f"{document_model_hash(doc)[:18]}…")
-        if args.out:
-            out = Path(args.out)
-            if out.exists() and not args.force:
-                _err(f"{out} already exists (use --force)")
-                return 2
-            doc.meta.antfieldbench_version = __version__
-            try:
+            print(f"preset {entry['key']}: model hash "
+                  f"{document_model_hash(doc)[:18]}…")
+            if args.out:
+                out = Path(args.out)
+                if out.exists() and not args.force:
+                    _err(f"{out} already exists (use --force)")
+                    return 2
+                doc.meta.antfieldbench_version = __version__
                 save_project(doc, out)
-            except (ProjectFileError, OSError) as exc:
-                _err(str(exc))
-                return 2
-            print(f"saved -> {out}")
-        else:
-            print("analysis only: nothing written (use --out OUT)")
-        return 0
-    if args.action == "save":
-        doc = load_project(args.from_project)
-        try:
+                print(f"saved -> {out}")
+            else:
+                print("analysis only: nothing written (use --out OUT)")
+            return 0
+        if args.action == "save":
+            doc = load_project(args.from_project)
             entry = P.save_user_preset(args.key, doc.to_dict(),
                                        summary=args.summary or "",
                                        path=store)
-        except (ValueError, TypeError) as exc:
-            _err(str(exc))
-            return 2
-        print(f"saved user preset {entry['key']!r} "
-              f"(model hash {document_model_hash(doc)[:18]}…)")
-        return 0
-    # rm
-    if P.delete_user_preset(args.key, store):
-        print(f"deleted user preset {args.key!r}")
-        return 0
-    _err(f"cannot delete {args.key!r} (built-ins are protected; "
-         "unknown keys are not deleted)")
-    return 2
+            print(f"saved user preset {entry['key']!r} "
+                  f"(model hash {document_model_hash(doc)[:18]}…)")
+            return 0
+        # rm
+        if P.delete_user_preset(args.key, store):
+            print(f"deleted user preset {args.key!r}")
+            return 0
+        _err(f"cannot delete {args.key!r} (built-ins are protected; "
+             "unknown keys are not deleted)")
+        return 2
+    except (ProjectFileError, OSError, ValueError, TypeError) as exc:
+        _err(str(exc))
+        return 2
 
 
 def cmd_build(args: argparse.Namespace) -> int:
@@ -214,6 +207,26 @@ def cmd_build(args: argparse.Namespace) -> int:
                 args.freq, height_m=args.height, top_m=args.top,
                 radius_mm=args.radius_mm, **extra,
                 zref_ohm=args.zref)
+        elif args.template == "moxon":
+            doc = builders.build_moxon(
+                args.freq, radius_mm=args.radius_mm, **extra,
+                zref_ohm=args.zref)
+        elif args.template == "quad":
+            doc = builders.build_quad(
+                args.freq, spacing_lambda=args.spacing_lambda,
+                radius_mm=args.radius_mm, **extra,
+                zref_ohm=args.zref)
+        elif args.template == "biquad":
+            doc = builders.build_biquad(
+                args.freq, n_ref_wires=args.ref_wires,
+                radius_mm=args.radius_mm, **extra,
+                zref_ohm=args.zref)
+        elif args.template == "corner_reflector":
+            doc = builders.build_corner_reflector(
+                args.freq, wing_angle_deg=args.wing_angle,
+                n_wires_per_wing=args.ref_wires,
+                radius_mm=args.radius_mm, **extra,
+                zref_ohm=args.zref)
         else:  # yagi
             elements = []
             for raw in args.element:
@@ -227,9 +240,15 @@ def cmd_build(args: argparse.Namespace) -> int:
                 if len(parts) == 3:
                     el["seg"] = int(parts[2])
                 elements.append(el)
+            y_kw: dict = {}
+            if args.height is not None:
+                y_kw["height_m"] = args.height
+            if args.ground_mode != "free":
+                y_kw["ground_mode"] = args.ground_mode
             doc = builders.build_yagi(
                 args.freq, elements, source_index=args.source_index,
-                radius_mm=args.radius_mm, zref_ohm=args.zref)
+                radius_mm=args.radius_mm, **extra, **y_kw,
+                zref_ohm=args.zref)
         doc.meta.antfieldbench_version = __version__
         save_project(doc, path)
     except (ProjectFileError, OSError, ValueError) as exc:
@@ -256,6 +275,7 @@ def cmd_match(args: argparse.Namespace) -> int:
     if args.pad and ladder:
         _err("--pad cannot combine with --ladder/--target")
         return 2
+    freq_hz = doc.meta.freq_hz if args.freq is None else args.freq
     try:
         if args.pad:
             from .analysis.matching import pad_match
@@ -263,7 +283,7 @@ def cmd_match(args: argparse.Namespace) -> int:
             zref = (args.zref if args.zref is not None
                     else doc.setup.zref_ohm)
             new_doc, rep = pad_match(
-                doc, args.freq or doc.meta.freq_hz,
+                doc, freq_hz,
                 zref_ohm=zref, backend=args.backend)
             b, a, p = (rep["zin_before"], rep["zin_after"],
                        rep["pad"])
@@ -286,7 +306,7 @@ def cmd_match(args: argparse.Namespace) -> int:
                 w, _, p = raw.partition(":")
                 positions.append((int(w.strip()), p.strip()))
             new_doc, rep = match_series_ladder(
-                doc, args.freq or doc.meta.freq_hz, target, positions,
+                doc, freq_hz, target, positions,
                 backend=args.backend, max_evals=args.ladder_evals)
             z0, z1 = rep["zin_before"], rep["zin_verified"]
             print(f"zin  {z0['r_ohm']:.4g}{z0['x_ohm']:+.4g}j   "
@@ -299,7 +319,7 @@ def cmd_match(args: argparse.Namespace) -> int:
                   f"(rel err {rep['verify_rel_err']:.2g})")
         else:
             new_doc, rep = match_series_reactance(
-                doc, args.freq or doc.meta.freq_hz,
+                doc, freq_hz,
                 backend=args.backend, zref_ohm=args.zref,
                 max_evals=args.max_evals)
             z0, z1 = rep["zin_before"], rep["zin_after"]
@@ -368,7 +388,6 @@ def cmd_check(args: argparse.Namespace) -> int:
             f"  antennas={stats['antennas']} wires={stats['wires']} "
             f"sources={stats['sources']} loads={stats['loads']}"
         )
-        print("  note: M0 check is structural; connectivity/crossing checks arrive at M2")
     return 0 if not errors else 2
 
 
@@ -407,7 +426,13 @@ def cmd_nec_export(args: argparse.Namespace) -> int:
         return 2
     card = nec_card(doc, args.freq_hz)
     if args.output:
-        Path(args.output).write_text(card, encoding="utf-8")
+        try:
+            out_p = Path(args.output)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(card, encoding="utf-8")
+        except OSError as exc:
+            _err(str(exc))
+            return 2
         print(f"wrote nec2c card: {args.output}")
     else:
         print(card, end="")
@@ -422,37 +447,38 @@ def cmd_gui(args: argparse.Namespace) -> int:
 
 def cmd_solve(args: argparse.Namespace) -> int:
     """Dense CPU FP64 reference solve (M1, Strategy A)."""
+    from .io.exports import json_safe
     from .solver import get_backend
     from .solver.protocol import SolveProblem, SolverOptions
 
     doc = _load(args)
     if doc is None:
         return 2
-    problem = SolveProblem(document=doc, freq_hz=doc.meta.freq_hz)
-    options = SolverOptions(backend=args.backend, precision=args.precision)
-    solution = get_backend(args.backend).solve(problem, options)
+    freq = float(doc.meta.freq_hz if args.freq is None else args.freq)
+    try:
+        problem = SolveProblem(document=doc, freq_hz=freq)
+        options = SolverOptions(backend=args.backend, precision=args.precision)
+        solution = get_backend(args.backend).solve(problem, options)
+    except ValueError as exc:
+        _err(str(exc))
+        return 2
 
     if args.json:
-        # JSON-safe diagnostics: complex zin_per_source entries become
-        # {"re", "im"} objects (same shape as zin_ohm); everything else is
-        # natively serializable (str/int/float/list/dict).
-        diag = dict(solution.diagnostics)
-        if "zin_per_source" in diag:
-            diag["zin_per_source"] = [
-                {"re": float(z.real), "im": float(z.imag)}
-                for z in diag["zin_per_source"]
-            ]
+        # JSON-safe diagnostics: every complex value (zin_per_source,
+        # load_impedances_ohm, etc.) becomes {"re", "im"} via json_safe.
+        diag = json_safe(solution.diagnostics)
         payload: dict[str, Any] = {
+            "freq_hz": freq,
             "zin_ohm": {"re": solution.zin.real, "im": solution.zin.imag},
             "currents": [
                 {"re": float(c.real), "im": float(c.imag)} for c in solution.currents
             ],
             "diagnostics": diag,
             "provenance": (
-                solution.provenance.__dict__ if solution.provenance else None
+                json_safe(solution.provenance.__dict__) if solution.provenance else None
             ),
         }
-        print(json.dumps(payload, indent=2))
+        print(json.dumps(payload, indent=2, allow_nan=False))
         return 0
 
     print(f"Zin = {solution.zin.real:+.6f} {solution.zin.imag:+.6f}j ohm")
@@ -502,13 +528,15 @@ def cmd_bench(args: argparse.Namespace) -> int:
     directory = Path(args.dir) if args.dir else (_DEFAULT_CARDS_DIR if not paths else None)
     if not paths and (directory is None or not directory.is_dir()):
         _err(
-            f"no benchmark cards found (looked in {_DEFAULT_CARDS_DIR}; "
+            f"no benchmark cards found (looked in {directory or _DEFAULT_CARDS_DIR}; "
             "pass card paths or --dir)"
         )
         return 2
     results = run_cards(paths=paths or None, directory=directory)
     if args.json:
-        print(json.dumps([r.to_dict() for r in results], indent=2))
+        from .io.exports import json_safe
+
+        print(json.dumps(json_safe([r.to_dict() for r in results]), indent=2, allow_nan=False))
     else:
         print(format_report(results))
     rc = exit_code_for(results)
@@ -541,21 +569,25 @@ def cmd_bakeoff(args: argparse.Namespace) -> int:
     doc = _load(args)
     if doc is None:
         return 2
-    freqs = (
-        [float(x) for x in args.freqs.split(",")]
-        if args.freqs
-        else [doc.meta.freq_hz]
-    )
-    specs = (
-        [tuple(x.split(":", 1)) if ":" in x else (x, "fp64")
-         for x in args.backends.split(",")]
-        if args.backends
-        else None
-    )
-    report = run_bakeoff(doc, freqs, specs=specs, repeat=args.repeat)
-    if args.out:
-        save_bakeoff(report, Path(args.out))
-        print(f"bake-off report: {args.out}")
+    try:
+        freqs = (
+            [float(x) for x in args.freqs.split(",")]
+            if args.freqs
+            else [doc.meta.freq_hz]
+        )
+        specs = (
+            [tuple(x.split(":", 1)) if ":" in x else (x, "fp64")
+             for x in args.backends.split(",")]
+            if args.backends
+            else None
+        )
+        report = run_bakeoff(doc, freqs, specs=specs, repeat=args.repeat)
+        if args.out:
+            save_bakeoff(report, Path(args.out))
+            print(f"bake-off report: {args.out}")
+    except (ValueError, OSError) as exc:
+        _err(str(exc))
+        return 2
     for r in report["results"]:
         if r["status"] == "ok":
             extra = ""
@@ -582,20 +614,41 @@ def _parse_nearfield_points(args: argparse.Namespace) -> np.ndarray | None:
     Metres, project frame (z-up; samples below a ground plane are masked
     invalid by the engine, never silently zeroed).
     """
+    if args.points and args.box:
+        _err("nearfield accepts either --points or --box, not both")
+        return None
     if args.points:
         rows = [r for r in args.points.replace(" ", "").split(";") if r]
-        pts = np.array([[float(x) for x in r.split(",")] for r in rows], dtype=float)
-        if pts.ndim != 2 or pts.shape[1] != 3:
-            _err("--points needs 'x,y,z' triples separated by ';'")
+        if not rows:
+            _err("--points needs at least one 'x,y,z' triple")
             return None
-        return pts
+        parsed_rows = []
+        for r in rows:
+            cols = r.split(",")
+            if len(cols) != 3:
+                _err("--points needs 'x,y,z' triples separated by ';'")
+                return None
+            try:
+                parsed_rows.append([float(x) for x in cols])
+            except ValueError as exc:
+                _err(f"--points parse error: {exc}")
+                return None
+        return np.array(parsed_rows, dtype=float)
     if args.box:
-        vals = [float(x) for x in args.box.replace(" ", "").split(",")]
-        if len(vals) != 6:
-            _err("--box needs x0,y0,z0,x1,y1,z1 (metres)")
+        try:
+            vals = [float(x) for x in args.box.replace(" ", "").split(",")]
+        except ValueError as exc:
+            _err(f"--box parse error: {exc}")
+            return None
+        if len(vals) != 6 or not all(math.isfinite(v) for v in vals):
+            _err("--box needs 6 finite values x0,y0,z0,x1,y1,z1 (metres)")
             return None
         (x0, y0, z0, x1, y1, z1) = vals
-        ns = [int(s) for s in (args.samples or "5,5,5").split(",")]
+        try:
+            ns = [int(s) for s in (args.samples or "5,5,5").split(",")]
+        except ValueError as exc:
+            _err(f"--samples parse error: {exc}")
+            return None
         if len(ns) != 3 or any(s < 1 for s in ns):
             _err("--samples needs three positive integers nx,ny,nz")
             return None
@@ -635,7 +688,11 @@ def cmd_nearfield(args: argparse.Namespace) -> int:
 
     written: list[str] = []
     if args.out:
-        written = [str(write_nearfield_csv(ds, args.out))]
+        try:
+            written = [str(write_nearfield_csv(ds, args.out))]
+        except (ValueError, OSError) as exc:
+            _err(str(exc))
+            return 2
 
     e = np.asarray(ds.e_xyz)
     h = np.asarray(ds.h_xyz)
@@ -737,12 +794,14 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         return 2
 
     if args.out:
-        payload_doc = result.best_document.to_dict()
-        Path(args.out).write_text(
-            json.dumps(payload_doc, indent=1) + "\n", encoding="utf-8"
-        )
+        try:
+            save_project(result.best_document, args.out)
+        except (ProjectFileError, OSError) as exc:
+            _err(str(exc))
+            return 2
 
-    start = _swr_of(doc, args.freq or doc.meta.freq_hz,
+    opt_freq = doc.meta.freq_hz if args.freq is None else args.freq
+    start = _swr_of(doc, opt_freq,
                     args.zref if args.zref is not None else doc.setup.zref_ohm,
                     args.backend)
     if args.json:
@@ -751,12 +810,12 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         print(json.dumps({
             "best_params": result.best_params,
             "swr_start_doc": json_safe(start),
-            "swr_final": result.swr,
+            "swr_final": json_safe(result.swr),
             "zin_ohm": {"re": result.zin_ohm.real, "im": result.zin_ohm.imag},
             "evals": result.evals,
             "provenance": json_safe(asdict(result.best_solution.provenance)),
             "written": [str(args.out)] if args.out else [],
-        }, indent=2))
+        }, indent=2, allow_nan=False))
         return 0
 
     print(f"optimize: {len(specs)} parameter(s), {result.evals} full-solve "
@@ -796,25 +855,28 @@ def cmd_report(args: argparse.Namespace) -> int:
         return 2
     band = None
     if args.band:
-        if len(args.band) != 2 or not (0 < args.band[0] < args.band[1]):
-            _err("--band needs 'F1 F2' (Hz) with 0 < F1 < F2")
+        if (
+            len(args.band) != 2
+            or not (math.isfinite(args.band[0]) and math.isfinite(args.band[1]))
+            or not (0 < args.band[0] < args.band[1])
+        ):
+            _err("--band needs finite 'F1 F2' (Hz) with 0 < F1 < F2")
             return 2
         band = (args.band[0], args.band[1])
     try:
         payload = collect_report_data(
             doc, freq_hz=args.freq, backend=args.backend,
             sweep_band=band, sweep_points=args.points)
-    except ValueError as exc:
+        written: list[str] = []
+        if args.out:
+            written.append(str(write_pdf_report(payload, args.out,
+                                               lang=args.lang)))
+        if args.figs:
+            written.extend(str(p) for p in write_figures(
+                payload, args.figs, fmt=args.fig_format, lang=args.lang))
+    except (ValueError, OSError) as exc:
         _err(str(exc))
         return 2
-
-    written: list[str] = []
-    if args.out:
-        written.append(str(write_pdf_report(payload, args.out,
-                                           lang=args.lang)))
-    if args.figs:
-        written.extend(str(p) for p in write_figures(
-            payload, args.figs, fmt=args.fig_format, lang=args.lang))
 
     if args.json:
         from .io.exports import json_safe
@@ -855,9 +917,12 @@ def cmd_convert(args: argparse.Namespace) -> int:
         return 2
 
     if src_is_maa:
-        doc, report = maa_to_document(src.read_text(encoding="utf-8"))
-        dst.write_text(json.dumps(doc.to_dict(), indent=1) + "\n",
-                       encoding="utf-8")
+        try:
+            doc, report = maa_to_document(src.read_text(encoding="utf-8"))
+            save_project(doc, dst)
+        except (ValueError, OSError, UnicodeDecodeError) as exc:
+            _err(str(exc))
+            return 2
         print(f"imported .maa variant {report.variant}: "
               f"{doc.meta.name} @ {doc.meta.freq_hz:.6g} Hz")
         if report.ground_soil_note:
@@ -872,8 +937,9 @@ def cmd_convert(args: argparse.Namespace) -> int:
         if doc is None:
             return 2
         try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_text(document_to_maa(doc), encoding="utf-8")
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             _err(str(exc))
             return 2
         print(f"exported variant B: {doc.meta.name} -> {dst}")
@@ -884,19 +950,27 @@ def cmd_convert(args: argparse.Namespace) -> int:
 # M2a commands: farfield / sweep / export
 # ---------------------------------------------------------------------------
 
-def _solve_design(doc, backend_name: str = "reference_dense"):
-    """Solve at the document design frequency (shared M2a helper)."""
+def _solve_design(doc, backend_name: str = "reference_dense", freq_hz: float | None = None):
+    """Solve at the document design frequency or explicit override (shared M2a helper)."""
     from .solver import get_backend
     from .solver.protocol import SolveProblem, SolverOptions
 
+    freq = float(doc.meta.freq_hz if freq_hz is None else freq_hz)
     return get_backend(backend_name).solve(
-        SolveProblem(document=doc, freq_hz=float(doc.meta.freq_hz)),
+        SolveProblem(document=doc, freq_hz=freq),
         SolverOptions(backend=backend_name, precision="fp64"),
     )
 
 
-def _farfield_dataset(doc, solution, *, zenith_step_deg: float, azimuth_step_deg: float):
-    """Far-field dataset of a design-frequency solve (shared M2a helper).
+def _farfield_dataset(
+    doc,
+    solution,
+    *,
+    zenith_step_deg: float,
+    azimuth_step_deg: float,
+    freq_hz: float | None = None,
+):
+    """Far-field dataset of a single-frequency solve (shared M2a helper).
 
     Re-discretizes deterministically (same input → same model as the
     backend) to reach the SI-metre segment arrays the field integrators
@@ -905,7 +979,8 @@ def _farfield_dataset(doc, solution, *, zenith_step_deg: float, azimuth_step_deg
     from .discretization.segment import discretize_document
     from .fields.farfield import compute_far_field
 
-    model = discretize_document(doc, float(doc.meta.freq_hz))
+    freq = float(doc.meta.freq_hz if freq_hz is None else freq_hz)
+    model = discretize_document(doc, freq)
     return compute_far_field(
         model,
         solution.currents,
@@ -948,21 +1023,22 @@ def cmd_farfield(args: argparse.Namespace) -> int:
     doc = _load(args)
     if doc is None:
         return 2
-    solution = _solve_design(doc, args.backend)
+    freq = doc.meta.freq_hz if args.freq is None else args.freq
     try:
+        solution = _solve_design(doc, args.backend, freq_hz=freq)
         ds = _farfield_dataset(
             doc,
             solution,
             zenith_step_deg=args.zenith_step,
             azimuth_step_deg=args.azimuth_step,
+            freq_hz=freq,
         )
-    except ValueError as exc:
+        written: list[str] = []
+        if args.out:
+            written = [str(p) for p in write_field_dataset(ds, args.out)]
+    except (ValueError, OSError) as exc:
         _err(str(exc))
         return 2
-
-    written: list[str] = []
-    if args.out:
-        written = [str(p) for p in write_field_dataset(ds, args.out)]
 
     ex = ds.extras
     if args.json:
@@ -975,15 +1051,15 @@ def cmd_farfield(args: argparse.Namespace) -> int:
             "provenance": json_safe(asdict(ds.provenance)),
             "written": written,
         }
-        print(json.dumps(payload, indent=2))
+        print(json.dumps(payload, indent=2, allow_nan=False))
         return 0
 
     n_zen = int(round(180.0 / args.zenith_step)) + 1
     n_az = int(round(360.0 / args.azimuth_step))
     print(
         f"Far field @ {ds.freq_hz:.6g} Hz "
-        f"({ex['ground_mode']} ground, {solution.diagnostics['n_segments']} segments, "
-        f"{solution.diagnostics['n_wires']} wire(s))"
+        f"({ex['ground_mode']} ground, {solution.diagnostics.get('n_segments', '?')} segments, "
+        f"{solution.diagnostics.get('n_wires', '?')} wire(s))"
     )
     print(f"  grid: {n_zen} zenith × {n_az} azimuth = {ds.n_samples} samples "
           f"({int(np.asarray(ds.valid).sum())} valid)")
@@ -1037,7 +1113,11 @@ def cmd_sweep(args: argparse.Namespace) -> int:
 
     written: list[str] = []
     if args.out:
-        written = [str(write_sweep_csv(ds, args.out))]
+        try:
+            written = [str(write_sweep_csv(ds, args.out))]
+        except (ValueError, OSError) as exc:
+            _err(str(exc))
+            return 2
 
     if args.json:
         payload = {
@@ -1051,7 +1131,7 @@ def cmd_sweep(args: argparse.Namespace) -> int:
             "points": json_safe(ds.to_rows()),
             "written": written,
         }
-        print(json.dumps(payload, indent=2))
+        print(json.dumps(payload, indent=2, allow_nan=False))
         return 0
 
     header = "        f [Hz]          R [ohm]         jX [ohm]          SWR"
@@ -1072,11 +1152,24 @@ def cmd_sweep(args: argparse.Namespace) -> int:
         f"  ({len(ds.points)} point(s), zref {ds.zref_ohm:g} ohm, "
         f"{ds.backend}/{ds.precision}, fail-fast)"
     )
-    for warning in ds.points[0].warnings:
-        print(f"  warning: {warning}")
+    seen_warnings: set[str] = set()
+    for p in ds.points:
+        for warning in p.warnings:
+            if warning not in seen_warnings:
+                seen_warnings.add(warning)
+                print(f"  warning: {warning}")
     for path in written:
         print(f"  wrote {path}")
     return 0
+
+
+def _default_export_stem(project_path: Path) -> Path:
+    name = project_path.name
+    if name.endswith(".afb.json"):
+        name = name[: -len(".afb.json")]
+    elif project_path.suffix:
+        name = project_path.stem
+    return project_path.with_name(name)
 
 
 def cmd_export(args: argparse.Namespace) -> int:
@@ -1092,7 +1185,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     doc = _load(args)
     if doc is None:
         return 2
-    stem = Path(args.out)
+    stem = Path(args.out) if args.out else _default_export_stem(Path(args.path))
     kind = args.kind
     try:
         files: list[str]
@@ -1108,7 +1201,12 @@ def cmd_export(args: argparse.Namespace) -> int:
                 zenith_step_deg=args.zenith_step,
                 azimuth_step_deg=args.azimuth_step,
             )
-            files = [str(write_sweep_csv(ds, stem))]
+            out_csv = (
+                stem
+                if stem.suffix.lower() == ".csv"
+                else stem.with_name(f"{stem.name}_sweep.csv")
+            )
+            files = [str(write_sweep_csv(ds, out_csv))]
         else:
             solution = _solve_design(doc, args.backend)
             if kind == "currents":
@@ -1123,8 +1221,13 @@ def cmd_export(args: argparse.Namespace) -> int:
                 )
                 files = [str(path)]
             elif kind == "touchstone":
+                s1p_path = (
+                    stem
+                    if stem.suffix.lower() == ".s1p"
+                    else stem.with_name(f"{stem.name}.s1p")
+                )
                 path = write_touchstone_s1p(
-                    stem.with_suffix(".s1p"),
+                    s1p_path,
                     [float(doc.meta.freq_hz)],
                     [complex(solution.zin)],
                     float(doc.setup.zref_ohm),
@@ -1145,7 +1248,7 @@ def cmd_export(args: argparse.Namespace) -> int:
                 files = [str(p) for p in written] + [str(csv_path)]
             else:  # pragma: no cover — argparse choices prevent this
                 raise ModelGuardError(f"unknown export kind {kind!r}")
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         _err(str(exc))
         return 2
 
@@ -1184,7 +1287,8 @@ def build_parser() -> argparse.ArgumentParser:
                       "projects (M9i/M9j)")
     p_build.add_argument("template", choices=(
         "dipole", "loop", "vertical", "yagi", "vquad", "triangle",
-        "fan", "gp", "inverted_v", "inverted_l"))
+        "fan", "gp", "inverted_v", "inverted_l",
+        "moxon", "quad", "biquad", "corner_reflector"))
     p_build.add_argument("path")
     p_build.add_argument("--freq", type=float, default=14.05e6,
                          help="design frequency [Hz]")
@@ -1207,7 +1311,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_build.add_argument("--radials", type=int, default=4,
                          help="gp: number of radials")
     p_build.add_argument("--radial-length", type=float, default=None,
-                         help="gp: radial length [m] (default 0.25*lambda)")
+                         help="gp: radial length [m] (default 0.1*lambda)")
     p_build.add_argument("--feed-height", type=float, default=None,
                          help="gp: feed point height [m] (default "
                               "0.15*lambda; >= 0.1*lambda required)")
@@ -1224,6 +1328,15 @@ def build_parser() -> argparse.ArgumentParser:
                          help="yagi: repeatable element spec")
     p_build.add_argument("--source-index", type=int, default=0,
                          help="yagi: driven element index")
+    p_build.add_argument("--ground-mode", default="free",
+                         choices=("free", "perfect", "real"),
+                         help="yagi: ground mode (free|perfect|real)")
+    p_build.add_argument("--spacing-lambda", type=float, default=0.16,
+                         help="quad: reflector spacing in wavelengths")
+    p_build.add_argument("--ref-wires", type=int, default=7,
+                         help="biquad/corner_reflector: reflector wire count")
+    p_build.add_argument("--wing-angle", type=float, default=90.0,
+                         help="corner_reflector: V-wing angle [deg]")
     p_build.add_argument("--force", action="store_true")
     p_build.set_defaults(func=cmd_build)
 
@@ -1299,6 +1412,8 @@ def build_parser() -> argparse.ArgumentParser:
         "solve", help="dense CPU FP64 reference solve (formulation AFB-EFIE-PULSE-1.0)"
     )
     p_solve.add_argument("path")
+    p_solve.add_argument("--freq", type=float, default=None,
+                         help="override solve frequency [Hz] (default: meta.freq_hz)")
     p_solve.add_argument("--json", action="store_true", help="machine-readable output")
     p_solve.add_argument(
         "--backend",
@@ -1453,6 +1568,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="far-field pattern at the design frequency (M2a: gains, power balance, F/B)",
     )
     p_ff.add_argument("path")
+    p_ff.add_argument("--freq", type=float, default=None,
+                      help="override far-field frequency [Hz] (default: meta.freq_hz)")
     p_ff.add_argument("--json", action="store_true", help="machine-readable output")
     p_ff.add_argument(
         "--backend",

@@ -58,8 +58,10 @@ def test_fan_junctions_exact_and_arms_are_coupled():
     one = builders.build_fan(FREQ, [{"angle_deg": 0,
                                      "length": 0.4745 * LAM}])
     w1 = one.to_dict()["antennas"][0]["wires"]
-    assert w1[0]["p1"] == {"x": 0.0, "y": 0.0, "z": 0.0}
-    assert w1[1]["p2"] == {"x": 0.0, "y": 0.0, "z": 0.0}
+    # Wire 1 is the center feed bridge p_minus -> p_plus; arm halves join its ends
+    p_minus, p_plus = w1[0]["p1"], w1[0]["p2"]
+    assert w1[1]["p1"] == p_plus
+    assert w1[2]["p2"] == p_minus
     z0 = _zin(one)
     assert 50.0 < z0.real < 95.0, z0
     assert abs(z0.imag) < 40.0, z0
@@ -67,10 +69,21 @@ def test_fan_junctions_exact_and_arms_are_coupled():
         {"angle_deg": 0, "length": 0.4745 * LAM},
         {"angle_deg": 60, "length": 0.4745 * LAM}])
     w2 = two.to_dict()["antennas"][0]["wires"]
-    assert all(w["p1"] == {"x": 0.0, "y": 0.0, "z": 0.0}
-               or w["p2"] == {"x": 0.0, "y": 0.0, "z": 0.0} for w in w2)
+    p2_minus, p2_plus = w2[0]["p1"], w2[0]["p2"]
+    assert all(w["p1"] == p2_plus or w["p2"] == p2_minus for w in w2[1:])
     z1 = _zin(two)
     assert abs(z1 - z0) > 10.0, (z0, z1)  # the second arm matters
+    # True parallel dual-band fan: 14.05 MHz + 28.10 MHz both near resonance
+    lam2 = builders.C_M_PER_S / (2.0 * FREQ)
+    dual = builders.build_fan(FREQ, [
+        {"angle_deg": 0, "length": 0.4745 * LAM},
+        {"angle_deg": 25, "length": 0.4745 * lam2},
+    ])
+    z_14 = _zin(dual)
+    z_28 = complex(get_backend("reference_dense").solve(
+        SolveProblem(document=dual, freq_hz=2.0 * FREQ), SolverOptions()).zin)
+    assert 40.0 < z_14.real < 110.0 and abs(z_14.imag) < 50.0, z_14
+    assert 40.0 < z_28.real < 130.0 and abs(z_28.imag) < 70.0, z_28
 
 
 def test_gp_elevated_physics_and_radial_coupling():

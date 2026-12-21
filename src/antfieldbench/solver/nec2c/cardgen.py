@@ -40,9 +40,9 @@ from ...constants import C0
 from ...model.document import AntennaDocument
 from ...model.errors import ModelGuardError
 
-#: classic MMANA pulse letter -> offset from the grid centre pulse
-#: (C = centre, B = one before, E = one after), uniform odd-N grids.
-_PULSE_LETTERS = {"C": 0, "B": -1, "E": +1}
+#: MMANA pulse bases: C = centre (odd N required), B = first segment (1),
+#: E = last segment (N) — matches discretization/segment.py §5.
+_PULSE_LETTERS = ("C", "B", "E")
 
 
 def _num(x: float) -> str:
@@ -52,6 +52,8 @@ def _num(x: float) -> str:
 
 def parse_pulse(pulse: str) -> tuple[str, int]:
     """Split ``C/B/E`` + signed offset (same grammar as the project schema)."""
+    if not pulse:
+        raise ModelGuardError("pulse '': expected C/B/E + signed offset")
     letter = pulse[0]
     digits = pulse[1:]
     if letter not in _PULSE_LETTERS:
@@ -67,26 +69,32 @@ def nec_card(doc: AntennaDocument, freq_hz: float | None = None) -> str:
     """Translate ``doc`` into nec2c-dialect cards (metres, ground plane z = 0).
 
     ``freq_hz`` defaults to ``doc.meta.freq_hz`` (sweeps can override).
+    In ``lambda`` unit mode, physical geometry is always scaled by the design
+    wavelength ``c0 / doc.meta.freq_hz`` (matching discretization/segment.py),
+    while the ``FR`` card carries the solve frequency ``freq_hz``.
     Spike-envelope gaps raise :class:`NotImplementedError` naming the
     milestone; malformed references raise :class:`ModelGuardError`.
     """
     freq = float(freq_hz if freq_hz is not None else doc.meta.freq_hz)
     if not math.isfinite(freq) or freq <= 0.0:
         raise ModelGuardError(f"freq_hz must be finite and > 0, got {freq!r}")
-    lam = C0 / freq
-    lam_factor = lam if doc.meta.unit_mode == "lambda" else 1.0
+    design_freq = float(doc.meta.freq_hz)
+    if not math.isfinite(design_freq) or design_freq <= 0.0:
+        raise ModelGuardError(f"doc.meta.freq_hz must be finite and > 0, got {design_freq!r}")
+    lam_design = C0 / design_freq
+    lam_factor = lam_design if doc.meta.unit_mode == "lambda" else 1.0
 
     def to_m(v: float) -> float:
         return v * lam_factor
 
     def radius_m(radius_mm: float) -> float:
         # "m" mode: millimetres; "lambda" mode: free-space wavelengths
-        # (docs/FILE_FORMATS.md §1) — both land on metres.
-        return radius_mm * (lam if doc.meta.unit_mode == "lambda" else 1.0e-3)
+        # at doc.meta.freq_hz (docs/FILE_FORMATS.md §1) — both land on metres.
+        return radius_mm * (lam_design if doc.meta.unit_mode == "lambda" else 1.0e-3)
 
-    wires = [(ant.name, wire) for ant in doc.antennas for wire in ant.wires]
-    sources = [(ant.name, src) for ant in doc.antennas for src in ant.sources]
-    loads = [(ant.name, ld) for ant in doc.antennas for ld in ant.loads]
+    wires = [(ai, ant.name, wire) for ai, ant in enumerate(doc.antennas) for wire in ant.wires]
+    sources = [(ai, ant.name, src) for ai, ant in enumerate(doc.antennas) for src in ant.sources]
+    loads = [(ai, ant.name, ld) for ai, ant in enumerate(doc.antennas) for ld in ant.loads]
 
     if loads:
         raise NotImplementedError(
@@ -110,9 +118,10 @@ def nec_card(doc: AntennaDocument, freq_hz: float | None = None) -> str:
         )
 
     cards: list[str] = []
-    wire_numbers: dict[int, int] = {}
+    wire_numbers: dict[tuple[int, int], int] = {}
+    wire_lookup: dict[tuple[int, int], object] = {}
     n_total = 0
-    for pos, (_ant_name, wire) in enumerate(wires, start=1):
+    for pos, (ant_idx, _ant_name, wire) in enumerate(wires, start=1):
         if wire.seg <= 0:
             raise NotImplementedError(
                 f"nec2c adapter spike: wire {wire.id} has seg = {wire.seg} "
@@ -125,7 +134,8 @@ def nec_card(doc: AntennaDocument, freq_hz: float | None = None) -> str:
                 f"{wire.radius_mm!r} (insulated link / taper marker) is outside "
                 "the NEC GW card model"
             )
-        wire_numbers[wire.id] = pos
+        wire_numbers[(ant_idx, wire.id)] = pos
+        wire_lookup[(ant_idx, wire.id)] = wire
         n_total += int(wire.seg)
         cards.append(
             "GW"
@@ -135,18 +145,25 @@ def nec_card(doc: AntennaDocument, freq_hz: float | None = None) -> str:
             f" {_num(radius_m(wire.radius_mm))}"
         )
 
-    ant_name, src = sources[0]
-    if src.wire not in wire_numbers:
+    src_ant_idx, ant_name, src = sources[0]
+    src_key = (src_ant_idx, src.wire)
+    if src_key not in wire_numbers:
         raise ModelGuardError(f"source wire id {src.wire!r} does not name a wire")
-    seg_for_feed = next(w for _a, w in wires if w.id == src.wire)
-    n_feed = int(seg_for_feed.seg)
-    if n_feed % 2 == 0:
-        raise NotImplementedError(
-            f"nec2c adapter spike: feed wire {src.wire} has even seg = {n_feed} "
-            "— the odd-N centre-pulse (C0) mapping is pinned; even grids land later"
-        )
+    seg_for_feed = wire_lookup[src_key]
+    n_feed = int(seg_for_feed.seg)  # type: ignore[attr-defined]
     letter, offset = parse_pulse(src.pulse)
-    pulse_idx = (n_feed + 1) // 2 + _PULSE_LETTERS[letter] + offset
+    if letter == "C":
+        if n_feed % 2 == 0:
+            raise NotImplementedError(
+                f"nec2c adapter spike: feed wire {src.wire} has even seg = {n_feed} "
+                "— the odd-N centre-pulse (C0) mapping is pinned; even grids land later"
+            )
+        base = (n_feed + 1) // 2
+    elif letter == "B":
+        base = 1
+    else:  # "E"
+        base = n_feed
+    pulse_idx = base + offset
     if not 1 <= pulse_idx <= n_feed:
         raise ModelGuardError(
             f"source pulse {src.pulse!r} maps outside wire {src.wire} "
@@ -194,7 +211,7 @@ def nec_card(doc: AntennaDocument, freq_hz: float | None = None) -> str:
         # before it — verified empirically, see this module's docstring)
         *ground_cards,
         "EX 0"
-        f" {wire_numbers[src.wire]} {pulse_idx} 0"
+        f" {wire_numbers[src_key]} {pulse_idx} 0"
         f" {_num(v_re)} {_num(v_im)}",
         f"FR 0 1 0 0 {_num(freq / 1.0e6)}",
         # one-sample far field: forces nec2c 1.3.x to execute and punch

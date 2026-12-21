@@ -59,8 +59,10 @@ include = [
     "/LICENSE",
     "/NOTICE",
     "/README.md",
+    "/CHANGELOG.md",
     "/AGENTS.md",
     "/docs",
+    "/scripts",
     "/pyproject.toml",
 ]
 

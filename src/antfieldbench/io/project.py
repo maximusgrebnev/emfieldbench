@@ -44,7 +44,7 @@ def load_project(path: str | Path) -> AntennaDocument:
     path = Path(path)
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise ProjectFileError(f"cannot read {path}: {exc}") from exc
     try:
         data: Any = json.loads(text, parse_constant=_reject_constants)
@@ -101,8 +101,17 @@ def new_default_project(
     sub-plane penetration / multi-layer stay honest refusals —
     docs/NUMERICAL_CONVENTIONS.md §11).
     """
+    import math
+
     if unit_mode not in ("m", "lambda"):
         raise ProjectFileError(f"unit_mode must be 'm' or 'lambda', got {unit_mode!r}")
+    if (
+        isinstance(freq_hz, bool)
+        or not isinstance(freq_hz, (int, float))
+        or not math.isfinite(float(freq_hz))
+        or float(freq_hz) <= 0.0
+    ):
+        raise ProjectFileError(f"freq_hz must be finite and > 0, got {freq_hz!r}")
     meta = ProjectMeta(
         name=name,
         unit_mode=unit_mode,
@@ -135,9 +144,10 @@ def new_default_project(
         ],
         sources=[Source(wire=1, pulse="C0", voltage_v=1.0, phase_deg=0.0)],
     )
-    return AntennaDocument(
+    doc = AntennaDocument(
         meta=meta, ground=ground, setup=setup, antennas=[antenna]
     )
+    return AntennaDocument.from_dict(doc.to_dict())
 
 
 __all__ = ["PROJECT_EXTENSION", "SCHEMA_ID", "load_project", "save_project", "new_default_project"]

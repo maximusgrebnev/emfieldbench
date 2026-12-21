@@ -156,15 +156,17 @@ def test_card_lambda_mode_converts_to_metres():
 
 
 def test_card_pulse_offsets():
-    doc = _doc(
-        wires=[(1, (0.0, -1.0, 0.0), (0.0, 1.0, 0.0), 1.0, 21)],
-        sources=[(1, "E1")],
-        ground=FREE_GROUND,
-    )
-    card = nec_card(doc)
-    ex = next(line for line in card.splitlines() if line.startswith("EX"))
-    # centre pulse (21+1)//2 = 11, E = +1, offset +1 -> 13
-    assert ex == "EX 0 1 13 0 1.0 0.0"
+    # MMANA/AFB semantics (§5): B0 -> 1, B1 -> 2, C0 -> 11, C1 -> 12, E0 -> 21, E-1 -> 20
+    cases = (("B0", 1), ("B1", 2), ("C0", 11), ("C1", 12), ("E0", 21), ("E-1", 20))
+    for pulse, expected_idx in cases:
+        doc = _doc(
+            wires=[(1, (0.0, -1.0, 0.0), (0.0, 1.0, 0.0), 1.0, 21)],
+            sources=[(1, pulse)],
+            ground=FREE_GROUND,
+        )
+        card = nec_card(doc)
+        ex = next(line for line in card.splitlines() if line.startswith("EX"))
+        assert ex == f"EX 0 1 {expected_idx} 0 1.0 0.0", (pulse, ex)
 
 
 def test_card_source_phase_is_real_imag_voltage():

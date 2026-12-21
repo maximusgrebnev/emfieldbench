@@ -87,14 +87,16 @@ def test_drag_with_snap_lands_on_grid(_win):
     from PySide6.QtGui import QMouseEvent
 
     vx, vy = v.to_view(v.main[1])
-    press = QMouseEvent(QEvent.MouseButtonPress, QPointF(vx, vy),
+    p0 = QPointF(vx, vy)
+    p1 = QPointF(vx + 100, vy - 100)
+    press = QMouseEvent(QEvent.MouseButtonPress, p0, p0,
                        Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
     v.mousePressEvent(press)
-    move = QMouseEvent(QEvent.MouseMove, QPointF(vx + 100, vy - 100),
+    move = QMouseEvent(QEvent.MouseMove, p1, p1,
                        Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
     v.mouseMoveEvent(move)
     v.mouseReleaseEvent(QMouseEvent(
-        QEvent.MouseButtonRelease, QPointF(vx + 100, vy - 100),
+        QEvent.MouseButtonRelease, p1, p1,
         Qt.LeftButton, Qt.NoButton, Qt.NoModifier))
     x2 = float(dlg.fields[("p2", "x")].text())
     y2 = float(dlg.fields[("p2", "y")].text())

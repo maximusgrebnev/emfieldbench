@@ -197,6 +197,14 @@ the proven engineering patterns of
 > hash, gated) + filterbench-style side panels (left work / right
 > charts / bottom transcript; layout pattern from FilterBench,
 > Apache-2.0, attribution kept).
+> **M9s+ GUI Overhaul & Audit:** FilterBench-grade desktop workbench
+> with 4 calibrated color themes (`Dark`, `Dark Gray`, `Light`,
+> `Light Gray`), frosted unified HeaderBar, live sync/pending/error
+> banner, ground quick-editor, embedded live `Smith` and `Sweep`
+> (R / jX / SWR) chart tabs alongside `Pattern` and `3D View`,
+> File ▸ Export menu (PDF, `.s1p`, currents/farfield/sweep CSV, `.maa`),
+> persistent `settings.json` Preferences dialog, and integrated 6-tab
+> bilingual (EN/RU) Documentation & Presets dialog (`F1`).
 > The M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
@@ -239,7 +247,7 @@ uv run antfieldbench solve dipole.afb.json --backend auto   # frozen M7 policy, 
 uv run antfieldbench farfield dipole.afb.json --out out/ant   # pattern + §5 dataset
 uv run antfieldbench sweep dipole.afb.json --range 13e6 15e6 41 --out out/sweep.csv
 uv run antfieldbench nearfield dipole.afb.json --box -1,-1,0,1,1,2 --samples 5,5,5
-uv run antfieldbench optimize dipole.afb.json --param 1:p2:y:0.3:6.0 --out tuned.afb.json
+uv run antfieldbench optimize dipole.afb.json --param 1:p2:y:0.3:11.0 --out tuned.afb.json
 uv run antfieldbench convert model.maa project.afb.json      # clean-room .maa interop
 uv run antfieldbench report dipole.afb.json --out report.pdf --figs figs
 uv run antfieldbench bench benchmarks/cards/*-v2.json        # 9 card gates → rc 0

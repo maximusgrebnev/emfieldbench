@@ -4,7 +4,7 @@ Decision (documented, not incidental): the action LOG stays English —
 it is a technical transcript mirroring CLI output (GUI/CLI parity
 means the logged commands must match what the CLI prints, in every
 language). User-facing chrome (tabs, menus, labels, headers, buttons,
-status bar) is fully translated.
+banners, dialogs, status bar) is fully translated.
 
 The leak-scan gate (docs/VERIFICATION.md layer 5) enforces: key sets
 equal; every RU string contains Cyrillic unless it is a whitelisted
@@ -32,23 +32,75 @@ CATALOG: dict[str, dict[str, str]] = {
     "en": {
         "menu_file": "&File",
         "menu_edit": "&Edit",
-        "m_undo": "&Undo",
-        "m_redo": "&Redo",
+        "menu_view": "&View",
         "menu_tools": "&Tools",
+        "menu_settings": "&Settings",
+        "menu_help": "&Help",
+        "m_new": "New project",
         "m_open": "Open project…",
         "m_import_maa": "Import .maa…",
         "m_save": "Save",
         "m_save_as": "Save as…",
+        "m_export": "Export",
+        "m_export_pdf": "PDF report…",
+        "m_export_s1p": "Touchstone .s1p…",
+        "m_export_currents": "Currents CSV…",
+        "m_export_farfield": "Far-field CSV…",
+        "m_export_sweep": "Sweep CSV…",
         "m_export_maa": "Export .maa…",
+        "m_undo": "&Undo",
+        "m_redo": "&Redo",
+        "m_lay_split": "Split (Model | Results)",
+        "m_lay_stack": "Stacked (Model / Results)",
+        "m_theme": "Theme",
+        "m_theme_dark": "Dark",
+        "m_theme_dark_gray": "Dark Gray",
+        "m_theme_light": "Light",
+        "m_theme_light_gray": "Light Gray",
+        "m_toggle_transcript": "Show transcript panel",
         "m_hf": "HF calculators…",
         "m_build": "Build antenna…",
         "m_match": "Match advisor…",
+        "m_ladder": "Series ladder (reactances)…",
+        "m_pad": "Lossy pad (match to zref)…",
+        "m_optimizer": "Optimize SWR…",
+        "m_open_settings": "Preferences…",
         "m_language": "Language",
+        "m_docs": "Documentation…",
+        "m_about": "About AntFieldBench",
+        "hdr_solve": "▶ Solve",
+        "hdr_new": "New",
+        "hdr_open": "Open",
+        "hdr_save": "Save",
+        "hdr_split": "Split",
+        "hdr_stack": "Stack",
+        "hdr_docs": "Docs",
+        "hdr_settings": "Settings",
+        "hdr_copy_log": "Copy",
+        "hdr_clear_log": "Clear",
+        "hdr_preset_tip": "Select an antenna preset (auto-computes charts)",
+        "hdr_preset_save_tip": "Save current antenna as a user preset",
+        "hdr_preset_del_tip": "Delete selected user preset",
+        "banner_ready": "Ready — open a project or load a preset to begin",
+        "banner_synced": "Synced — results match the current model",
+        "banner_synced_all": ("Synced — solve, 2D/3D patterns, Smith + sweep "
+                              "up to date"),
+        "banner_heavy": ("Heavy model ({segs} segs): fast solve + 2D/3D "
+                         "preview ready — full sweep + fine 5° 3D available"),
+        "btn_run_heavy": "Compute Full Sweep + 5° 3D",
+        "banner_pending": ("Model changed — press Solve (Ctrl+Return) to "
+                           "refresh results"),
+        "banner_solving": "Computing — running gated MoM solver…",
+        "banner_error": "Refusal or error — check the transcript below",
+        "status_solving": "solving…",
+        "pill_empty": "No project loaded",
         "tab_geometry": "Geometry",
         "tab_elements": "Elements",
         "tab_solve": "Solve / Sweep",
         "tab_pattern": "Pattern",
         "tab_view3d": "3D View",
+        "tab_smith": "Smith",
+        "tab_sweep_chart": "Sweep",
         "tab_log": "Log",
         "tab_presets": "Presets",
         "panel_left": "MODEL & SOLVE",
@@ -62,20 +114,31 @@ CATALOG: dict[str, dict[str, str]] = {
         "pre_save_title": "Save preset",
         "pre_save_label": "preset name:",
         "geometry_note": (
-            "geometry (project units) — edit cells, then Apply; the "
-            "document guards decide (invalid -> refusal, table reverts). "
-            "Undo/Redo, add/delete wire, transform: live (M9d); "
-            "modal editors: follow-on"),
+            "geometry (project units) — edit cells or double-click a row "
+            "for the modal wire editor, then Apply; document guards "
+            "decide (invalid -> refusal, table reverts)"),
         "apply_edits": "Apply edits",
         "btn_add_wire": "Add wire",
+        "btn_add_element": "+ Element / Stepped…",
+        "btn_auto_connect": "Auto-Connect",
         "btn_del_wire": "Delete wire",
         "btn_undo": "Undo",
         "btn_redo": "Redo",
         "btn_transform": "Transform",
+        "geom_summary_empty": "No antenna loaded — pick a preset or build one",
         "lbl_dx": "dx", "lbl_dy": "dy", "lbl_dz": "dz", "lbl_rz": "rz [°]",
+        "lbl_ground": "ground",
+        "gnd_free": "free space",
+        "gnd_perfect": "perfect (PEC)",
+        "gnd_real": "real (Fresnel)",
+        "lbl_gnd_z": "add h [m]",
+        "lbl_gnd_eps": "eps_r",
+        "lbl_gnd_sigma": "σ [mS/m]",
+        "btn_apply_ground": "Apply ground",
         "hdr_id": "id", "hdr_x1": "x1", "hdr_y1": "y1", "hdr_z1": "z1",
         "hdr_x2": "x2", "hdr_y2": "y2", "hdr_z2": "z2",
         "hdr_r": "r [mm]", "hdr_seg": "seg",
+        "hdr_len_m": "L [m]", "hdr_diam_mm": "Ø [mm]",
         "lbl_freq": "freq [MHz]", "lbl_zref": "zref [Ω]",
         "lbl_backend": "backend", "btn_solve": "Solve",
         "grp_results": "result (fresh gated solve, own provenance)",
@@ -87,9 +150,26 @@ CATALOG: dict[str, dict[str, str]] = {
         "hdr_absz": "|Z| [Ω]", "hdr_swr": "SWR",
         "cut_az": "azimuth cut (el = 0°)",
         "cut_el": "elevation cut (az = 0°)",
-        "btn_pattern": "Compute pattern",
-        "btn_pat3d": "Pattern surface @ design f",
-        "btn_currents": "Currents on wires",
+        "btn_pattern": "Compute",
+        "btn_recompute": "↻ Compute",
+        "btn_pat3d": "Pattern 3D",
+        "btn_currents": "Currents",
+        "v3d_btn_wires": "Wires",
+        "v3d_axis_lbl": "Drag axis",
+        "v3d_axis_free": "Free",
+        "v3d_chk_snap": "Auto-snap",
+        "v3d_lbl_style": "Mesh",
+        "v3d_style_solid": "Solid",
+        "v3d_style_net": "Net (Grid)",
+        "v3d_style_tri": "Triangulated",
+        "v3d_style_wire": "Wireframe",
+        "v3d_lbl_cmap": "Palette",
+        "v3d_lbl_floor": "Floor",
+        "v3d_lbl_step": "Step",
+        "v3d_chk_axes": "Axes + Net",
+        "v3d_chk_peaks": "Peaks",
+        "v3d_chk_antenna": "Antenna",
+        "v3d_chk_trans": "Translucent",
         "viewport_unavailable": (
             "3D viewport unavailable (pyvista/pyvistaqt not installed)"
             " — 2D Pattern tab still works"),
@@ -113,11 +193,12 @@ CATALOG: dict[str, dict[str, str]] = {
         "hf_eps_r": "eps_r",
         "hf_compute": "Compute",
         "hf_result": "result",
-        "m_optimizer": "Optimize SWR…",
         "opt_title": "SWR optimizer (every evaluation = full gated solve)",
         "opt_note_params": (
             "params: wire | endpoint | axis | lo | hi (project units); "
             "budget exhausted -> refusal, never a truncated answer"),
+        "opt_btn_add_param": "Add parameter",
+        "opt_btn_del_param": "Remove parameter",
         "opt_lbl_evals": "max evaluations",
         "opt_btn_run": "Optimize",
         "opt_btn_apply": "Apply best",
@@ -130,7 +211,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "opt_hdr_axis": "axis", "opt_hdr_lo": "lo", "opt_hdr_hi": "hi",
         "opt_hdr_eval": "eval", "opt_hdr_params": "params",
         "opt_hdr_zin": "Zin [Ω]",
-        "btn_edit_wire": "Edit wire…",
+        "btn_edit_wire": "Hybrid 2D/3D…",
         "we_title": "Wire {wire} — modal editor",
         "we_p1x": "x1", "we_p1y": "y1", "we_p1z": "z1",
         "we_p2x": "x2", "we_p2y": "y2", "we_p2z": "z2",
@@ -158,6 +239,14 @@ CATALOG: dict[str, dict[str, str]] = {
         "el_btn_add_load": "Add load", "el_btn_del_load": "Remove load",
         "el_btn_apply": "Apply elements",
         "smith_btn": "Plot Smith chart",
+        "smith_interactive_btn": "Interactive target Smith…",
+        "smith_act_resonate": "Resonate (jX)",
+        "smith_act_pad": "Pad → Zref",
+        "smith_act_ladder": "Ladder…",
+        "smith_act_apply": "Apply Match",
+        "smith_act_clear": "Clear",
+        "smith_ready_hint": ("Click or drag inside the disc to set a target "
+                             "Zin · scroll to zoom · double-click to reset"),
         "smith_title": "Smith chart — Zin / zref = {zref:g} Ω",
         "smith_none": "no sweep data — run a sweep first",
         "smith_foot": ("{n} points, {f0:.3f}–{f1:.3f} MHz, grid "
@@ -180,12 +269,12 @@ CATALOG: dict[str, dict[str, str]] = {
         "build_btn": "Build into project",
         "build_note": (
             "templates: dipole | loop | vertical | yagi | vquad | "
-            "triangle | fan | gp | inverted_v | inverted_l (params = "
-            "JSON kwargs); defaults use the solver-MEASURED resonance "
-            "0.4745λ; gp radials are ELEVATED (on-ground radials are "
-            "refused by the ground-formulation guards); refusals "
-            "change nothing"),
-        "build_done": "built {tpl} into the project (unsaved) — undoable",
+            "triangle | fan | gp | inverted_v | inverted_l | moxon | "
+            "quad | biquad | corner_reflector (params = JSON kwargs); "
+            "defaults use the solver-MEASURED resonance 0.4745λ; gp "
+            "radials are ELEVATED (on-ground radials are refused by "
+            "the ground-formulation guards); refusals change nothing"),
+        "build_done": "built {tpl} into the project (unsaved)",
         "match_title": "Match advisor (series reactance)",
         "match_note": (
             "one series reactive element on the source pulse; every "
@@ -193,7 +282,6 @@ CATALOG: dict[str, dict[str, str]] = {
             "need a path to ground the wire model does not have — "
             "deferred with reason, not approximated"),
         "match_btn_run": "Analyze", "match_btn_apply": "Apply matched load",
-        "m_ladder": "Series ladder (reactances)…",
         "lad_title": "Series ladder: lossless reactances at pulses",
         "lad_note": ("several series jX at DISTINCT pulses — position "
                      "coupling moves Re(Zin) too; every result is "
@@ -203,7 +291,6 @@ CATALOG: dict[str, dict[str, str]] = {
         "lad_lbl_evals": "solve budget (full match measures ~80):",
         "lad_btn_apply": "Apply ladder loads",
         "lad_applied": "ladder loads applied (undoable)",
-        "m_pad": "Lossy pad (match to zref)…",
         "pad_title": "Lossy pad: series r+jX to zref",
         "pad_note": ("one series r+jX lands Zin exactly on zref; a "
                      "series pad can only RAISE Re — the dissipation "
@@ -221,27 +308,96 @@ CATALOG: dict[str, dict[str, str]] = {
         "pat_none": "no data",
         "pat_foot": "normalized to {gmax:.2f} dBi, floor {floor:.0f} dB",
         "pat_title": "gain dBi — {cut} @ {freq:g} MHz, max {gmax:.3f} dBi",
+        "dlg_open_title": "Open project",
+        "dlg_save_title": "Save project as",
+        "dlg_import_maa": "Import .maa",
+        "dlg_export_maa": "Export .maa",
+        "dlg_export_pdf": "Export PDF report",
+        "dlg_export_s1p": "Export Touchstone .s1p",
+        "dlg_export_csv": "Export CSV",
+        "toast_copied": "Transcript copied to clipboard",
+        "toast_exported": "Export written successfully",
+        "about_title": "About AntFieldBench",
+        "about_body": (
+            "AntFieldBench {ver}\n\n"
+            "Open-source Method-of-Moments (MoM) wire-antenna modeling "
+            "and verification workbench.\n"
+            "Formulation: AFB-EFIE-PULSE-1.0 · License: Apache-2.0\n"
+            "Desktop UI theming & controls adapted from FilterBench "
+            "(Apache-2.0)."),
     },
     "ru": {
         "menu_file": "&Файл",
         "menu_edit": "&Правка",
-        "m_undo": "&Отменить",
-        "m_redo": "&Повторить",
+        "menu_view": "&Вид",
         "menu_tools": "&Сервис",
+        "menu_settings": "&Настройки",
+        "menu_help": "&Справка",
+        "m_new": "Новый проект",
         "m_open": "Открыть проект…",
         "m_import_maa": "Импорт .maa…",
         "m_save": "Сохранить",
         "m_save_as": "Сохранить как…",
+        "m_export": "Экспорт",
+        "m_export_pdf": "PDF-отчёт…",
+        "m_export_s1p": "Файл Touchstone .s1p…",
+        "m_export_currents": "Токи (CSV)…",
+        "m_export_farfield": "Дальнее поле (CSV)…",
+        "m_export_sweep": "Развёртка (CSV)…",
         "m_export_maa": "Экспорт .maa…",
+        "m_undo": "&Отменить",
+        "m_redo": "&Повторить",
+        "m_lay_split": "Разделить (Модель | Результаты)",
+        "m_lay_stack": "Стопка (Модель / Результаты)",
+        "m_theme": "Тема",
+        "m_theme_dark": "Тёмная",
+        "m_theme_dark_gray": "Тёмно-серая",
+        "m_theme_light": "Светлая",
+        "m_theme_light_gray": "Светло-серая",
+        "m_toggle_transcript": "Показывать панель журнала",
         "m_hf": "ВЧ-калькуляторы…",
         "m_build": "Построить антенну…",
         "m_match": "Согласующий адаптер…",
+        "m_ladder": "Лестница последовательных реактивностей…",
+        "m_pad": "Резистивный делитель (согласование к zref)…",
+        "m_optimizer": "Оптимизировать КСВ…",
+        "m_open_settings": "Параметры…",
         "m_language": "Язык",
+        "m_docs": "Документация…",
+        "m_about": "О программе AntFieldBench",
+        "hdr_solve": "▶ Расчёт",
+        "hdr_new": "Новый",
+        "hdr_open": "Открыть",
+        "hdr_save": "Сохранить",
+        "hdr_split": "Рядом",
+        "hdr_stack": "Стопка",
+        "hdr_docs": "Справка",
+        "hdr_settings": "Настройки",
+        "hdr_copy_log": "Копировать",
+        "hdr_clear_log": "Очистить",
+        "hdr_preset_tip": "Выбрать пресет антенны (автоматический расчёт графиков)",
+        "hdr_preset_save_tip": "Сохранить текущую антенну как пользовательский пресет",
+        "hdr_preset_del_tip": "Удалить выбранный пользовательский пресет",
+        "banner_ready": "Готово — откройте проект или загрузите пресет",
+        "banner_synced": "Синхронизировано — результаты соответствуют модели",
+        "banner_synced_all": ("Синхронизировано — расчёт, 2D/3D ДН, Смит и "
+                              "развёртка актуальны"),
+        "banner_heavy": ("Тяжёлая модель ({segs} сегм.): быстрый расчёт и "
+                         "2D/3D-превью готовы — доступна полная развёртка и 3D 5°"),
+        "btn_run_heavy": "Полная развёртка и 3D 5°",
+        "banner_pending": ("Модель изменена — нажмите «Расчёт» (Ctrl+Return) "
+                           "для обновления"),
+        "banner_solving": "Вычисление — выполняется контрольный расчёт MoM…",
+        "banner_error": "Отказ или ошибка — подробности в журнале ниже",
+        "status_solving": "расчёт…",
+        "pill_empty": "Проект не открыт",
         "tab_geometry": "Геометрия",
         "tab_elements": "Элементы",
         "tab_solve": "Расчёт / Развёртка",
         "tab_pattern": "ДН",
         "tab_view3d": "3D-вид",
+        "tab_smith": "Смит",
+        "tab_sweep_chart": "График КСВ",
         "tab_log": "Журнал",
         "tab_presets": "Пресеты",
         "panel_left": "МОДЕЛЬ И РАСЧЁТ",
@@ -256,36 +412,63 @@ CATALOG: dict[str, dict[str, str]] = {
         "pre_save_title": "Сохранить пресет",
         "pre_save_label": "имя пресета:",
         "geometry_note": (
-            "геометрия (единицы проекта) — правьте ячейки, затем "
-            "«Применить»; решение принимают валидаторы документа "
-            "(ошибка -> отказ, таблица откатывается). Отмена/Повтор, "
-            "добавление/удаление провода, трансформация: работают "
-            "(M9d); модальные редакторы: далее"),
+            "геометрия (единицы проекта) — правьте ячейки или откройте "
+            "модальный редактор двойным кликом, затем «Применить»; "
+            "валидаторы проверяют модель (ошибка -> отказ и откат)"),
         "apply_edits": "Применить правки",
         "btn_add_wire": "Добавить провод",
+        "btn_add_element": "+ Элемент / ступень…",
+        "btn_auto_connect": "Автостык",
         "btn_del_wire": "Удалить провод",
         "btn_undo": "Отменить",
         "btn_redo": "Повторить",
         "btn_transform": "Преобразовать",
+        "geom_summary_empty": "Антенна не загружена — выберите пресет",
         "lbl_dx": "dx", "lbl_dy": "dy", "lbl_dz": "dz", "lbl_rz": "rz [град]",
+        "lbl_ground": "земля",
+        "gnd_free": "свободное пространство",
+        "gnd_perfect": "идеальная (PEC)",
+        "gnd_real": "реальная (Френель)",
+        "lbl_gnd_z": "высота +[м]",
+        "lbl_gnd_eps": "eps_r",
+        "lbl_gnd_sigma": "σ [мСм/м]",
+        "btn_apply_ground": "Применить землю",
         "hdr_id": "id", "hdr_x1": "x1", "hdr_y1": "y1", "hdr_z1": "z1",
         "hdr_x2": "x2", "hdr_y2": "y2", "hdr_z2": "z2",
         "hdr_r": "r [мм]", "hdr_seg": "сег.",
+        "hdr_len_m": "L [м]", "hdr_diam_mm": "Ø [мм]",
         "lbl_freq": "частота [МГц]", "lbl_zref": "Zref [Ом]",
         "lbl_backend": "метод", "btn_solve": "Расчёт",
         "grp_results": "результат (свежее контрольное решение, своя "
                        "провенанс-информация)",
         "lbl_zin": "Zin [Ω]", "lbl_swr": "КСВ",
-        "lbl_gain_fb": "max усиление / КНД", "lbl_auto": "авто-политика",
+        "lbl_gain_fb": "max усиление / F/B", "lbl_auto": "авто-политика",
         "lbl_sw_start": "старт [МГц]", "lbl_sw_stop": "стоп [МГц]",
         "lbl_sw_points": "точек", "btn_sweep": "Развёртка",
         "hdr_f": "f [МГц]", "hdr_r_ohm": "R [Ω]", "hdr_jx": "jX [Ω]",
         "hdr_absz": "|Z| [Ω]", "hdr_swr": "КСВ",
         "cut_az": "срез азимут (el = 0°)",
         "cut_el": "срез место (az = 0°)",
-        "btn_pattern": "Построить ДН",
-        "btn_pat3d": "3D-поверхность ДН",
-        "btn_currents": "Токи на проводах",
+        "btn_pattern": "Расчёт",
+        "btn_recompute": "↻ Расчёт",
+        "btn_pat3d": "3D-ДН",
+        "btn_currents": "Токи",
+        "v3d_btn_wires": "Провода",
+        "v3d_axis_lbl": "Ось",
+        "v3d_axis_free": "Своб.",
+        "v3d_chk_snap": "Привязка",
+        "v3d_lbl_style": "Сетка",
+        "v3d_style_solid": "Сплошная",
+        "v3d_style_net": "Сетка (Grid)",
+        "v3d_style_tri": "Триангуляция",
+        "v3d_style_wire": "Каркас",
+        "v3d_lbl_cmap": "Палитра",
+        "v3d_lbl_floor": "Пол",
+        "v3d_lbl_step": "Шаг",
+        "v3d_chk_axes": "Оси и сетка",
+        "v3d_chk_peaks": "Пики",
+        "v3d_chk_antenna": "Антенна",
+        "v3d_chk_trans": "Прозрачн.",
         "viewport_unavailable": (
             "3D-вид недоступен (pyvista/pyvistaqt не установлены) — "
             "вкладка «ДН» в 2D работает"),
@@ -309,13 +492,14 @@ CATALOG: dict[str, dict[str, str]] = {
         "hf_eps_r": "eps_r",
         "hf_compute": "Расчёт",
         "hf_result": "результат",
-        "m_optimizer": "Оптимизировать КСВ…",
         "opt_title": "Оптимизатор КСВ (каждая оценка = полное "
                      "контрольное решение)",
         "opt_note_params": (
             "параметры: провод | конец | ось | мин | макс (единицы "
             "проекта); бюджет исчерпан -> отказ, никогда «урезанный» "
             "ответ"),
+        "opt_btn_add_param": "Добавить параметр",
+        "opt_btn_del_param": "Удалить параметр",
         "opt_lbl_evals": "макс. оценок",
         "opt_btn_run": "Оптимизировать",
         "opt_btn_apply": "Применить лучший",
@@ -329,7 +513,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "opt_hdr_axis": "ось", "opt_hdr_lo": "мин", "opt_hdr_hi": "макс",
         "opt_hdr_eval": "оценка", "opt_hdr_params": "параметры",
         "opt_hdr_zin": "Zin [Ω]",
-        "btn_edit_wire": "Править провод…",
+        "btn_edit_wire": "Гибрид 2D/3D…",
         "we_title": "Провод {wire} — модальный редактор",
         "we_p1x": "x1", "we_p1y": "y1", "we_p1z": "z1",
         "we_p2x": "x2", "we_p2y": "y2", "we_p2z": "z2",
@@ -337,7 +521,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "we_snap": "привязка к сетке",
         "we_connect": "Присоединить к ближайшему",
         "we_split": "Разделить на N…",
-        "we_split_n": "Число подобменов:",
+        "we_split_n": "Число подпроводов:",
         "we_apply": "Применить",
         "we_cancel": "Отмена",
         "we_committed": "применено — отменяемо (Правка ▸ Отменить)",
@@ -359,6 +543,14 @@ CATALOG: dict[str, dict[str, str]] = {
         "el_btn_del_load": "Удалить нагрузку",
         "el_btn_apply": "Применить элементы",
         "smith_btn": "Диаграмма Смита…",
+        "smith_interactive_btn": "Интерактивный подбор цели…",
+        "smith_act_resonate": "Резонанс (jX)",
+        "smith_act_pad": "Делитель → Zref",
+        "smith_act_ladder": "Лестница…",
+        "smith_act_apply": "Применить",
+        "smith_act_clear": "Сброс",
+        "smith_ready_hint": ("Кликните или тяните внутри круга для выбора "
+                             "цели Zin · колесо — зум · 2× клик — сброс"),
         "smith_title": "Диаграмма Смита — Zin / zref = {zref:g} Ом",
         "smith_none": "нет данных развёртки — выполните развёртку",
         "smith_foot": ("{n} точек, {f0:.3f}–{f1:.3f} МГц, сетка "
@@ -369,7 +561,7 @@ CATALOG: dict[str, dict[str, str]] = {
                        "(один последовательный элемент r + jX, "
                        "проверено решателем)"),
         "smith_btn_apply_target": "Применить элемент цели",
-        "smith_applied_target": ("элемент цели применён (отменяемо)"),
+        "smith_applied_target": "элемент цели применён (отменяемо)",
         "smith_lbl_target": "цель:",
         "smith_lbl_verified": "проверено:",
         "smith_lbl_proposed": "предлагается:",
@@ -382,12 +574,13 @@ CATALOG: dict[str, dict[str, str]] = {
             "параметры (JSON kwargs, напр. {\"length_m\": 9.9})"),
         "build_btn": "Построить в проект",
         "build_note": (
-            "шаблоны: dipole | loop | vertical | yagi (нужны "
-            "\"elements\": [{\"x\":м,\"length\":м}]); значения по "
-            "умолчанию используют ИЗМЕРЕННЫЙ резонанс 0.4745λ; "
-            "отказы ничего не меняют"),
-        "build_done": "{tpl} построен в проект (не сохранён) — "
-                      "отменяемо",
+            "шаблоны: dipole | loop | vertical | yagi | vquad | "
+            "triangle | fan | gp | inverted_v | inverted_l | moxon | "
+            "quad | biquad | corner_reflector (параметры = JSON kwargs); "
+            "по умолчанию используется ИЗМЕРЕННЫЙ резонанс 0.4745λ; "
+            "противовесы gp приподняты (наземные противовесы отклоняются "
+            "валидатором земли); отказы ничего не меняют"),
+        "build_done": "{tpl} построен в проект (не сохранён)",
         "match_title": "Согласующий адаптер (последовательная "
                        "реактивность)",
         "match_note": (
@@ -398,7 +591,6 @@ CATALOG: dict[str, dict[str, str]] = {
             "аппроксимируется"),
         "match_btn_run": "Рассчитать",
         "match_btn_apply": "Применить согласованную нагрузку",
-        "m_ladder": "Лестница последовательных реактивностей…",
         "lad_title": "Лестница: реактивности без потерь в импульсах",
         "lad_note": ("несколько последовательных jX в РАЗНЫХ импульсах — "
                      "связь по положению меняет и Re(Zin); результат "
@@ -408,7 +600,6 @@ CATALOG: dict[str, dict[str, str]] = {
         "lad_lbl_evals": "бюджет решателя (полная ~80 проходов):",
         "lad_btn_apply": "Применить элементы лестницы",
         "lad_applied": "элементы лестницы применены (отменяемо)",
-        "m_pad": "Резистивный делитель (согласование к zref)…",
         "pad_title": "Резистивный делитель: последовательные r+jX к zref",
         "pad_note": ("одна последовательная r+jX приводит Zin точно к "
                      "zref; последовательный делитель только ПОВЫШАЕТ "
@@ -427,6 +618,23 @@ CATALOG: dict[str, dict[str, str]] = {
         "pat_none": "нет данных",
         "pat_foot": "нормировано к {gmax:.2f} дБи, пол {floor:.0f} дБ",
         "pat_title": "усиление дБи — {cut} @ {freq:g} МГц, max {gmax:.3f} дБи",
+        "dlg_open_title": "Открыть проект",
+        "dlg_save_title": "Сохранить проект как",
+        "dlg_import_maa": "Импорт .maa",
+        "dlg_export_maa": "Экспорт .maa",
+        "dlg_export_pdf": "Экспорт PDF-отчёта",
+        "dlg_export_s1p": "Экспорт Touchstone .s1p",
+        "dlg_export_csv": "Экспорт CSV",
+        "toast_copied": "Журнал скопирован в буфер обмена",
+        "toast_exported": "Экспорт успешно завершён",
+        "about_title": "О программе AntFieldBench",
+        "about_body": (
+            "AntFieldBench {ver}\n\n"
+            "Открытая среда моделирования и верификации проволочных "
+            "антенн методом моментов (MoM).\n"
+            "Формулировка: AFB-EFIE-PULSE-1.0 · Лицензия: Apache-2.0\n"
+            "Темы оформления и элементы интерфейса адаптированы из "
+            "FilterBench (Apache-2.0)."),
     },
 }
 

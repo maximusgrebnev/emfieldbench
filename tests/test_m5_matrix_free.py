@@ -265,11 +265,11 @@ def test_reorthogonalization_is_iteration_neutral():
 
 
 def test_warm_start_is_measured_noop_on_this_class():
-    """M5 negative result (docs/MATRIX_FREE.md): for this problem family
+    """M5 warm-start measurement (docs/MATRIX_FREE.md): for this problem family
     band12+GMRES converges in single-digit iterations, so x0 warm-start
-    buys nothing (measured: 6 -> 6 and 10 -> 10 across a frequency
-    sweep). Pinned so nobody claims a warm-start speedup we have not
-    measured; the gmres(x0=...) hook stays available for harder classes."""
+    saves at most 1 iteration (measured: 6 -> 5 across a 1% frequency step
+    once the inner stop checks ||r||/||b|| < rtol rather than /||r0||).
+    Pinned honestly; the gmres(x0=...) hook stays available for harder classes."""
     m_ = discretize_document(_DECKS["free_u101"], FREQ)
     z = assemble_impedance(m_)
     n = z.shape[0]
@@ -285,7 +285,7 @@ def test_warm_start_is_measured_noop_on_this_class():
     warm2 = gmres(lambda v: z2 @ v, b, m=30, apply_precond=pre2.apply,
                   rtol=1e-9, x0=cold.x)
     assert cold2.converged and warm2.converged
-    assert warm2.iterations == cold2.iterations == 6  # measured map
+    assert cold2.iterations == 6 and warm2.iterations == 5  # measured map
 
 
 # ---------------------------------------------------------------------------
@@ -421,7 +421,7 @@ _ENVELOPE = {
     ("real_pec_h02", "band"): (4, 1, True),
     ("loop_164", "band"): (12, 1, True),
     ("free_u41", "none"): (21, 1, True),
-    ("free_u201", "none"): (1410, 47, True),
+    ("free_u201", "none"): (1385, 47, True),
     ("free_u401", "none"): None,  # STALL -> backend refusal (rc 2 class)
 }
 

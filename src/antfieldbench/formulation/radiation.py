@@ -71,21 +71,20 @@ def _pattern_vector(
         raise ValueError(f"currents length {currents.shape[0]} != segments {n}")
 
     nvec = np.zeros((rh.shape[0], 3), dtype=np.complex128)
+    inv_2pi = 1.0 / (2.0 * math.pi)
     for i in range(n):
         pa = seg_a[i]
-        d = seg_b[i] - pa
+        pb = seg_b[i]
+        d = pb - pa
         seg_len = float(np.linalg.norm(d))
         t = d / seg_len
-        ph_a = 1j * k * (rh @ pa)
-        ph_b = 1j * k * (rh @ (pa + d))
+        mid = 0.5 * (pa + pb)
         kd = rh @ t
-        near_axial = np.abs(kd) > 1e-12
-        # exact pulse-segment radiation integral; axial limit exp(ph_a)*L
-        integ = np.where(
-            near_axial,
-            (np.exp(ph_b) - np.exp(ph_a))
-            / (1j * k * np.where(near_axial, kd, 1.0)),
-            seg_len * np.exp(ph_a),
+        # exact midpoint-factored pulse-segment integral (no broadside cancellation)
+        integ = (
+            seg_len
+            * np.exp(1j * k * (rh @ mid))
+            * np.sinc((k * seg_len * inv_2pi) * kd)
         )
         nvec += currents[i] * integ[:, None] * t[None, :]
     return nvec

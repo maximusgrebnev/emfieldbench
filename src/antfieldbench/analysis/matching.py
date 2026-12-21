@@ -35,8 +35,33 @@ class MatchError(ValueError):
 
 def _solve_zin(doc, freq_hz: float, backend: str) -> complex:
     sol = get_backend(backend).solve(
-        SolveProblem(document=doc, freq_hz=freq_hz), SolverOptions())
+        SolveProblem(document=doc, freq_hz=freq_hz),
+        SolverOptions(backend=backend),
+    )
     return complex(sol.zin)
+
+
+def _check_single_antenna(dd: dict, what: str) -> dict:
+    antennas = dd.get("antennas", [])
+    if len(antennas) != 1:
+        raise MatchError(
+            f"{what} supports single-antenna documents only, found {len(antennas)}"
+        )
+    return antennas[0]
+
+
+def _check_finite_pos(val: float, name: str) -> float:
+    f = float(val)
+    if not math.isfinite(f) or f <= 0.0:
+        raise MatchError(f"{name} must be finite and > 0, got {val!r}")
+    return f
+
+
+def _check_finite_complex(val: complex, name: str) -> complex:
+    z = complex(val)
+    if not (math.isfinite(z.real) and math.isfinite(z.imag)):
+        raise MatchError(f"{name} must be finite, got {val!r}")
+    return z
 
 
 def match_series_reactance(doc, freq_hz: float, *,
@@ -54,7 +79,11 @@ def match_series_reactance(doc, freq_hz: float, *,
               zin_after, swr_after, n_evals}
     """
     dd = doc.to_dict()
-    ant = dd["antennas"][0]
+    ant = _check_single_antenna(dd, "matching v1")
+    freq_hz = _check_finite_pos(freq_hz, "freq_hz")
+    tol_ohm = _check_finite_pos(tol_ohm, "tol_ohm")
+    if isinstance(max_evals, bool) or int(max_evals) < 1:
+        raise MatchError(f"max_evals must be >= 1, got {max_evals!r}")
     sources = ant["sources"]
     if len(sources) != 1:
         raise MatchError(
@@ -68,7 +97,7 @@ def match_series_reactance(doc, freq_hz: float, *,
     src = sources[0]
     zref = (float(zref_ohm) if zref_ohm is not None
             else float(dd["setup"]["zref_ohm"]))
-    if zref <= 0:
+    if not math.isfinite(zref) or zref <= 0:
         raise MatchError(f"zref_ohm must be > 0, got {zref}")
 
     n_evals = 0
@@ -159,7 +188,10 @@ def series_to_target(doc, freq_hz: float, target_zin_ohm: complex, *,
     frozen port-transparency semantics; the solve still PROVES it).
     """
     dd = doc.to_dict()
-    ant = dd["antennas"][0]
+    ant = _check_single_antenna(dd, "chart redesign")
+    freq_hz = _check_finite_pos(freq_hz, "freq_hz")
+    verify_rel = _check_finite_pos(verify_rel, "verify_rel")
+    z_t = _check_finite_complex(target_zin_ohm, "target_zin_ohm")
     if len(ant["sources"]) != 1:
         raise MatchError(
             f"chart redesign needs exactly one source, found "
@@ -171,7 +203,6 @@ def series_to_target(doc, freq_hz: float, target_zin_ohm: complex, *,
             "stacking)")
     src = ant["sources"][0]
     z0 = _solve_zin(doc, freq_hz, backend)
-    z_t = complex(target_zin_ohm)
     dz = z_t - z0
     if dz.real < 0.0:
         raise MatchError(
@@ -235,7 +266,12 @@ def match_series_ladder(doc, freq_hz: float, target_zin_ohm: complex,
     import numpy as np
 
     dd = doc.to_dict()
-    ant = dd["antennas"][0]
+    ant = _check_single_antenna(dd, "ladder matching")
+    freq_hz = _check_finite_pos(freq_hz, "freq_hz")
+    tol_rel = _check_finite_pos(tol_rel, "tol_rel")
+    z_t = _check_finite_complex(target_zin_ohm, "target_zin_ohm")
+    if isinstance(max_evals, bool) or int(max_evals) < 1:
+        raise MatchError(f"max_evals must be >= 1, got {max_evals!r}")
     if len(ant["sources"]) != 1:
         raise MatchError(
             f"ladder matching needs exactly one source, found "
@@ -277,42 +313,44 @@ def match_series_ladder(doc, freq_hz: float, target_zin_ohm: complex,
                 "or a looser tol_rel")
         return _solve_zin(build(x), freq_hz, backend)
 
-    z_t = complex(target_zin_ohm)
-    z0 = zin_of([0.0] * n)
-
-    # sensitivities: unit reactance at each position, one at a time
-    cols = []
-    for k in range(n):
-        xk = [0.0] * n
-        xk[k] = 1.0
-        cols.append(zin_of(xk) - z0)
-    # real 2 x n system from complex columns
-    A = np.empty((2, n))
-    for k, a in enumerate(cols):
-        A[0, k], A[1, k] = a.real, a.imag
-    rank = int(np.linalg.matrix_rank(A))
-    if rank < min(2, n):
-        raise MatchError(
-            f"ladder positions {pos} are rank-deficient ({rank} < "
-            f"{min(2, n)}): their influence on Zin is not "
-            "independent (source-pulse loads are port-transparent "
-            "and mutually indistinguishable) — choose different "
-            "pulses")
-
-    x = [0.0] * n
-    z = z0
-    err = abs(z - z_t) / max(abs(z_t), 1e-9)
-    b = np.array([z_t.real - z0.real, z_t.imag - z0.imag])
-    x = list(np.linalg.lstsq(A, b, rcond=None)[0])
-
-    def resid(vec):
+    def resid(vec: list[float]) -> tuple[complex, float]:
         zz = zin_of(vec)
         return zz, abs(zz - z_t) / max(abs(z_t), 1e-9)
 
+    z0 = zin_of([0.0] * n)
+    x = [0.0] * n
+    z = z0
+    err = abs(z - z_t) / max(abs(z_t), 1e-9)
+
+    if err > tol_rel:
+        # sensitivities: unit reactance at each position, one at a time
+        cols = []
+        for k in range(n):
+            xk = [0.0] * n
+            xk[k] = 1.0
+            cols.append(zin_of(xk) - z0)
+        # real 2 x n system from complex columns
+        A = np.empty((2, n))
+        for k, a in enumerate(cols):
+            A[0, k], A[1, k] = a.real, a.imag
+        rank = int(np.linalg.matrix_rank(A))
+        if rank < min(2, n):
+            raise MatchError(
+                f"ladder positions {pos} are rank-deficient ({rank} < "
+                f"{min(2, n)}): their influence on Zin is not "
+                "independent (source-pulse loads are port-transparent "
+                "and mutually indistinguishable) — choose different "
+                "pulses")
+
+        b = np.array([z_t.real - z0.real, z_t.imag - z0.imag])
+        x_init = [float(v) for v in np.linalg.lstsq(A, b, rcond=None)[0]]
+        z_init, err_init = resid(x_init)
+        if err_init < err:
+            x, z, err = x_init, z_init, err_init
+
     while err > tol_rel:
-        # Jacobian recomputed at the CURRENT point (loading is
-        # strongly nonlinear: a fixed linearization drifts); the
-        # probe step is RELATIVE so conditioning survives large x
+        # Jacobian recomputed at the CURRENT verified point (z == Zin(x));
+        # the probe step is RELATIVE so conditioning survives large x
         J = np.empty((2, n))
         for k in range(n):
             h = max(1.0, 0.02 * abs(x[k]))
@@ -324,13 +362,17 @@ def match_series_ladder(doc, freq_hz: float, target_zin_ohm: complex,
             J, np.array([z_t.real - z.real, z_t.imag - z.imag]),
             rcond=None)[0]
         s = 1.0  # backtracking: never accept a step that worsens
-        while True:
-            cand = [xi + s * di for xi, di in zip(x, d, strict=True)]
+        improved = False
+        while s >= 1.0 / 64.0:
+            cand = [xi + s * float(di) for xi, di in zip(x, d, strict=True)]
             z_new, err_new = resid(cand)
-            if err_new < err or s < 1 / 32:
+            if err_new < err:
+                x, z, err = cand, z_new, err_new
+                improved = True
                 break
             s /= 2.0
-        x, z, err = cand, z_new, err_new
+        if not improved:
+            break
     if err > tol_rel:
         raise MatchError(
             f"ladder verification FAILED: fresh solve gives "
@@ -369,7 +411,9 @@ def pad_match(doc, freq_hz: float, *, zref_ohm: float = 50.0,
     A fresh solve PROVES the landing before anything is returned.
     """
     dd = doc.to_dict()
-    ant = dd["antennas"][0]
+    ant = _check_single_antenna(dd, "pad match")
+    freq_hz = _check_finite_pos(freq_hz, "freq_hz")
+    verify_rel = _check_finite_pos(verify_rel, "verify_rel")
     if len(ant["sources"]) != 1:
         raise MatchError(
             f"pad match needs exactly one source, found "
@@ -379,7 +423,7 @@ def pad_match(doc, freq_hz: float, *, zref_ohm: float = 50.0,
             f"document already has {len(ant['loads'])} load(s) — "
             "pad onto existing loads is deferred (no silent "
             "stacking)")
-    if zref_ohm <= 0.0:
+    if not math.isfinite(zref_ohm) or zref_ohm <= 0.0:
         raise MatchError(f"zref must be positive, got {zref_ohm}")
     src = ant["sources"][0]
     z0 = _solve_zin(doc, freq_hz, backend)

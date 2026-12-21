@@ -45,7 +45,9 @@ Ground handling:
   SPLIT representation: the direct segments plus the PEC image, whose A and
   H contributions are weighted per (point, **parent** segment) by the Fresnel
   dyad ``D = ρ_v (I − p̂p̂) − ρ_h p̂p̂`` at the specular angle of the
-  (image parent midpoint → sample) ray, and whose endpoint charges by the
+  (image parent midpoint → sample) ray (dual dyad
+  ``D_H = -ρ_h (I − p̂p̂) + ρ_v p̂p̂`` on H, since H is an axial vector with
+  swapped TE/TM polarisations), and whose endpoint charges by the
   frozen Φ-mode weight w_Φ = ("normal") ``(√ε̃−1)/(√ε̃+1)``
   (formulation/ground.py, ported value-for-value from the MIT-licensed
   momwire reference; NEC IPERF=0). Sub-interval rows inherit their parent's
@@ -375,7 +377,7 @@ def compute_near_field(
 
     for i in range(m):
         x = pts[i]
-        if model.ground_mode in ("perfect", "real") and x[2] < -_GROUND_TOL:
+        if model.ground_mode in ("perfect", "real") and x[2] < model.ground_z - _GROUND_TOL:
             # PEC half-space shields: physical field is identically zero below
             # the ground plane; the reflection-coefficient model has no meaning
             # below it either. Zero-filled and masked invalid (never exported
@@ -399,12 +401,15 @@ def compute_near_field(
                 x, lo_a, hi_a, tan_a, amp_a, h, k, ids, img.n_segments
             )
             # per-(point, parent-segment) Fresnel dyad on the image A and H —
-            # D constant over a parent segment (NEC IPERF=0 frozen weighting)
+            # D constant over a parent segment (NEC IPERF=0 frozen weighting).
+            # H = (r̂ × E)/η₀ is an axial vector with swapped TE/TM planes:
+            # in-plane H transforms with -ρ_h and out-of-plane H (along p̂) with
+            # +ρ_v, i.e. D_H = -ρ_h (I - p̂p̂) + ρ_v p̂p̂ = field_dyad_apply(..., -ρ_h, -ρ_v).
             cos_th, px, py = specular_ray_tables(x[None, :], ground_z, src_mids)
             rho_v, rho_h = fresnel_rho(eps_t, cos_th[0])
             p_hat = np.stack([px[0], py[0], np.zeros_like(px[0])], axis=-1)
             a_vec = a_vec + field_dyad_apply(a_by, rho_v, rho_h, p_hat).sum(axis=0)
-            h_vec = h_vec + field_dyad_apply(h_by, rho_v, rho_h, p_hat).sum(axis=0)
+            h_vec = h_vec + field_dyad_apply(h_by, -rho_h, -rho_v, p_hat).sum(axis=0)
             grad_phi = _scalar_potential_gradient(x, q_pos_d, q_ch_d, k) + (
                 _scalar_potential_gradient(x, q_pos_i, q_ch_i, k)
             )

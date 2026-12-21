@@ -132,10 +132,19 @@ def gmres(
             g[j + 1] = -np.conj(s) * g[j]
             g[j] = c * g[j]
             jmax = j + 1
-            if not happy or abs(g[j + 1]) / beta < rtol:
+            if not happy or abs(g[j + 1]) / nb < rtol:
                 break
-        y = sla.solve_triangular(H[:jmax, :jmax], g[:jmax], lower=False)
+        try:
+            y = sla.solve_triangular(H[:jmax, :jmax], g[:jmax], lower=False)
+        except sla.LinAlgError:
+            return GmresResult(x, total, restart, res, False, history)
         d = V[:, :jmax] @ y
         x = x + (d if apply_precond is None else apply_precond(d))
 
-    return GmresResult(x, total, max_restarts, res, False, history)
+    # Final true residual verification after the last restart cycle
+    r = b - apply_op(x)
+    res = float(np.linalg.norm(r)) / nb
+    history.append(res)
+    converged = res < rtol
+    restarts_used = max_restarts + 1 if converged else max_restarts
+    return GmresResult(x, total, restarts_used, res, converged, history)

@@ -179,7 +179,8 @@ def test_export_currents_and_touchstone(tmp_path, capsys):
     assert cli.main(["export", str(path), "touchstone", "--out", str(stem)]) == 0
     capsys.readouterr()
     s1p = (tmp_path / "res.s1p").read_text()
-    assert "# Hz Z RI R 50" in s1p
+    assert "# Hz Z RI R 1" in s1p
+    assert "! zref_ohm=50" in s1p
     assert "4.0207363722e+03" in s1p  # pinned template Re(Zin)
 
 

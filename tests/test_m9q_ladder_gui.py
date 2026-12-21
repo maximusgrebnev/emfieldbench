@@ -10,6 +10,8 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
+import pytest  # noqa: E402
+
 from antfieldbench.analysis.matching import match_series_ladder  # noqa: E402
 from antfieldbench.model import builders  # noqa: E402
 from antfieldbench.model.hashing import document_model_hash  # noqa: E402
@@ -20,6 +22,7 @@ LAM = builders.C_M_PER_S / FREQ
 
 
 def _qapp():
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     return QApplication.instance() or QApplication([])
@@ -74,9 +77,9 @@ def test_bad_input_refused_without_touching_anything():
 
 
 def test_apply_lands_on_core_document_exactly_and_undoes(tmp_path):
+    _qapp()
     from PySide6.QtWidgets import QPushButton
 
-    _qapp()
     from antfieldbench import cli
     from antfieldbench.io.project import load_project
     from antfieldbench.ui.main_window import build_main_window
@@ -114,9 +117,9 @@ def test_apply_lands_on_core_document_exactly_and_undoes(tmp_path):
 
 
 def test_stale_candidate_refused(tmp_path):
+    _qapp()
     from PySide6.QtWidgets import QPushButton
 
-    _qapp()
     from antfieldbench import cli
     from antfieldbench.ui.main_window import build_main_window
 

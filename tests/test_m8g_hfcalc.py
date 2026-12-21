@@ -26,9 +26,10 @@ def test_electrical_length():
     # half wavelength -> exactly 180 degrees
     lam = hfcalc.wavelength_m(14.05e6)
     assert hfcalc.electrical_length_deg(lam / 2, 14.05e6) == pytest.approx(180.0)
-    # velocity 0.66 (foam coax): same length is 0.66x the degrees
+    # velocity 0.66 (solid PE coax): guided wavelength is 0.66*lam, so the
+    # same physical length spans 180 / 0.66 = 272.727... electrical degrees
     assert hfcalc.electrical_length_deg(
-        lam / 2, 14.05e6, 0.66) == pytest.approx(118.8)
+        lam / 2, 14.05e6, 0.66) == pytest.approx(180.0 / 0.66)
 
 
 def test_lc_resonance_hand_computed():

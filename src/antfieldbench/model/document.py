@@ -377,9 +377,9 @@ class GroundSpec:
             )
         if mode == "real" and not layers:
             raise ProjectFileError(f"{name}: real-ground mode requires at least one layer")
-        if mode == "free" and layers:
+        if mode in ("free", "perfect") and layers:
             raise ProjectFileError(
-                f"{name}: free-space ground mode requires an empty layers list"
+                f"{name}: {mode!r} ground mode requires an empty layers list"
             )
         return GroundSpec(
             mode=mode,
@@ -418,7 +418,10 @@ class SolveSetup:
         fb = _finite(f"{name}.fb_rear_sector_deg", obj.get("fb_rear_sector_deg", 120.0))
         if not (0.0 < fb <= 360.0):
             raise ProjectFileError(f"{name}.fb_rear_sector_deg: expected in (0, 360], got {fb}")
-        seg = _validate_seg_defaults(f"{name}.seg_defaults", obj.get("seg_defaults") or {})
+        raw_seg = obj.get("seg_defaults")
+        if raw_seg is None:
+            raw_seg = {}
+        seg = _validate_seg_defaults(f"{name}.seg_defaults", raw_seg)
         gim = _enum(
             f"{name}.ground_impedance_mode",
             obj.get("ground_impedance_mode", "pec"),
@@ -566,10 +569,12 @@ class AntennaDocument:
                 f"project.schema: {schema!r} is not an AntFieldBench project schema"
             )
         major_raw = schema[len(SCHEMA_PREFIX):]
-        try:
-            major = int(major_raw.split("@")[0].split(".")[0])
-        except ValueError as exc:
-            raise ProjectFileError(f"project.schema: bad major version {major_raw!r}") from exc
+        ver_match = re.fullmatch(r"(\d+)\.(\d+)", major_raw)
+        if ver_match is None:
+            raise ProjectFileError(
+                f"project.schema: bad version {major_raw!r} (expected MAJOR.MINOR)"
+            )
+        major = int(ver_match.group(1))
         if major not in SUPPORTED_SCHEMA_MAJORS:
             raise ProjectFileError(
                 f"project.schema: major version {major} unsupported "
@@ -616,11 +621,10 @@ class AntennaDocument:
             for wire in antenna.wires:
                 if wire.is_zero_length:
                     errors.append(f"{where}: wire {wire.id} has zero length (p1 == p2)")
-                key = (
-                    wire.p1.x, wire.p1.y, wire.p1.z,
-                    wire.p2.x, wire.p2.y, wire.p2.z,
-                    abs(wire.radius_mm),
-                )
+                p1_t = (wire.p1.x, wire.p1.y, wire.p1.z)
+                p2_t = (wire.p2.x, wire.p2.y, wire.p2.z)
+                endpoints = (p1_t, p2_t) if p1_t <= p2_t else (p2_t, p1_t)
+                key = (*endpoints, abs(wire.radius_mm))
                 if key in seen:
                     warnings.append(
                         f"{where}: wires {seen[key]} and {wire.id} are geometric duplicates"

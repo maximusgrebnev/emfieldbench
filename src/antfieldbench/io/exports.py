@@ -30,10 +30,13 @@ Rules frozen here:
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import json
 import math
+import os
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -328,22 +331,34 @@ def write_touchstone_s1p(
     *,
     provenance: Any | None = None,
 ) -> Path:
-    """``*.s1p`` — Touchstone 1-port feed impedance (FILE_FORMATS §4).
+    """``*.s1p`` — Touchstone 1.0/2.0 1-port feed impedance (FILE_FORMATS §4).
 
-    Option line ``# Hz Z RI R <zref>``: impedance data, real+imaginary
-    format, resistive reference ``zref_ohm`` (informational for Z data —
-    the values themselves are absolute Zin [Ω] at the feed).
+    Under Touchstone 1.0, ``Z`` parameters are normalized by the option line's
+    ``R <n>`` value. Emitting ``# Hz Z RI R 1`` keeps every row in unnormalized
+    absolute ohms [Ω] while remaining 100% Touchstone 1.0/2.0 spec-compliant
+    in external RF tools (scikit-rf, ADS, Qucs); the project SWR reference
+    impedance ``zref_ohm`` is recorded in a ``!`` comment header.
     """
     if len(freqs_hz) != len(zin_list) or not freqs_hz:
         raise ValueError("freqs_hz and zin_list must be non-empty and equal length")
     zr = float(zref_ohm)
     if not (math.isfinite(zr) and zr > 0.0):
         raise ValueError(f"zref_ohm must be finite and > 0, got {zref_ohm!r}")
+    rows: list[tuple[float, complex]] = []
+    for f_raw, z_raw in zip(freqs_hz, zin_list, strict=True):
+        f = float(f_raw)
+        z = complex(z_raw)
+        if not (math.isfinite(f) and f > 0.0):
+            raise ValueError(f"Touchstone frequency must be finite and > 0 Hz, got {f_raw!r}")
+        if not (math.isfinite(z.real) and math.isfinite(z.imag)):
+            raise ValueError(f"Touchstone impedance must be finite, got {z_raw!r}")
+        rows.append((f, z))
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
         "! AntFieldBench Touchstone 1-port — feed-point impedance (FILE_FORMATS §4)",
-        "! impedance data [ohm], frequency in Hz; e^{+jωt} convention (time domain n/a)",
+        "! unnormalized impedance data [ohm] (R 1 per Touchstone 1.0 spec), frequency in Hz",
+        f"! zref_ohm={zr:.10g}",
     ]
     if provenance is not None:
         lines.append(
@@ -352,8 +367,8 @@ def write_touchstone_s1p(
             f" model_hash={getattr(provenance, 'model_hash', '?')}"
             f" antfieldbench={getattr(provenance, 'antfieldbench_version', '?')}"
         )
-    lines.append(f"# Hz Z RI R {zr:.10g}")
-    for f, z in zip(freqs_hz, zin_list, strict=True):
+    lines.append("# Hz Z RI R 1")
+    for f, z in rows:
         lines.append(f"{_num(f)} {_num(z.real)} {_num(z.imag)}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
@@ -373,6 +388,11 @@ def json_safe(obj: Any) -> Any:
         return obj
     if isinstance(obj, float):
         return obj if math.isfinite(obj) else None
+    if isinstance(obj, complex):
+        return {
+            "re": obj.real if math.isfinite(obj.real) else None,
+            "im": obj.imag if math.isfinite(obj.imag) else None,
+        }
     if isinstance(obj, np.integer):
         return int(obj)
     if isinstance(obj, np.floating):
@@ -381,7 +401,12 @@ def json_safe(obj: Any) -> Any:
     if isinstance(obj, np.bool_):
         return bool(obj)
     if isinstance(obj, np.complexfloating):
-        return {"re": float(obj.real), "im": float(obj.imag)}
+        re = float(obj.real)
+        im = float(obj.imag)
+        return {
+            "re": re if math.isfinite(re) else None,
+            "im": im if math.isfinite(im) else None,
+        }
     if isinstance(obj, np.ndarray):
         return json_safe(obj.tolist())
     return str(obj)
@@ -452,7 +477,20 @@ def write_field_dataset(dataset: FieldDataset, prefix: str | Path) -> list[Path]
             "exported as physical (fields/dataset.py, FILE_FORMATS §5)"
         ),
     }
-    meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    payload = json.dumps(meta, indent=2, allow_nan=False) + "\n"
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(meta_path.parent), prefix=meta_path.name + ".", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, meta_path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
     return [meta_path, *written]
 
 

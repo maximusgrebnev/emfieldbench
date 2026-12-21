@@ -112,12 +112,16 @@ Default bw=12: near-minimal iterations per unit of O(N·bw²) work.
 
 Backend-measured map (pinned exactly in `test_measured_envelope_map`):
 real_pec_h02 band 4/1; loop_164 (junction path) band 12/1; free_u41
-none 21/1; free_u201 none 1410/47; free_u401 none → refusal.
+none 21/1; free_u201 none 1385/47 (improved from 1410 after correcting
+the inner Givens stop criterion from `/ beta` to `/ nb` so late restarts
+terminate on the true global tolerance rather than over-iterating);
+free_u401 none → refusal.
 
-Warm start (gmres `x0=` hook): measured **no benefit** on this family —
-1% frequency steps: cold 6 → warm 6 (u101), 10 → 10 (u401); the hook
-stays for harder classes but no sweep-warm-start is wired (register
-docstring in `test_warm_start_is_measured_noop_on_this_class`).
+Warm start (gmres `x0=` hook): measured minimal change on this family —
+1% frequency steps: cold 6 → warm 5 (u101, after `/ nb` inner-stop fix),
+10 → 10 (u401); the hook stays for harder classes but no sweep-warm-start
+is wired (register docstring in
+`test_warm_start_is_measured_noop_on_this_class`).
 
 End-to-end parity: matrix_free vs reference_dense on all six gate decks:
 |ΔZin|/|Zin| < 1e-7, currents < 1e-6, identical provenance hash/formulation.

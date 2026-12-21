@@ -4,13 +4,14 @@ Source of truth for *what* to build: every MMANA-GAL basic/PRO capability from
 the official manuals (gal-ana.de) mapped to its AntFieldBench equivalent and the
 milestone that delivers it.
 
-**Milestone tags follow the revised roadmap in [PLAN.md §7](PLAN.md) (M0–M9).**
+**Milestone tags follow the revised roadmap in [PLAN.md §7](../PLAN.md) (M0–M11).**
 Solver-research milestones M3–M7 (GPU baseline, Tensor Core / mixed precision,
 matrix-free iterative, FMM/MLFMA, hierarchical low-rank, algorithm bake-off) run
 in parallel with product work and feed integration in M8; hardening/release is
-M9.
+M9; post-1.x expansion covers coherent phased arrays + 2-port L/Pi/T matching
+(M10) and 3D full-wave EM — 3D surface MoM & 3D volumetric FEM (M11).
 
-Legend: **M0–M9** = milestones · 🆕 = modern addition not in MMANA · ⚠️ = semantic
+Legend: **M0–M11** = milestones · 🆕 = modern addition not in MMANA · ⚠️ = semantic
 difference to document · ❌ = deliberately not replicated (see notes).
 
 ## 1. Engine & scale
@@ -27,7 +28,7 @@ difference to document · ❌ = deliberately not replicated (see notes).
 
 | MMANA-GAL | AntFieldBench | Milestone | Notes |
 |---|---|---|---|
-| Geometry table: X1,Y1,Z1,X2,Y2,Z2,R(mm),SEG | Same IR (`model/` document), table editor — **basic in-table editing delivered M8f** (apply = from_dict guards + audit + discretization; refusal reverts table, no partial state); **deep editing M9d**: undo/redo (bounded snapshot history, hash-exact round-trips), add wire (extends feed wire at an exact-XYZ junction), delete wire (referenced wire refused BY NAME), rigid rotate-about-z + translate — every path runs the solve's guard chain | M8 | Identical column semantics; Zin invariance under rigid transform gated (physics, rel < 1e-9); modal editor / connect-closest / split-N: follow-on |
+| Geometry table: X1,Y1,Z1,X2,Y2,Z2,R(mm),SEG | Same IR (`model/` document), table editor — in-table editing (M8f), deep editing (M9d: undo/redo, add/delete wire, rigid transform), ground quick-editor, and modal 3-projection wire editor (M9f: drag, grid snap, connect-closest, split-N) — every path runs the solve's guard chain | M8–M9 | Identical column semantics; Zin invariance under rigid transform gated (physics, rel < 1e-9) |
 | Equations in cells: `+ - * / ( )`, constants `R`=λ, `I`=1", `F`=1 ft | Same equation engine, evaluated at edit time, stored as expression + value | M8 | `.afb.json` keeps both |
 | λ-mode vs metre-mode (radius mm) | Same two unit modes per project | M8 | Stored in project header |
 | Wire connection = exactly equal XYZ | Same connectivity rule + graph analysis | M2 | Auto-check builds on it |
@@ -134,18 +135,26 @@ difference to document · ❌ = deliberately not replicated (see notes).
 |---|---|---|---|
 | Windows-only | Win/macOS/Linux native | M8–M9 | Packaging smoke tests from M8; release artifacts M9 |
 | `.mmn` user language files (+FF labels) | JSON locale catalogs, EN/RU first, community packs later | M8, M9 | |
-| Setup: F/B rear range, Zref, hairpin helper, current direction, last-files count, max pulses | Same settings persisted (FilterBench `settings.py` pattern) | M2, M8 | |
+| Setup: F/B rear range, Zref, hairpin helper, current direction, last-files count, max pulses | Persisted preferences (`settings.py` + grouped-card `SettingsDialog`: language, 4 calibrated themes, Split/Stack layout, default backend, default Zref, transcript visibility) | M2, M8–M9 | Atomic JSON persistence (FilterBench pattern) |
 | Activation/licensing flow | ❌ none — Apache-2.0, zero telemetry, offline | — | Differentiator |
-| Tab-based main screen (Geometry/Calculate/View/Plots/FarField) | Same tab/dock workbench layout familiarity (PySide6 + PyVistaQt) | M8 | + Logs tab w/ CLI parity command |
-| MMANA-GAL PRO internal optimizer (variables on coordinates, SWR-style goals, method settings) | CLI `optimize` (M8b frozen contract) + GUI Optimizer window (M9e): bounded endpoint params, EVERY eval a full gated solve, budget overrun = visible refusal (nothing applied), Apply-best through undoable history, displayed answer = fresh verification solve | M8/M9 | Non-SWR goals, radius/polar variables, evolutionary explore: ARCHITECTURE optimizer taxonomy, follow-on |
-| MMANA interface language localization (EN/RU interface) | Workbench chrome EN/RU (Tools ▸ Language, `--lang`), live switch, leak-scan gated; action log + core diagnostics English BY DESIGN (CLI parity transcript) | M9c | 2D canvas prose translated too; report dossier EN/RU since M8e |
+| Tab-based main screen (Geometry/Calculate/View/Plots/FarField) | Multi-pane workbench (`Model & Solve` | `Results` [Pattern, 3D View, Smith, Sweep] + bottom CLI-parity Transcript) + frosted HeaderBar + integrated bilingual Docs (`F1`) | M8–M9 | Dark/Dark Gray/Light/Light Gray themes |
+| MMANA-GAL PRO internal optimizer (variables on coordinates, SWR-style goals, method settings) | CLI `optimize` (M8b frozen contract) + GUI Optimizer window (M9e): bounded endpoint params (add/remove rows), EVERY eval a full gated solve, budget overrun = visible refusal (nothing applied), Apply-best through undoable history with stale-document guard, displayed answer = fresh verification solve | M8/M9 | Non-SWR goals, radius/polar variables, evolutionary explore: ARCHITECTURE optimizer taxonomy, follow-on |
+| MMANA interface language localization (EN/RU interface) | Workbench chrome + Settings + 6-tab Docs EN/RU (`Settings ▸ Language`, `--lang`), live switch, leak-scan gated; action log + core diagnostics English BY DESIGN (CLI parity transcript) | M9c | 2D/Sweep canvas prose translated too; report dossier EN/RU since M8e |
 
 ## 11. Explicit non-goals / deferred
 
 - ❌ Distributing MMANA-GAL's ANT library or any of its assets.
 - ❌ Email-activation/profit licensing model.
-- ❌ Surface/volume EM (FEM, surface MoM) in 1.x — thin-wire only; note that
-  FMM/MLFMA *for thin wires* **is** roadmap (M6, Strategy E).
+- 🆕 **M10 (post-1.x roadmap, PLAN.md §7):** Coherent multi-source phased arrays
+  (simultaneous `V_k ∠ φ_k` superposition, active `Zin` / `S_ij`, beam steering)
+  and external 2-port L / Pi / T / stub ABCD matching network synthesis.
+- 🆕 **M11 (post-1.x roadmap, PLAN.md §4 Strategy J & §7):** 3D full-wave
+  electromagnetic solvers — 3D volumetric FEM (Track J1 external Palace/MFEM +
+  Gmsh / optional openEMS adapter with PML, dielectrics, lumped/wave ports,
+  Stratton-Chu far-field; Track J3 native Python Nédélec reference) and 3D
+  surface MoM (Track J2 RWG triangular patches + wire-to-surface junctions).
+  Thin-wire 1.x scope stays strictly wire MoM (including thin-wire FMM/MLFMA
+  under M6, Strategy E).
 - ⚠️ MININEC PEC-ground impedance semantics for low antennas: kept for
   compatibility — M2d-A ships the MMANA semantics exactly (Z on the PEC
   image, ground contact refused); real-ground-Z (NEC2-style Sommerfeld

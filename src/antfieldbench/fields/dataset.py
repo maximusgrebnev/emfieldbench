@@ -137,14 +137,18 @@ class FieldDataset:
             ):
                 if arr is None or arr.shape != (n,):
                     raise ValueError(f"farfield dataset requires {name} of shape ({n},)")
+                view = arr.view(np.float64) if np.iscomplexobj(arr) else arr
+                if not np.isfinite(view).all():
+                    raise ValueError(f"farfield {name} contains non-finite values")
             if self.e_xyz is not None or self.h_xyz is not None:
                 raise ValueError("farfield dataset must not carry e_xyz/h_xyz")
         else:
             for name, arr in (("e_xyz", self.e_xyz), ("h_xyz", self.h_xyz)):
                 if arr is None or arr.shape != (n, 3):
                     raise ValueError(f"nearfield dataset requires {name} of shape ({n}, 3)")
-            if not np.isfinite(arr.view(np.float64)).all():  # type: ignore[union-attr]
-                raise ValueError("nearfield components contain non-finite values")
+                view = arr.view(np.float64) if np.iscomplexobj(arr) else arr
+                if not np.isfinite(view).all():
+                    raise ValueError(f"nearfield {name} contains non-finite values")
         if not np.isfinite(self.coords).all():
             raise ValueError("coords contain non-finite values")
 

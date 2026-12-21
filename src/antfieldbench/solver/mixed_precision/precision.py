@@ -19,31 +19,31 @@ _DROP_BITS = {"fp32": 0, "tf32": 13, "bf16": 16}
 
 
 def _round_f32_bits(a: np.ndarray, drop: int) -> np.ndarray:
-    """Round float32 values to ``23 - drop`` explicit mantissa bits (RNE).
+    """Round float32 values to ``23 - drop`` explicit mantissa bits (IEEE-754 RNE).
 
-    Bit-integer arithmetic on the IEEE-754 layout: adding the half-ulp of
-    the truncated field and masking implements round-half-up; exact ties
-    where the kept LSB is 1 step back down (ties-to-even). Inputs must be
-    finite (documented, tested for).
+    Bit-integer arithmetic on the IEEE-754 layout: adding
+    ``(half - 1) + lsb`` (where ``lsb`` is bit ``drop``, the kept LSB)
+    and masking off the low ``drop`` bits implements exact round-to-nearest,
+    ties-to-even. Inputs must be finite and within the mode's representable
+    range (no overflow to inf).
     """
-    if drop == 0:
-        return a
-    a = np.asarray(a, dtype=np.float32)
+    a = np.ascontiguousarray(a, dtype=np.float32)
     if not np.all(np.isfinite(a)):
         raise ValueError("mantissa rounding is defined for finite inputs only")
-    if np.any(np.abs(a) >= np.float32(np.finfo(np.float32).max)):
-        # exponent all-ones would collide with the sign bit in the integer
-        # trick; callers must keep values inside the mode's safe range
-        raise ValueError("value at/above float32 max — outside emulation range")
+    if drop == 0:
+        return a
     low = (np.uint32(1) << np.uint32(drop)) - np.uint32(1)
-    half = np.uint32(1) << (np.uint32(drop) - np.uint32(1)) if drop else np.uint32(0)
+    half = np.uint32(1) << np.uint32(drop - 1)
+    bias = half - np.uint32(1)
     u = a.view(np.uint32).copy()
-    rounded = (u + half) & ~low
-    tie = (u & low) == half
-    lsb_set = (u >> np.uint32(drop)) & np.uint32(1) == np.uint32(1)
-    even = np.where(tie & lsb_set, u & ~low, rounded)
-    out = even.view(np.float32)
-    return out
+    lsb = (u >> np.uint32(drop)) & np.uint32(1)
+    mag = u & np.uint32(0x7FFFFFFF)
+    if np.any(mag + bias + lsb >= np.uint32(0x7F800000)):
+        # Rounding would carry into exponent 0xFF (inf / sign collision);
+        # callers must keep values inside the mode's finite range.
+        raise ValueError("value at/above float32 max — outside emulation range")
+    even = (u + bias + lsb) & ~low
+    return even.view(np.float32)
 
 
 def round_tf32(a: np.ndarray) -> np.ndarray:
@@ -59,6 +59,8 @@ def round_bf16(a: np.ndarray) -> np.ndarray:
 def round_fp16(a: np.ndarray) -> np.ndarray:
     """FP16 quantization via the real float16 dtype (values return to float32)."""
     a = np.asarray(a, dtype=np.float32)
+    if not np.all(np.isfinite(a)):
+        raise ValueError("fp16 rounding is defined for finite inputs only")
     if np.any(np.abs(a) > np.float32(np.finfo(np.float16).max)):
         raise ValueError("value beyond float16 range — choose another mode")
     return a.astype(np.float16).astype(np.float32)

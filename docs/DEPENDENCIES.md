@@ -42,6 +42,7 @@ input). Project license: **Apache-2.0** (LICENSE + NOTICE).
 | Source | License | Ported module | Role / obligations |
 |---|---|---|---|
 | momwire v0.108.0 (stevenmburns/momwire, © 2026 Steven Burns) | MIT | `src/antfieldbench/formulation/sommerfeld.py` ← `_sommerfeld.py` math core | M2d-B Sommerfeld surface-integral engine (NEC-2 theory manual NOSC TD-316 eqs 123, 136–172); ported with attribution per the repo precedent (fields/farfield.py, formulation/ground.py). momwire is an oracle + port source only: no runtime linkage, never redistributed. No GPL Sommerfeld code consulted. |
+| FilterBench (maximusgrebnev/filterbench) | Apache-2.0 | `src/antfieldbench/settings.py`, `src/antfieldbench/ui/theme.py`, `controls.py`, `branding.py`, `settings_dialog.py`, `docs_dialog.py`, `main_window.py` layout/header, `ui/assets/*.svg` | Calibrated 4-theme desktop QSS, custom Qt controls (`ToggleSwitch`, `CleanComboBox`, `ToastNotification`, vector icons), grouped-card Settings, bilingual Docs shell, persistent settings schema, and header/pane layout. Attribution preserved in module headers and `NOTICE`. FilterBench is read-only and never modified. |
 
 ## Algorithm & format references (not dependencies — studied, not linked)
 

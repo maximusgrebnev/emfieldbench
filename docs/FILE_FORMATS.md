@@ -159,7 +159,7 @@ Non-finite tokens: `inf` / `-inf` / `nan` in CSV, `null` in JSON.
 | `*_farfield.csv` | zenith_deg, azimuth_deg, V_dBi, H_dBi, Total_dBi (V+H = power-sum total polarization; null-pattern samples → `-inf`) | far-field CSV (same columns) |
 | `*_nf.csv` | X, Y, Z, component, Re, Im, magnitude, phase_deg | near-field CSV (same columns) |
 | `*_sweep.csv` | freq_hz, r_ohm, x_ohm, swr, ga_dbi, fb_db (Ga/F-B empty without `--far-field`) | frequency characteristics CSV |
-| `*.s1p` | Touchstone 1-port: `# Hz Z RI R z0` at the design frequency | 🆕 (FilterBench `exports.py` pattern) |
+| `*.s1p` | Touchstone 1.0/2.0 1-port: `# Hz Z RI R 1` (unnormalized Z in ohms; `! zref_ohm=...` header comment) | 🆕 (FilterBench `exports.py` pattern) |
 | `report.pdf` | bilingual vector dossier (model, setup, curves, patterns, diffs) — **delivered M8e** (`io/report.py`, CLI `report`); diff pages pending | 🆕 (FilterBench `pdf_report.py` pattern, Apache-2.0, attribution-cited — independent implementation) |
 | `*.png` / `*.svg` | figures (2D cuts, 3D views, geometry) — sweep + pattern cuts **delivered M8e** (`report --figs STEM --fig-format`); 3D/geometry figures pending with the 3D viewport | replaces bitmap copy |
 
@@ -190,12 +190,17 @@ Schema id: `antfieldbench/field-dataset@0.1`. Written by
 
 ## 6. Settings & presets
 
-- `settings.json` — theme, language, defaults (Zref, seg defaults, F/B sector),
-  recent files — FilterBench `settings.py` pattern; portable beside-binary in
-  frozen builds, `~/.antfieldbench/` when installed (`runtime.py`).
-- `presets.json` / built-in presets — starter models (dipole, GP, Yagi, quad,
-  loop, traps) + optimization goal presets; EN/RU titles (FilterBench presets
-  pattern). Own designs only — no MMANA library files.
+- `settings.json` (`src/antfieldbench/settings.py`) — interface language
+  (`en`/`ru`), calibrated color theme (`dark`, `dark_gray`, `light`,
+  `light_gray`), default panel layout (`side_by_side`/`stacked`), default
+  solver backend, default `Zref`, transcript visibility, and last export
+  directory. Stored per user (`$XDG_CONFIG_HOME/antfieldbench/settings.json`,
+  `~/Library/Application Support/antfieldbench/settings.json` on macOS,
+  `%APPDATA%/antfieldbench/settings.json` on Windows, or
+  `~/.config/antfieldbench/settings.json`), written atomically with fsync.
+- `presets.json` / built-in presets (`src/antfieldbench/presets.py`) —
+  starter models rebuilt through guarded builders + user-saved validated
+  documents. Own designs only — no MMANA library files.
 
 ## 7. Versioning & migration
 

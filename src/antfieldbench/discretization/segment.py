@@ -300,6 +300,10 @@ def _check_ground(doc: AntennaDocument) -> None:
                 "serves 'pec' (MININEC/MMANA semantics: PEC-image Z, Fresnel-"
                 "weighted fields) and 'sommerfeld' (NEC compose ground, M2d-B)"
             )
+        if not doc.ground.layers:
+            raise ModelGuardError(
+                "real-ground mode requires at least one layer (layers[0])"
+            )
         if len(doc.ground.layers) > 1:
             raise NotImplementedError(
                 "multi-layer ground is not implemented yet — M2d-A supports a "
@@ -602,7 +606,11 @@ def _resolve_feeds(doc: AntennaDocument, wires: list[WireSegments]) -> list[Reso
             if match is None:  # schema already rejects; defensive
                 raise ModelGuardError(f"{where} source {si}: bad pulse code {src.pulse!r}")
             code, offset_s = match.groups()
-            slot = slot_of[(ai, src.wire)]
+            slot = slot_of.get((ai, src.wire))
+            if slot is None:
+                raise ModelGuardError(
+                    f"{where} source {si}: wire {src.wire} does not exist"
+                )
             ws = wires[slot]
             local = _pulse_local(code, int(offset_s), ws.seg_count, where, f"source {si}")
             segment = _global_segment(wires, slot) + local

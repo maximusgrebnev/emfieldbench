@@ -15,6 +15,7 @@ the machine-readable answer can never drift apart.
 from __future__ import annotations
 
 import datetime
+import math
 from pathlib import Path
 
 import numpy as np
@@ -31,7 +32,7 @@ _LANGS: dict[str, dict[str, str]] = {
         "project": "Project", "freq": "Design frequency", "zref": "Zref",
         "ground": "Ground", "segments": "Segments (solve)",
         "model_hash": "Model hash", "formulation": "Formulation",
-        "backend": "Backend", "generated": "Generated",
+        "backend": "Backend", "generated": "Generated", "schema": "schema",
         "repro": "Reproduce with:",
         "wires": "Wires", "wl": "wire", "radius_mm": "r [mm]",
         "sources": "Sources", "loads": "Loads",
@@ -41,25 +42,31 @@ _LANGS: dict[str, dict[str, str]] = {
         "pwr": "P_rad / P_acc [W]", "balance": "power balance (rel)",
         "sweep": "Frequency sweep (Z, SWR)", "pattern": "Gain cuts [dBi]",
         "azcut": "azimuth cut, el = 0 deg", "elcut": "elevation cut, az = 0 deg",
-        "deferred": "3D pattern views: not included (see docs/FEATURE_PARITY.md)",
+        "unit_hz": "Hz", "unit_ohm": "ohm", "unit_v": "V", "unit_deg": "deg",
+        "ax_freq": "f [MHz]", "ax_z": "Z [ohm]", "ax_swr": "SWR",
+        "ax_gain": "gain [dBi]",
+        "deferred": "3D pattern views: interactive in desktop GUI (docs/FEATURE_PARITY.md)",
     },
     "ru": {
         "banner": "Инженерный отчёт AntFieldBench",
         "project": "Проект", "freq": "Расчётная частота", "zref": "Zref",
         "ground": "Грунт", "segments": "Сегментов (решение)",
         "model_hash": "Хэш модели", "formulation": "Формулировка",
-        "backend": "Метод", "generated": "Сформирован",
+        "backend": "Метод", "generated": "Сформирован", "schema": "схема",
         "repro": "Повторить командой:",
         "wires": "Провода", "wl": "пров.", "radius_mm": "r [мм]",
         "sources": "Генераторы", "loads": "Нагрузки",
         "results": "Результаты (свежее контрольное решение)",
         "zin": "Zin [Ом]", "swr": "КСВ", "gain": "max усиление [dBi]",
-        "gain_dir": "направление max (зен/аз) [град]", "fb": "КНД [дБ]",
+        "gain_dir": "направление max (зен/аз) [град]", "fb": "F/B [дБ]",
         "pwr": "P_rad / P_acc [Вт]", "balance": "баланс мощности (отн.)",
         "sweep": "Частотная зависимость (Z, КСВ)",
         "pattern": "Диаграммы усиления [dBi]",
         "azcut": "срез азимут, el = 0 град", "elcut": "срез место, az = 0 град",
-        "deferred": "3D-просмотры ДН: не включены (docs/FEATURE_PARITY.md)",
+        "unit_hz": "Гц", "unit_ohm": "Ом", "unit_v": "В", "unit_deg": "град",
+        "ax_freq": "f [МГц]", "ax_z": "Z [Ом]", "ax_swr": "КСВ",
+        "ax_gain": "усиление [dBi]",
+        "deferred": "3D-просмотры ДН: интерактивно в GUI (docs/FEATURE_PARITY.md)",
     },
 }
 
@@ -82,14 +89,26 @@ def collect_report_data(
     sweep_points: int = 7,
 ) -> dict:
     """Compute every number the dossier shows — one gated pass."""
-    from ..analysis.derived import swr_from_zin
+    from ..analysis.derived import gain_dbi, swr_from_zin
     from ..analysis.sweep import sweep_frequencies
+    from ..constants import ETA0
     from ..discretization.segment import discretize_document
-    from ..fields.farfield import compute_far_field
+    from ..fields.farfield import (
+        _HORIZON_TOL_DEG,
+        _directions,
+        _spherical_bases_angles,
+        compute_far_field,
+        pattern_vector,
+    )
     from ..solver import get_backend
     from ..solver.protocol import SolveProblem, SolverOptions
 
-    freq = float(freq_hz or doc.meta.freq_hz)
+    freq = float(doc.meta.freq_hz if freq_hz is None else freq_hz)
+    if not math.isfinite(freq) or freq <= 0.0:
+        raise ValueError(f"report frequency must be finite and > 0, got {freq!r}")
+    n_pts = int(sweep_points)
+    if isinstance(sweep_points, bool) or n_pts < 1:
+        raise ValueError(f"sweep_points must be an integer >= 1, got {sweep_points!r}")
     zref = float(doc.setup.zref_ohm)
     sol = get_backend(backend).solve(
         SolveProblem(document=doc, freq_hz=freq),
@@ -97,28 +116,49 @@ def collect_report_data(
     prov = sol.provenance
     assert prov is not None
 
-    band = sweep_band or (freq * 0.99, freq * 1.01)
+    band = sweep_band if sweep_band is not None else (freq * 0.99, freq * 1.01)
+    if (
+        len(band) != 2
+        or not (math.isfinite(band[0]) and math.isfinite(band[1]))
+        or not (0.0 < band[0] < band[1])
+    ):
+        raise ValueError(f"sweep_band must be finite (f1, f2) with 0 < f1 < f2, got {band!r}")
     ds_sw = sweep_frequencies(
-        doc, np.linspace(band[0], band[1], int(sweep_points)),
+        doc, np.linspace(band[0], band[1], n_pts),
         backend_name=backend)
 
     model = discretize_document(doc, freq)
     common = dict(zin=sol.zin, feed_segment=int(model.feeds[0].segment),
                   rear_sector_deg=float(doc.setup.fb_rear_sector_deg))
-    az_cut = compute_far_field(
-        model, sol.currents, prov, zenith_deg=np.full(72, 90.0),
-        azimuth_deg=np.linspace(0.0, 355.0, 72), **common)
-    el_cut = compute_far_field(
-        model, sol.currents, prov, zenith_deg=np.linspace(0.0, 180.0, 73),
-        azimuth_deg=np.zeros(73), **common)
+    # Full 5x5 deg sphere/upper-hemisphere grid for true global max gain,
+    # direction, and F/B (a horizon-only cut reads nulls over ground planes).
+    full_ff = compute_far_field(model, sol.currents, prov, **common)
+    p_acc = float(full_ff.extras["p_acc_w"])
+    full_gain = gain_dbi(full_ff.e_theta, full_ff.e_phi, p_acc)
+    full_gain_masked = np.where(np.asarray(full_ff.valid), full_gain, np.nan)
 
-    def gains(ds):
-        from ..analysis.derived import gain_dbi
+    # Azimuth cut (el = 0 deg -> zenith = 90 deg) extracted directly from full_ff
+    az_mask = np.isclose(np.asarray(full_ff.zenith_deg), 90.0, atol=1e-9)
+    az_angles = np.asarray(full_ff.azimuth_deg)[az_mask]
+    az_gains = full_gain_masked[az_mask]
 
-        g = gain_dbi(ds.e_theta, ds.e_phi, float(ds.extras["p_acc_w"]))
-        return np.where(np.asarray(ds.valid), g, np.nan)
+    # Elevation cut (az = 0 deg, zenith = 0..180 deg at 2.5 deg) — no duplicate P_rad integral
+    el_zen = np.linspace(0.0, 180.0, 73)
+    el_az = np.zeros(73)
+    el_rh = _directions(el_zen, el_az)
+    el_nvec = pattern_vector(model, sol.currents, el_rh)
+    el_th, el_ph = _spherical_bases_angles(el_zen, el_az)
+    pref = -1j * model.k * ETA0 / (4.0 * math.pi)
+    el_ft = pref * np.sum(el_nvec * el_th, axis=1)
+    el_fp = pref * np.sum(el_nvec * el_ph, axis=1)
+    el_valid = (
+        el_zen <= 90.0 + _HORIZON_TOL_DEG
+        if model.ground_mode in ("perfect", "real")
+        else np.ones(73, dtype=bool)
+    )
+    el_gains = np.where(el_valid, gain_dbi(el_ft, el_fp, p_acc), np.nan)
 
-    mg = az_cut.extras["max_gain_dbi"]
+    mg = full_ff.extras["max_gain_dbi"]
     return {
         "kind": "report",
         "generated_utc": datetime.datetime.now(
@@ -149,21 +189,21 @@ def collect_report_data(
         "zin_re": sol.zin.real, "zin_im": sol.zin.imag,
         "swr": swr_from_zin(sol.zin, zref),
         "max_gain_dbi": mg,
-        "max_gain_dir_deg": [az_cut.extras["max_gain_direction_zenith_deg"],
-                             az_cut.extras["max_gain_direction_azimuth_deg"]],
-        "fb_db": az_cut.extras["fb_db"],
-        "p_rad_w": az_cut.extras["p_rad_w"],
-        "p_acc_w": az_cut.extras["p_acc_w"],
-        "power_balance_rel": az_cut.extras["power_balance_rel"],
+        "max_gain_dir_deg": [full_ff.extras["max_gain_direction_zenith_deg"],
+                             full_ff.extras["max_gain_direction_azimuth_deg"]],
+        "fb_db": full_ff.extras["fb_db"],
+        "p_rad_w": full_ff.extras["p_rad_w"],
+        "p_acc_w": full_ff.extras["p_acc_w"],
+        "power_balance_rel": full_ff.extras["power_balance_rel"],
         "sweep": {"freq_hz": [p.freq_hz for p in ds_sw.points],
                   "r_ohm": [p.zin_ohm.real for p in ds_sw.points],
                   "x_ohm": [p.zin_ohm.imag for p in ds_sw.points],
                   "swr": [p.swr for p in ds_sw.points]},
         "cuts": {
-            "azimuth": {"angle_deg": [float(a) for a in az_cut.azimuth_deg],
-                        "gain_dbi": gains(az_cut).tolist()},
-            "elevation": {"angle_deg": [float(a) for a in el_cut.zenith_deg],
-                          "gain_dbi": gains(el_cut).tolist()},
+            "azimuth": {"angle_deg": [float(a) for a in az_angles],
+                        "gain_dbi": az_gains.tolist()},
+            "elevation": {"angle_deg": [float(a) for a in el_zen],
+                          "gain_dbi": el_gains.tolist()},
         },
         "provenance": {"solver": prov.solver, "precision": prov.precision,
                        "backend": prov.backend, "formulation": prov.formulation,
@@ -179,12 +219,12 @@ def _fig_sweep(payload: dict, lang: str):
     f = np.asarray(payload["sweep"]["freq_hz"]) / 1e6
     ax.plot(f, payload["sweep"]["r_ohm"], "o-", label="R")
     ax.plot(f, payload["sweep"]["x_ohm"], "s-", label="jX")
-    ax.set_xlabel("f [MHz]")
-    ax.set_ylabel("Z [ohm]")
+    ax.set_xlabel(t["ax_freq"])
+    ax.set_ylabel(t["ax_z"])
     ax2 = ax.twinx()
     ax2.plot(f, payload["sweep"]["swr"], "^--", color="crimson",
-             label="SWR")
-    ax2.set_ylabel("SWR")
+             label=t["ax_swr"])
+    ax2.set_ylabel(t["ax_swr"])
     ax.grid(True, alpha=0.3)
     lines = ax.get_lines() + ax2.get_lines()
     ax.legend(lines, [ln.get_label() for ln in lines], loc="best")
@@ -201,7 +241,7 @@ def _fig_cuts(payload: dict, lang: str):
         ax.plot(payload["cuts"][key]["angle_deg"],
                 payload["cuts"][key]["gain_dbi"], "-")
         ax.set_xlabel(lbl)
-        ax.set_ylabel("gain [dBi]")
+        ax.set_ylabel(t["ax_gain"])
         ax.grid(True, alpha=0.3)
     fig.suptitle(t["pattern"])
     fig.tight_layout()
@@ -216,6 +256,7 @@ def write_pdf_report(payload: dict, path: str | Path, *,
     lang = _norm_lang(lang)
     t = _LANGS[lang]
     out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
     fig1 = Figure(figsize=(8.27, 11.69))
     ax = fig1.add_subplot(111)
     ax.axis("off")
@@ -230,9 +271,9 @@ def write_pdf_report(payload: dict, path: str | Path, *,
 
     line(f"{t['banner']} — {payload['project']}", 15, True, step=0.030)
     line(f"{t['generated']}: {payload['generated_utc']}  ·  "
-         f"schema {payload['schema']}", step=0.020)
-    line(f"{t['freq']}: {payload['freq_hz']:.6g} Hz   "
-         f"{t['zref']}: {payload['zref_ohm']:g} ohm   "
+         f"{t['schema']} {payload['schema']}", step=0.020)
+    line(f"{t['freq']}: {payload['freq_hz']:.6g} {t['unit_hz']}   "
+         f"{t['zref']}: {payload['zref_ohm']:g} {t['unit_ohm']}   "
          f"{t['ground']}: {payload['ground_mode']}   "
          f"{t['segments']}: {payload['n_segments']}", step=0.020)
     line(f"{t['formulation']}: {payload['formulation']}   "
@@ -265,8 +306,8 @@ def write_pdf_report(payload: dict, path: str | Path, *,
     if payload["sources"]:
         line(t["sources"], 12, True, step=0.014)
         for s in payload["sources"]:
-            line(f"  w{s['wire']} {s['pulse']}: {s['v']:g} V, "
-                 f"{s['phase_deg']:g} deg", 9, step=0.011)
+            line(f"  w{s['wire']} {s['pulse']}: {s['v']:g} {t['unit_v']}, "
+                 f"{s['phase_deg']:g} {t['unit_deg']}", 9, step=0.011)
     if payload["loads"]:
         line(t["loads"], 12, True, step=0.014)
         for ld in payload["loads"]:
@@ -277,14 +318,15 @@ def write_pdf_report(payload: dict, path: str | Path, *,
          f"--backend {payload['backend']}", 9)
     ax.text(0.05, state["y"] - 0.012, t["deferred"], fontsize=8)
 
-    with PdfPages(out) as pdf:
+    meta = {
+        "Title": f"{t['banner']} — {payload['project']}",
+        "Author": "AntFieldBench",
+        "CreationDate": datetime.datetime.now(datetime.UTC),
+    }
+    with PdfPages(out, metadata=meta) as pdf:
         pdf.savefig(fig1)
         pdf.savefig(_fig_sweep(payload, lang))
         pdf.savefig(_fig_cuts(payload, lang))
-        meta = {"Title": f"AntFieldBench report — {payload['project']}",
-                "Author": "AntFieldBench",
-                "CreationDate": datetime.datetime.now(datetime.UTC)}
-        pdf.metadata = meta
     return out
 
 
@@ -294,11 +336,13 @@ def write_figures(payload: dict, stem: str | Path, *,
     fmt = fmt.lower()
     if fmt not in ("png", "svg"):
         raise ValueError(f"fig format must be png or svg, got {fmt!r}")
+    norm_lang = _norm_lang(lang)
     stem = Path(stem)
+    stem.parent.mkdir(parents=True, exist_ok=True)
     written = []
-    for name, fig in (("sweep", _fig_sweep(payload, _norm_lang(lang))),
-                      ("pattern", _fig_cuts(payload, _norm_lang(lang)))):
-        out = stem.parent / f"{stem.stem}_{name}.{fmt}"
+    for name, fig in (("sweep", _fig_sweep(payload, norm_lang)),
+                      ("pattern", _fig_cuts(payload, norm_lang))):
+        out = stem.with_name(f"{stem.name}_{name}.{fmt}")
         fig.savefig(out, format=fmt)
         written.append(out)
     return written

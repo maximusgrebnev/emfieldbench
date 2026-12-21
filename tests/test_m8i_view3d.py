@@ -128,6 +128,7 @@ def test_pattern_scene_refuses_non_product_grid():
 # -- Qt widget degradation + workbench integration (offscreen) ---------------
 
 def test_viewport3d_offscreen_degrades_honestly():
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])
@@ -153,6 +154,7 @@ def test_viewport3d_onscreen_gl_end_to_end():
     Motivation: the user's first on-screen macOS run exposed the
     whole GL branch as untested code (wrong plotter-API assumption:
     pyvistaqt >=0.9 interactors ARE the plotter)."""
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication([])  # noqa: F841
@@ -178,6 +180,7 @@ def test_viewport3d_onscreen_gl_end_to_end():
 
 
 def test_workbench_3d_integration_offscreen():
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])

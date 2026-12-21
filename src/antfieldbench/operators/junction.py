@@ -21,6 +21,7 @@ crossing wires are NOT detected — the M2 connectivity graph covers those.
 from __future__ import annotations
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 #: endpoint clustering precision (decimal digits) — 1e-9 m at schema scale
 JUNCTION_TOL_DIGITS = 9
@@ -42,12 +43,33 @@ def junction_constraints(
         (empty (0, N) when no multi-wire cluster exists).
     """
     n = los.shape[0]
+    if n == 0:
+        return np.zeros((0, 0), dtype=float)
     pts = np.vstack([los, his])
-    keys = np.round(pts, tol_digits)
-    order: dict[tuple, list[int]] = {}
-    for i in range(pts.shape[0]):
-        key = (float(keys[i, 0]), float(keys[i, 1]), float(keys[i, 2]))
-        order.setdefault(key, []).append(i)
+    tol = 10.0 ** (-tol_digits)
+    n_pts = pts.shape[0]
+    # Metric clustering (cKDTree + union-find) instead of grid-bin rounding so
+    # endpoints sitting on a 0.5*tol rounding boundary never split across bins.
+    parent = list(range(n_pts))
+
+    def _find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    tree = cKDTree(pts)
+    for i, j in tree.query_pairs(r=tol):
+        ri, rj = _find(i), _find(j)
+        if ri != rj:
+            if ri < rj:
+                parent[rj] = ri
+            else:
+                parent[ri] = rj
+
+    order: dict[int, list[int]] = {}
+    for i in range(n_pts):
+        order.setdefault(_find(i), []).append(i)
 
     rows: list[tuple[list[int], list[float]]] = []
     for members in order.values():

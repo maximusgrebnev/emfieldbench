@@ -47,7 +47,12 @@ def parse_punch(text: str, *, expected_segments: int | None = None) -> tuple[com
                     break
                 toks = row.split()
                 if len(toks) >= 8 and toks[0].isdigit():
-                    zin = complex(float(toks[6]), float(toks[7]))
+                    try:
+                        zin = complex(float(toks[6]), float(toks[7]))
+                    except ValueError as exc:
+                        raise Nec2cPunchError(
+                            f"malformed impedance row in nec2c punch: {row!r}"
+                        ) from exc
                     break
             break
     if zin is None:
@@ -70,16 +75,30 @@ def parse_punch(text: str, *, expected_segments: int | None = None) -> tuple[com
             start = i
             break
     if start is not None:
+        seen_rows = False
         for row in lines[start + 4 :]:
-            toks = row.split()
+            stripped = row.strip()
+            if not stripped:
+                if seen_rows:
+                    break
+                continue
+            toks = stripped.split()
             if len(toks) >= 9 and toks[0].isdigit():
-                cur = complex(float(toks[6]), float(toks[7]))
+                seen_rows = True
+                try:
+                    cur = complex(float(toks[6]), float(toks[7]))
+                except ValueError as exc:
+                    raise Nec2cPunchError(
+                        f"malformed current row on segment {toks[0]}: {row!r}"
+                    ) from exc
                 if not (math.isfinite(cur.real) and math.isfinite(cur.imag)):
                     raise Nec2cPunchError(
                         f"non-finite current on segment {toks[0]} ({cur!r}) — "
                         "singular nec2c matrix, see docs/NEC_ADAPTER.md"
                     )
                 currents.append(cur)
+            elif seen_rows:
+                break
     arr = np.asarray(currents, dtype=np.complex128)
     if expected_segments is not None and arr.size != expected_segments:
         raise Nec2cPunchError(

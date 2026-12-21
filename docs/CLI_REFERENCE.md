@@ -72,8 +72,13 @@ pec mode refuses contact, Sommerfeld refuses in-plane edges),
 `inverted_v` (`--leg-length`, `--included-angle`), `inverted_l`
 (`--height` AND `--top` required — no default, the resonant split is
 the caller's choice; PERFECT ground), `yagi` (repeatable
-`--element X:LEN[:SEG]`, `--source-index`; wires only — no boom
-modeled). Common: `--freq` Hz, `--zref`, `--radius-mm`, `--seg`
+`--element X:LEN[:SEG]`, `--source-index`, optional `--height` and
+`--ground-mode free|perfect|real`; wires only — no boom modeled),
+`moxon` (2-el folded Moxon rectangle), `quad` (`--spacing-lambda`,
+2-el full-wave Cubical Quad), `biquad` (`--ref-wires`, figure-8 double
+quad over parallel wire-grid reflector), and `corner_reflector`
+(`--wing-angle`, `--ref-wires`, driven dipole inside a V wire-grid
+corner reflector). Common: `--freq` Hz, `--zref`, `--radius-mm`, `--seg`
 (omit = per-template ODD uniform count; the §5 centre-pulse audit
 rule is enforced AT BUILD TIME), `--force`. Prints the model hash.
 Refusals name the bad input (`perimeter_lambda`, `source_index`,
@@ -106,37 +111,43 @@ Connectivity, junction graph, and wire-crossing checks arrive at M2.
 Prints project summary (schema, name, unit mode, frequency, ground, Zref,
 antenna/wire/source/load counts).
 
-## `antfieldbench gui [path]`  (M8d workbench)
+## `antfieldbench gui [path] [--lang en|ru]`  (M8d–M9s+ workbench)
 
-Launches the workbench: project open/save, `.maa` import/export (full
-honest report in the GUI log), editable geometry table (M8f: apply
-runs the solver's own guard chain; refusal reverts — M9d: undo/redo,
-add/delete wire, rotate/translate with the same guards), solve + sweep
-on worker threads with the full backend portfolio — including `auto`
-with the M7 policy reason displayed verbatim — 2D polar pattern cuts,
-3D viewport (M8i: wires, |I| colors, gain surface), Tools ▸ HF
-calculators (M8g), and a log tab recording the exact CLI equivalent
-of every action (GUI/CLI parity). `--lang en|ru` (M9c) switches all
-workbench chrome; the action log and core diagnostics stay English by
-design (they mirror CLI output verbatim). Requires the `gui` extra
-(`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with
-install hint.
+Launches the desktop workbench: frosted HeaderBar (one-click Solve all
+charts, New/Open/Save, Undo/Redo, grouped top Preset picker with `+`/`−`
+actions, live ActivityPill, Split/Stack layout switcher, bilingual Docs
+`F1`, and Preferences `Ctrl+,`), sync/pending/heavy/error banner strip
+(auto-computes all charts on preset load; heavy models ≥ 180 segments or
+≥ 90 segments over real ground run a fast solve + 2D/3D preview first and
+prompt with a 1-click button for the full sweep + fine 5° 3D grid), 4
+calibrated themes (`dark`, `dark_gray`, `light`, `light_gray`), `.maa`
+import/export (full honest report in the transcript), File ▸ Export menu
+(PDF dossier, Touchstone `.s1p`, currents/farfield/sweep CSV, `.maa`),
+editable geometry table + ground quick-editor + modal 3-projection wire
+editor (undo/redo, add/delete wire, rotate/translate, connect-closest,
+split-N), Elements tab, worker-thread solve/sweep across the full backend
+portfolio (including `auto` with the M7 policy reason verbatim), 2D polar
+pattern cuts, quantitative 3D viewport (Solid / Net / Triangulated /
+Wireframe meshes, inferno/plasma/viridis/turbo/coolwarm colormaps,
+20/30/40 dB floor, 5°/10° angular grid, 3D X/Y/Z axes + equatorial & dBi
+rings + meridians, peak & top sidelobe 3D callouts, scaled antenna wire
+overlay, VTK scalar colorbar, Iso/XY/XZ/YZ camera presets, live metrics
+HUD, and 3D endpoint drag), live embedded Smith chart + interactive target
+scrub, live Sweep (R / jX / SWR) chart, 21 built-in + user presets, Tools
+(HF calculators, parametric builders, match advisor, series ladder, lossy
+pad, SWR optimizer), and a bottom transcript recording the exact CLI
+equivalent of every action (English by design for CLI parity). `--lang en|ru`
+overrides the saved language preference. Requires the `gui` extra
+(`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with install
+hint.
 
-**Deferred honestly (M8d–M9f):** the 3D viewport landed M8i (PyVista +
-VTK + pyvistaqt in `[gui]`: wire geometry, |I|-colored wires, closed
-gain surface; embeds only where windowed OpenGL exists — offscreen
-runs show a visible reason and still compute the scene). Wire editing
-M8f+M9d+M9f: in-table apply-with-guards, undo/redo, add/delete wire,
-rigid transform, and the modal editor (3 projections, drag, grid snap,
-connect-closest, split-N). The optimizer window landed M9e (Tools ▸
-Optimize SWR…). 3D editing M9g: endpoint dragging in the viewport
-(edit path headless-gated). Remaining deferrals: PRO 3D options
-(scales, slices + cursor readout, antenna overlay), 3D-drag
-axis-lock/snap, wire/slice dialogs. Matching M9k: series-reactance
-advisor (solver-verified); shunt-arm networks refused with reason
-(no ground terminal in the wire kernel).
+**Deferred honestly (M8d–M9f):** the 3D viewport embeds only where
+windowed OpenGL exists (offscreen runs show a visible reason while still
+computing all scene arrays and quantitative HUD metrics). Remaining
+deferrals: 3D-drag axis-lock/snap, interactive 3D slice planes, and
+shunt-arm matching networks (no ground terminal in the wire kernel).
 
-## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|auto|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6; auto M7)
+## `antfieldbench solve <path> [--freq HZ] [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|auto|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6; auto M7)
 
 Dense CPU FP64 reference solve, formulation **AFB-EFIE-PULSE-1.0**
 (NUMERICAL_CONVENTIONS §4–§5; validation evidence: docs/M1_VALIDATION.md).
@@ -244,9 +255,9 @@ raise). Committed decks + artifacts: `benchmarks/bakeoffs/`; decision
 report: docs/SOLVER_SELECTION.md. Wall times are never pinned by tests;
 the harness structure is.
 
-## `antfieldbench farfield <path> [--json] [--backend B] [--zenith-step D] [--azimuth-step D] [--out STEM]`  (M2a)
+## `antfieldbench farfield <path> [--freq HZ] [--json] [--backend B] [--zenith-step D] [--azimuth-step D] [--out STEM]`  (M2a)
 
-Far-field pattern at the **design frequency** (`meta.freq_hz`): solves with
+Far-field pattern at `--freq` (defaults to `meta.freq_hz`): solves with
 the selected backend, then runs the frozen field engine
 (docs/NUMERICAL_CONVENTIONS.md §8) on the default 5°×5° grid.
 
@@ -298,7 +309,7 @@ provenance comment headers; non-finite tokens are `inf`/`-inf`/`nan` in CSV,
 | `currents` | `STEM_currents.csv` — wire, pulse, X, Y, Z, Re(I), Im(I), \|I\|, phase° |
 | `farfield` | `STEM.afb.ff.json` + `.npy` sidecars **and** `STEM_farfield.csv` (zenith°, azimuth°, V_dBi, H_dBi, Total_dBi; null pattern → `-inf`) |
 | `sweep` | `STEM_sweep.csv` (needs `--freqs`/`--range`; `--far-field` opt-in) |
-| `touchstone` | `STEM.s1p` — 1-port `# Hz Z RI R z0` at the design frequency |
+| `touchstone` | `STEM.s1p` — Touchstone 1.0/2.0 1-port `# Hz Z RI R 1` (unnormalized ohms; `! zref_ohm=...` comment) |
 
 Near-field export is library-only until M8 (`write_nearfield_csv` exists;
 no CLI stub yet).
@@ -400,7 +411,7 @@ antfieldbench check dipole.afb.json
 antfieldbench info dipole.afb.json --json
 antfieldbench solve dipole.afb.json            # M1 dense FP64 reference
 antfieldbench solve dipole.afb.json --json     # machine-readable
-antfieldbench bench                            # v2 cards vs pinned values
+antfieldbench bench benchmarks/cards/*-v2.json # v2 cards vs pinned values
 antfieldbench farfield dipole.afb.json --out out/ant   # M2a field dataset
 antfieldbench sweep dipole.afb.json --range 13e6 15e6 41 --out out/sweep.csv
 ```

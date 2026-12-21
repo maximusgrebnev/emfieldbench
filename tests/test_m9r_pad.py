@@ -120,6 +120,7 @@ def _open(win):
 
 
 def test_gui_pad_verified_apply_undo_stale():
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
@@ -153,6 +154,7 @@ def test_gui_pad_verified_apply_undo_stale():
 
 
 def test_gui_pad_refusal_keeps_apply_disabled():
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
@@ -178,6 +180,7 @@ def test_gui_pad_refusal_keeps_apply_disabled():
 
 
 def test_ru_pad_chrome():
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])

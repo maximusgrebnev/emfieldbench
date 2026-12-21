@@ -98,6 +98,7 @@ def test_cli_presets_surface(tmp_path):
 
 
 def _qapp():
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     return QApplication.instance() or QApplication([])
@@ -171,7 +172,8 @@ def test_side_panel_structure_and_info_seam():
                              ("tab_geometry", "tab_elements",
                               "tab_solve", "tab_presets")]
         assert right_keys == [CATALOG["en"][k] for k in
-                              ("tab_pattern", "tab_view3d")]
+                              ("tab_pattern", "tab_view3d",
+                               "tab_smith", "tab_sweep_chart")]
         assert not win.tabs.isAncestorOf(win.log_view)
         assert not win.tabs_out.isAncestorOf(win.log_view)
         # info seam shows the honesty card fields:

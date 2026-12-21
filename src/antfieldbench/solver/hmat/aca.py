@@ -64,6 +64,8 @@ def aca_lowrank(
     rng = np.random.default_rng(seed)
     s = min(int(n_candidates), n_p)
     cand = [int(i) for i in rng.choice(n_p, size=s, replace=False)]
+    used_rows: set[int] = set()
+    all_rows = list(range(n_p))
 
     us: list[np.ndarray] = []
     ws: list[np.ndarray] = []
@@ -86,20 +88,37 @@ def aca_lowrank(
             col = col - np.stack(us, axis=1) @ np.stack(ws, axis=0)[:, j]
         return col
 
-    def best_candidate_row() -> np.ndarray | None:
-        best = None
-        for i in cand:
+    def best_candidate_row() -> tuple[int, np.ndarray] | None:
+        nonlocal cand
+        active = [i for i in cand if i not in used_rows]
+        if not active:
+            remaining = [i for i in all_rows if i not in used_rows]
+            if not remaining:
+                return None
+            take = min(s, len(remaining))
+            cand = [int(i) for i in rng.choice(remaining, size=take, replace=False)]
+            active = cand
+        best_i = -1
+        best: np.ndarray | None = None
+        best_norm = -1.0
+        for i in active:
             row = res_row(i)
-            if best is None or np.max(np.abs(row)) > np.max(np.abs(best)):
+            norm = float(np.max(np.abs(row))) if row.size else 0.0
+            if best is None or norm > best_norm:
+                best_i = i
                 best = row
-        return best
+                best_norm = norm
+        if best is None:
+            return None
+        return best_i, best
 
     stop_reason = "zero"
     stop_ratio: float | None = None
     while True:
-        best_row = best_candidate_row()
-        if best_row is None:
+        picked = best_candidate_row()
+        if picked is None:
             break
+        best_i, best_row = picked
         j = int(np.argmax(np.abs(best_row)))
         rho = complex(best_row[j])
         if rho == 0.0:
@@ -113,6 +132,7 @@ def aca_lowrank(
             stop_reason = "max_rank"
             stop_ratio = abs(rho) / abs(pivots[0]) if pivots else None
             break
+        used_rows.add(best_i)
         col = res_col(j)
         root = np.sqrt(rho)
         us.append(col / root)

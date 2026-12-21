@@ -19,6 +19,7 @@ callables are accepted for library users; the CLI exposes SWR.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -76,17 +77,25 @@ def _validate_specs(doc: AntennaDocument, specs: list[WireCoordParam]) -> list[f
         raise ModelGuardError("optimize: no parameters given")
     if len({(s.wire_id, s.endpoint, s.axis) for s in specs}) != len(specs):
         raise ModelGuardError("optimize: duplicate parameter specs")
-    wires = {
-        w["id"]: w
-        for a in doc.to_dict()["antennas"]
-        for w in a["wires"]
-    }
+    wires: dict[int, dict[str, Any]] = {}
+    ambiguous: set[int] = set()
+    for a in doc.to_dict()["antennas"]:
+        for w in a["wires"]:
+            wid = int(w["id"])
+            if wid in wires:
+                ambiguous.add(wid)
+            else:
+                wires[wid] = w
     x0 = []
     for s in specs:
         if s.endpoint not in ("p1", "p2") or s.axis not in ("x", "y", "z"):
             raise ModelGuardError(
                 f"optimize: endpoint/axis must be p1|p2 / x|y|z, got "
                 f"{s.endpoint!r}/{s.axis!r}"
+            )
+        if s.wire_id in ambiguous:
+            raise ModelGuardError(
+                f"optimize: wire id {s.wire_id} appears in multiple antennas — ambiguous"
             )
         w = wires.get(s.wire_id)
         if w is None:
@@ -125,8 +134,14 @@ def optimize_swr(
     from ..solver import get_backend
     from ..solver.protocol import SolveProblem, SolverOptions
 
-    freq = float(freq_hz or doc.meta.freq_hz)
+    freq = float(doc.meta.freq_hz if freq_hz is None else freq_hz)
+    if not math.isfinite(freq) or freq <= 0.0:
+        raise ModelGuardError(f"optimize: freq_hz must be finite and > 0, got {freq!r}")
     zref = float(zref_ohm if zref_ohm is not None else doc.setup.zref_ohm)
+    if not math.isfinite(zref) or zref <= 0.0:
+        raise ModelGuardError(f"optimize: zref_ohm must be finite and > 0, got {zref!r}")
+    if isinstance(max_evals, bool) or int(max_evals) < 1:
+        raise ModelGuardError(f"optimize: max_evals must be an integer >= 1, got {max_evals!r}")
     x0 = _validate_specs(doc, specs)
     bounds = [(s.bounds[0], s.bounds[1]) for s in specs]
     be = get_backend(backend)
@@ -155,13 +170,23 @@ def optimize_swr(
     try:
         res = minimize(
             objective, x0, method="Nelder-Mead", bounds=bounds,
-            options={"xatol": 1e-4, "fatol": 1e-8, "maxiter": int(max_evals)},
+            options={
+                "xatol": 1e-4,
+                "fatol": 1e-8,
+                "maxiter": int(max_evals) + 1,
+                "maxfev": int(max_evals) + 1,
+            },
         )
     except Budget as exc:  # pragma: no cover - path exercised in tests
         raise ModelGuardError(
             f"optimize: evaluation budget ({max_evals} full solves) exhausted "
             f"without convergence — raise --max-evals or narrow the bounds"
         ) from exc
+    if not res.success:
+        raise ModelGuardError(
+            f"optimize: Nelder-Mead did not converge ({res.message}) after "
+            f"{len(history)} evaluation(s) — raise --max-evals or narrow bounds"
+        )
 
     best_x = [float(v) for v in res.x]
     # THE verification leg: re-solve the winning document from scratch —

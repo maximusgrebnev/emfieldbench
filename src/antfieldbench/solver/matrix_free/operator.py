@@ -109,7 +109,7 @@ class BandPreconditioner:
     def __init__(self, model: DiscretizedModel, half_width: int) -> None:
         if half_width < 1:
             raise ValueError(f"band half_width must be >= 1, got {half_width}")
-        self.half_width = int(half_width)
+        self.half_width = min(int(half_width), max(0, model.n_segments - 1))
         self.ab = z_band(model, self.half_width)
         for ld in model.loads:
             self.ab[self.half_width, ld.segment] += ld.impedance
@@ -117,6 +117,7 @@ class BandPreconditioner:
             raise ValueError("band preconditioner hit non-finite entries")
 
     def apply(self, v: np.ndarray) -> np.ndarray:
-        return sla.solve_banded(
-            (self.half_width, self.half_width), self.ab, np.asarray(v, dtype=np.complex128)
-        )
+        vec = np.asarray(v, dtype=np.complex128)
+        if self.half_width == 0:
+            return vec / self.ab[0]
+        return sla.solve_banded((self.half_width, self.half_width), self.ab, vec)

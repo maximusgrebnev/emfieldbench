@@ -11,10 +11,13 @@ counted in the footnote — no silent clipping, no silent lying.
 from __future__ import annotations
 
 import math
+from typing import Any
 
-from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QWidget
+
+from .theme import DARK_PALETTE
 
 R_ARCS = (0.25, 0.5, 1.0, 2.0, 4.0)
 X_ARCS = (0.5, 1.0, 2.0)
@@ -33,8 +36,10 @@ def smith_z_from_gamma(gamma: complex, zref_ohm: float) -> complex:
 
 
 class SmithPlot(QWidget):
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, *,
+                 palette: dict[str, Any] | None = None) -> None:
         super().__init__(parent)
+        self._pal: dict[str, Any] = palette or DARK_PALETTE
         self._gammas: list[complex] = []
         self._match_gammas: list[complex] = []
         self._match_idx = -1
@@ -49,7 +54,65 @@ class SmithPlot(QWidget):
         self._title = "no sweep data"
         self._none_text = "no sweep data — run a sweep first"
         self._foot = ""
+        self._zoom: float = 1.0
+        self._zoom_target: float = 1.0
+        self._pan_x: float = 0.0
+        self._pan_y: float = 0.0
+        self._panning = False
+        self._pan_start = QPointF()
+        self._hover_gamma: complex | None = None
+        self._on_hover = None
+        self._zoom_timer = QTimer(self)
+        self._zoom_timer.setInterval(16)
+        self._zoom_timer.timeout.connect(self._step_zoom)
+        self.setMouseTracking(True)
         self.setMinimumSize(360, 360)
+
+    def set_hover_callback(self, callback) -> None:
+        """Optional live cursor-impedance callback ``fn(gamma | None)``."""
+        self._on_hover = callback
+
+    def reset_view(self) -> None:
+        self._zoom = 1.0
+        self._zoom_target = 1.0
+        self._pan_x = 0.0
+        self._pan_y = 0.0
+        self._zoom_timer.stop()
+        self.update()
+
+    @property
+    def zoom_factor(self) -> float:
+        return self._zoom
+
+    def _step_zoom(self) -> None:
+        diff = self._zoom_target - self._zoom
+        if abs(diff) < 1e-3:
+            self._zoom = self._zoom_target
+            self._zoom_timer.stop()
+        else:
+            self._zoom += diff * 0.32
+        self.update()
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        px = event.pixelDelta().y()
+        ang = event.angleDelta().y()
+        delta_log = (float(px) * 0.0032 if px != 0
+                     else float(ang) * 0.00085)
+        if delta_log == 0.0:
+            return
+        self._zoom_target = max(
+            0.65, min(6.0, self._zoom_target * math.exp(delta_log)))
+        if not self._zoom_timer.isActive():
+            self._zoom_timer.start()
+        event.accept()
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        self.reset_view()
+        event.accept()
+
+    def set_palette(self, palette: dict[str, Any]) -> None:
+        self._pal = palette
+        self.update()
 
     # -- data / text seams (test + i18n hooks) -------------------------
     def set_points(self, gammas, zref_ohm: float, title: str,
@@ -135,6 +198,12 @@ class SmithPlot(QWidget):
             self._cb_commit(g)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() in (Qt.MouseButton.RightButton,
+                              Qt.MouseButton.MiddleButton):
+            self._panning = True
+            self._pan_start = event.position()
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             g = self.gamma_at(event.position().x(),
                               event.position().y())
@@ -142,13 +211,33 @@ class SmithPlot(QWidget):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        pos = event.position()
+        if self._panning:
+            dp = pos - self._pan_start
+            self._pan_start = pos
+            self._pan_x += dp.x()
+            self._pan_y += dp.y()
+            self.update()
+            event.accept()
+            return
+        g = self.gamma_at(pos.x(), pos.y())
         if self._scrubbing:
-            g = self.gamma_at(event.position().x(),
-                              event.position().y())
             self.scrub_move(g)
+        else:
+            hg = g if abs(g) <= 1.0 else None
+            if hg != self._hover_gamma:
+                self._hover_gamma = hg
+                if self._on_hover is not None:
+                    self._on_hover(hg)
+                self.update()
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self._panning and event.button() in (Qt.MouseButton.RightButton,
+                                                Qt.MouseButton.MiddleButton):
+            self._panning = False
+            event.accept()
+            return
         if self._scrubbing and event.button() \
                 == Qt.MouseButton.LeftButton:
             g = self.gamma_at(event.position().x(),
@@ -156,90 +245,153 @@ class SmithPlot(QWidget):
             self.scrub_release(g)
         super().mouseReleaseEvent(event)
 
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        if self._hover_gamma is not None:
+            self._hover_gamma = None
+            if self._on_hover is not None:
+                self._on_hover(None)
+            self.update()
+        super().leaveEvent(event)
+
     def texts(self) -> tuple[str, str, str]:
         return self._title, self._none_text, self._foot
 
     # -- painting -------------------------------------------------------
     def _geom(self) -> tuple[float, float, float]:
         w, h = self.width(), self.height()
-        r = min(w, h) / 2.0 - 24.0
-        return w / 2.0, h / 2.0, max(r, 10.0)
+        r = max(min(w, h) / 2.0 - 38.0, 10.0) * self._zoom
+        return w / 2.0 + self._pan_x, h / 2.0 + self._pan_y, r
 
     def _to_px(self, cx: float, cy: float, rr: float,
                g: complex) -> QPointF:
         return QPointF(cx + g.real * rr, cy - g.imag * rr)
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        pal = self._pal
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(self.rect(), QColor(pal["plot_bg"]))
         cx, cy, rr = self._geom()
 
-        # grid: |Gamma| = 1 boundary
-        p.setPen(QPen(QColor(120, 120, 120), 1.2))
+        # Fill Smith disc background subtly distinct from plot frame
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(pal["axes_bg"]))
         p.drawEllipse(QPointF(cx, cy), rr, rr)
-        # constant-R circles and constant-|X| arcs, clipped to the disc
-        thin = QPen(QColor(190, 190, 190), 0.7)
+        p.setBrush(Qt.NoBrush)
+
+        # Horizontal pure-resistance real axis (Im(Gamma) = 0)
+        axis_pen = QPen(QColor(pal["grid_major"]), 0.9)
+        p.setPen(axis_pen)
+        p.drawLine(QPointF(cx - rr, cy), QPointF(cx + rr, cy))
+
+        # Constant-R circles and constant-|X| arcs, clipped to |Gamma| <= 1
+        thin = QPen(QColor(pal["grid"]), 0.85)
+        r1_pen = QPen(QColor(pal["grid_major"]), 1.0)
         for rv in R_ARCS:
             cen = complex(rv / (1.0 + rv), 0.0)
             rad = 1.0 / (1.0 + rv)
-            self._draw_clipped_circle(p, thin, cx, cy, rr, cen, rad)
+            self._draw_clipped_circle(
+                p, r1_pen if rv == 1.0 else thin, cx, cy, rr, cen, rad)
         for xv in X_ARCS:
             for sign in (1.0, -1.0):
-                cen = complex(0.0, sign / xv)
+                # Exact Smith chart constant-reactance circle:
+                # center = (1, +1/x) for +jX and (1, -1/x) for -jX, radius 1/|x|
+                cen = complex(1.0, sign / xv)
                 rad = 1.0 / xv
                 self._draw_clipped_circle(p, thin, cx, cy, rr, cen, rad)
 
-        # axis labels at the two classic points
-        p.setPen(QPen(QColor(90, 90, 90)))
-        p.drawText(QPointF(cx - 4, cy + rr + 16), "0")
-        p.drawText(QPointF(cx + rr - 2, cy + 14), "∞")
-        p.drawText(QPointF(cx - 3, cy - 10), "1")
+        # Outer |Gamma| = 1 boundary
+        p.setPen(QPen(QColor(pal["spine"]), 1.35))
+        p.drawEllipse(QPointF(cx, cy), rr, rr)
 
-        # the sweep trace: engine dataset, exact
+        # Axis and grid labels (small, crisp muted font)
+        small = QFont(self.font())
+        small.setPointSizeF(8.5)
+        p.setFont(small)
+        p.setPen(QPen(QColor(pal["muted"])))
+        p.drawText(QPointF(cx - rr - 14, cy + 4), "0")
+        p.drawText(QPointF(cx + rr + 4, cy + 4), "∞")
+        for rv in R_ARCS:
+            g_r = complex((rv - 1.0) / (rv + 1.0), 0.0)
+            pt = self._to_px(cx, cy, rr, g_r)
+            p.drawText(QPointF(pt.x() + 2, cy - 4), f"{rv:g}")
+        for xv in X_ARCS:
+            for sign in (1.0, -1.0):
+                g_x = smith_gamma(complex(0.0, sign * xv), 1.0)
+                pt = self._to_px(cx, cy, rr, g_x * 1.08)
+                lbl = f"{'+' if sign > 0 else '-'}j{xv:g}"
+                p.drawText(QPointF(pt.x() - 10, pt.y() + 4), lbl)
+
+        # Sweep trace: engine dataset verbatim
         if self._gammas:
-            p.setPen(QPen(QColor(20, 90, 200), 1.6))
+            trace_col = QColor(pal.get("smith_trace", "#5E9EFF"))
+            p.setPen(QPen(trace_col, 2.0, Qt.SolidLine,
+                          Qt.RoundCap, Qt.RoundJoin))
             pts = [self._to_px(cx, cy, rr, g) for g in self._gammas]
-            for a, b in zip(pts, pts[1:], strict=False):  # pairwise
+            for a, b in zip(pts, pts[1:], strict=False):
                 p.drawLine(a, b)
-            p.setPen(QPen(QColor(200, 30, 30), 1.0))
+            mark_col = QColor(pal.get("smith_high", "#FF6B5B"))
+            p.setPen(QPen(mark_col, 1.15))
             for pt in pts:
                 p.drawLine(pt - QPointF(3, 3), pt + QPointF(3, 3))
-                p.drawLine(pt - QPointF(3, -3), pt + QPointF(3, 3))
+                p.drawLine(pt - QPointF(3, -3), pt + QPointF(3, -3))
             if pts:
-                p.setPen(QPen(QColor(0, 120, 0), 2.0))
+                p.setPen(QPen(QColor(pal.get("smith_low", "#30D158")), 2.0))
                 p.setBrush(Qt.NoBrush)
-                p.drawEllipse(pts[0], 5, 5)      # low-f end
-                p.setPen(QPen(QColor(140, 0, 140), 2.0))
-                p.drawEllipse(pts[-1], 5, 5)     # high-f end
+                p.drawEllipse(pts[0], 5.5, 5.5)   # low-f start
+                p.setPen(QPen(QColor(pal.get("smith_target", "#BF5AF2")), 2.0))
+                p.drawEllipse(pts[-1], 5.5, 5.5)  # high-f end
         else:
-            p.setPen(QPen(QColor(160, 40, 40)))
+            p.setFont(self.font())
+            p.setPen(QPen(QColor(pal["muted"])))
             p.drawText(self.rect(), Qt.AlignCenter, self._none_text)
 
-        # advisor candidate trace: dashed orange + gold design point
+        # Advisor candidate trace: dashed orange + gold design point
         if self._match_gammas:
-            p.setPen(QPen(QColor(230, 120, 20), 1.6, Qt.DashLine))
+            p.setPen(QPen(QColor(pal.get("smith_match", "#FF9F0A")),
+                          1.8, Qt.DashLine))
             mpts = [self._to_px(cx, cy, rr, g) for g in self._match_gammas]
-            for a, b in zip(mpts, mpts[1:], strict=False):  # pairwise
+            for a, b in zip(mpts, mpts[1:], strict=False):
                 p.drawLine(a, b)
             if 0 <= self._match_idx < len(mpts):
                 mp = mpts[self._match_idx]
-                p.setPen(QPen(QColor(200, 160, 0), 2.0))
-                p.setBrush(QColor(255, 215, 0))
-                p.drawEllipse(mp, 6, 6)
+                p.setPen(QPen(QColor(pal["text"]), 1.5))
+                p.setBrush(QColor(pal.get("smith_gold", "#FFD60A")))
+                p.drawEllipse(mp, 5.5, 5.5)
                 p.setBrush(Qt.NoBrush)
 
-        # target crosshair (M9n click-to-design)
+        # Target crosshair (M9n click-to-design / M9o scrub)
         if self._target is not None:
             tp = self._to_px(cx, cy, rr, self._target)
-            p.setPen(QPen(QColor(200, 30, 160), 2.0))
+            p.setPen(QPen(QColor(pal.get("smith_target", "#BF5AF2")), 2.0))
             p.drawLine(tp - QPointF(8, 0), tp + QPointF(8, 0))
             p.drawLine(tp - QPointF(0, 8), tp + QPointF(0, 8))
             p.drawEllipse(tp, 6, 6)
 
-        # title + footnote
-        p.setPen(QPen(QColor(30, 30, 30)))
-        p.drawText(10, 16, self._title)
+        # Title + footnote + live hover / zoom readout
+        title_font = QFont(self.font())
+        title_font.setBold(True)
+        p.setFont(title_font)
+        p.setPen(QPen(QColor(pal["text"])))
+        p.drawText(10, 17, self._title)
+        if abs(self._zoom - 1.0) > 0.02 or abs(self._pan_x) > 1 or abs(self._pan_y) > 1:
+            p.setFont(small)
+            p.setPen(QPen(QColor(pal["muted"])))
+            p.drawText(self.width() - 88, 17, f"zoom {self._zoom:.2f}×")
+        if self._hover_gamma is not None and self._zref > 0:
+            try:
+                zh = smith_z_from_gamma(self._hover_gamma, self._zref)
+                ga = abs(self._hover_gamma)
+                swr_h = (1.0 + ga) / max(1.0 - ga, 1e-6)
+                htxt = f"{zh.real:.1f}{zh.imag:+.1f}j Ω · SWR {min(swr_h, 99.9):.2f}"
+                p.setFont(small)
+                p.setPen(QPen(QColor(pal["accent"])))
+                p.drawText(self.width() - 195, self.height() - 8, htxt)
+            except ZeroDivisionError:
+                pass
         if self._foot:
+            p.setFont(small)
+            p.setPen(QPen(QColor(pal["muted"])))
             p.drawText(10, self.height() - 8, self._foot)
         p.end()
 

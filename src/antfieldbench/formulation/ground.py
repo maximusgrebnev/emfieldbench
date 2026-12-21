@@ -130,8 +130,11 @@ def fresnel_rho(eps_t: complex, cos_th: np.ndarray):
     cos_th = np.asarray(cos_th)
     sin2 = 1.0 - cos_th * cos_th
     root = np.sqrt(eps_t - sin2)
-    rho_v = (eps_t * cos_th - root) / (eps_t * cos_th + root)
-    rho_h = (cos_th - root) / (cos_th + root)
+    den_v = eps_t * cos_th + root
+    den_h = cos_th + root
+    with np.errstate(invalid="ignore", divide="ignore"):
+        rho_v = np.where(den_v != 0.0, (eps_t * cos_th - root) / den_v, 0.0 + 0.0j)
+        rho_h = np.where(den_h != 0.0, (cos_th - root) / den_h, 0.0 + 0.0j)
     return rho_v, rho_h
 
 
@@ -264,7 +267,15 @@ def far_field_specular_weights(rhats: np.ndarray, eps_t: complex):
     """
     rh = np.asarray(rhats, dtype=float)
     cos_th = np.clip(rh[:, 2], -1.0, 1.0)
-    rho_v, rho_h = fresnel_rho(eps_t, cos_th)
+    upper = cos_th >= 0.0
+    cos_eval = np.where(upper, cos_th, 1.0)
+    rho_v_raw, rho_h_raw = fresnel_rho(eps_t, cos_eval)
+    # Below the horizon (cos_th < 0) the reflection model has no physical
+    # domain and lossless media hit the lower-hemisphere Brewster pole;
+    # zero the image weight there so full-sphere grids stay finite while
+    # keeping those samples masked invalid upstream.
+    rho_v = np.where(upper, rho_v_raw, 0.0 + 0.0j)
+    rho_h = np.where(upper, rho_h_raw, 0.0 + 0.0j)
     hyp = np.hypot(rh[:, 1], rh[:, 0])
     safe = hyp > _TINY
     inv_hyp = np.where(safe, 1.0 / np.where(safe, hyp, 1.0), 1.0)

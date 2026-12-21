@@ -15,6 +15,7 @@ naming the milestone and the CPU fallback.
 """
 from __future__ import annotations
 
+import math
 import time
 
 import numpy as np
@@ -142,7 +143,7 @@ class GpuDenseBackend:
             acc.h2d_bytes += t_mat.nbytes
             t_dev = xp.asarray(t_mat)
             z_op = t_dev.conj().T @ z @ t_dev
-            rhs_op = xp.asarray(rhs)
+            rhs_op = t_dev.conj().T @ xp.asarray(rhs)
             reduced_dofs = int(t_mat.shape[1])
         else:
             t_dev = None
@@ -177,13 +178,24 @@ class GpuDenseBackend:
                 "ill-conditioned system; result refused (not silently reported)"
             )
 
-        currents_np = np.ascontiguousarray(xp.asnumpy(currents[:, 0]))
-        acc.d2h_bytes += currents_np.nbytes
+        currents_host = np.ascontiguousarray(xp.asnumpy(currents))
+        currents_np = np.ascontiguousarray(currents_host[:, 0])
+        acc.d2h_bytes += currents_host.nbytes
 
-        zin_per_source = [
-            complex(feed.voltage / currents[feed.segment, si])
-            for si, feed in enumerate(model.feeds)
-        ]
+        zin_per_source: list[complex] = []
+        for si, feed in enumerate(model.feeds):
+            i_feed = complex(currents_host[feed.segment, si])
+            if i_feed == 0.0:
+                raise ModelGuardError(
+                    f"source {si} feed current is identically zero (open circuit) — "
+                    "cannot compute finite Zin"
+                )
+            z_s = complex(feed.voltage / i_feed)
+            if not (math.isfinite(z_s.real) and math.isfinite(z_s.imag)):
+                raise ModelGuardError(
+                    f"source {si} produced non-finite Zin ({z_s!r}) — refusing"
+                )
+            zin_per_source.append(z_s)
         zin = zin_per_source[0]
 
         free_after, total = xp.cuda.Device().mem_info

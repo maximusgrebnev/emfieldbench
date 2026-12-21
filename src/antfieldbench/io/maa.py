@@ -96,57 +96,78 @@ def maa_to_document(text: str) -> tuple[AntennaDocument, ImportReport]:
     if not nonempty:
         raise ValueError("empty .maa input")
 
+    def _need_line(pos: int, what: str) -> str:
+        if pos >= len(nonempty):
+            raise ValueError(f"truncated .maa file: missing {what}")
+        return nonempty[pos]
+
     # --- title + frequency + variant detection ------------------------
-    # a title line is any line containing letters (Cyrillic titles occur
-    # in the wild) before the frequency line; pure-numeric lines are not
+    # A pure float/scientific line is a frequency; otherwise if followed by '*'
+    # or containing non-exponent letters, treat line 0 as a title.
+    _PURE_NUM_LINE = re.compile(r"^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?\s*$")
     idx = 0
     title = ""
-    if nonempty[idx].strip() != "*" and not _is_section(nonempty[idx]) \
-            and re.search(r"[A-Za-zЀ-ӿ]", nonempty[idx]):
-        title = nonempty[idx].strip()
+    first = nonempty[idx].strip()
+    if (
+        first != "*"
+        and not _is_section(first)
+        and (
+            not _PURE_NUM_LINE.fullmatch(first)
+            or (len(nonempty) > 1 and nonempty[1].strip() == "*")
+        )
+    ):
+        title = first
         idx += 1
-    if nonempty[idx].strip() == "*":
+    if idx < len(nonempty) and nonempty[idx].strip() == "*":
         idx += 1
-    freq_vals = _nums(nonempty[idx])
+    freq_line = _need_line(idx, "frequency line (MHz)")
+    freq_vals = _nums(freq_line)
     if not freq_vals:
         raise ValueError(
-            f"expected a frequency line (MHz), got {nonempty[idx]!r}")
+            f"expected a frequency line (MHz), got {freq_line!r}")
     freq_mhz = freq_vals[0]
     idx += 1
 
     variant: str
     counts: list[int]
-    if _is_section(nonempty[idx]) and _section_name(nonempty[idx]) == "wires":
+    hdr_line = _need_line(idx, "wire-count or ***Wires*** section")
+    if _is_section(hdr_line) and _section_name(hdr_line) == "wires":
         variant = "B"
         idx += 1
-        counts = [int(v) for v in _nums(nonempty[idx])]
+        cnt_line = _need_line(idx, "wire count after ***Wires***")
+        counts = [int(v) for v in _nums(cnt_line)]
+        if not counts:
+            raise ValueError(f"expected wire count after ***Wires***, got {cnt_line!r}")
         idx += 1
-    elif len(_nums(nonempty[idx])) == 3 and "." not in nonempty[idx]:
+    elif len(_nums(hdr_line)) == 3 and "." not in hdr_line:
         variant = "A"
-        counts = [int(v) for v in _nums(nonempty[idx])]
+        counts = [int(v) for v in _nums(hdr_line)]
         idx += 1
     else:
         raise ValueError(
             f"unrecognized .maa structure after frequency line: "
-            f"{nonempty[idx]!r}"
+            f"{hdr_line!r}"
         )
-    nw = counts[0]  # the combined line (variant A) and ***Wires*** count
-    # (variant B) mean the same thing here; load/source counts are read
-    # from their own sections for both variants
+    nw = counts[0]
+    if nw < 1:
+        raise ValueError(f".maa wire count must be >= 1, got {nw}")
 
     report = ImportReport(variant=variant)
 
-    def _take_int_count(line: str) -> tuple[int, int]:
+    def _take_int_count(line: str, what: str) -> tuple[int, int]:
         vals = [int(v) for v in _nums(line)]
+        if not vals or vals[0] < 0:
+            raise ValueError(f"expected non-negative {what} count, got {line!r}")
         return vals[0], 0
 
     # --- wires --------------------------------------------------------
     wires: list[dict[str, Any]] = []
-    for _ in range(nw):
-        v = _nums(nonempty[idx])
+    for wi in range(nw):
+        wline = _need_line(idx, f"wire {wi + 1} of {nw}")
+        v = _nums(wline)
         idx += 1
         if len(v) < 8:
-            raise ValueError(f"wire line needs 8 numbers, got: {nonempty[idx - 1]!r}")
+            raise ValueError(f"wire line needs 8 numbers, got: {wline!r}")
         x1, y1, z1, x2, y2, z2, r_m, seg = v[:8]
         wires.append({
             "id": len(wires) + 1,
@@ -183,15 +204,20 @@ def maa_to_document(text: str) -> tuple[AntennaDocument, ImportReport]:
                     comments.append(nonempty[i].strip())
                     i += 1
         elif name == "source":
-            n, _extra = _take_int_count(nonempty[i])
+            n, _extra = _take_int_count(_need_line(i, "source count"), "source")
             i += 1
-            for _ in range(n):
-                parts = [p.strip() for p in re.split(r"[,\t]+", nonempty[i])]
+            for si in range(n):
+                sline = _need_line(i, f"source {si + 1} of {n}")
+                parts = [p.strip() for p in re.split(r"[,\t]+", sline)]
                 i += 1
                 if _DESIGNATOR.match(parts[0]):
+                    if len(parts) < 3:
+                        raise ValueError(f"source line needs designator, phase, voltage: {sline!r}")
                     wire, pulse = _pulse_from_designator(parts[0])
                     phase, mag = float(parts[1]), float(parts[2])
                 else:  # variant A numeric form: wire, seg, mag, phase
+                    if len(parts) < 4:
+                        raise ValueError(f"numeric source line needs 4 fields: {sline!r}")
                     nw_i, nseg, mag, phase = (float(p) for p in parts[:4])
                     wire = int(nw_i)
                     pulse = f"B{int(nseg) - 1}" if int(nseg) > 0 else "C0"
@@ -200,12 +226,15 @@ def maa_to_document(text: str) -> tuple[AntennaDocument, ImportReport]:
                     "voltage_v": mag, "phase_deg": phase,
                 })
         elif name == "load":
-            n, _extra = _take_int_count(nonempty[i])
+            n, _extra = _take_int_count(_need_line(i, "load count"), "load")
             i += 1
-            for _ in range(n):
-                v = _nums(nonempty[i])
+            for li in range(n):
+                lline = _need_line(i, f"load {li + 1} of {n}")
+                v = _nums(lline)
                 i += 1
-                nw_i, nseg, r, x, l_uH, c_pF = (v + [0, 0])[:6]
+                if len(v) < 4:
+                    raise ValueError(f"load line needs at least 4 numbers: {lline!r}")
+                nw_i, nseg, r, x, l_uH, c_pF = (v + [0.0, 0.0])[:6]
                 if l_uH or c_pF:
                     raise ValueError(
                         f".maa L/C loads (L={l_uH!r} uH, C={c_pF!r} pF) are "
@@ -218,12 +247,14 @@ def maa_to_document(text: str) -> tuple[AntennaDocument, ImportReport]:
                     "params": {"r_ohm": r, "x_ohm": x},
                 })
         elif name == "segmentation":
-            v = _nums(nonempty[i])
+            v = _nums(_need_line(i, "segmentation parameters"))
             i += 1
+            if len(v) < 4:
+                raise ValueError(f"segmentation line needs 4 numbers (dm1, dm2, sc, ec), got {v!r}")
             seg_params = {"mode": "taper", "dm1": v[0], "dm2": v[1],
-                          "sc": v[2], "ec": v[3]}
+                          "sc": v[2], "ec": int(v[3])}
         elif name == "ground":
-            ground_fields = _nums(nonempty[i])
+            ground_fields = _nums(_need_line(i, "ground parameters"))
             i += 1
         else:
             report.ignored_sections.append(f"section ***{name}***")
@@ -239,6 +270,8 @@ def maa_to_document(text: str) -> tuple[AntennaDocument, ImportReport]:
         zref = ground_fields[3] if len(ground_fields) > 3 else 0.0
         if zref:
             setup["zref_ohm"] = zref
+        if len(ground_fields) > 4 and 0.0 < ground_fields[4] <= 360.0:
+            setup["fb_rear_sector_deg"] = ground_fields[4]
         if gtype == 0:
             ground = {"mode": "free", "layers": []}
         elif gtype == 1:
@@ -274,7 +307,7 @@ def maa_to_document(text: str) -> tuple[AntennaDocument, ImportReport]:
             "###Comment### text kept in the import report only "
             "(project schema has no comment field): " + " | ".join(comments)
         )
-    if variant == "A":
+    if variant == "A" or ground["mode"] == "real":
         report.warnings.append(
             "field 2 of G/H/M/R/AzEl/X read as conductivity [mS/m] "
             "(OpenNEC 935-file survey reading; some community docs label "
@@ -310,13 +343,18 @@ def document_to_maa(doc: AntennaDocument) -> str:
             f".maa export supports unit_mode 'm' (the format is always "
             f"metres); project uses {doc.meta.unit_mode!r} — convert first"
         )
-    antenna = doc.antennas[0] if doc.antennas else None
-    wires = list(antenna.wires) if antenna else []
-    sources = list(antenna.sources) if antenna else []
-    loads = list(antenna.loads) if antenna else []
+    if len(doc.antennas) != 1:
+        raise ValueError(
+            f".maa export supports single-antenna documents only, found {len(doc.antennas)}"
+        )
+    antenna = doc.antennas[0]
+    wires = list(antenna.wires)
+    sources = list(antenna.sources)
+    loads = list(antenna.loads)
+    wire_pos = {w.id: idx + 1 for idx, w in enumerate(wires)}
 
     def _f(v: float) -> str:
-        return f"{v:.6f}"
+        return f"{float(v):.10g}"
 
     out: list[str] = [doc.meta.name or "", "*", _f(doc.meta.freq_hz / 1e6)]
     out.append("***Wires***")
@@ -335,8 +373,11 @@ def document_to_maa(doc: AntennaDocument) -> str:
         if not m:
             raise ValueError(f"pulse {pulse!r} is not C/B/E+offset — "
                              "cannot render as a .maa designator")
-        out.append(f"w{s.wire}{m.group(1).lower()}{m.group(2)}, "
-                   f"{s.phase_deg:.2f}, {s.voltage_v:.6f}")
+        w_num = wire_pos.get(s.wire)
+        if w_num is None:
+            raise ValueError(f"source wire id {s.wire} not found in antenna")
+        out.append(f"w{w_num}{m.group(1).lower()}{m.group(2)}, "
+                   f"{s.phase_deg:.6g}, {s.voltage_v:.10g}")
     out.append("***Load***")
     out.append(f"{len(loads)}, 0")
     for ld in loads:
@@ -345,10 +386,24 @@ def document_to_maa(doc: AntennaDocument) -> str:
                 f"load kind {ld.kind!r} has no .maa representation (rjx "
                 "only) — refusing rather than writing a wrong model"
             )
+        w_num = wire_pos.get(ld.wire)
+        if w_num is None:
+            raise ValueError(f"load wire id {ld.wire} not found in antenna")
         m = re.match(r"^([CBE])([+-]?\d+)$", ld.pulse, re.IGNORECASE)
-        seg = int(m.group(2)) + 1 if m and m.group(1).upper() == "B" else 0
+        if not m:
+            raise ValueError(f"load pulse {ld.pulse!r} invalid for .maa export")
+        code, off = m.group(1).upper(), int(m.group(2))
+        if code == "B" and off >= 0:
+            seg = off + 1
+        elif code == "C" and off == 0:
+            seg = 0
+        else:
+            raise ValueError(
+                f"load pulse {ld.pulse!r} cannot be represented losslessly in .maa "
+                "numeric load format (only C0 and B>=0 are representable) — refusing"
+            )
         p = ld.params
-        out.append(f"{ld.wire}, {seg}, {_f(p.get('r_ohm', 0.0))}, "
+        out.append(f"{w_num}, {seg}, {_f(p.get('r_ohm', 0.0))}, "
                    f"{_f(p.get('x_ohm', 0.0))}, 0, 0")
     # fill any omitted taper parameters from the discretizer's defaults
     # (single source of truth) — documents may carry only {"mode": ...}
@@ -356,7 +411,7 @@ def document_to_maa(doc: AntennaDocument) -> str:
 
     sd = {**TAPER_PARAM_DEFAULTS, **(doc.setup.seg_defaults or {})}
     out.append("***Segmentation***")
-    out.append(f"{int(sd['dm1'])}, {int(sd['dm2'])}, {sd['sc']}, {int(sd['ec'])}")
+    out.append(f"{_f(sd['dm1'])}, {_f(sd['dm2'])}, {_f(sd['sc'])}, {int(sd['ec'])}")
     g = doc.ground
     gtype = {"free": 0, "perfect": 1}.get(g.mode)
     sigma = 0.0
@@ -370,5 +425,5 @@ def document_to_maa(doc: AntennaDocument) -> str:
             sigma = 0.0
     out.append("***G/H/M/R/AzEl/X***")
     out.append(f"{gtype if gtype is not None else 0}, {_f(sigma)}, 0, "
-               f"{int(doc.setup.zref_ohm)}, {int(doc.setup.fb_rear_sector_deg)}, 60, 0.0")
+               f"{_f(doc.setup.zref_ohm)}, {_f(doc.setup.fb_rear_sector_deg)}, 60, 0.0")
     return "\n".join(out) + "\n"

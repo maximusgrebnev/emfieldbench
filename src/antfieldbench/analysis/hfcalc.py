@@ -14,6 +14,7 @@ __all__ = [
     "coax_z0_ohm",
     "dipole_halfwave_length_m",
     "electrical_length_deg",
+    "frequency_hz",
     "lc_resonance_hz",
     "quarter_wave_z0_ohm",
     "wavelength_m",
@@ -41,11 +42,11 @@ def frequency_hz(wavelength_m_: float) -> float:
 
 def electrical_length_deg(length_m: float, freq_hz: float,
                           velocity: float = 1.0) -> float:
-    """Electrical length in degrees (velocity factor of the medium)."""
+    """Electrical length in degrees (guided wavelength λ_g = v·λ₀)."""
     v = _pos("velocity factor", velocity)
     if v > 1.0:
         raise ValueError(f"velocity factor must be <= 1, got {v!r}")
-    return 360.0 * _pos("length", length_m) * v / wavelength_m(freq_hz)
+    return 360.0 * _pos("length", length_m) / (v * wavelength_m(freq_hz))
 
 
 def lc_resonance_hz(l_uH: float, c_pF: float) -> float:
@@ -87,7 +88,7 @@ def dipole_halfwave_length_m(freq_hz: float, k: float = 0.47) -> float:
     optimizer finds, e.g. measured 0.4745 λ for r = 1 mm at 14.05 MHz,
     docs/CLI_REFERENCE.md optimize section)."""
     kk = float(k)
-    if kk < 0.3 or kk > 0.5:
+    if not math.isfinite(kk) or kk < 0.3 or kk > 0.5:
         raise ValueError(
-            f"shortening factor k must be in [0.3, 0.5], got {kk!r}")
+            f"shortening factor k must be finite and in [0.3, 0.5], got {kk!r}")
     return kk * wavelength_m(freq_hz)

@@ -6,6 +6,87 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- Full codebase audit + FilterBench-grade GUI overhaul:
+  - **Physics, fields & ground:** fixed real-ground near-field H reflection
+    dyad (`D_H = -ρ_h(I - p̂p̂) + ρ_v p̂p̂`) and below-ground boundary tolerance;
+    guarded lossless real-ground grazing (`eps_t=1`) and lower-hemisphere
+    Brewster pole in `formulation/ground.py`; fixed far-field polar bases
+    at zenith poles, zenith clamping, and broadside `sinc` cancellation in
+    `fields/farfield.py` and `formulation/radiation.py`; fixed `FieldDataset`
+    finiteness validation for `e_xyz` and far-field arrays; replaced grid-bin
+    junction rounding with metric `cKDTree` + union-find clustering.
+  - **Solvers & discretization:** fixed `gpu_dense` junction `T^H @ rhs`
+    projection; fixed IEEE-754 RNE rounding, non-contiguous slices, and
+    overflow checks in `mixed_precision/precision.py`; clamped
+    `BandPreconditioner` width for small `N`; fixed GMRES inner stop
+    (`/ nb`), final residual verification on `max_restarts=0`, `max_iterations`
+    forwarding, and junction dense-band cap; fixed H-matrix ACA `used_rows`
+    pool refill for rank > 16; fixed `nec2c` `B`/`E` pulse mapping,
+    lambda-mode design-frequency scaling, per-antenna wire IDs, and punch
+    error handling; added Laplace load near-pole guards and finite/non-zero
+    feed-current guards across all solvers.
+  - **Models, presets, analysis, I/O & CLI:** fixed `build_triangle`
+    equilateral geometry, `build_fan` matched-segment center feed bridge
+    (restoring dual-band resonance), `build_gp` tilt validation, and preset
+    `_halfwave()` / `yagi_3el_20m` 2× factor bug; fixed `hfcalc` velocity
+    factor formula; fixed `match_series_ladder` stale `z0` & exact Jacobian
+    backtracking; fixed `io/report.py` global gain over ground (eliminating
+    the `-296 dBi` horizon-null bug) and PDF metadata; updated Touchstone
+    `.s1p` header to compliant `# Hz Z RI R 1`; fixed `cli.py` `--json`
+    complex serialization, added `--freq` to `solve`/`farfield`, fixed
+    `export` defaults, and enforced atomic writes across presets/settings/exports.
+  - **GUI bug fixes & FilterBench-grade redesign:** fixed Smith chart
+    constant-X circle centers `(1, ±1/x)`, `"0"` label, and marker cross;
+    fixed `PatternPlot` open elevation-cut closure and NaN gap handling;
+    fixed `view3d` pattern scalar wrap shear; fixed `viewport_qt` VTK Y-axis
+    inversion and wire camera reset; fixed `hf_tools` swapped `(f, len)`
+    arguments; fixed `main_window` Save As (`getSaveFileName`), `None` doc/gain
+    crashes, stale candidate guards, and non-sequential wire IDs in ladder
+    defaults; fixed `wire_editor` split refusal message and multi-antenna lookup;
+    added `optimizer_dlg` parameter add/remove buttons. Redesigned the desktop
+    workbench with 4 calibrated FilterBench-inspired themes (`Dark`, `Dark Gray`,
+    `Light`, `Light Gray`), frosted HeaderBar, sync/pending/error banner,
+    ground quick-editor, live embedded `Smith` and `Sweep` (R/jX/SWR) tabs,
+    File ▸ Export menu, persistent `settings.py` + grouped-card `SettingsDialog`,
+    and integrated 6-tab bilingual (EN/RU) `DocsDialog` (`F1`).
+  - **Complex presets, top preset bar, auto-compute & quantitative 3D view:**
+    added 4 new parametric builders (`build_moxon`, `build_quad`,
+    `build_biquad`, `build_corner_reflector`) and elevated/ground options on
+    `build_yagi`, expanding `BUILTIN_PRESETS` from 12 to 21 designs (tri-band
+    fan, Moxon rectangle, 2-el Cubical Quad, 2.45 GHz BiQuad + 7-wire
+    reflector, 5-el & 7-el Yagis, elevated 5-el Yagi over real ground, 14-wire
+    90° Corner Reflector, and 10-el long-boom UHF Yagi). Placed a grouped
+    FilterBench-style `PresetCombo` + `+`/`−` controls in the top HeaderBar;
+    selecting a preset or pressing `▶ Solve` automatically computes solve,
+    2D/3D patterns, Smith chart, and sweep in one pass, while heavy models
+    (≥ 180 segments or ≥ 90 segments over real ground) compute a fast solve +
+    2D/3D preview first and surface an amber banner with a 1-click button for
+    the full sweep and fine 5° 3D grid. Upgraded `view3d.py` & `viewport_qt.py`
+    with `Solid` / `Net (Grid)` / `Triangulated` / `Wireframe` meshes,
+    5 colormaps (default `inferno`), selectable `20 / 30 / 40 dB` floor and
+    `5° / 10°` angular grid, 3D X/Y/Z axes + equatorial & dBi reference rings
+    + meridians, peak & top sidelobe 3D callouts, scaled physical antenna wire
+    overlay, VTK scalar colorbar, `Iso / XY / XZ / YZ` camera presets, and an
+    always-visible quantitative metrics HUD bar (`Max Gain`, `Peak θ/el/φ`,
+    `Floor`, `F/B`, `HPBW Az/El`, `Sidelobe`, `Grid`).
+  - **Refactored antenna editing, hybrid 2D/3D editor, on-chart Smith &
+    smooth zoom:** added headless `model/elements.py` (real-world dimensions
+    `L [m/cm/mm/λ]`, outer diameter `Ø [mm]`, physical bounding box, straight/
+    attached/symmetric-or-whip auto-connected stepped-tube builders, and
+    exact-XYZ `auto_connect_endpoints`); upgraded Geometry tab with live
+    real-world summary bar, `L [m]` & `Ø [mm]` columns, `+ Element / Stepped…`
+    dialog (`ui/element_dialog.py`), and `Auto-Connect`; refactored
+    `ui/wire_editor.py` into a **Hybrid 2D+3D Editor** with interactive 3D
+    perspective orbit/drag, axis-lock (`Free/X/Y/Z`), magnetic endpoint snap,
+    real-world scale bars, and bidirectional Length/Ø controls; simplified
+    chart toolbars to single segmented mode switches + one `↻ Compute` button
+    with automatic recompute on tab/cut/mode switch for non-heavy models;
+    moved all interactive Smith matching actions (`Resonate (jX)`,
+    `Pad → Zref`, `Ladder…`, `Apply Match`, `Clear`, click/drag target, live
+    hover impedance) directly onto the embedded Smith tab; replaced coarse
+    stepped zooming with smooth 60 Hz damped continuous wheel/trackpad zoom +
+    pan + double-click reset across `Viewport3D`, `SmithPlot`, `PatternPlot`,
+    `SweepPlotCanvas`, and the Hybrid 2D/3D editor.
 - M9u (fix, motivated by the user's first on-screen macOS run): the
   3D viewport's WHOLE GL branch was untested code — every CI run is
   offscreen, and on the Mac it showed the fallback label. Three

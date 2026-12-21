@@ -52,12 +52,23 @@ def reflection_coefficient(zin: complex, zref_ohm: float) -> complex:
         raise ValueError(f"zref_ohm must be finite and > 0, got {zref_ohm!r}")
     if not (math.isfinite(z.real) and math.isfinite(z.imag)):
         raise ValueError(f"zin must be finite, got {zin!r}")
-    return (z - zr) / (z + zr)
+    denom = z + zr
+    if denom == 0.0:
+        raise ValueError(f"reflection coefficient singular at Z = -Z_ref ({z!r})")
+    return (z - zr) / denom
 
 
 def swr_from_zin(zin: complex, zref_ohm: float) -> float:
     """Voltage standing-wave ratio from Zin; ``+inf`` when ``|Γ| ≥ 1`` (§8)."""
-    gamma = abs(reflection_coefficient(zin, zref_ohm))
+    z = complex(zin)
+    zr = float(zref_ohm)
+    if not math.isfinite(zr) or zr <= 0.0:
+        raise ValueError(f"zref_ohm must be finite and > 0, got {zref_ohm!r}")
+    if not (math.isfinite(z.real) and math.isfinite(z.imag)):
+        raise ValueError(f"zin must be finite, got {zin!r}")
+    if z + zr == 0.0:
+        return math.inf
+    gamma = abs((z - zr) / (z + zr))
     if gamma >= 1.0:
         return math.inf
     return (1.0 + gamma) / (1.0 - gamma)
@@ -108,15 +119,21 @@ def max_gain_and_direction(
     maximum). A maximum of ``-inf`` (null pattern) is returned as-is with
     the index of the first valid sample.
     """
-    g = np.asarray(gain_dbi_values, dtype=float)
-    v = np.asarray(valid, dtype=bool)
-    if g.shape != v.shape:
-        raise ValueError(f"gain/valid shape mismatch: {g.shape} vs {v.shape}")
+    g_arr = np.asarray(gain_dbi_values, dtype=float)
+    v_arr = np.asarray(valid, dtype=bool)
+    if g_arr.shape != v_arr.shape:
+        raise ValueError(f"gain/valid shape mismatch: {g_arr.shape} vs {v_arr.shape}")
+    g = g_arr.ravel()
+    v = v_arr.ravel()
     if not v.any():
         raise ValueError("no valid samples — maximum gain undefined")
-    masked = np.where(v, g, -np.inf)
-    idx = int(np.argmax(masked))
-    return float(masked[idx]), idx
+    valid_idx = np.flatnonzero(v)
+    valid_vals = g[valid_idx]
+    if np.isnan(valid_vals).any():
+        raise ValueError("valid gain samples contain NaN")
+    best_rel = int(np.argmax(valid_vals))
+    idx = int(valid_idx[best_rel])
+    return float(g[idx]), idx
 
 
 def fb_ratio_db(
@@ -147,6 +164,8 @@ def fb_ratio_db(
         forward_index = int(forward_index)
         if not (0 <= forward_index < g.size):
             raise ValueError("forward_index out of range")
+        if not v[forward_index]:
+            raise ValueError("forward_index points to an invalid sample")
     g_fwd = g[forward_index]
     if not math.isfinite(g_fwd):
         return None  # null everywhere: F/B undefined

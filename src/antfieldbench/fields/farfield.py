@@ -119,6 +119,25 @@ def _spherical_bases(rh: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return theta_hat, phi_hat
 
 
+def _spherical_bases_angles(
+    zenith_deg: np.ndarray, azimuth_deg: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """(M, 3) θ̂ and φ̂ unit vectors directly from ``(zenith_deg, azimuth_deg)``.
+
+    Exact even at the poles (zenith = 0° / 180°), where reconstructing φ̂
+    from Cartesian r̂ would lose the requested azimuth.
+    """
+    zth = np.radians(zenith_deg)
+    az = np.radians(azimuth_deg)
+    ct = np.cos(zth)
+    st = np.sin(zth)
+    cp = np.cos(az)
+    sp = np.sin(az)
+    theta_hat = np.stack([ct * cp, ct * sp, -st], axis=-1)
+    phi_hat = np.stack([-sp, cp, np.zeros_like(cp)], axis=-1)
+    return theta_hat, phi_hat
+
+
 def _segment_pattern(
     los: np.ndarray,
     his: np.ndarray,
@@ -128,27 +147,28 @@ def _segment_pattern(
     rhats: np.ndarray,
     k: float,
 ) -> np.ndarray:
-    """Pattern vector ``N(r̂)`` (M, 3) for one segment set (the frozen
-    chunked pulse-segment line-integral loop, verbatim)."""
+    """Pattern vector ``N(r̂)`` (M, 3) for one segment set.
+
+    Midpoint-factored exact pulse-segment integral:
+    ``∫_0^L exp(j k r̂·(lo + s t̂)) ds = L exp(j k r̂·mid) sinc(k L (r̂·t̂) / 2π)``,
+    avoiding catastrophic cancellation near broadside (r̂·t̂ → 0).
+    """
     m = rhats.shape[0]
     nvec = np.zeros((m, 3), dtype=np.complex128)
     n_seg = los.shape[0]
+    inv_2pi = 1.0 / (2.0 * math.pi)
     for start in range(0, m, _CHUNK):
         stop = min(start + _CHUNK, m)
         rh = rhats[start:stop]
         acc = np.zeros((stop - start, 3), dtype=np.complex128)
         for i in range(n_seg):
-            lo = los[i]
-            d = lengths[i] * tans[i]
-            ph_a = 1j * k * (rh @ lo)
-            ph_b = 1j * k * (rh @ (lo + d))
+            seg_len = lengths[i]
+            mid = los[i] + (0.5 * seg_len) * tans[i]
             kd = rh @ tans[i]
-            near_axial = np.abs(kd) > 1e-12
-            integ = np.where(
-                near_axial,
-                (np.exp(ph_b) - np.exp(ph_a))
-                / (1j * k * np.where(near_axial, kd, 1.0)),
-                lengths[i] * np.exp(ph_a),
+            integ = (
+                seg_len
+                * np.exp(1j * k * (rh @ mid))
+                * np.sinc((k * seg_len * inv_2pi) * kd)
             )
             acc += (amps[i] * integ)[:, None] * tans[i][None, :]
         nvec[start:stop] = acc
@@ -299,11 +319,12 @@ def compute_far_field(
         if np.any((azimuth_deg < -1e-9) | (azimuth_deg >= 360.0 + 1e-9)):
             raise ModelGuardError("azimuth_deg must lie in [0, 360)")
 
-    zenith_deg = np.mod(zenith_deg, 360.0)  # normalize -0.0 etc.
+    zenith_deg = np.clip(zenith_deg, 0.0, 180.0)
+    zenith_deg = np.where(zenith_deg == 0.0, 0.0, zenith_deg)
     azimuth_deg = np.mod(azimuth_deg, 360.0)
     rh = _directions(zenith_deg, azimuth_deg)
     nvec = pattern_vector(model, currents, rh)
-    theta_hat, phi_hat = _spherical_bases(rh)
+    theta_hat, phi_hat = _spherical_bases_angles(zenith_deg, azimuth_deg)
     prefactor = -1j * model.k * ETA0 / (4.0 * math.pi)
     f_theta = prefactor * np.sum(nvec * theta_hat, axis=1)
     f_phi = prefactor * np.sum(nvec * phi_hat, axis=1)

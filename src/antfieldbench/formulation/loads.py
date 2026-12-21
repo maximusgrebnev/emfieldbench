@@ -87,7 +87,11 @@ def load_impedance(kind: str, params: dict, omega: float) -> complex:
         b_coeffs = [complex(c) for c in params["b"]]
         num = _horner_ascending(a_coeffs, s)
         den = _horner_ascending(b_coeffs, s)
-        if den == 0.0:
+        b_scale = max(
+            (abs(c) * (omega ** k) for k, c in enumerate(b_coeffs)),
+            default=0.0,
+        )
+        if den == 0.0 or (b_scale > 0.0 and abs(den) <= 1.0e-12 * b_scale):
             raise ModelGuardError(
                 "Laplace load has a pole on the jw axis at this frequency "
                 "(B(jw) == 0) — the load is not describable here "

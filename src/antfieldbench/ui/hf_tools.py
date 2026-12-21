@@ -26,8 +26,10 @@ def build_hf_tools_dialog(parent=None, title: str = "", lang: str = "en"):
     tr = CATALOG[lang if lang in CATALOG else "en"]
     dlg = QDialog(parent)
     dlg.setWindowTitle(title or tr["hf_title"])
-    dlg.resize(420, 300)
+    dlg.resize(450, 320)
     lay = QVBoxLayout(dlg)
+    lay.setContentsMargins(14, 14, 14, 14)
+    lay.setSpacing(10)
     tabs = QTabWidget()
     lay.addWidget(tabs)
 
@@ -38,10 +40,15 @@ def build_hf_tools_dialog(parent=None, title: str = "", lang: str = "en"):
 
     def _mk(key: str, label_keys, fn, unit: str) -> dict:
         w = QWidget()
+        w.setObjectName("TabPage")
         form = QFormLayout(w)
+        form.setContentsMargins(12, 12, 12, 12)
+        form.setSpacing(8)
         eds = [_row(form, tr[k]) for k in label_keys]
         out = QLabel("—")
+        out.setObjectName("KpiValue")
         btn = QPushButton(tr["hf_compute"])
+        btn.setObjectName("PrimaryButton")
 
         def compute() -> None:
             try:
@@ -50,6 +57,8 @@ def build_hf_tools_dialog(parent=None, title: str = "", lang: str = "en"):
                 out.setText(f"error: {exc}")
 
         btn.clicked.connect(compute)
+        for e in eds:
+            e.returnPressed.connect(compute)
         form.addRow("", btn)
         form.addRow(tr["hf_result"], out)
         tabs.addTab(w, tr[key])
@@ -57,8 +66,9 @@ def build_hf_tools_dialog(parent=None, title: str = "", lang: str = "en"):
 
     d_wl = _mk("hf_wl", ["lbl_freq"],
                lambda f: hfcalc.wavelength_m(f * 1e6), "m")
+    # Field order is [freq MHz, length m, velocity factor] -> map (f, ln, v)
     d_el = _mk("hf_el", ["lbl_freq", "hf_len", "hf_velocity"],
-               lambda ln, f, v: hfcalc.electrical_length_deg(ln, f * 1e6, v),
+               lambda f, ln, v: hfcalc.electrical_length_deg(ln, f * 1e6, v),
                "deg")
     d_dp = _mk("hf_dp", ["lbl_freq", "hf_k"],
                lambda f, k: hfcalc.dipole_halfwave_length_m(f * 1e6, k), "m")

@@ -20,9 +20,13 @@ refusal classes, parity bands, env keys.
 """
 from __future__ import annotations
 
+import contextlib
 import json
+import math
+import os
 import platform
 import statistics
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -59,7 +63,7 @@ def _env_block() -> dict[str, Any]:
         "platform": platform.platform(),
         "machine": platform.node(),
         "processor": platform.processor(),
-        "cpus": (platform.processor() or "")[:60],
+        "cpus": os.cpu_count() or 1,
         "numpy": np.__version__,
         "scipy": __import__("scipy").__version__,
         "dense_memory_cap_bytes": DENSE_MEMORY_CAP_BYTES,
@@ -83,13 +87,13 @@ def _iterations_from(diag: dict) -> dict[str, int]:
         per = extra.get("per_rhs")
         if isinstance(per, list) and per and isinstance(per[0], dict):
             for k, v in per[0].items():
-                if isinstance(v, int):
+                if isinstance(v, int) and not isinstance(v, bool):
                     out[k] = v
         for k, v in extra.items():
-            if isinstance(v, int) and k not in ("per_rhs",):
+            if isinstance(v, int) and not isinstance(v, bool) and k not in ("per_rhs",):
                 out[k] = v
         it = extra.get("iterations")
-        if isinstance(it, int):
+        if isinstance(it, int) and not isinstance(it, bool):
             out["iterations"] = it
     return out
 
@@ -106,12 +110,21 @@ def run_bakeoff(
     raise."""
     from ..solver import get_backend
 
+    clean_freqs = [float(f) for f in freqs]
+    if not clean_freqs:
+        raise ModelGuardError("bakeoff needs at least one frequency")
+    for f in clean_freqs:
+        if not math.isfinite(f) or f <= 0.0:
+            raise ModelGuardError(f"bakeoff frequency must be finite and > 0, got {f!r}")
+    if isinstance(repeat, bool) or int(repeat) < 1:
+        raise ModelGuardError(f"bakeoff repeat must be an integer >= 1, got {repeat!r}")
+
     specs = list(specs or DEFAULT_SPECS)
     results: list[dict[str, Any]] = []
     zin_ref: dict[float, complex] = {}
 
     for backend, precision in specs:
-        for freq in freqs:
+        for freq in clean_freqs:
             entry: dict[str, Any] = {
                 "backend": backend,
                 "precision": precision,
@@ -123,7 +136,7 @@ def run_bakeoff(
                 get_backend(backend).solve(problem, options)  # warmup
                 walls = []
                 sol = None
-                for _ in range(max(1, int(repeat))):
+                for _ in range(int(repeat)):
                     t0 = time.perf_counter()
                     sol = get_backend(backend).solve(problem, options)
                     walls.append(time.perf_counter() - t0)
@@ -144,17 +157,23 @@ def run_bakeoff(
                     )
                 if backend == "reference_dense":
                     zin_ref[freq] = sol.zin
-                elif sol.provenance.formulation == "AFB-EFIE-PULSE-1.0" \
-                        and freq in zin_ref:
-                    ref = zin_ref[freq]
-                    entry["rel_zin_vs_reference"] = (
-                        abs(sol.zin - ref) / abs(ref)
-                    )
             except Exception as exc:  # noqa: BLE001 — classified below
                 status, msg = _classify(exc)
                 entry["status"] = status
                 entry["message"] = msg[:400]
             results.append(entry)
+
+    # Order-independent parity comparison against reference_dense
+    for entry in results:
+        if (
+            entry.get("status") == "ok"
+            and entry.get("backend") != "reference_dense"
+            and entry.get("formulation") == "AFB-EFIE-PULSE-1.0"
+        ):
+            ref = zin_ref.get(entry["freq_hz"])
+            if ref is not None and abs(ref) > 0.0:
+                z = complex(entry["zin_ohm"]["re"], entry["zin_ohm"]["im"])
+                entry["rel_zin_vs_reference"] = abs(z - ref) / abs(ref)
 
     return {
         "schema": SCHEMA,
@@ -164,14 +183,26 @@ def run_bakeoff(
             "name": doc.meta.name,
             "model_hash": f"sha256:{document_model_hash(doc)}",
         },
-        "freqs_hz": list(freqs),
+        "freqs_hz": clean_freqs,
         "specs": [{"backend": b, "precision": p} for b, p in specs],
         "results": results,
     }
 
 
 def save_bakeoff(report: dict[str, Any], path: Path) -> None:
+    path = Path(path)
+    payload = json.dumps(report, sort_keys=True, indent=1, allow_nan=False) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(report, sort_keys=True, indent=1) + "\n", encoding="utf-8"
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=path.name + ".", suffix=".tmp"
     )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise

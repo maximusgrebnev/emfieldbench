@@ -157,6 +157,14 @@ class Card:
             )
 
 
+def _is_finite_num(v: Any) -> bool:
+    return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(float(v))
+
+
+def _reject_card_constant(token: str) -> float:
+    raise ModelGuardError(f"card JSON contains non-finite constant {token!r}")
+
+
 def _validate_expected(card_id: str, expected: Any) -> list[Observable]:
     if not isinstance(expected, list) or not expected:
         raise ModelGuardError(f"card {card_id}: expected must be a non-empty list")
@@ -173,23 +181,29 @@ def _validate_expected(card_id: str, expected: Any) -> list[Observable]:
             )
         if obs in _NEEDS_RE:
             value_re = exp.get("value_re")
-            if not isinstance(value_re, (int, float)) or not math.isfinite(value_re):
+            if not _is_finite_num(value_re):
                 raise ModelGuardError(f"{where}: value_re must be a finite number")
         else:
-            value_re = float(exp.get("value_re", 0.0))
+            raw_re = exp.get("value_re")
+            if raw_re is None:
+                value_re = 0.0
+            elif _is_finite_num(raw_re):
+                value_re = float(raw_re)
+            else:
+                raise ModelGuardError(f"{where}: value_re must be null or a finite number")
         value_im: float | None = None
         if obs in _NEEDS_IM:
             value_im = exp.get("value_im")
-            if not isinstance(value_im, (int, float)) or not math.isfinite(value_im):
+            if not _is_finite_num(value_im):
                 raise ModelGuardError(f"{where}: value_im must be a finite number")
         tol = exp.get("tolerance")
-        if not isinstance(tol, dict) or not isinstance(tol.get("abs"), (int, float)):
-            raise ModelGuardError(f"{where}: tolerance.abs must be a number")
-        if tol["abs"] <= 0.0:
+        if not isinstance(tol, dict) or not _is_finite_num(tol.get("abs")):
+            raise ModelGuardError(f"{where}: tolerance.abs must be a finite number")
+        if float(tol["abs"]) <= 0.0:
             raise ModelGuardError(f"{where}: tolerance.abs must be > 0")
         rel = tol.get("rel", 0.0)
-        if not isinstance(rel, (int, float)) or rel < 0.0:
-            raise ModelGuardError(f"{where}: tolerance.rel must be a number >= 0")
+        if not _is_finite_num(rel) or float(rel) < 0.0:
+            raise ModelGuardError(f"{where}: tolerance.rel must be a finite number >= 0")
         if not exp.get("reference"):
             raise ModelGuardError(f"{where}: literature reference citation required")
         observables.append(
@@ -215,8 +229,10 @@ def load_card(path: str | Path) -> Card:
     """
     path = Path(path)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError as exc:
+        data = json.loads(
+            path.read_text(encoding="utf-8"), parse_constant=_reject_card_constant
+        )
+    except (OSError, UnicodeDecodeError) as exc:
         raise ModelGuardError(f"cannot read card {path}: {exc}") from exc
     except json.JSONDecodeError as exc:
         raise ModelGuardError(f"card {path}: invalid JSON: {exc}") from exc
@@ -261,7 +277,7 @@ def load_card(path: str | Path) -> Card:
     if not isinstance(problem, dict):
         raise ModelGuardError(f"card {path}: problem must be an object")
     freq = problem.get("freq_hz")
-    if not isinstance(freq, (int, float)) or not math.isfinite(freq) or freq <= 0.0:
+    if not _is_finite_num(freq) or float(freq) <= 0.0:
         raise ModelGuardError(f"card {path}: problem.freq_hz must be finite and > 0")
     if problem.get("unit_mode") not in ("m", "lambda"):
         raise ModelGuardError(f"card {path}: problem.unit_mode must be 'm' or 'lambda'")
@@ -271,17 +287,25 @@ def load_card(path: str | Path) -> Card:
     antennas = problem.get("antennas")
     if not isinstance(antennas, list) or not antennas:
         raise ModelGuardError(f"card {path}: problem.antennas must be a non-empty list")
-    wire_ids: set[int] = set()
     for ai, antenna in enumerate(antennas):
+        if not isinstance(antenna, dict):
+            raise ModelGuardError(f"card {path}: antennas[{ai}] must be an object")
+        ant_wire_ids: set[int] = set()
         for wi, wire in enumerate(antenna.get("wires", [])):
+            if not isinstance(wire, dict):
+                raise ModelGuardError(f"card {path}: antennas[{ai}].wires[{wi}] must be an object")
             for key in ("id", "p1", "p2", "radius_mm"):
                 if key not in wire:
                     raise ModelGuardError(
                         f"card {path}: antennas[{ai}].wires[{wi}] missing {key!r}"
                     )
-            wire_ids.add(int(wire["id"]))
+            ant_wire_ids.add(int(wire["id"]))
         for source in antenna.get("sources", []):
-            if int(source["wire"]) not in wire_ids:
+            if (
+                not isinstance(source, dict)
+                or "wire" not in source
+                or int(source["wire"]) not in ant_wire_ids
+            ):
                 raise ModelGuardError(
                     f"card {path}: antennas[{ai}] has a dangling source wire"
                 )

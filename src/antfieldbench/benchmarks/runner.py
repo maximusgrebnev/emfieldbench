@@ -237,9 +237,10 @@ def run_cards(
     results: list[CardResult] = []
     seen: set[Path] = set()
     for path in resolved:
-        if path in seen:
+        canon = path.resolve()
+        if canon in seen:
             continue
-        seen.add(path)
+        seen.add(canon)
         t0 = time.perf_counter()
         try:
             card = load_card(path)
@@ -285,19 +286,22 @@ def format_report(results: list[CardResult]) -> str:
         ]
         lines.append(f"[{mark:>7}] {r.card_id}  ({r.elapsed_s:.2f} s)")
         if r.solution is not None:
+            res_val = r.solution.diagnostics.get("solve_residual_rel")
+            res_s = f"{res_val:.2e}" if isinstance(res_val, (int, float)) else "n/a"
             lines.append(
                 f"          Zin = {r.solution.zin.real:+.9f} {r.solution.zin.imag:+.9f}j ohm"
                 f"   N = {r.solution.diagnostics.get('n_segments')}"
-                f"   residual = {r.solution.diagnostics.get('solve_residual_rel'):.2e}"
+                f"   residual = {res_s}"
             )
         for c in r.components:
             flag = "ok " if c.passed else "BAD"
+            cmp_op = "<=" if c.passed else ">"
             lines.append(
                 f"          [{flag}] {c.observable}[{c.component}]: "
                 f"{c.actual:+.9f} vs {c.expected:+.9f}  "
-                f"(delta {c.delta:.3e} <= {c.envelope:.3e})"
+                f"(delta {c.delta:.3e} {cmp_op} {c.envelope:.3e})"
             )
-        if r.message and r.status != "passed":
+        if r.message:
             lines.append(f"          {r.message}")
     n_pass = sum(1 for r in results if r.passed)
     lines.append(f"--- {n_pass}/{len(results)} cards passed ---")

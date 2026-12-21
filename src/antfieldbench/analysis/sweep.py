@@ -125,6 +125,7 @@ def sweep_frequencies(
     freqs_hz: Iterable[float],
     *,
     backend_name: str = "reference_dense",
+    precision: str = "fp64",
     far_field: bool = False,
     zref_ohm: float | None = None,
     fb_rear_sector_deg: float | None = None,
@@ -148,6 +149,10 @@ def sweep_frequencies(
         if fb_rear_sector_deg is None
         else float(fb_rear_sector_deg)
     )
+    if not (math.isfinite(sector) and 0.0 < sector <= 360.0):
+        raise ModelGuardError(
+            f"fb_rear_sector_deg must be finite and in (0, 360], got {sector!r}"
+        )
 
     backend = get_backend(backend_name)
     points: list[SweepPoint] = []
@@ -155,7 +160,7 @@ def sweep_frequencies(
         t0 = time.perf_counter()
         solution = backend.solve(
             SolveProblem(document=doc, freq_hz=f),
-            SolverOptions(backend=backend_name, precision="fp64"),
+            SolverOptions(backend=backend_name, precision=precision),
         )
         solve_s = time.perf_counter() - t0
         prov = solution.provenance

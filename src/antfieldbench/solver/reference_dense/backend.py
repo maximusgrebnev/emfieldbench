@@ -143,10 +143,20 @@ class ReferenceDenseBackend:
             )
 
         # Zin per source: driven-feed ratio V_s / I at source s's feed segment
-        zin_per_source = [
-            complex(feed.voltage / currents[feed.segment, si])
-            for si, feed in enumerate(model.feeds)
-        ]
+        zin_per_source: list[complex] = []
+        for si, feed in enumerate(model.feeds):
+            i_feed = complex(currents[feed.segment, si])
+            if i_feed == 0.0:
+                raise ModelGuardError(
+                    f"source {si} feed current is identically zero (open circuit) — "
+                    "cannot compute finite Zin"
+                )
+            z_s = complex(feed.voltage / i_feed)
+            if not (math.isfinite(z_s.real) and math.isfinite(z_s.imag)):
+                raise ModelGuardError(
+                    f"source {si} produced non-finite Zin ({z_s!r}) — refusing"
+                )
+            zin_per_source.append(z_s)
         zin = zin_per_source[0]
 
         diagnostics: dict = {

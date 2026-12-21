@@ -77,6 +77,7 @@ def test_series_to_target_verified_and_refused():
 
 
 def test_widget_gamma_at_roundtrip():
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])

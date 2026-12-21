@@ -327,6 +327,26 @@ Consider C++/CUDA, Cython, or Rust only after profiling:
 
 A language port of dense \(O(N^2)\)-memory / \(O(N^3)\)-direct-solve MoM does not change its asymptotic scaling.
 
+### Strategy J — 3D Full-Wave Electromagnetic Solvers (3D Volumetric FEM, 3D Surface MoM & FDTD)
+
+**Purpose:** extend AntFieldBench beyond 1D thin wires to solid 3D dielectrics, PCB substrates (microstrip patches), waveguides/horns, metallic enclosures, reflector dishes, and arbitrary 3D CAD geometry while keeping the same headless architecture and canonical `Solution` / `FieldDataset` contracts.
+
+Explore three complementary tracks, each judged on the same verification pyramid (Section 6):
+
+- **Track J1 — External Open-Source 3D FEM / FDTD Adapter (Palace + Gmsh; optional openEMS):**
+  - Subprocess-only backend adapter mirroring Strategy H (`nec2c`) — never link or silently bundle GPL dependencies; verify license compatibility before integration (Palace / MFEM are Apache-2.0 / BSD; Gmsh is GPL-2+ and invoked externally via CLI/meshing boundary; openEMS is GPL-3 and strictly user-installed external subprocess).
+  - Full-wave 3D tetrahedral FEM (`H(curl)` curl-conforming Nédélec edge elements) with PML / ABC radiation boundaries, inhomogeneous 3D dielectrics (`ε_r`, `tan δ`, `μ_r`), lumped and eigenmode wave ports, multi-port S-parameters (`S_ij`), and Stratton-Chu near-to-far-field integration.
+  - Maps solved port impedances/`S_ij`, volumetric 3D near fields, and 3D radiation patterns back into AntFieldBench's canonical `Solution`, `FieldDataset`, Smith/Sweep plots, and PyVista 3D viewport (including interactive slice planes).
+- **Track J2 — Native 3D Surface MoM (RWG Triangular Patches):**
+  - Extends the native MoM engine from 1D thin wires to 3D metallic surfaces (Rao-Wilton-Glisson edge basis functions on triangular surface meshes) with optional wire-to-surface attachment basis functions.
+  - Models solid ground plates, reflector dishes, horns, sheet-metal panels, and metallic patch conductors without requiring a volumetric air box or PML, reusing existing dense, GPU, matrix-free, and H-matrix/ACA solver infrastructure.
+- **Track J3 — Native Python 3D FEM Research Prototype:**
+  - Small-scale, transparent reference implementation (`gmsh` mesh import + Nédélec `H(curl)` assembly + sparse complex direct solve via `scipy.sparse`) used as an inspectable correctness oracle on canonical 3D cavities, rectangular waveguides, and small dielectric benchmarks alongside Track J1.
+
+**Engineering boundaries (no silent approximation):**
+- 3D surface and volumetric CAD/material models require an explicit versioned schema extension (separate from 1D thin-wire `wires[]`, keeping backward compatibility with `antfieldbench/project@0.1`).
+- Every 3D FEM / RWG backend must report mesh element count, polynomial order, boundary condition (`PML` / `ABC`), solver residual, and pass canonical benchmark cards (rectangular waveguide cutoff/`S21`, microstrip patch on FR-4/Rogers substrate, and metallic plate/horn vs analytical/independent references) before promotion.
+
 ---
 
 ## 5. Benchmark and confirmation-test program
@@ -481,6 +501,8 @@ Milestones are gates, not a rigid single-path schedule. Several solver strategie
 | **M7 — Algorithm bake-off and hybrid solver** | Compare dense, mixed precision, matrix-free, FMM, hierarchical, FFT where applicable, and external NEC | Decision report by geometry/frequency/problem class; automatic strategy selection proposal; reproducible benchmark dashboard |
 | **M8 — Product GUI, editors, interop, optimizer** | PySide6 workbench; PyVista + VTK + PyVistaQt; `.maa` compatibility; editors; sweeps; optimizer; HF components; reports | GUI/CLI parity; field visualization checks; import/round-trip fixtures; packaging smoke tests |
 | **M9 — Hardening and release** | Cross-platform packaging, docs, performance profiles, stable solver selection, release process | Full verification pyramid; documented validated model classes and operating envelopes; CPU fallback; reproducible release artifacts |
+| **M10 — Coherent phased arrays & 2-port matching networks** | Simultaneous multi-source phased excitation (`V_k ∠ φ_k`), total accepted power `Σ ½ Re(V_k I_k*)`, active `Zin` / multi-port `S_ij` matrix, beam-steering array presets; external 2-port L / Pi / T / stub ABCD matching network synthesizer with component Q/loss efficiency and live Smith/SWR overlay | Active-impedance & power-balance gates across multi-port arrays; reciprocity `S_ij = S_ji`; exact ABCD cascade & energy-conservation gates; CLI + GUI parity + EN/RU i18n |
+| **M11 — 3D full-wave EM (3D Surface MoM & 3D Volumetric FEM)** | Versioned 3D surface/volume/material schema extension; Track J2 RWG triangular-patch surface MoM (with wire-to-surface junctions); Track J1 external 3D FEM adapter (Palace/MFEM + Gmsh; optional openEMS) with PML/ABC, inhomogeneous dielectrics, lumped/wave ports, Stratton-Chu far-field; Track J3 small-scale native Python Nédélec FEM reference; PyVista 3D slice & volumetric field viewer | Canonical 3D benchmark cards (waveguide cutoff/`S21`, microstrip patch on dielectric substrate, metallic plate/reflector); mesh-refinement convergence & power-balance gates; honest refusal when external solver/mesher is absent; full provenance |
 
 ### Release sequencing note
 
@@ -602,6 +624,8 @@ These are experiments, not blockers to beginning M0/M1:
 8. Which external NEC-family solver provides the best independent validation and integration boundary.
 9. Whether GPU-resident frequency sweeps are worthwhile given memory pressure.
 10. When native CUDA/C++ or Rust is justified by profiling.
+11. Best 3D full-wave integration boundary across Track J1 (Palace/MFEM 3D FEM vs openEMS 3D FDTD via Gmsh), Track J2 (native RWG surface MoM), and Track J3 (Python Nédélec oracle) for dielectric patches, horns, waveguides, and CAD meshes.
+12. Wire-to-surface junction basis coupling and active-impedance / mutual-`S_ij` calibration for multi-port phased arrays.
 
 **Decision principle:** measure broadly, validate rigorously, and keep multiple strategies available until evidence shows which one wins for each class of problem.
 

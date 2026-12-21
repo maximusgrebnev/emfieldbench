@@ -100,20 +100,26 @@ class HmatBackend(ReferenceDenseBackend):
         for si, feed in enumerate(model.feeds):
             rhs_cols[si][feed.segment] = feed.voltage
 
+        m_cycle = GMRES_M
+        max_restarts = GMRES_MAX_RESTARTS
+        if options.max_iterations is not None:
+            m_cycle = min(GMRES_M, int(options.max_iterations))
+            max_restarts = max(0, (int(options.max_iterations) - 1) // m_cycle)
+
         t0 = time.perf_counter()
         columns = []
         per_rhs = []
         for rhs in rhs_cols:
             approx_res = gmres(
-                approx.matvec, rhs, m=GMRES_M,
-                max_restarts=GMRES_MAX_RESTARTS, rtol=options.rtol,
+                approx.matvec, rhs, m=m_cycle,
+                max_restarts=max_restarts, rtol=options.rtol,
                 apply_precond=pre.apply,
             )
             if not approx_res.converged:
                 raise ModelGuardError(
                     f"hmat GMRES stalled on the APPROXIMATE operator at relative "
                     f"residual {approx_res.residual_rel:.3e} "
-                    f"({GMRES_M} x {GMRES_MAX_RESTARTS} budget) — the low-rank "
+                    f"({m_cycle} x {max_restarts} budget) — the low-rank "
                     "envelope does not cover this problem; try eta larger / tol "
                     "smaller, or use 'matrix_free'"
                 )
@@ -160,10 +166,20 @@ class HmatBackend(ReferenceDenseBackend):
                 "ill-conditioned system; result refused (not silently reported)"
             )
 
-        zin_per_source = [
-            complex(feed.voltage / currents[feed.segment, si])
-            for si, feed in enumerate(model.feeds)
-        ]
+        zin_per_source: list[complex] = []
+        for si, feed in enumerate(model.feeds):
+            i_feed = complex(currents[feed.segment, si])
+            if i_feed == 0.0:
+                raise ModelGuardError(
+                    f"source {si} feed current is identically zero (open circuit) — "
+                    "cannot compute finite Zin"
+                )
+            z_s = complex(feed.voltage / i_feed)
+            if not (math.isfinite(z_s.real) and math.isfinite(z_s.imag)):
+                raise ModelGuardError(
+                    f"source {si} produced non-finite Zin ({z_s!r}) — refusing"
+                )
+            zin_per_source.append(z_s)
         zin = zin_per_source[0]
 
         stats = approx.stats()
@@ -246,6 +262,12 @@ class HmatBackend(ReferenceDenseBackend):
             raise ModelGuardError(f"frequency must be finite and > 0, got {problem.freq_hz!r}")
         if not (math.isfinite(options.rtol) and 0.0 < options.rtol < 1.0):
             raise ModelGuardError(f"rtol must be in (0, 1), got {options.rtol!r}")
+        if options.max_iterations is not None and (
+            isinstance(options.max_iterations, bool) or int(options.max_iterations) < 1
+        ):
+            raise ModelGuardError(
+                f"max_iterations must be an integer >= 1, got {options.max_iterations!r}"
+            )
 
 
 __all__ = ["HmatBackend"]
