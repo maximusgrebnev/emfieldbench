@@ -58,11 +58,12 @@ and a log tab recording the exact CLI equivalent of every action
 (`pip install "antfieldbench[gui]"`); missing PySide6 → rc 2 with
 install hint.
 
-**Deferred honestly (M8d):** the PyVista+VTK 3D viewport (PLAN §9
+**Deferred honestly (M8d/M8f):** the PyVista+VTK 3D viewport (PLAN §9
 decision) is not installed/pinned here — 2D QPainter cuts ship first;
-wire EDITING (undo stack) is a follow-on slice — the table is
-inspection-only; wire/slice dialogs, optimizer window, HF-components
-tools: follow-on.
+geometry editing is in-table apply-with-guards (M8f: document guards +
+audit + discretization gate, refusal reverts the table); undo stack,
+add/remove wire, the modal Wire/Element editors, wire/slice dialogs,
+optimizer window, HF-components tools: follow-on.
 
 ## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|auto|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6; auto M7)
 

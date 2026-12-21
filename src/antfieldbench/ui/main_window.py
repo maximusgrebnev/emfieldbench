@@ -71,19 +71,26 @@ def _make_workbench_class():
 
         # -- tabs ------------------------------------------------------
         def _build_geometry_tab(self) -> None:
+            from PySide6.QtCore import Qt
+
             self.wire_table = QTableWidget(0, 9)
             self.wire_table.setHorizontalHeaderLabels(
                 ["id", "x1", "y1", "z1", "x2", "y2", "z2", "r [mm]", "seg"])
             self.wire_table.horizontalHeader().setSectionResizeMode(
                 QHeaderView.Stretch)
-            self.wire_table.setEditTriggers(
-                QTableWidget.NoEditTriggers)  # inspection-only v1 (documented)
-            note = QLabel("geometry (project units) — editing lands in a "
-                          "follow-on slice; use the CLI/edit the file until "
-                          "then")
+            self._id_flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable
+            note = QLabel("geometry (project units) — edit cells, then "
+                          "Apply; the document guards decide (invalid -> "
+                          "refusal, table reverts). Undo / add/remove wire: "
+                          "follow-on")
+            btn = QPushButton("Apply edits")
+            btn.clicked.connect(self._apply_geometry)
+            hdr = QHBoxLayout()
+            hdr.addWidget(note)
+            hdr.addWidget(btn)
             box = QWidget()
             lay = QVBoxLayout(box)
-            lay.addWidget(note)
+            lay.addLayout(hdr)
             lay.addWidget(self.wire_table)
             self.tabs.addTab(box, "Geometry")
 
@@ -258,7 +265,73 @@ def _make_workbench_class():
                                       w.p2.x, w.p2.y, w.p2.z)),
                         f"{w.radius_mm:g}", str(int(w.seg))]
                 for j, v in enumerate(vals):
-                    self.wire_table.setItem(i, j, QTableWidgetItem(v))
+                    it = QTableWidgetItem(v)
+                    if j == 0:
+                        it.setFlags(self._id_flags)  # ids are fixed
+                    self.wire_table.setItem(i, j, it)
+
+        def _apply_geometry(self) -> bool:
+            """Validate table -> document through the document guards.
+
+            A refusal keeps the OLD document and reverts the table —
+            there is no partially-applied state. Undo stack / add /
+            remove wire: follow-on (documented)."""
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return False
+            dd = self.doc.to_dict()
+            wires = [w for a in dd["antennas"] for w in a["wires"]]
+            if self.wire_table.rowCount() != len(wires):
+                self.log("error: geometry table out of sync — reopen")
+                return False
+            pts = ("p1", "x"), ("p1", "y"), ("p1", "z"), \
+                   ("p2", "x"), ("p2", "y"), ("p2", "z")
+            try:
+                for i, w in enumerate(wires):
+                    for col, (pt, ax) in enumerate(pts, start=1):
+                        item = self.wire_table.item(i, col)
+                        if item is not None and item.text().strip():
+                            w[pt][ax] = float(item.text())
+                    r = self.wire_table.item(i, 7)
+                    if r is not None and r.text().strip():
+                        w["radius_mm"] = float(r.text())
+                    s = self.wire_table.item(i, 8)
+                    if s is not None and s.text().strip():
+                        try:
+                            w["seg"] = int(s.text())
+                        except ValueError:
+                            raise ValueError(
+                                f"segment count must be an integer, got "
+                                f"{s.text()!r}") from None
+                new_doc = AntennaDocument.from_dict(dd)  # guard validation
+                errors, _warnings = new_doc.audit()
+                if errors:
+                    raise ValueError("check FAILED: " + "; ".join(errors))
+                # deep guard = exactly what a solve runs first:
+                # discretization (catches e.g. insulated r=0 links,
+                # zero-length wires) — NotImplementedError surfaces as a
+                # plain refusal, not a crash
+                from ..discretization.segment import discretize_document
+
+                try:
+                    discretize_document(new_doc, new_doc.meta.freq_hz)
+                except NotImplementedError as exc:
+                    raise ValueError(f"discretization refused: {exc}") \
+                        from None
+            except (ValueError, TypeError) as exc:
+                self.log(f"error: {exc} — document NOT modified")
+                self._refresh_geometry_table()  # revert visible state
+                return False
+            self.doc = new_doc
+            from ..model.hashing import document_model_hash
+
+            self._log_action(
+                f"antfieldbench check {self.project_path or '<project>'} "
+                f"(verification of GUI-applied geometry)")
+            self.log(f"geometry applied; model hash now "
+                     f"{document_model_hash(new_doc)[:18]}…")
+            self._update_status()
+            return True
 
         def _update_status(self) -> None:
             from ..model.hashing import document_model_hash

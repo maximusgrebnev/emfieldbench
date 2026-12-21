@@ -92,7 +92,7 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 459-test suite (435 hermetic +
+> **M2a** field engine (cards 004/005). 463-test suite (439 hermetic +
 > 24 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck — each names
 > its install path). Evidence:
 > [docs/M1_VALIDATION.md](docs/M1_VALIDATION.md) (§12 M2e, §11 M2d-B,
@@ -112,7 +112,10 @@ the proven engineering patterns of
 > **M8d landed** — `gui` workbench: project I/O incl. .maa, worker-thread
 > solve/sweep with the auto-policy reason shown, 2D polar pattern cuts
 > gated against the canonical dataset, parity log (every action = exact
-> CLI command); PyVista 3D viewport + wire editing deferred honestly;
+> CLI command); PyVista 3D viewport + advanced editing deferred
+> honestly (**M8f landed** — in-table geometry editing: apply runs the
+> document guards + audit + discretization, refusal reverts the table,
+> no partial state ever reaches a solve);
 > **M8e landed** — `report`: bilingual (EN/RU) vector PDF dossier +
 > PNG/SVG figures, one-payload contract (gated): `--json` prints
 > exactly what the dossier renders — no drift channel.

@@ -27,7 +27,7 @@ difference to document · ❌ = deliberately not replicated (see notes).
 
 | MMANA-GAL | AntFieldBench | Milestone | Notes |
 |---|---|---|---|
-| Geometry table: X1,Y1,Z1,X2,Y2,Z2,R(mm),SEG | Same IR (`model/` document), table editor | M8 | Identical column semantics |
+| Geometry table: X1,Y1,Z1,X2,Y2,Z2,R(mm),SEG | Same IR (`model/` document), table editor — **basic in-table editing delivered M8f** (apply = from_dict guards + audit + discretization; refusal reverts table, no partial state) | M8 | Identical column semantics; undo stack + add/remove wire follow-on |
 | Equations in cells: `+ - * / ( )`, constants `R`=λ, `I`=1", `F`=1 ft | Same equation engine, evaluated at edit time, stored as expression + value | M8 | `.afb.json` keeps both |
 | λ-mode vs metre-mode (radius mm) | Same two unit modes per project | M8 | Stored in project header |
 | Wire connection = exactly equal XYZ | Same connectivity rule + graph analysis | M2 | Auto-check builds on it |
