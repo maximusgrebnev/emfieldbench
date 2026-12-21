@@ -6,6 +6,21 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9t (harvest from an external MININEC-style prototype the user
+  supplied): physics-layer negative pair — the tamper gate proving
+  our power/passivity gates are NOT vacuous. Flipping the kernel
+  conjugation against the phasor coefficients (k → −k, ω kept: the
+  classic exp(±jωt) convention mix-up) drives P_accepted negative,
+  gated. The prototype's literal tamper (freq → −freq = conj(Z))
+  is REFUTED and gated as such: Re(V/I) is conjugation-invariant
+  for real excitation, so their premise tests nothing — Zin_tampered
+  == conj(Zin) exactly. What did NOT transfer (documented, not
+  guessed): MININEC node-collocation formulation (conflicts with
+  frozen AFB-EFIE-PULSE-1.0 and the immutable cards; its own Zin
+  oracle is looser than our analytic + nec2c + card gates), the
+  seg/radius<2 warning (we hard-guard ≥8), and the λ/10 coarse
+  advisory (we already warn at Δ>λ/4 with pinned gates and frozen
+  §7 constants — threshold philosophy, not a missing feature).
 - M9s: preset library + filterbench-style side panels. Core
   presets.py (headless): 12 grouped built-in designs that REBUILD
   through the guarded builders at the solver-measured physics

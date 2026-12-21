@@ -18,7 +18,11 @@ import pytest
 
 from antfieldbench.constants import C0, EPS0, ETA0, MU0
 from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.formulation.efie import FORMULATION_ID, assemble_impedance
+from antfieldbench.formulation.efie import (
+    FORMULATION_ID,
+    assemble_impedance,
+    free_z_block,
+)
 from antfieldbench.formulation.kernels import psi, psi_coincident, psi_mat
 from antfieldbench.formulation.radiation import radiation_power
 from antfieldbench.model.document import AntennaDocument
@@ -669,6 +673,52 @@ def test_duplicate_coincident_wires_refused():
     raw["antennas"][0]["wires"].append(dup)
     with pytest.raises(ModelGuardError):
         _solve(AntennaDocument.from_dict(raw))
+
+
+def test_time_convention_tamper_flips_power_sign():
+    """Physics-layer negative pair (harvested from an external MININEC
+    prototype): proves the power/passivity gates are NOT vacuous.
+
+    Tampered kernel that IS caught: k -> -k with omega kept — the
+    Green's-function convention mismatched with the phasor
+    coefficients (the classic exp(+jwt)/exp(-jwt) mix-up): Zin flips
+    sign, P_accepted goes NEGATIVE.
+
+    REFUTED variant, recorded honestly: the prototype's literal
+    tamper (freq -> -freq, i.e. k -> -k AND omega -> -omega =
+    conj(Z)) is provably INERT on Re(Zin) for real excitation —
+    Re(V/I) = Re(V*conj(I))/|I|^2 is conjugation-invariant. A
+    wrong-sign test built on that premise tests nothing; gated here
+    as Zin_tampered == conj(Zin_baseline) EXACTLY.
+    """
+    import scipy.linalg  # local: only this gate needs a direct solve
+
+    model = discretize_document(_dipole_doc(41), FREQ)
+    feed = model.feeds[0].segment
+    n = model.n_segments
+
+    def zin_power(z):
+        rhs = np.zeros(n, dtype=complex)
+        rhs[feed] = 1.0
+        cur = scipy.linalg.solve(z, rhs)
+        return 1.0 / cur[feed], 0.5 * float(np.real(np.conj(cur[feed])))
+
+    z = assemble_impedance(model)
+    zin0, p0 = zin_power(z)
+    assert zin0.real > 0.0 and p0 > 0.0  # baseline sanity
+
+    args = (np, model.los, model.his, model.mids, model.tangents,
+            model.lengths, model.radii)
+
+    # the CAUGHT tamper: kernel conjugated, coefficients not
+    z_t = free_z_block(*args, -model.k, model.omega, slice(None))
+    zin_t, p_t = zin_power(z_t[0] + z_t[1])
+    assert zin_t.real < 0.0 and p_t < 0.0
+
+    # the REFUTED tamper: full conj(Z) — inert on Re(Zin)
+    z_c = free_z_block(*args, -model.k, -model.omega, slice(None))
+    zin_c, _ = zin_power(z_c[0] + z_c[1])
+    assert zin_c == pytest.approx(np.conj(zin0), rel=1e-12)
 
 
 def test_dense_preflight_cap_refusal():

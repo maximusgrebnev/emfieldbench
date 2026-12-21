@@ -92,7 +92,7 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 583-test suite (558 hermetic +
+> **M2a** field engine (cards 004/005). 584-test suite (559 hermetic +
 > 25 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck + 1
 > packaging-smoke — each names
 > its install path). Evidence:
@@ -232,7 +232,7 @@ the proven engineering patterns of
 
 ```bash
 uv sync --group dev          # Python 3.12 + numpy/scipy/matplotlib + pytest/ruff (CPU-only)
-uv run pytest -q             # 558 hermetic tests + 25 gated skips (each names its enable flag)
+uv run pytest -q             # 559 hermetic tests + 25 gated skips (each names its enable flag)
 uv run antfieldbench new dipole.afb.json
 uv run antfieldbench check dipole.afb.json
 uv run antfieldbench solve dipole.afb.json --backend auto   # frozen M7 policy, audit trail
