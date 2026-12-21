@@ -92,7 +92,7 @@ the proven engineering patterns of
 > PEC-image Z; card bench-008),
 > **M2c** MMANA tapering segmentation (card bench-007),
 > **M2b** signed pulse offsets + four load kinds (card bench-006),
-> **M2a** field engine (cards 004/005). 507-test suite (482 hermetic +
+> **M2a** field engine (cards 004/005). 512-test suite (487 hermetic +
 > 25 gated skips: 19 nec2c-engine + 4 CUDA + 1 envelope-deck + 1
 > packaging-smoke — each names
 > its install path). Evidence:
@@ -146,7 +146,12 @@ the proven engineering patterns of
 > shell over the frozen M8b contract — every evaluation a full gated
 > solve, budget overrun a visible refusal applying nothing, the
 > displayed best is the fresh verification solve (gated at the
-> measured 0.4745 λ resonance anchor), Apply-best undoable.
+> measured 0.4745 λ resonance anchor), Apply-best undoable;
+> **M9g landed** — 3D endpoint dragging in the viewport: pick,
+> screen-plane drag and guarded commit are pure-data and gated
+> headless (no GL needed to test the decisions); the VTK interactor
+> only forwards events where GL exists. Zero-length drags refused,
+> successful drags undo exactly.
 > The M3 RTX-4090 runbook
 > executes when hardware is available — docs/GPU_BASELINE.md §3). M0 scaffold:
 > project schema v0 (`antfieldbench/project@0.1`), CLI (`new`/`check`/`info`/
@@ -182,7 +187,7 @@ the proven engineering patterns of
 
 ```bash
 uv sync --group dev          # Python 3.12 + numpy/scipy/matplotlib + pytest/ruff (CPU-only)
-uv run pytest -q             # 482 hermetic tests + 25 gated skips (each names its enable flag)
+uv run pytest -q             # 487 hermetic tests + 25 gated skips (each names its enable flag)
 uv run antfieldbench new dipole.afb.json
 uv run antfieldbench check dipole.afb.json
 uv run antfieldbench solve dipole.afb.json --backend auto   # frozen M7 policy, audit trail

@@ -54,6 +54,7 @@ gaps stay visible, exactly as loudly as the coverage.
 | GUI edit integrity (undo/redo hash-exact, refusals push no history, guard chain on every mutation, Zin invariant under rigid transform) | `test_m9d_editing.py` (M9d) | covered |
 | GUI optimizer preserves the M8b engine contract (history rows == evals, budget overrun = visible refusal applying nothing, displayed best == fresh verification solve at the M8b measured anchor, apply through undo history, exact CLI line logged) | `test_m9e_optimizer.py` (M9e) | covered |
 | GUI modal wire editor (drag == transform-inverse consistency via grid snap; connect exact-equality; split id-preserving + centre-pulse odd-N audit honored; refusals keep dialog open, change nothing) | `test_m9f_wire_editor.py` (M9f) | covered |
+| 3D edit path == pure data, gated WITHOUT GL (projection/pick/drag math pinned via synthetic camera; guarded commit + undo; zero-length drag refused, no history); interactor style is GL-only forwarding | `test_m9g_3d_edit.py` (M9g) | covered (interactor wiring itself untestable headless — stated, not hidden) |
 | Report one-payload contract (json == what PDF renders) | `test_m8e_report.py` | covered |
 | **RU/EN UI leak scan** | `test_m9c_i18n.py` (M9c): catalog key parity, RU-values-are-Cyrillic-or-whitelisted-tokens, whitelist can't hide untranslated strings, live offscreen chrome scans both directions, canvas prose, log-stays-English decision | covered (layer ACTIVE since M9c) |
 
@@ -93,8 +94,8 @@ gaps stay visible, exactly as loudly as the coverage.
    CLI parity — the scan exempts it, not hides it).
 2. Hosted CI run → cross-platform evidence.
 3. Native bundles (PyInstaller) — post-CI.
-4. 3D-viewport geometry editing, centering/constraint controls in the
-   wire editor, matching networks, PRO 3D surface options (M8i: 3D
-   baseline; M9d: in-table deep editing; M9f: modal 2D editor) —
+4. Matching networks, PRO 3D surface options, 3D-drag axis-lock/snap
+   and depth disambiguation (M8i: 3D baseline; M9f: modal 2D editor;
+   M9g: 3D endpoint dragging with the edit path gated headless) —
    tracked in FEATURE_PARITY deferral notes; feature scope, not
    verification scope.

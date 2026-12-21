@@ -320,6 +320,7 @@ def _make_workbench_class():
                 lay.addWidget(self._lbl("viewport_unavailable"))
             else:
                 lay.addWidget(self.viewport)
+                self.viewport.set_edit_target(self)
             self._add_tab(box, "tab_view3d")
 
         def log(self, text: str) -> None:

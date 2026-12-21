@@ -6,6 +6,15 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9g: 3D viewport editing — drag wire endpoints in the PyVista
+  viewport. Doctrine keeps it honest: the whole edit path (handle
+  projection, 12-px pick, screen-plane drag, guarded commit) is PURE
+  DATA, gated headless without any GL; the VTK interactor style only
+  forwards pointer events into it where windowed GL exists. Refused
+  drags (e.g. zero-length) change nothing and push no history;
+  successful drags commit through the shared apply_candidate path and
+  undo exactly. v1 drag plane = screen plane through the grabbed
+  endpoint; axis-lock/snap in 3D: follow-on.
 - M9f: modal wire editor — three 2D projections (XY/XZ/YZ) with
   draggable endpoint handles, numeric fields, grid step + snap,
   connect-to-nearest (EXACT-XYZ junction equality, asserted with ==),

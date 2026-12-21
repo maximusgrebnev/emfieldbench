@@ -54,6 +54,13 @@ def wires_scene(model, currents: np.ndarray | None = None) -> dict:
         "n_segments": int(model.n_segments),
         "current_mag": (np.concatenate(per_wire_mag)
                         if currents is not None else None),
+        # editable handles: wire schema id + endpoint index (0=p1,1=p2)
+        # + world coords — the shared contract for 3D dragging (M9g)
+        "endpoints": [
+            {"wire_id": w.wire_id, "idx": i,
+             "xyz": (w.los[0] if i == 0 else w.his[-1]).tolist()}
+            for w in model.wires for i in (0, 1)
+        ],
     }
 
 

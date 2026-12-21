@@ -70,9 +70,10 @@ runs show a visible reason and still compute the scene). Wire editing
 M8f+M9d+M9f: in-table apply-with-guards, undo/redo, add/delete wire,
 rigid transform, and the modal editor (3 projections, drag, grid snap,
 connect-closest, split-N). The optimizer window landed M9e (Tools ▸
-Optimize SWR…). Remaining deferrals: PRO 3D options (scales, slices
-+ cursor readout, antenna overlay), 3D-viewport geometry editing,
-wire/slice dialogs, matching-network tools.
+Optimize SWR…). 3D editing M9g: endpoint dragging in the viewport
+(edit path headless-gated). Remaining deferrals: PRO 3D options
+(scales, slices + cursor readout, antenna overlay), 3D-drag
+axis-lock/snap, wire/slice dialogs, matching-network tools.
 
 ## `antfieldbench solve <path> [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|auto|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6; auto M7)
 
