@@ -6,6 +6,25 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9j: more builder forms — vquad, triangle (delta), fan, gp,
+  inverted-V, inverted-L (CLI + GUI + core). Three findings kept in
+  the record: (1) radials ON real ground are formulation-degenerate
+  here — the reflection path refuses contact, the Sommerfeld path
+  refuses edges lying in the plane (R1=0 divergence, momwire makes
+  the same refusal) — so build_gp emits ELEVATED radials (validated
+  M2d-A clearance class) and refuses on-ground layouts BY NAME at
+  build time; (2) the textbook "top-loading makes an inverted-L less
+  capacitive" shorthand was REFUTED by our own solves at these
+  dimensions (the vertical section dominates) — inverted-L gates are
+  sign-agnostic coupling gates, the refutation is documented;
+  (3) CLI --seg defaulted to -1/taper which silently overrode the
+  builders' odd-count defaults — fixed to "omit = builder default".
+  Physics gates are independent expectations: loop radiation
+  resistance orientation invariance (measured 0.3% agreement),
+  small-loop inductive input, inverted-V feed-resistance drop
+  (76.7 → 38.4 Ω, textbook), exact junction clusters, coupling
+  presence. The thin-wire §7 guard also refused a micro-length test
+  probe — guard right, probe wrong.
 - M9i: parametric builders (core `model/builders.py` + CLI `build`
   subcommand + GUI Tools ▸ Build antenna…) — dipole, loop, vertical,
   Yagi. The schema guards ARE the builder contract (every template

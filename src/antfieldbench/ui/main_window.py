@@ -1124,7 +1124,9 @@ def _make_workbench_class():
                 lay.addWidget(QLabel(tr["build_note"]))
                 form = QFormLayout()
                 tpl = QComboBox()
-                tpl.addItems(["dipole", "loop", "vertical", "yagi"])
+                tpl.addItems(["dipole", "loop", "vertical", "yagi",
+                              "vquad", "triangle", "fan", "gp",
+                              "inverted_v", "inverted_l"])
                 freq = QLineEdit("14050000")
                 params = QLineEdit("{}")
                 form.addRow(tr["build_lbl_template"], tpl)

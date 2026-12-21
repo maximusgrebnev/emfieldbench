@@ -151,9 +151,12 @@ CATALOG: dict[str, dict[str, str]] = {
         "build_lbl_params": "params (JSON kwargs, e.g. {\"length_m\": 9.9})",
         "build_btn": "Build into project",
         "build_note": (
-            "templates: dipole | loop | vertical | yagi (yagi needs "
-            "\"elements\": [{\"x\":m,\"length\":m}]); defaults use the "
-            "solver-MEASURED resonance 0.4745λ; refusals change nothing"),
+            "templates: dipole | loop | vertical | yagi | vquad | "
+            "triangle | fan | gp | inverted_v | inverted_l (params = "
+            "JSON kwargs); defaults use the solver-MEASURED resonance "
+            "0.4745λ; gp radials are ELEVATED (on-ground radials are "
+            "refused by the ground-formulation guards); refusals "
+            "change nothing"),
         "build_done": "built {tpl} into the project (unsaved) — undoable",
         "pat_none": "no data",
         "pat_foot": "normalized to {gmax:.2f} dBi, floor {floor:.0f} dB",

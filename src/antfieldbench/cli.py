@@ -71,28 +71,73 @@ def cmd_new(args: argparse.Namespace) -> int:
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    """Parametric builders (M9i): guard-valid documents from templates."""
+    """Parametric builders (M9i/M9j): guard-valid documents from templates."""
     from .model import builders
 
     path = Path(args.path)
     if path.exists() and not args.force:
         _err(f"{path} already exists (use --force to overwrite)")
         return 2
+    # --seg omitted -> keep each builder's own odd default: blindly
+    # passing taper (-1) could produce even-N wires with C pulses
+    extra = {} if args.seg is None else {"seg": args.seg}
     try:
         if args.template == "dipole":
             doc = builders.build_dipole(
                 args.freq, length_m=args.length,
-                radius_mm=args.radius_mm, seg=args.seg,
+                radius_mm=args.radius_mm, **extra,
                 zref_ohm=args.zref)
         elif args.template == "loop":
             doc = builders.build_loop(
                 args.freq, perimeter_lambda=args.perimeter_lambda,
-                radius_mm=args.radius_mm, seg=args.seg,
+                radius_mm=args.radius_mm, **extra,
                 zref_ohm=args.zref)
         elif args.template == "vertical":
             doc = builders.build_vertical(
                 args.freq, height_m=args.height,
-                radius_mm=args.radius_mm, seg=args.seg,
+                radius_mm=args.radius_mm, **extra,
+                zref_ohm=args.zref)
+        elif args.template in ("vquad", "triangle"):
+            fn = (builders.build_vquad if args.template == "vquad"
+                  else builders.build_triangle)
+            doc = fn(args.freq, perimeter_lambda=args.perimeter_lambda,
+                     radius_mm=args.radius_mm, **extra,
+                     zref_ohm=args.zref)
+        elif args.template == "fan":
+            arms = []
+            for raw in args.arm:
+                parts = raw.split(":")
+                if len(parts) != 2:
+                    _err(f"--arm needs ANGLE:LEN, got {raw!r}")
+                    return 2
+                arms.append({"angle_deg": float(parts[0]),
+                             "length": float(parts[1])})
+            doc = builders.build_fan(args.freq, arms,
+                                     radius_mm=args.radius_mm,
+                                     **extra, zref_ohm=args.zref)
+        elif args.template == "gp":
+            doc = builders.build_gp(
+                args.freq, n_radials=args.radials,
+                radial_length_m=args.radial_length,
+                feed_height_m=args.feed_height,
+                height_m=args.height,
+                radial_tilt_deg=args.tilt,
+                radius_mm=args.radius_mm, **extra,
+                zref_ohm=args.zref)
+        elif args.template == "inverted_v":
+            doc = builders.build_inverted_v(
+                args.freq, leg_length_m=args.leg_length,
+                included_angle_deg=args.included_angle,
+                radius_mm=args.radius_mm, **extra,
+                zref_ohm=args.zref)
+        elif args.template == "inverted_l":
+            if args.height is None or args.top is None:
+                _err("inverted_l needs --height and --top "
+                     "(no default: resonance depends on the H:T split)")
+                return 2
+            doc = builders.build_inverted_l(
+                args.freq, height_m=args.height, top_m=args.top,
+                radius_mm=args.radius_mm, **extra,
                 zref_ohm=args.zref)
         else:  # yagi
             elements = []
@@ -963,24 +1008,44 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_build = sub.add_parser(
         "build", help="parametric antenna templates -> guard-valid "
-                      "projects (M9i)")
-    p_build.add_argument("template", choices=("dipole", "loop",
-                                              "vertical", "yagi"))
+                      "projects (M9i/M9j)")
+    p_build.add_argument("template", choices=(
+        "dipole", "loop", "vertical", "yagi", "vquad", "triangle",
+        "fan", "gp", "inverted_v", "inverted_l"))
     p_build.add_argument("path")
     p_build.add_argument("--freq", type=float, default=14.05e6,
                          help="design frequency [Hz]")
     p_build.add_argument("--zref", type=float, default=50.0)
     p_build.add_argument("--radius-mm", type=float, default=1.0)
-    p_build.add_argument("--seg", type=int, default=-1,
-                         help="MMANA SEG code (default -1: taper)")
+    p_build.add_argument("--seg", type=int, default=None,
+                         help="MMANA SEG code (default: per-template "
+                              "odd uniform count)")
     p_build.add_argument("--length", type=float, default=None,
                          help="dipole: total length [m] "
-                              "(default 0.47*lambda)")
+                              "(default: measured resonance 0.4745*lambda)")
     p_build.add_argument("--perimeter-lambda", type=float, default=0.1,
-                         help="loop: perimeter in wavelengths "
-                             "(validated envelope (0, 0.3])")
+                         help="loop/vquad/triangle: perimeter in "
+                             "wavelengths (validated envelope (0, 0.3])")
     p_build.add_argument("--height", type=float, default=None,
-                         help="vertical: height [m] (default 0.25*lambda)")
+                         help="vertical/gp/inverted_l: height [m]")
+    p_build.add_argument("--arm", action="append", default=[],
+                         metavar="ANGLE:LEN",
+                         help="fan: repeatable arm spec [deg:m]")
+    p_build.add_argument("--radials", type=int, default=4,
+                         help="gp: number of radials")
+    p_build.add_argument("--radial-length", type=float, default=None,
+                         help="gp: radial length [m] (default 0.25*lambda)")
+    p_build.add_argument("--feed-height", type=float, default=None,
+                         help="gp: feed point height [m] (default "
+                              "0.15*lambda; >= 0.1*lambda required)")
+    p_build.add_argument("--tilt", type=float, default=0.0,
+                         help="gp: radial droop angle [deg]")
+    p_build.add_argument("--leg-length", type=float, default=None,
+                         help="inverted_v: leg length [m]")
+    p_build.add_argument("--included-angle", type=float, default=90.0,
+                         help="inverted_v: angle between legs [deg]")
+    p_build.add_argument("--top", type=float, default=None,
+                         help="inverted_l: top length [m]")
     p_build.add_argument("--element", action="append", default=[],
                          metavar="X:LEN[:SEG]",
                          help="yagi: repeatable element spec")
