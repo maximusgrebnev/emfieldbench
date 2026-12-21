@@ -65,6 +65,7 @@ def _make_workbench_class():
             # window title is a technical token (leak-scan allowlisted)
             self.setWindowTitle(f"AntFieldBench {__version__} — workbench")
             self.doc: AntennaDocument | None = None
+            self._last_sweep = None
             self.project_path: str | None = None
             self._worker: ComputeWorker | None = None
             # M9d edit history: full validated document snapshots (the
@@ -275,6 +276,8 @@ def _make_workbench_class():
             self._table_headers(self.sweep_table, [
                 "hdr_f", "hdr_r_ohm", "hdr_jx", "hdr_absz", "hdr_swr"])
             lay.addWidget(self.sweep_table)
+            self.smith_btn = self._btn("smith_btn", self._on_smith)
+            lay.addWidget(self.smith_btn)
             self._add_tab(box, "tab_solve")
 
         def _build_pattern_tab(self) -> None:
@@ -412,6 +415,7 @@ def _make_workbench_class():
                 self._log_action(cli)
             self.doc = doc
             self.project_path = path
+            self._last_sweep = None  # new document, stale plots
             self._reset_history()  # loading a file is not a user edit
             self.freq_edit.setText(f"{doc.meta.freq_hz / 1e6:g}")
             self.zref_edit.setText(f"{doc.setup.zref_ohm:g}")
@@ -608,6 +612,7 @@ def _make_workbench_class():
             from ..model.hashing import document_model_hash
 
             self.doc = new_doc
+            self._last_sweep = None  # a changed model invalidates plots
             self._refresh_geometry_table()
             self._refresh_elements_tables()
             self._update_status()
@@ -926,9 +931,42 @@ def _make_workbench_class():
                             f"{p.swr:.4f}"]
                     for j, v in enumerate(vals):
                         self.sweep_table.setItem(i, j, QTableWidgetItem(v))
+                self._last_sweep = ds
                 self.log(f"sweep: {len(ds.points)} points via {ds.backend}")
 
             self._start(run, show)
+
+        def _on_smith(self) -> None:
+            """Smith chart of the LAST sweep (points are the engine
+            dataset verbatim; a changed model clears it)."""
+            from PySide6.QtWidgets import QDialog, QVBoxLayout
+
+            from .smith_view import SmithPlot, smith_gamma
+
+            tr = CATALOG[self.lang]
+            zref = (float(self.doc.setup.zref_ohm)
+                    if self.doc is not None else 50.0)
+            dlg = QDialog(self)
+            title = tr["smith_title"].format(zref=zref)
+            dlg.setWindowTitle(title)
+            plot = SmithPlot()
+            ds = self._last_sweep
+            if ds is None or self.doc is None:
+                plot.set_points([], zref, title, tr["smith_none"], "")
+            else:
+                gammas = [smith_gamma(p.zin_ohm, zref)
+                          for p in ds.points]
+                f0 = ds.points[0].freq_hz / 1e6
+                f1 = ds.points[-1].freq_hz / 1e6
+                plot.set_points(
+                    gammas, zref, title, tr["smith_none"],
+                    tr["smith_foot"].format(n=len(gammas), f0=f0,
+                                            f1=f1))
+            lay = QVBoxLayout(dlg)
+            lay.addWidget(plot)
+            dlg.resize(460, 460)
+            self._smith_dlg = dlg
+            dlg.show()
 
         def _on_pattern(self) -> None:
             if self.doc is None:

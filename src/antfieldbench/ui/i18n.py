@@ -146,6 +146,11 @@ CATALOG: dict[str, dict[str, str]] = {
         "el_btn_add_src": "Add source", "el_btn_del_src": "Remove source",
         "el_btn_add_load": "Add load", "el_btn_del_load": "Remove load",
         "el_btn_apply": "Apply elements",
+        "smith_btn": "Plot Smith chart",
+        "smith_title": "Smith chart — Zin / zref = {zref:g} Ω",
+        "smith_none": "no sweep data — run a sweep first",
+        "smith_foot": ("{n} points, {f0:.3f}–{f1:.3f} MHz, grid "
+                       "clipped at |Γ| = 1"),
         "build_title": "Build antenna (parametric, guard-valid)",
         "build_lbl_template": "template",
         "build_lbl_freq": "frequency [Hz]",
@@ -298,6 +303,11 @@ CATALOG: dict[str, dict[str, str]] = {
         "el_btn_add_load": "Добавить нагрузку",
         "el_btn_del_load": "Удалить нагрузку",
         "el_btn_apply": "Применить элементы",
+        "smith_btn": "Диаграмма Смита…",
+        "smith_title": "Диаграмма Смита — Zin / zref = {zref:g} Ом",
+        "smith_none": "нет данных развёртки — выполните развёртку",
+        "smith_foot": ("{n} точек, {f0:.3f}–{f1:.3f} МГц, сетка "
+                       "ограничена |Γ| = 1"),
         "build_title": "Построить антенну (параметрически, валидно)",
         "build_lbl_template": "шаблон",
         "build_lbl_freq": "частота [Гц]",

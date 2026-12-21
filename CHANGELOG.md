@@ -6,6 +6,14 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- M9l: Smith chart view of the sweep (Solve tab ▸ Plot Smith chart) —
+  QPainter canvas, no new dependencies, pattern_view's seam doctrine:
+  the plotted gammas ARE the engine sweep dataset (pinned rel
+  1e-12), the chart math is gated against hand-computed reflection
+  coefficients (z=jX sits ON |Γ|=1 exactly), passive solutions never
+  leave the unit disc (outside-count in the footnote, no silent
+  clipping), a document mutation provably invalidates the stale
+  plot, and RU chrome passes the leak scan.
 - M9k: matching advisor (CLI `match` + GUI Tools ▸ Match advisor…) —
   SERIES-REACTANCE only, and honestly so: the frozen M2b load
   semantics make an rjx load on the source pulse PORT-TRANSPARENT —

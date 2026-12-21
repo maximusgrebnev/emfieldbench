@@ -1,0 +1,139 @@
+"""M9l Smith chart (QPainter — no new dependencies, same doctrine as
+pattern_view): the plotted points ARE the engine sweep dataset, so
+gates can pin plotted values against the solver directly.
+
+Chart math is exact and gated: Gamma = (z - zref) / (z + zref),
+normalized to the reference the workbench already uses. Passive
+solutions (Re z >= 0) always land in |Gamma| <= 1; any point that
+mathematically exceeds it is still drawn at its exact Gamma but
+counted in the footnote — no silent clipping, no silent lying.
+"""
+from __future__ import annotations
+
+import math
+
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import QWidget
+
+R_ARCS = (0.25, 0.5, 1.0, 2.0, 4.0)
+X_ARCS = (0.5, 1.0, 2.0)
+
+
+def smith_gamma(z_ohm: complex, zref_ohm: float) -> complex:
+    """Exact reflection coefficient. Raises ZeroDivisionError ONLY at
+    z = -zref (active, non-physical for our passive models)."""
+    return (z_ohm - zref_ohm) / (z_ohm + zref_ohm)
+
+
+class SmithPlot(QWidget):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._gammas: list[complex] = []
+        self._outside = 0
+        self._zref = 0.0
+        self._title = "no sweep data"
+        self._none_text = "no sweep data — run a sweep first"
+        self._foot = ""
+        self.setMinimumSize(360, 360)
+
+    # -- data / text seams (test + i18n hooks) -------------------------
+    def set_points(self, gammas, zref_ohm: float, title: str,
+                   none_text: str, foot: str) -> None:
+        self._gammas = [complex(g) for g in gammas]
+        self._zref = float(zref_ohm)
+        self._outside = sum(1 for g in self._gammas
+                            if abs(g) > 1.0 + 1e-12)
+        self._title = title
+        self._none_text = none_text
+        self._foot = foot
+        self.update()
+
+    def data(self) -> tuple[list[complex], float, int]:
+        """(gammas as plotted, zref, count outside |Gamma|<=1)."""
+        return list(self._gammas), self._zref, self._outside
+
+    def texts(self) -> tuple[str, str, str]:
+        return self._title, self._none_text, self._foot
+
+    # -- painting -------------------------------------------------------
+    def _geom(self) -> tuple[float, float, float]:
+        w, h = self.width(), self.height()
+        r = min(w, h) / 2.0 - 24.0
+        return w / 2.0, h / 2.0, max(r, 10.0)
+
+    def _to_px(self, cx: float, cy: float, rr: float,
+               g: complex) -> QPointF:
+        return QPointF(cx + g.real * rr, cy - g.imag * rr)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        cx, cy, rr = self._geom()
+
+        # grid: |Gamma| = 1 boundary
+        p.setPen(QPen(QColor(120, 120, 120), 1.2))
+        p.drawEllipse(QPointF(cx, cy), rr, rr)
+        # constant-R circles and constant-|X| arcs, clipped to the disc
+        thin = QPen(QColor(190, 190, 190), 0.7)
+        for rv in R_ARCS:
+            cen = complex(rv / (1.0 + rv), 0.0)
+            rad = 1.0 / (1.0 + rv)
+            self._draw_clipped_circle(p, thin, cx, cy, rr, cen, rad)
+        for xv in X_ARCS:
+            for sign in (1.0, -1.0):
+                cen = complex(0.0, sign / xv)
+                rad = 1.0 / xv
+                self._draw_clipped_circle(p, thin, cx, cy, rr, cen, rad)
+
+        # axis labels at the two classic points
+        p.setPen(QPen(QColor(90, 90, 90)))
+        p.drawText(QPointF(cx - 4, cy + rr + 16), "0")
+        p.drawText(QPointF(cx + rr - 2, cy + 14), "∞")
+        p.drawText(QPointF(cx - 3, cy - 10), "1")
+
+        # the sweep trace: engine dataset, exact
+        if self._gammas:
+            p.setPen(QPen(QColor(20, 90, 200), 1.6))
+            pts = [self._to_px(cx, cy, rr, g) for g in self._gammas]
+            for a, b in zip(pts, pts[1:], strict=False):  # pairwise
+                p.drawLine(a, b)
+            p.setPen(QPen(QColor(200, 30, 30), 1.0))
+            for pt in pts:
+                p.drawLine(pt - QPointF(3, 3), pt + QPointF(3, 3))
+                p.drawLine(pt - QPointF(3, -3), pt + QPointF(3, 3))
+            if pts:
+                p.setPen(QPen(QColor(0, 120, 0), 2.0))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(pts[0], 5, 5)      # low-f end
+                p.setPen(QPen(QColor(140, 0, 140), 2.0))
+                p.drawEllipse(pts[-1], 5, 5)     # high-f end
+        else:
+            p.setPen(QPen(QColor(160, 40, 40)))
+            p.drawText(self.rect(), Qt.AlignCenter, self._none_text)
+
+        # title + footnote
+        p.setPen(QPen(QColor(30, 30, 30)))
+        p.drawText(10, 16, self._title)
+        if self._foot:
+            p.drawText(10, self.height() - 8, self._foot)
+        p.end()
+
+    def _draw_clipped_circle(self, p: QPainter, pen: QPen,
+                             cx: float, cy: float, rr: float,
+                             cen: complex, rad: float) -> None:
+        """Sample the grid circle, keep the runs inside |Gamma|<=1."""
+        p.setPen(pen)
+        prev_ok = False
+        prev_pt = None
+        for k in range(361):
+            th = 2.0 * math.pi * k / 360.0
+            g = cen + rad * complex(math.cos(th), math.sin(th))
+            ok = abs(g) <= 1.0 + 1e-9
+            if ok:
+                pt = self._to_px(cx, cy, rr, g)
+                if prev_ok and prev_pt is not None:
+                    p.drawLine(prev_pt, pt)
+                prev_pt, prev_ok = pt, True
+            else:
+                prev_ok = False
