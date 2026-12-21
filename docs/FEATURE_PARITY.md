@@ -114,6 +114,7 @@ difference to document · ❌ = deliberately not replicated (see notes).
 
 | MMANA-GAL | AntFieldBench | Milestone | Notes |
 |---|---|---|---|
+| (v1 baseline) | **Closed-form calculators delivered M8g** (`analysis/hfcalc.py` + GUI Tools ▸ HF calculators): λ↔f, electrical length (velocity factor), λ/2 dipole (k-factor; anchors against the M8b measured 0.4745 λ), LC resonance, λ/4 transformer Z0, coax Z0 (public textbook forms, hand-computed gates) | M8 | Coil designer, stub/section matching networks, Smith-chart views, auto-fill from current Z: follow-on |
 | Resonance L/C calculator (auto-filled from current Z) | Same, auto-filled | M8 | |
 | Single-layer air-core coil designer (dia, length, turns, wire dia/spacing → L) | Same + Wheeler/Nagaoka cross-check 🆕 | M8 | |
 | LC match / hairpin / capacitive match | Same + Smith-chart view | M8 | |

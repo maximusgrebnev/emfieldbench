@@ -534,6 +534,16 @@ def _make_workbench_class():
             self._start(run, show)
 
         # -- dialogs (thin wrappers over the programmatic methods) ------
+        def open_hf_tools(self):
+            from .hf_tools import build_hf_tools_dialog
+
+            if not hasattr(self, "_hf_dlg"):
+                self._hf_dlg = build_hf_tools_dialog(self)
+                self._log_action(
+                    "Tools > HF calculators — closed-form parity surface, "
+                    "no CLI equivalent (formulas: analysis/hfcalc.py)")
+            return self._hf_dlg
+
         def _dialog_open(self) -> None:
 
             path, _ = QFileDialog.getOpenFileName(
@@ -577,6 +587,10 @@ def _make_workbench_class():
             # 'triggered' passes a checked bool — swallow it so save_project
             # is never called with path=True
             act.triggered.connect(lambda _=False, f=fn: f())
+
+        m_tools = win.menuBar().addMenu("&Tools")
+        m_tools.addAction("HF calculators…").triggered.connect(
+            lambda _=False: win.open_hf_tools().show())
 
     return WorkbenchWindow, _install_menus
 
