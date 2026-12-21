@@ -87,6 +87,19 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     stepped zooming with smooth 60 Hz damped continuous wheel/trackpad zoom +
     pan + double-click reset across `Viewport3D`, `SmithPlot`, `PatternPlot`,
     `SweepPlotCanvas`, and the Hybrid 2D/3D editor.
+  - **Context-aware element builder, modal editor UX & 3D wire ID sync:**
+    unified `AddElementDialog` into a single common element list (simplest
+    first: Simple Wire, Attached Branch, Parasitic Director/Reflector, Stepped
+    Tube, Closed Loop) with dynamic field adaptation and context-aware
+    defaults (`suggest_element_defaults`, `auto_grid_step_m`) scaled to the
+    existing antenna (mm/cm on SHF/UHF, m on HF, thin-wire `Δ/a` checks);
+    upgraded `wire_editor.py` with compact ~280 px inspector, inline `+`/`−`
+    add/remove element controls, click-on-wire selection across 2D & 3D,
+    adaptive grid net + auto-connect ON by default, net-point snapping, wire
+    ID badges (`#1`, `#2`, …), and rock-steady framing (never zooms on point
+    select/drag); simplified the 3D chart `Wires` toolbar to a single edit
+    button, added 3D `#ID` wire badges, and added bidirectional 3D-chart ↔
+    Geometry-table click-to-select & double-click-to-open-editor sync.
 - M9u (fix, motivated by the user's first on-screen macOS run): the
   3D viewport's WHOLE GL branch was untested code — every CI run is
   offscreen, and on the Mac it showed the fallback label. Three

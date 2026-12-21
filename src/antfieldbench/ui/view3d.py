@@ -69,6 +69,16 @@ def wires_scene(model, currents: np.ndarray | None = None) -> dict[str, Any]:
     return {
         "kind": "wires",
         "blocks": blocks,
+        "wire_ids": [int(w.wire_id) for w in model.wires],
+        "wire_segments": [
+            {
+                "wire_id": int(w.wire_id),
+                "p1": w.los[0].tolist(),
+                "p2": w.his[-1].tolist(),
+                "mid": (0.5 * (w.los[0] + w.his[-1])).tolist(),
+            }
+            for w in model.wires
+        ],
         "n_wires": len(model.wires),
         "n_segments": int(model.n_segments),
         "current_mag": cur_all,

@@ -813,8 +813,8 @@ def test_hybrid_editor_stepped_dialog_3d_snap_and_smooth_zoom():
 
         # 2. AddElementDialog adds symmetric 3-step tube & undoes hash-exact
         h0 = document_model_hash(win.doc)
-        edlg = win.open_add_element(initial_tab=0)
-        edlg.st_x.setValue(3.0)
+        edlg = win.open_add_element(initial_kind="stepped")
+        edlg.pos_x.setValue(3.0)
         edlg._on_commit()
         assert win.wire_table.rowCount() == 6
         assert win.undo() is True
@@ -925,5 +925,163 @@ def test_interactive_on_chart_smith_and_auto_calc_on_switch():
         win.tabs_out.setCurrentIndex(0)  # switch to Pattern tab
         assert win.wait_for_work()
         assert win._banner_state == "synced_all"
+    finally:
+        win.close()
+
+
+# ---------------------------------------------------------------------------
+# 23. Context-aware sizing, modal add/remove/click/no-zoom, 3D wire IDs & sync
+# ---------------------------------------------------------------------------
+
+def test_context_aware_elements_modal_editor_and_3d_wire_sync():
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    from antfieldbench.model.elements import (
+        auto_grid_step_m,
+        suggest_element_defaults,
+    )
+    from antfieldbench.presets import find_preset, preset_document
+    from antfieldbench.ui.main_window import build_main_window
+
+    # 1. Adaptive grid step & context-aware sizing: UHF/SHF vs HF
+    doc_uhf = preset_document(find_preset("yagi_10el_70cm"))
+    doc_shf = preset_document(find_preset("biquad_2450"))
+    doc_hf = preset_document(find_preset("yagi_5el_20m"))
+
+    step_uhf = auto_grid_step_m(doc_uhf)
+    step_shf = auto_grid_step_m(doc_shf)
+    step_hf = auto_grid_step_m(doc_hf)
+    assert 0.005 <= step_uhf <= 0.05
+    assert 0.001 <= step_shf <= 0.01
+    assert step_hf >= 0.25
+
+    def_uhf = suggest_element_defaults(doc_uhf)
+    def_hf = suggest_element_defaults(doc_hf)
+    assert def_uhf["unit"] == "cm"
+    assert 0.20 <= def_uhf["length_m"] <= 0.40
+    assert def_uhf["director_length_m"] < def_uhf["length_m"]
+    assert def_hf["unit"] == "m"
+    assert 8.0 <= def_hf["length_m"] <= 12.0
+
+    # 2. Unified AddElementDialog common list (simplest first) + adaptive UI
+    win = build_main_window(auto_compute=False)
+    win.show()
+    try:
+        win._load_preset_by_key("yagi_10el_70cm", force_auto=False)
+        edlg = win.open_add_element()
+        assert edlg.kind_combo.itemData(0) == "simple"
+        assert edlg.unit_combo.currentData() == "cm"
+        assert 20.0 <= edlg.len_spin.value() <= 40.0  # UHF cm scale!
+        # Switch kinds -> fields adapt cleanly
+        edlg.kind_combo.setCurrentIndex(edlg.kind_combo.findData("attached"))
+        assert edlg.attach_combo.isVisible() is True
+        assert edlg.pos_x.isVisible() is False
+        edlg.kind_combo.setCurrentIndex(edlg.kind_combo.findData("stepped"))
+        assert edlg.sec_table.isVisible() is True
+        edlg.kind_combo.setCurrentIndex(edlg.kind_combo.findData("loop"))
+        assert edlg.plane_combo.isVisible() is True
+        n_before_loop = win.wire_table.rowCount()
+        edlg._on_commit()
+        assert win.wire_table.rowCount() == n_before_loop + 4
+        assert win.undo() is True
+
+        # 3. Modal editor: UHF adaptive net ON, auto-connect ON, click-to-select,
+        #    zero zoom jump on drag/select, net-point snap, remove element
+        win.wire_table.setCurrentCell(0, 0)
+        hdlg = win.edit_selected_wire()
+        assert hdlg.snap_check.isChecked() is True
+        assert hdlg.auto_snap_check.isChecked() is True
+        assert 0.005 <= hdlg.step_spin.value() <= 0.05
+
+        vxy = hdlg.views["xy"]
+        vxy.resize(400, 320)
+        vxy.set_geometry(vxy.ctx, vxy.main, ctx_ids=vxy.ctx_ids,
+                         main_id=vxy.main_id, refit=True)
+        tf_before = vxy._tf
+        zoom_before = vxy._zoom
+        scale3d_before = hdlg.view3d._scale
+
+        # Click on a context wire (#3) in 2D XY view -> selects wire #3,
+        # auto-selects row in wire_table, and NEVER zooms!
+        idx3 = vxy.ctx_ids.index(3)
+        w3_a = vxy.to_view(vxy.ctx[idx3][0])
+        w3_b = vxy.to_view(vxy.ctx[idx3][1])
+        mid3 = QPointF(0.5 * (w3_a[0] + w3_b[0]), 0.5 * (w3_a[1] + w3_b[1]))
+        vxy.mousePressEvent(QMouseEvent(
+            QEvent.MouseButtonPress, mid3, mid3,
+            Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+        assert vxy.main_id == 3
+        assert int(win.wire_table.item(win.wire_table.currentRow(), 0).text()) == 3
+        assert vxy._tf == tf_before
+        assert vxy._zoom == zoom_before
+        assert hdlg.view3d._scale == scale3d_before
+
+        # Drag p2 of wire #3 -> snaps to net step AND NEVER zooms!
+        hdlg.auto_snap_check.setChecked(False)
+        p2v = QPointF(*vxy.to_view(vxy.main[1]))
+        p2_dst = QPointF(p2v.x() + 25.0, p2v.y() - 25.0)
+        vxy.mousePressEvent(QMouseEvent(
+            QEvent.MouseButtonPress, p2v, p2v,
+            Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+        vxy.mouseMoveEvent(QMouseEvent(
+            QEvent.MouseMove, p2_dst, p2_dst,
+            Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+        vxy.mouseReleaseEvent(QMouseEvent(
+            QEvent.MouseButtonRelease, p2_dst, p2_dst,
+            Qt.LeftButton, Qt.NoButton, Qt.NoModifier))
+        step_val = hdlg.step_spin.value()
+        x2 = float(hdlg.fields[("p2", "x")].text())
+        y2 = float(hdlg.fields[("p2", "y")].text())
+        assert abs(x2 / step_val - round(x2 / step_val)) < 1e-6
+        assert abs(y2 / step_val - round(y2 / step_val)) < 1e-6
+        assert vxy._tf == tf_before
+        assert vxy._zoom == zoom_before
+
+        # Remove selected non-feed director wire (#3) directly inside modal editor
+        n_w0 = win.wire_table.rowCount()
+        assert hdlg.remove_element() is True
+        assert win.wire_table.rowCount() == n_w0 - 1
+        hdlg.cancel_btn.click()
+        assert win.undo() is True
+
+        # 4. 3D chart wire IDs, click-select -> auto-select grid row,
+        #    and press-to-open editor + lean single-button chart bar
+        win.tabs_out.setCurrentIndex(1)
+        win._switch_3d_mode("wires")
+        assert win._v3d_wire_opts_box.isVisible() is True
+        assert win.v3d_edit_wire_btn.isVisible() is True
+        sc = win.viewport.scene
+        assert sc["kind"] == "wires"
+        assert len(sc["wire_ids"]) == win.wire_table.rowCount()
+        assert len(sc["wire_segments"]) == win.wire_table.rowCount()
+
+        # Project wire #5 midpoint in synthetic XY top-down camera & pick it
+        w5 = next(s for s in sc["wire_segments"] if s["wire_id"] == 5)
+        cam_top = {
+            "right": [1.0, 0.0, 0.0], "up": [0.0, 1.0, 0.0],
+            "focal": [0.5, 0.0, 0.0], "mpp": 0.005, "center": (400.0, 300.0),
+        }
+        sx5, sy5 = win.viewport.project(cam_top, w5["mid"])
+        assert win.viewport.pick_wire(cam_top, sx5, sy5) == 5
+
+        # Single-click on 3D wire #5 auto-selects wire #5 row in Geometry grid!
+        assert win.viewport.select_wire_at(
+            cam_top, sx5, sy5, open_editor=False) == 5
+        assert win.viewport.selected_wire_id == 5
+        assert int(win.wire_table.item(win.wire_table.currentRow(), 0).text()) == 5
+
+        # Press action with open_editor=True opens modal editor for wire #5!
+        win.viewport.select_wire_at(cam_top, sx5, sy5, open_editor=True)
+        assert win._wire_editor_dlg is not None
+        assert win._wire_editor_dlg.isVisible() is True
+        assert "#5" in win._wire_editor_dlg.wire_combo.currentText()
+        win._wire_editor_dlg.close()
+        # Bidirectional sync: selecting row 0 in grid highlights wire #1 on 3D chart
+        win.wire_table.setCurrentCell(0, 0)
+        assert win.viewport.selected_wire_id == 1
     finally:
         win.close()

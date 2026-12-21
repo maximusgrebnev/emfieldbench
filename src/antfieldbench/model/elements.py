@@ -26,12 +26,16 @@ LENGTH_UNIT_TO_M: dict[str, float] = {
 __all__ = [
     "LENGTH_UNIT_TO_M",
     "add_attached_wire",
+    "add_loop_element",
     "add_stepped_element",
     "add_straight_element",
     "antenna_physical_summary",
     "auto_connect_endpoints",
+    "auto_grid_step_m",
     "auto_segment_count",
+    "delete_wire_by_id",
     "resize_wire_real_dims",
+    "suggest_element_defaults",
     "wire_real_dimensions",
 ]
 
@@ -554,3 +558,238 @@ def auto_connect_endpoints(
             snapped += 1
 
     return dd, snapped
+
+
+def _nice_125(val: float) -> float:
+    """Round a positive float to the nearest clean 1 / 2 / 5 × 10^k step."""
+    if not math.isfinite(val) or val <= 0.0:
+        return 0.1
+    exp = math.floor(math.log10(val))
+    base = 10.0 ** exp
+    frac = val / base
+    if frac < 1.5:
+        m = 1.0
+    elif frac < 3.5:
+        m = 2.0
+    elif frac < 7.5:
+        m = 5.0
+    else:
+        m = 10.0
+    return float(round(m * base, max(0, -exp + 2)))
+
+
+def auto_grid_step_m(doc_or_dict: Any) -> float:
+    """Choose a clean 1-2-5 grid net step (in project units) adapted to the
+    antenna's actual size — fine mm/cm steps for UHF/microwave, 0.2–1 m for HF.
+    """
+    dd = doc_or_dict.to_dict() if hasattr(doc_or_dict, "to_dict") else doc_or_dict
+    scale, lam = _unit_scale(dd)
+    wires = [w for a in dd.get("antennas", []) for w in a.get("wires", [])]
+    if not wires:
+        return max(0.001, min(5.0, _nice_125(0.05 * lam / scale)))
+
+    xs, ys, zs, lens = [], [], [], []
+    for w in wires:
+        p1, p2 = w["p1"], w["p2"]
+        xs.extend([float(p1["x"]), float(p2["x"])])
+        ys.extend([float(p1["y"]), float(p2["y"])])
+        zs.extend([float(p1["z"]), float(p2["z"])])
+        d = math.sqrt((float(p2["x"]) - float(p1["x"])) ** 2
+                      + (float(p2["y"]) - float(p1["y"])) ** 2
+                      + (float(p2["z"]) - float(p1["z"])) ** 2)
+        if d > 0:
+            lens.append(d)
+    span = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs))
+    lens.sort()
+    med_len = lens[len(lens) // 2] if lens else (0.5 * lam / scale)
+    # Use the smaller characteristic scale between overall span and ~2x median
+    # element so long-boom UHF Yagis still get crisp cm-scale net cells!
+    ref = max(min(span, 2.5 * med_len), med_len, 1e-3)
+    return max(0.001, min(5.0, _nice_125(ref / 14.0)))
+
+
+def suggest_element_defaults(doc_or_dict: Any) -> dict[str, Any]:
+    """Inspect existing antenna elements and suggest physically coherent
+    real-world sizes, units, diameters, height, boom offset, and stepped
+    tube sections for adding a new element."""
+    dd = doc_or_dict.to_dict() if hasattr(doc_or_dict, "to_dict") else doc_or_dict
+    scale, lam = _unit_scale(dd)
+    unit_mode = str(dd.get("meta", {}).get("unit_mode", "m"))
+    freq_hz = float(dd.get("meta", {}).get("freq_hz", 14.05e6))
+    wires = [w for a in dd.get("antennas", []) for w in a.get("wires", [])]
+
+    if not wires:
+        ref_len = 0.4745 * lam
+        unit = "mm" if ref_len < 0.08 else ("cm" if ref_len < 1.5 else "m")
+        diam_mm = max(0.4, min(20.0, round(ref_len * 0.4, 1)))
+        return {
+            "unit": unit,
+            "length_m": ref_len,
+            "director_length_m": 0.95 * ref_len,
+            "branch_length_m": 0.25 * lam,
+            "loop_side_m": 0.25 * lam,
+            "diameter_mm": diam_mm,
+            "orientation": "Y",
+            "center_m": (0.15 * lam, 0.0, 0.0),
+            "snap_tol_m": max(0.002, min(0.05, 0.02 * ref_len)),
+            "grid_step": auto_grid_step_m(dd),
+            "stepped_sections": _scaled_stepped_sections(
+                ref_len, diam_mm, freq_hz),
+            "wavelength_m": lam,
+        }
+
+    lens: list[float] = []
+    diams: list[float] = []
+    cx_list: list[float] = []
+    cy_list: list[float] = []
+    cz_list: list[float] = []
+    axis_weights = [0.0, 0.0, 0.0]
+    for w in wires:
+        info = wire_real_dimensions(w, unit_mode=unit_mode, freq_hz=freq_hz)
+        if info["length_m"] > 1e-6:
+            lens.append(info["length_m"])
+        diams.append(info["diameter_mm"])
+        cx, cy, cz = info["center_m"]
+        cx_list.append(cx)
+        cy_list.append(cy)
+        cz_list.append(cz)
+        axis_weights[0] += abs(float(w["p2"]["x"]) - float(w["p1"]["x"])) * scale
+        axis_weights[1] += abs(float(w["p2"]["y"]) - float(w["p1"]["y"])) * scale
+        axis_weights[2] += abs(float(w["p2"]["z"]) - float(w["p1"]["z"])) * scale
+
+    lens.sort()
+    diams.sort()
+    cz_list.sort()
+    cy_list.sort()
+    med_len = lens[len(lens) // 2] if lens else (0.4745 * lam)
+    med_diam = diams[len(diams) // 2] if diams else 2.0
+    med_z = cz_list[len(cz_list) // 2]
+    med_y = cy_list[len(cy_list) // 2]
+
+    dom_idx = max(range(3), key=lambda i: axis_weights[i])
+    orientation = ("X", "Y", "Z")[dom_idx]
+
+    # Pick next clean offset perpendicular to dominant axis so the new element
+    # doesn't land right on top of an existing wire
+    offset_step = max(0.12 * lam, min(0.25 * lam, 0.30 * med_len))
+    if orientation == "Y":
+        # Classic Yagi/dipole along Y -> step forward along +X boom
+        x_sorted = sorted(set(round(v, 5) for v in cx_list))
+        if len(x_sorted) >= 2:
+            gaps = [x_sorted[i + 1] - x_sorted[i]
+                    for i in range(len(x_sorted) - 1)
+                    if x_sorted[i + 1] - x_sorted[i] > 1e-4]
+            if gaps:
+                offset_step = gaps[-1]
+        center_m = (max(cx_list) + offset_step, med_y, med_z)
+    elif orientation == "X":
+        center_m = (cx_list[len(cx_list) // 2], max(cy_list) + offset_step, med_z)
+    else:  # Vertical (Z) -> step along +X
+        center_m = (max(cx_list) + offset_step, med_y, med_z)
+
+    unit = "mm" if med_len < 0.08 else ("cm" if med_len < 1.5 else "m")
+    snap_tol = max(0.002, min(0.05, 0.025 * med_len))
+    return {
+        "unit": unit,
+        "length_m": med_len,
+        "director_length_m": 0.95 * med_len,
+        "branch_length_m": max(0.01, min(0.25 * lam, 0.5 * med_len)),
+        "loop_side_m": max(0.01, min(0.26 * lam, med_len)),
+        "diameter_mm": med_diam,
+        "orientation": orientation,
+        "center_m": center_m,
+        "snap_tol_m": snap_tol,
+        "grid_step": auto_grid_step_m(dd),
+        "stepped_sections": _scaled_stepped_sections(
+            med_len, med_diam, freq_hz),
+        "wavelength_m": lam,
+    }
+
+
+def _scaled_stepped_sections(
+    total_len_m: float, base_diam_mm: float, freq_hz: float,
+) -> list[dict[str, float]]:
+    """Build a physically coherent 3-step symmetric tube profile totaling
+    ``total_len_m``, clamped so every section respects thin-wire Δ/a >= 8."""
+    # Center section 26% of total, mid 19% each side, tip 18% each side => 100%
+    l0 = total_len_m * 0.26
+    l1 = total_len_m * 0.19
+    l2 = total_len_m * 0.18
+    # Keep tube diameters proportional to antenna scale & safe vs segment length
+    max_safe_d0 = max(0.6, (l0 / 12.0) * 1000.0)
+    d0 = min(max(base_diam_mm * 2.0, base_diam_mm + 1.0), max_safe_d0, 40.0)
+    d1 = max(0.4, round(d0 * 0.78, 2))
+    d2 = max(0.3, round(d0 * 0.58, 2))
+    d0 = max(0.5, round(d0, 2))
+    return [
+        {"length_m": l0, "diameter_mm": d0},
+        {"length_m": l1, "diameter_mm": d1},
+        {"length_m": l2, "diameter_mm": d2},
+    ]
+
+
+def add_loop_element(
+    doc_dict: dict[str, Any],
+    *,
+    side_m: float,
+    diameter_mm: float = 2.0,
+    center_m: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    plane: str = "YZ",
+    shape: str = "square",
+    seg: int | None = None,
+) -> tuple[dict[str, Any], list[int]]:
+    """Append a closed square (4-wire) or equilateral delta (3-wire) loop
+    with exact-XYZ shared corners."""
+    side_m = _validate_pos(side_m, "side_m")
+    diameter_mm = _validate_pos(diameter_mm, "diameter_mm")
+    dd = copy.deepcopy(doc_dict)
+    scale, _lam = _unit_scale(dd)
+    freq_hz = float(dd["meta"]["freq_hz"])
+    cx, cy, cz = (float(center_m[0]), float(center_m[1]), float(center_m[2]))
+    half = 0.5 * side_m
+
+    if shape.strip().lower() == "delta":
+        h_tri = side_m * math.sqrt(3.0) / 2.0
+        pts_2d = [(-half, -h_tri / 3.0), (half, -h_tri / 3.0),
+                  (0.0, 2.0 * h_tri / 3.0)]
+    else:
+        pts_2d = [(-half, -half), (half, -half), (half, half), (-half, half)]
+
+    pl = plane.strip().upper()
+    pts_3d = []
+    for u, v in pts_2d:
+        if pl == "XY":
+            p = (cx + u, cy + v, cz)
+        elif pl == "XZ":
+            p = (cx + u, cy, cz + v)
+        else:  # YZ
+            p = (cx, cy + u, cz + v)
+        pts_3d.append({"x": p[0] / scale, "y": p[1] / scale, "z": p[2] / scale})
+
+    n_seg = (int(seg) if (seg is not None and int(seg) != 0)
+             else auto_segment_count(side_m, diameter_mm, freq_hz,
+                                     force_odd=True))
+    wid = _next_wire_id(dd)
+    added_ids: list[int] = []
+    n_sides = len(pts_3d)
+    for i in range(n_sides):
+        dd["antennas"][0]["wires"].append({
+            "id": wid,
+            "p1": dict(pts_3d[i]),
+            "p2": dict(pts_3d[(i + 1) % n_sides]),
+            "radius_mm": diameter_mm / 2.0,
+            "seg": n_seg,
+        })
+        added_ids.append(wid)
+        wid += 1
+    return dd, added_ids
+
+
+def delete_wire_by_id(doc_dict: dict[str, Any], wire_id: int) -> dict[str, Any]:
+    """Return a copy of ``doc_dict`` with ``wire_id`` removed (guards decide
+    whether removal is valid, e.g. refusing feed/sole-wire deletion)."""
+    dd = copy.deepcopy(doc_dict)
+    for a in dd.get("antennas", []):
+        a["wires"] = [w for w in a.get("wires", [])
+                      if int(w["id"]) != int(wire_id)]
+    return dd

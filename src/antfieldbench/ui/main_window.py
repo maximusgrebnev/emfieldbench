@@ -791,6 +791,8 @@ def _make_workbench_class():
                 QHeaderView.Stretch)
             self.wire_table.cellDoubleClicked.connect(
                 lambda _r, _c: self.edit_selected_wire())
+            self.wire_table.currentCellChanged.connect(
+                self._on_wire_table_row_changed)
             self._id_flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable
 
             # Real-world physical summary bar
@@ -878,8 +880,8 @@ def _make_workbench_class():
             self._sync_ground_field_states()
             self._refresh_geom_summary()
 
-        def open_add_element(self, *, initial_tab: int = 0):
-            """Open the Real-World Add Element / Stepped Tube dialog."""
+        def open_add_element(self, *, initial_kind: str = "simple"):
+            """Open the unified context-aware Add Element dialog."""
             from .element_dialog import AddElementDialog
 
             if self.doc is None:
@@ -887,10 +889,54 @@ def _make_workbench_class():
                 return None
             dlg = AddElementDialog(
                 self, lang=self.lang, palette=self._pal,
-                initial_tab=initial_tab)
+                initial_kind=initial_kind)
             dlg.show()
             self._add_el_dlg = dlg
             return dlg
+
+        def _wire_id_for_row(self, row: int) -> int | None:
+            if row < 0 or row >= self.wire_table.rowCount():
+                return None
+            it = self.wire_table.item(row, 0)
+            if it is None:
+                return None
+            try:
+                return int(it.text())
+            except ValueError:
+                return None
+
+        def _on_wire_table_row_changed(
+            self, row: int, _col: int, _prev_row: int, _prev_col: int
+        ) -> None:
+            wid = self._wire_id_for_row(row)
+            if getattr(self, "viewport", None) is not None:
+                self.viewport.set_selected_wire(wid)
+
+        def select_wire_by_id(self, wire_id: int) -> int:
+            """Auto-select the Geometry table row matching ``wire_id`` and
+            highlight that wire on the 3D chart. Returns row index or -1."""
+            for r in range(self.wire_table.rowCount()):
+                if self._wire_id_for_row(r) == int(wire_id):
+                    self.wire_table.blockSignals(True)
+                    self.wire_table.setCurrentCell(r, 0)
+                    self.wire_table.selectRow(r)
+                    self.wire_table.blockSignals(False)
+                    it = self.wire_table.item(r, 0)
+                    if it is not None:
+                        self.wire_table.scrollToItem(it)
+                    if getattr(self, "viewport", None) is not None:
+                        self.viewport.set_selected_wire(int(wire_id))
+                    return r
+            return -1
+
+        def edit_wire_by_id(self, wire_id: int):
+            """Select ``wire_id`` in the Geometry table and open the Hybrid
+            2D/3D wire editor for it."""
+            row = self.select_wire_by_id(wire_id)
+            if row < 0:
+                self.log(f"error: wire #{wire_id} not found")
+                return None
+            return self.edit_selected_wire()
 
         def auto_connect_wires(self, tolerance_m: float = 0.05) -> int:
             """Snap disconnected wire endpoints within tolerance to exact-XYZ
@@ -1285,35 +1331,20 @@ def _make_workbench_class():
             polay.addLayout(row3)
             lay.addWidget(self._v3d_pat_opts_box)
 
-            # Contextual Panel B: 3D Wire Edit tools (shown in Wires mode)
+            # Contextual Panel B: Lean Wires bar — single Edit Wire button
+            # + click-to-select / double-click-to-edit hint
             self._v3d_wire_opts_box = QWidget(box)
             self._v3d_wire_opts_box.setObjectName("RowWrap")
             wlay = QHBoxLayout(self._v3d_wire_opts_box)
             wlay.setContentsMargins(0, 0, 0, 0)
-            wlay.setSpacing(6)
-            wlay.addWidget(self._lbl("v3d_axis_lbl"))
-            self.v3d_axis_combo = CleanComboBox()
-            self.v3d_axis_combo.setObjectName("CompactCombo")
-            self._reg_v3d_axis_items()
-            self.v3d_axis_combo.currentIndexChanged.connect(
-                self._sync_3d_edit_options)
-            wlay.addWidget(self.v3d_axis_combo)
-            self.v3d_chk_snap = QCheckBox("")
-            self.v3d_chk_snap.setChecked(True)
-            self._reg(lambda: self.v3d_chk_snap.setText(
-                self.T("v3d_chk_snap")))
-            self.v3d_chk_snap.toggled.connect(self._sync_3d_edit_options)
-            wlay.addWidget(self.v3d_chk_snap)
-            b_add3d = self._btn("btn_add_element", self.open_add_element)
-            b_add3d.setObjectName("ToolButton")
-            b_con3d = self._btn("btn_auto_connect", self.auto_connect_wires)
-            b_con3d.setObjectName("ToolButton")
-            b_hyb3d = self._btn("btn_edit_wire", self.edit_selected_wire)
-            b_hyb3d.setObjectName("ToolButton")
-            wlay.addWidget(b_add3d)
-            wlay.addWidget(b_con3d)
-            wlay.addWidget(b_hyb3d)
-            wlay.addStretch(1)
+            wlay.setSpacing(8)
+            self.v3d_edit_wire_btn = self._btn(
+                "btn_edit_wire", self.edit_selected_wire)
+            self.v3d_edit_wire_btn.setObjectName("PrimaryButton")
+            wlay.addWidget(self.v3d_edit_wire_btn)
+            self.v3d_wire_hint_lbl = self._lbl("v3d_wire_hint")
+            self.v3d_wire_hint_lbl.setObjectName("MutedLabel")
+            wlay.addWidget(self.v3d_wire_hint_lbl, 1)
             self._v3d_wire_opts_box.setVisible(False)
             lay.addWidget(self._v3d_wire_opts_box)
 
@@ -1342,28 +1373,6 @@ def _make_workbench_class():
             lay.addWidget(hud)
             self._refresh_v3d_hud()
             self._add_tab(box, "tab_view3d", out=True)
-
-        def _reg_v3d_axis_items(self) -> None:
-            def fill() -> None:
-                idx = self.v3d_axis_combo.currentIndex()
-                self.v3d_axis_combo.blockSignals(True)
-                self.v3d_axis_combo.clear()
-                self.v3d_axis_combo.addItem(self.T("v3d_axis_free"), "free")
-                for ax in ("x", "y", "z"):
-                    self.v3d_axis_combo.addItem(ax.upper(), ax)
-                self.v3d_axis_combo.setCurrentIndex(idx if idx >= 0 else 0)
-                self.v3d_axis_combo.blockSignals(False)
-
-            self._retranslators.append(fill)
-            fill()
-
-        def _sync_3d_edit_options(self) -> None:
-            if getattr(self, "viewport", None) is None:
-                return
-            self.viewport.set_drag_axis_lock(
-                str(self.v3d_axis_combo.currentData() or "free"))
-            self.viewport.set_auto_snap_endpoints(
-                bool(self.v3d_chk_snap.isChecked()))
 
         def _set_3d_mode_ui(self, mode: str) -> None:
             self._v3d_mode = mode
@@ -2925,6 +2934,10 @@ def _make_workbench_class():
 
                 model = discretize_document(self.doc, self.doc.meta.freq_hz)
                 self._set_3d_mode_ui("wires")
+                sel_wid = self._wire_id_for_row(self.wire_table.currentRow())
+                if sel_wid is None and model.wires:
+                    sel_wid = int(model.wires[0].wire_id)
+                self.viewport._selected_wire_id = sel_wid
                 self.viewport.show_scene(wires_scene(model))
                 self._refresh_v3d_hud()
             except (ImportError, ValueError, NotImplementedError) as exc:
@@ -3618,10 +3631,13 @@ def _make_workbench_class():
             from .wire_editor import build_wire_editor_dialog
 
             row = self.wire_table.currentRow()
-            if row < 0 and self.wire_table.rowCount() == 1:
+            if row < 0 and self.wire_table.rowCount() >= 1:
                 row = 0
+                self.wire_table.setCurrentCell(0, 0)
+                self.wire_table.selectRow(0)
             dlg = build_wire_editor_dialog(self, row, lang=self.lang)
             if dlg is not None:
+                self._wire_editor_dlg = dlg
                 dlg.show()
             return dlg
 

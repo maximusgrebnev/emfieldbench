@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+import time
 from typing import Any
 
 import numpy as np
@@ -27,6 +28,19 @@ from .theme import DARK_PALETTE
 from .view3d import reference_net_scene
 
 PICK_RADIUS_PX = 12.0
+PICK_WIRE_PX = 12.0
+
+
+def _point_to_seg_dist2(px: float, py: float, x1: float, y1: float,
+                        x2: float, y2: float) -> float:
+    """Squared 2D distance from point (px, py) to segment (x1, y1)-(x2, y2)."""
+    dx, dy = x2 - x1, y2 - y1
+    l2 = dx * dx + dy * dy
+    if l2 <= 1e-12:
+        return (px - x1) ** 2 + (py - y1) ** 2
+    t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / l2))
+    qx, qy = x1 + t * dx, y1 + t * dy
+    return (px - qx) ** 2 + (py - qy) ** 2
 
 VALID_MESH_STYLES = ("solid", "net", "triangulated", "wireframe")
 VALID_CMAPS = ("inferno", "plasma", "viridis", "turbo", "coolwarm")
@@ -120,6 +134,7 @@ def render_scene_into_plotter(
     palette: dict[str, Any] | None = None,
     options: dict[str, Any] | None = None,
     handles: list[dict[str, Any]] | None = None,
+    selected_wire_id: int | None = None,
     reset_camera: bool = True,
 ) -> None:
     """Render a ``view3d.*_scene`` dict into any PyVista plotter (live
@@ -149,8 +164,14 @@ def render_scene_into_plotter(
         cur_mag = scene.get("current_mag")
         has_cur = cur_mag is not None and len(cur_mag) > 0
         c_max = float(np.max(cur_mag)) if has_cur else 1.0
+        wire_ids = scene.get("wire_ids") or []
         first_bar = True
-        for block in scene["blocks"]:
+        sel_col = pal.get("lobe_stroke", "#FF6B5B")
+        base_col = pal.get("accent", "#5E9EFF")
+        for idx, block in enumerate(scene["blocks"]):
+            wid = (int(wire_ids[idx]) if idx < len(wire_ids) else None)
+            is_sel = (selected_wire_id is not None and wid is not None
+                      and int(wid) == int(selected_wire_id))
             if "|I|" in block.cell_data:
                 sbar_args = {
                     "title": "|I| [A]",
@@ -172,7 +193,7 @@ def render_scene_into_plotter(
                     clim=[0.0, max(c_max, 1e-12)],
                     show_edges=False,
                     render_lines_as_tubes=True,
-                    line_width=4,
+                    line_width=6.0 if is_sel else 4.0,
                     show_scalar_bar=first_bar,
                     scalar_bar_args=sbar_args if first_bar else None,
                 )
@@ -180,18 +201,67 @@ def render_scene_into_plotter(
             else:
                 pl.add_mesh(
                     block,
-                    color=pal.get("accent", "#5E9EFF"),
+                    color=sel_col if is_sel else base_col,
                     show_edges=False,
                     render_lines_as_tubes=True,
-                    line_width=3,
+                    line_width=5.5 if is_sel else 3.2,
                 )
         for h in (handles or []):
+            is_sel_h = (selected_wire_id is not None
+                        and int(h["wire_id"]) == int(selected_wire_id))
             pl.add_points(
                 pv.PolyData(np.asarray([h["xyz"]], dtype=float)),
-                color="#FF453A",
+                color="#FFD60A" if is_sel_h else "#FF453A",
                 render_points_as_spheres=True,
-                point_size=11,
+                point_size=12 if is_sel_h else 9,
             )
+        # Mark every wire with its exact #ID badge at midpoint
+        wire_segs = scene.get("wire_segments") or []
+        if wire_segs:
+            unsel_pts, unsel_lbls = [], []
+            sel_pts, sel_lbls = [], []
+            for ws in wire_segs:
+                wid = int(ws["wire_id"])
+                lbl = f"#{wid}"
+                if (selected_wire_id is not None
+                        and wid == int(selected_wire_id)):
+                    sel_pts.append(ws["mid"])
+                    sel_lbls.append(lbl)
+                else:
+                    unsel_pts.append(ws["mid"])
+                    unsel_lbls.append(lbl)
+            if unsel_pts:
+                with contextlib.suppress(Exception):
+                    pl.add_point_labels(
+                        pv.PolyData(np.asarray(unsel_pts, dtype=float)),
+                        unsel_lbls,
+                        font_size=10,
+                        bold=True,
+                        text_color=fg_txt,
+                        fill_shape=True,
+                        shape="rounded_rect",
+                        shape_color="#232630" if is_dark else "#FFFFFF",
+                        shape_opacity=0.86,
+                        point_size=0,
+                        show_points=False,
+                        always_visible=True,
+                    )
+            if sel_pts:
+                with contextlib.suppress(Exception):
+                    pl.add_point_labels(
+                        pv.PolyData(np.asarray(sel_pts, dtype=float)),
+                        sel_lbls,
+                        font_size=11,
+                        bold=True,
+                        text_color="#FFFFFF",
+                        fill_shape=True,
+                        shape="rounded_rect",
+                        shape_color=sel_col,
+                        shape_opacity=0.95,
+                        point_size=0,
+                        show_points=False,
+                        always_visible=True,
+                    )
         if opts.get("show_axes_net", True):
             with contextlib.suppress(Exception):
                 pl.show_grid(color=ring_col, font_size=9)
@@ -389,6 +459,7 @@ class Viewport3D(QWidget):
         self._plotter = None
         self._interactor = None
         self._edit_win = None          # workbench: provides doc + guards
+        self._selected_wire_id: int | None = None
         self._drag: dict | None = None
         self._drag_axis_lock: str = "free"  # "free" | "x" | "y" | "z"
         self._auto_snap_endpoints: bool = True
@@ -492,6 +563,19 @@ class Viewport3D(QWidget):
     def set_auto_snap_endpoints(self, enabled: bool) -> None:
         self._auto_snap_endpoints = bool(enabled)
 
+    @property
+    def selected_wire_id(self) -> int | None:
+        return self._selected_wire_id
+
+    def set_selected_wire(self, wire_id: int | None) -> None:
+        new_id = int(wire_id) if wire_id is not None else None
+        if new_id == self._selected_wire_id:
+            return
+        self._selected_wire_id = new_id
+        if (self.gl_ok and self.scene is not None
+                and self.scene.get("kind") == "wires"):
+            self._render_current(reset_camera=False)
+
     def _install_smooth_wheel(self, widget: QWidget) -> None:
         """Intercept Qt wheel/trackpad scroll events before VTK converts
         smooth pixel deltas into coarse stepped notches."""
@@ -566,6 +650,42 @@ class Viewport3D(QWidget):
             if d2 <= best:
                 best, bh = d2, h
         return bh
+
+    def pick_wire(self, cam: dict, sx: float, sy: float) -> int | None:
+        """Pick the closest wire segment in screen coordinates (pure math,
+        headless-testable)."""
+        if self.scene is None or self.scene.get("kind") != "wires":
+            return None
+        best, best_wid = PICK_WIRE_PX ** 2, None
+        for ws in self.scene.get("wire_segments", []):
+            x1, y1 = self.project(cam, ws["p1"])
+            x2, y2 = self.project(cam, ws["p2"])
+            d2 = _point_to_seg_dist2(sx, sy, x1, y1, x2, y2)
+            if d2 <= best:
+                best, best_wid = d2, int(ws["wire_id"])
+        return best_wid
+
+    def select_wire_at(
+        self,
+        cam: dict,
+        sx: float,
+        sy: float,
+        *,
+        open_editor: bool = False,
+    ) -> int | None:
+        """Select the wire under screen point (sx, sy), sync its row in the
+        workbench Geometry grid, and optionally open the modal wire editor."""
+        wid = self.pick_wire(cam, sx, sy)
+        if wid is None:
+            return None
+        self.set_selected_wire(wid)
+        win = self._edit_win
+        if win is not None:
+            if hasattr(win, "select_wire_by_id"):
+                win.select_wire_by_id(wid)
+            if open_editor and hasattr(win, "edit_wire_by_id"):
+                win.edit_wire_by_id(wid)
+        return wid
 
     def begin_drag(self, handle: dict, sx: float, sy: float) -> None:
         self._drag = {"handle": handle, "sx0": sx, "sy0": sy,
@@ -668,6 +788,12 @@ class Viewport3D(QWidget):
         vp = self
 
         class _Style(vtk.vtkInteractorStyleTrackballCamera):
+            def __init__(self) -> None:
+                super().__init__()
+                self._press_pos: tuple[float, float] | None = None
+                self._last_click_t: float = 0.0
+                self._last_click_wid: int | None = None
+
             def _top_left_pos(self) -> tuple[float, float]:
                 pos = self.GetInteractor().GetEventPosition()
                 _w, h = vp._plotter.window_size
@@ -675,11 +801,17 @@ class Viewport3D(QWidget):
 
             def OnLeftButtonDown(self, obj=None, ev=None):
                 cam = vp._camera_descriptor()
+                self._press_pos = None
                 if cam is not None and vp.scene is not None \
                         and vp.scene.get("kind") == "wires":
                     sx, sy = self._top_left_pos()
+                    self._press_pos = (sx, sy)
                     h = vp.pick_endpoint(cam, sx, sy)
                     if h is not None:
+                        vp.set_selected_wire(h["wire_id"])
+                        if vp._edit_win is not None and hasattr(
+                                vp._edit_win, "select_wire_by_id"):
+                            vp._edit_win.select_wire_by_id(h["wire_id"])
                         vp.begin_drag(h, sx, sy)
                         return  # swallow: camera stays still
                 super().OnLeftButtonDown(obj, ev)
@@ -691,8 +823,29 @@ class Viewport3D(QWidget):
                     if cam is not None:
                         vp.commit_drag(cam, sx, sy)
                         vp._plotter.render()
+                    self._press_pos = None
                     return
                 super().OnLeftButtonUp(obj, ev)
+                if (self._press_pos is not None
+                        and vp.scene is not None
+                        and vp.scene.get("kind") == "wires"):
+                    sx, sy = self._top_left_pos()
+                    px, py = self._press_pos
+                    self._press_pos = None
+                    if math.hypot(sx - px, sy - py) <= 5.0:
+                        cam = vp._camera_descriptor()
+                        if cam is not None:
+                            wid = vp.pick_wire(cam, sx, sy)
+                            if wid is not None:
+                                now = time.monotonic()
+                                is_dbl = (
+                                    wid == self._last_click_wid
+                                    and (now - self._last_click_t) <= 0.45
+                                )
+                                self._last_click_t = now
+                                self._last_click_wid = wid
+                                vp.select_wire_at(
+                                    cam, sx, sy, open_editor=is_dbl)
 
             def OnMouseMove(self, obj=None, ev=None):
                 if vp._drag is not None:
@@ -723,6 +876,7 @@ class Viewport3D(QWidget):
             palette=self._pal,
             options=self._options,
             handles=self._handles(),
+            selected_wire_id=self._selected_wire_id,
             reset_camera=reset_camera,
         )
         with contextlib.suppress(Exception):
