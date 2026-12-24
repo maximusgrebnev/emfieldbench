@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import ctypes
 import math
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +64,47 @@ BACKENDS = VALID_BACKENDS
 
 def _fmt_c(z: complex) -> str:
     return f"{z.real:+.4f}{z.imag:+.4f}j"
+
+
+_WINDOWS_GWL_STYLE = -16
+_WINDOWS_WS_BORDER = 0x00800000
+
+
+def _ensure_windows_fullscreen_border(widget) -> bool:
+    """Keep Qt popups usable over a full-screen OpenGL window on Windows.
+
+    Windows DWM does not composite other top-level windows correctly over a
+    full-screen OpenGL window.  A one-pixel native border is Qt's documented
+    workaround; without it, combo popups can appear without receiving clicks.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        handle = widget.windowHandle()
+        if handle is None:
+            return False
+        hwnd = int(handle.winId())
+        if not hwnd:
+            return False
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        get_style = user32.GetWindowLongPtrW
+        set_style = user32.SetWindowLongPtrW
+        get_style.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        get_style.restype = ctypes.c_ssize_t
+        set_style.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_ssize_t,
+        ]
+        set_style.restype = ctypes.c_ssize_t
+        style = int(get_style(hwnd, _WINDOWS_GWL_STYLE))
+        if style & _WINDOWS_WS_BORDER:
+            return True
+        set_style(hwnd, _WINDOWS_GWL_STYLE, style | _WINDOWS_WS_BORDER)
+        return True
+    except Exception:  # noqa: BLE001 — native handles may vanish mid-transition
+        # This is an optional platform workaround; never break window handling.
+        return False
 
 
 def default_documents_dir() -> Path:
@@ -181,6 +224,11 @@ def _make_workbench_class():
             sc_solve = QShortcut(QKeySequence("Ctrl+Return"), self)
             sc_solve.activated.connect(
                 lambda: self._owner.analyze_all(preserve_view=True))
+
+        def event(self, event) -> bool:  # noqa: N802
+            if event.type() == QEvent.Type.WinIdChange:
+                _ensure_windows_fullscreen_border(self)
+            return super().event(event)
 
         def closeEvent(self, event) -> None:  # noqa: N802
             if not self._owner._closing and self._owner._chart_detached:
@@ -752,6 +800,7 @@ def _make_workbench_class():
                         cw.lay.setContentsMargins(0, 0, 0, 0)
                         self._chart_fullscreen = True
                         cw.showFullScreen()
+                        _ensure_windows_fullscreen_border(cw)
                         cw.raise_()
                         cw.activateWindow()
                     else:
@@ -784,6 +833,7 @@ def _make_workbench_class():
                         if hasattr(self, "pane_help"):
                             self.pane_help.setVisible(False)
                         self.showFullScreen()
+                        _ensure_windows_fullscreen_border(self)
                     else:
                         st = self._pre_fs_state or {}
                         self._pre_fs_state = None
@@ -821,6 +871,11 @@ def _make_workbench_class():
             if not self._chart_fullscreen:
                 return
             self.set_chart_fullscreen(False, restore_layout=True)
+
+        def event(self, event) -> bool:  # noqa: N802
+            if event.type() == QEvent.Type.WinIdChange:
+                _ensure_windows_fullscreen_border(self)
+            return super().event(event)
 
         def changeEvent(self, event) -> None:  # noqa: N802
             super().changeEvent(event)
