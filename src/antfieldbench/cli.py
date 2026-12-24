@@ -1586,9 +1586,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_new = sub.add_parser("new", help="create a template .afb.json project")
     p_new.add_argument("path")
-    p_new.add_argument("--name", default="dipole_20m")
+    p_new.add_argument(
+        "--name", default="dipole_20m",
+        help="project name (default: dipole_20m)",
+    )
     p_new.add_argument("--freq", type=float, default=14.05e6, help="design frequency [Hz]")
-    p_new.add_argument("--unit", choices=("m", "lambda"), default="m")
+    p_new.add_argument(
+        "--unit", choices=("m", "lambda"), default="m",
+        help="project length unit: m or lambda (default: m)",
+    )
     p_new.add_argument("--force", action="store_true", help="overwrite existing file")
     p_new.set_defaults(func=cmd_new)
 
@@ -1607,8 +1613,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_build.add_argument("path")
     p_build.add_argument("--freq", type=float, default=14.05e6,
                          help="design frequency [Hz]")
-    p_build.add_argument("--zref", type=float, default=50.0)
-    p_build.add_argument("--radius-mm", type=float, default=1.0)
+    p_build.add_argument(
+        "--zref", type=float, default=50.0,
+        help="reference impedance [ohm] (default: 50)",
+    )
+    p_build.add_argument(
+        "--radius-mm", type=float, default=1.0,
+        help="wire radius [mm] (default: 1.0)",
+    )
     p_build.add_argument("--seg", type=int, default=None,
                          help="MMANA SEG code (default: per-template "
                               "odd uniform count)")
@@ -1802,7 +1814,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="surface: finite metallic conductivity sigma [S/m] (default: PEC)",
     )
-    p_build.add_argument("--force", action="store_true")
+    p_build.add_argument(
+        "--force", action="store_true", help="overwrite existing output file"
+    )
     p_build.set_defaults(func=cmd_build)
 
     p_pre = sub.add_parser(
@@ -1821,7 +1835,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_pre.add_argument("--store", default=None,
                        help="user preset store JSON (default: the "
                             "per-user antfieldbench presets.json)")
-    p_pre.add_argument("--force", action="store_true")
+    p_pre.add_argument(
+        "--force", action="store_true",
+        help="overwrite an existing output file during preset build",
+    )
     p_pre.set_defaults(func=cmd_presets)
 
     p_match = sub.add_parser(
@@ -1834,7 +1851,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_match.add_argument("--zref", type=float, default=None,
                          help="reference Z [ohm] "
                               "(default: setup.zref_ohm)")
-    p_match.add_argument("--backend", default="reference_dense")
+    p_match.add_argument(
+        "--backend",
+        default="reference_dense",
+        help="solver backend (galerkin_pws | rwg_surface | galerkin_dense | "
+             "reference_dense | mixed_dense | matrix_free | hmat | auto | "
+             "gpu_dense | gpu_metal | nec2c; default: reference_dense)",
+    )
     p_match.add_argument("--max-evals", type=int, default=6,
                          help="solve budget; exhaustion = refusal")
     p_match.add_argument("--ladder", default=None,
@@ -1854,7 +1877,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_match.add_argument("--apply", default=None, metavar="OUT",
                          help="write matched project (rjx load on the "
                               "source pulse) to OUT")
-    p_match.add_argument("--force", action="store_true")
+    p_match.add_argument(
+        "--force", action="store_true", help="overwrite the output project file"
+    )
     p_match.set_defaults(func=cmd_match)
 
     p_check = sub.add_parser("check", help="validate a project file and audit the model")
@@ -1864,7 +1889,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_info = sub.add_parser("info", help="summarize a project file")
     p_info.add_argument("path")
-    p_info.add_argument("--json", action="store_true")
+    p_info.add_argument(
+        "--json", action="store_true", help="machine-readable report"
+    )
     p_info.set_defaults(func=cmd_info)
 
     p_gui = sub.add_parser("gui", help="launch the desktop GUI (requires the gui extra)")
@@ -2031,7 +2058,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_rp.add_argument("--out", default=None, help="write vector PDF here")
     p_rp.add_argument("--figs", default=None, metavar="STEM",
                       help="write sweep+pattern figures as STEM_sweep/STEM_pattern")
-    p_rp.add_argument("--fig-format", default="png", choices=("png", "svg"))
+    p_rp.add_argument(
+        "--fig-format", default="png", choices=("png", "svg"),
+        help="figure format: png or svg (default: png)",
+    )
     p_rp.add_argument("--json", action="store_true",
                       help="print the exact payload the dossier renders")
     p_rp.set_defaults(func=cmd_report)
@@ -2090,8 +2120,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="also compute per-point far-field Ga / F/B / power balance (slow)",
     )
-    p_sw.add_argument("--zenith-step", type=float, default=DEFAULT_ZENITH_STEP_DEG)
-    p_sw.add_argument("--azimuth-step", type=float, default=DEFAULT_AZIMUTH_STEP_DEG)
+    p_sw.add_argument(
+        "--zenith-step", type=float, default=DEFAULT_ZENITH_STEP_DEG,
+        help=f"zenith grid step [deg] (default {DEFAULT_ZENITH_STEP_DEG:g})",
+    )
+    p_sw.add_argument(
+        "--azimuth-step", type=float, default=DEFAULT_AZIMUTH_STEP_DEG,
+        help=f"azimuth grid step [deg] (default {DEFAULT_AZIMUTH_STEP_DEG:g})",
+    )
     p_sw.add_argument("--out", default=None, help="write the §4 sweep CSV to this path")
     p_sw.set_defaults(func=cmd_sweep)
 
@@ -2125,8 +2161,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="for kind=sweep: f1 f2 n linearly spaced frequencies [Hz]",
     )
     p_ex.add_argument("--far-field", action="store_true", help="for kind=sweep: include far field")
-    p_ex.add_argument("--zenith-step", type=float, default=DEFAULT_ZENITH_STEP_DEG)
-    p_ex.add_argument("--azimuth-step", type=float, default=DEFAULT_AZIMUTH_STEP_DEG)
+    p_ex.add_argument(
+        "--zenith-step", type=float, default=DEFAULT_ZENITH_STEP_DEG,
+        help=f"zenith grid step [deg] (default {DEFAULT_ZENITH_STEP_DEG:g})",
+    )
+    p_ex.add_argument(
+        "--azimuth-step", type=float, default=DEFAULT_AZIMUTH_STEP_DEG,
+        help=f"azimuth grid step [deg] (default {DEFAULT_AZIMUTH_STEP_DEG:g})",
+    )
     p_ex.set_defaults(func=cmd_export)
 
     for command in _PLANNED:

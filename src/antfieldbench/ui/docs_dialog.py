@@ -197,7 +197,7 @@ _CONTENT: dict[str, dict[str, Any]] = {
             <td>Save project as…</td>
           </tr>
           <tr>
-            <td><code>Ctrl / Cmd + Z / Shift + Z</code></td>
+            <td><code>Ctrl / Cmd + Z</code> / <code>Ctrl / Cmd + Shift + Z</code></td>
             <td>Undo / Redo model edits</td>
           </tr>
           <tr>
@@ -478,19 +478,25 @@ _CONTENT: dict[str, dict[str, Any]] = {
               segment-length checks, resonance estimates) alongside the
               matching panel.</li>
           <li><b>SWR Coordinate Optimizer</b>: bounds-constrained
-              Powell/coordinate search over wire endpoints where
+              Nelder-Mead minimization of SWR over wire endpoints where
               <b>every evaluation is a full gated solve</b>. Exhausting
               the budget is a refusal, never a silently truncated guess.</li>
         </ul>
         """,
         "cli": """
         <h2>CLI Commands &amp; Export Formats</h2>
-<pre># Parametric builders — 30+ templates incl. phased arrays
+<pre># Project creation and inspection
+antfieldbench new model.afb.json --name dipole_20m --freq 14.05e6 --unit m
+antfieldbench check model.afb.json --json
+antfieldbench info model.afb.json --json
+antfieldbench gui model.afb.json --lang en
+
+# Parametric builders — 32 wire/array templates + surface
 antfieldbench build phased_array arr.afb.json --architecture dbf_dual \\
     --nx 4 --ny 2 --dx-lambda 0.55 --steer-az 30
 antfieldbench build reflectarray ra.afb.json --nx 8 --ny 8 --focal-lambda 0.6
 antfieldbench build surface patch.afb.json --surface-kind patch_ground
-antfieldbench build dipole dipole.afb.json --freq 14.05e6
+antfieldbench build dipole dipole.afb.json --freq 14.05e6 --zref 50 --radius-mm 1 --force
 
 # Solve with any backend (galerkin_pws | rwg_surface | gpu_metal | nec2c | ...)
 antfieldbench solve model.afb.json --freq 14.05e6 --backend galerkin_pws --json
@@ -500,22 +506,30 @@ antfieldbench solve model.afb.json --backend nec2c
 
 # Preset library (grouped built-ins + user designs)
 antfieldbench presets list
-antfieldbench presets build yagi_3el_20m --out yagi.afb.json
+antfieldbench presets build yagi_3el_20m --out yagi.afb.json --force
 
-# Frequency sweep &amp; CSV export
-antfieldbench sweep model.afb.json --range 13.8e6 14.3e6 11 --csv sweep.csv
+# Frequency sweep, far field &amp; exports
+antfieldbench sweep model.afb.json --range 13.8e6 14.3e6 11 --out sweep.csv \\
+    --zenith-step 10 --azimuth-step 30
+antfieldbench export model.afb.json sweep --range 13.8e6 14.3e6 11 \\
+    --zenith-step 10 --azimuth-step 30 --out out/sweep
+antfieldbench farfield model.afb.json --freq 14.05e6 \\
+    --zenith-step 10 --azimuth-step 30 --out out/ant
 
 # Solver-verified matching (series L/C, ladder, lossy pad)
-antfieldbench match model.afb.json --freq 14.05e6 --pad --apply matched.afb.json
+antfieldbench match model.afb.json --freq 14.05e6 --backend galerkin_pws \\
+    --pad --apply matched.afb.json --force
 
 # SWR optimizer over bounded wire endpoints
 antfieldbench optimize model.afb.json --param 1:p2:y:0.3:6.0 --max-evals 300
 
-# Near-field E/H sampling, conversion, reports, bakeoff
-antfieldbench nearfield model.afb.json --box 0,0,0,2,0,2 --samples 9,9,9
+# Near-field, conversion, reports, bakeoff, benchmarks &amp; NEC export
+antfieldbench nearfield model.afb.json --box=0,0,0,2,0,2 --samples 9,9,9
 antfieldbench convert model.maa model.afb.json
-antfieldbench report model.afb.json --out report.pdf --lang en
-antfieldbench bakeoff model.afb.json --repeat 3 --out dashboard.json</pre>
+antfieldbench report model.afb.json --out report.pdf --lang en --fig-format png
+antfieldbench bakeoff model.afb.json --repeat 3 --out dashboard.json
+antfieldbench bench benchmarks/cards/*-v2.json --json
+antfieldbench nec-export model.afb.json -o model.nec</pre>
         <p>All core operations run completely headlessly without
         <code>PySide6</code> or <code>pyvista</code>. See
         <code>docs/CLI_REFERENCE.md</code> and
@@ -613,7 +627,7 @@ antfieldbench bakeoff model.afb.json --repeat 3 --out dashboard.json</pre>
             <td>Сохранить проект как…</td>
           </tr>
           <tr>
-            <td><code>Ctrl / Cmd + Z / Shift + Z</code></td>
+            <td><code>Ctrl / Cmd + Z</code> / <code>Ctrl / Cmd + Shift + Z</code></td>
             <td>Отменить / Повторить правки</td>
           </tr>
           <tr>
@@ -893,19 +907,26 @@ antfieldbench bakeoff model.afb.json --repeat 3 --out dashboard.json</pre>
           <li><b>HF Tools</b>: быстрые справочники КВ-планирования
               (проверки длины волны и сегментов, оценки резонанса) рядом с
               панелью согласования.</li>
-          <li><b>Оптимизатор КСВ</b>: поиск координат концов проводов в
-              заданных границах, где <b>каждая оценка — полный
-              контрольный расчёт</b>. Превышение бюджета вызывает отказ.</li>
+          <li><b>Оптимизатор КСВ</b>: минимизация КСВ методом Нелдера–Мида
+              по ограниченным координатам концов проводов, где <b>каждая
+              оценка — полный контрольный расчёт</b>. Превышение бюджета
+              вызывает отказ.</li>
         </ul>
         """,
         "cli": """
         <h2>Команды CLI и форматы экспорта</h2>
-<pre># Параметрические билдеры — 30+ шаблонов, включая ФАР
+<pre># Создание и проверка проекта
+antfieldbench new model.afb.json --name dipole_20m --freq 14.05e6 --unit m
+antfieldbench check model.afb.json --json
+antfieldbench info model.afb.json --json
+antfieldbench gui model.afb.json --lang ru
+
+# Параметрические билдеры — 32 шаблона проводов/решёток + поверхность
 antfieldbench build phased_array arr.afb.json --architecture dbf_dual \\
     --nx 4 --ny 2 --dx-lambda 0.55 --steer-az 30
 antfieldbench build reflectarray ra.afb.json --nx 8 --ny 8 --focal-lambda 0.6
 antfieldbench build surface patch.afb.json --surface-kind patch_ground
-antfieldbench build dipole dipole.afb.json --freq 14.05e6
+antfieldbench build dipole dipole.afb.json --freq 14.05e6 --zref 50 --radius-mm 1 --force
 
 # Расчёт любым решателем (galerkin_pws | rwg_surface | gpu_metal | nec2c | ...)
 antfieldbench solve model.afb.json --freq 14.05e6 --backend galerkin_pws --json
@@ -915,22 +936,30 @@ antfieldbench solve model.afb.json --backend nec2c
 
 # Библиотека пресетов (встроенные группы + пользовательские)
 antfieldbench presets list
-antfieldbench presets build yagi_3el_20m --out yagi.afb.json
+antfieldbench presets build yagi_3el_20m --out yagi.afb.json --force
 
-# Частотная развёртка и экспорт CSV
-antfieldbench sweep model.afb.json --range 13.8e6 14.3e6 11 --csv sweep.csv
+# Частотная развёртка, дальнее поле и экспорты
+antfieldbench sweep model.afb.json --range 13.8e6 14.3e6 11 --out sweep.csv \\
+    --zenith-step 10 --azimuth-step 30
+antfieldbench export model.afb.json sweep --range 13.8e6 14.3e6 11 \\
+    --zenith-step 10 --azimuth-step 30 --out out/sweep
+antfieldbench farfield model.afb.json --freq 14.05e6 \\
+    --zenith-step 10 --azimuth-step 30 --out out/ant
 
 # Проверенное решателем согласование (L/C, лестница, делитель)
-antfieldbench match model.afb.json --freq 14.05e6 --pad --apply matched.afb.json
+antfieldbench match model.afb.json --freq 14.05e6 --backend galerkin_pws \\
+    --pad --apply matched.afb.json --force
 
 # Оптимизатор КСВ по ограниченным концам проводов
 antfieldbench optimize model.afb.json --param 1:p2:y:0.3:6.0 --max-evals 300
 
-# Ближнее поле E/H, конвертация, отчёты, bakeoff
-antfieldbench nearfield model.afb.json --box 0,0,0,2,0,2 --samples 9,9,9
+# Ближнее поле, конвертация, отчёты, bakeoff, тесты и NEC-экспорт
+antfieldbench nearfield model.afb.json --box=0,0,0,2,0,2 --samples 9,9,9
 antfieldbench convert model.maa model.afb.json
-antfieldbench report model.afb.json --out report.pdf --lang ru
-antfieldbench bakeoff model.afb.json --repeat 3 --out dashboard.json</pre>
+antfieldbench report model.afb.json --out report.pdf --lang ru --fig-format png
+antfieldbench bakeoff model.afb.json --repeat 3 --out dashboard.json
+antfieldbench bench benchmarks/cards/*-v2.json --json
+antfieldbench nec-export model.afb.json -o model.nec</pre>
         <p>Все вычисления работают без <code>PySide6</code> и
         <code>pyvista</code>. Подробности: <code>docs/CLI_REFERENCE.md</code>
         и <code>docs/FILE_FORMATS.md</code>.</p>

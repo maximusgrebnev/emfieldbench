@@ -19,6 +19,26 @@ def _ensure_qapp():
     return QApplication.instance() or QApplication([])
 
 
+def _internal_cli_examples() -> dict[str, list[str]]:
+    import html
+    import re
+
+    from antfieldbench.ui.docs_dialog import _CONTENT
+
+    examples: dict[str, list[str]] = {}
+    for lang in ("en", "ru"):
+        match = re.search(r"<pre>(.*?)</pre>", _CONTENT[lang]["cli"], re.S)
+        assert match is not None
+        block = html.unescape(match.group(1))
+        block = re.sub(r"\\\n\s*", " ", block)
+        examples[lang] = [
+            line.strip()
+            for line in block.splitlines()
+            if line.strip().startswith("antfieldbench ")
+        ]
+    return examples
+
+
 def test_context_help_catalog_integrity_and_parity():
     from antfieldbench.ui import context_help as ch
     from antfieldbench.ui.i18n import has_cyrillic
@@ -50,6 +70,98 @@ def test_context_help_catalog_integrity_and_parity():
         }
     assert not has_cyrillic(ch.TIPS_HTML_EN)
     assert has_cyrillic(ch.TIPS_HTML_RU)
+
+
+def test_internal_cli_examples_parse_with_real_parser():
+    import shlex
+
+    from antfieldbench.cli import build_parser
+
+    parser = build_parser()
+    for lang, lines in _internal_cli_examples().items():
+        assert lines
+        for line in lines:
+            try:
+                parser.parse_args(shlex.split(line)[1:])
+            except SystemExit as exc:
+                pytest.fail(
+                    f"{lang} example failed to parse: {line} (rc {exc.code})"
+                )
+
+
+def test_internal_cli_command_coverage_and_parser_help():
+    import argparse
+    import shlex
+
+    from antfieldbench.cli import build_parser
+
+    root = build_parser()
+    sub = next(
+        action for action in root._actions
+        if isinstance(action, argparse._SubParsersAction)
+    )
+    expected_commands = set(sub.choices)
+    options_by_lang: dict[str, set[str]] = {}
+    for lang, lines in _internal_cli_examples().items():
+        commands: set[str] = set()
+        options: set[str] = set()
+        for line in lines:
+            args = shlex.split(line)[1:]
+            commands.add(args[0])
+            options.update(
+                token.split("=", 1)[0]
+                for token in args
+                if token.startswith("--")
+            )
+        assert commands == expected_commands, lang
+        options_by_lang[lang] = options
+
+    assert options_by_lang["en"] == options_by_lang["ru"]
+    required_options = {
+        "--name", "--unit", "--zref", "--radius-mm", "--force",
+        "--backend", "--json", "--fig-format", "--zenith-step",
+        "--azimuth-step",
+    }
+    assert required_options <= options_by_lang["en"]
+
+    missing_help = [
+        (command, action.option_strings)
+        for command, command_parser in sub.choices.items()
+        for action in command_parser._actions
+        if action.option_strings and not action.help
+    ]
+    assert not missing_help
+
+
+def test_help_optimizer_matches_implementation():
+    from antfieldbench.ui import context_help as ch
+    from antfieldbench.ui.docs_dialog import _CONTENT
+
+    assert "Nelder-Mead" in _CONTENT["en"]["matching"]
+    assert "Powell" not in _CONTENT["en"]["matching"]
+    assert "Нелдера" in _CONTENT["ru"]["matching"]
+    assert "Nelder-Mead" in ch.HELP["optimizer"]
+    assert "SWR" in ch.HELP["optimizer"]
+    assert "Нелдера" in ch.HELP_RU["optimizer"]
+    assert "КСВ" in ch.HELP_RU["optimizer"]
+    assert "differential evolution" not in ch.HELP["optimizer"].lower()
+    assert "pattern search" not in ch.HELP["optimizer"].lower()
+
+
+def test_help_redo_shortcut_matches_bindings():
+    from antfieldbench.ui import context_help as ch
+    from antfieldbench.ui.docs_dialog import _CONTENT
+
+    for text in (
+        ch.HELP["geometry"],
+        ch.HELP_RU["geometry"],
+        ch.TIPS_HTML_EN,
+        ch.TIPS_HTML_RU,
+    ):
+        assert "Ctrl+Shift+Z" in text
+        assert "Ctrl+Y" not in text
+    for lang in ("en", "ru"):
+        assert "Ctrl / Cmd + Shift + Z" in _CONTENT[lang]["overview"]
 
 
 def test_context_help_sidebar_wiring_docs_jump_and_fullscreen(tmp_path: Path):
