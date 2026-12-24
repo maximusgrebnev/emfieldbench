@@ -151,9 +151,14 @@ def cmd_build(args: argparse.Namespace) -> int:
     extra = {} if args.seg is None else {"seg": args.seg}
     try:
         if args.template == "dipole":
+            kw_d: dict[str, Any] = {}
+            if args.height is not None:
+                kw_d["height_m"] = args.height
+            if args.ground_mode != "free":
+                kw_d["ground_mode"] = args.ground_mode
             doc = builders.build_dipole(
                 args.freq, length_m=args.length,
-                radius_mm=args.radius_mm, **extra,
+                radius_mm=args.radius_mm, **extra, **kw_d,
                 zref_ohm=args.zref)
         elif args.template == "loop":
             doc = builders.build_loop(
@@ -180,9 +185,14 @@ def cmd_build(args: argparse.Namespace) -> int:
                     return 2
                 arms.append({"angle_deg": float(parts[0]),
                              "length": float(parts[1])})
+            kw_f: dict[str, Any] = {}
+            if args.height is not None:
+                kw_f["height_m"] = args.height
+            if args.ground_mode != "free":
+                kw_f["ground_mode"] = args.ground_mode
             doc = builders.build_fan(args.freq, arms,
                                      radius_mm=args.radius_mm,
-                                     **extra, zref_ohm=args.zref)
+                                     **extra, **kw_f, zref_ohm=args.zref)
         elif args.template == "gp":
             doc = builders.build_gp(
                 args.freq, n_radials=args.radials,
@@ -193,10 +203,15 @@ def cmd_build(args: argparse.Namespace) -> int:
                 radius_mm=args.radius_mm, **extra,
                 zref_ohm=args.zref)
         elif args.template == "inverted_v":
+            kw_iv: dict[str, Any] = {}
+            if args.height is not None:
+                kw_iv["height_m"] = args.height
+            if args.ground_mode != "free":
+                kw_iv["ground_mode"] = args.ground_mode
             doc = builders.build_inverted_v(
                 args.freq, leg_length_m=args.leg_length,
                 included_angle_deg=args.included_angle,
-                radius_mm=args.radius_mm, **extra,
+                radius_mm=args.radius_mm, **extra, **kw_iv,
                 zref_ohm=args.zref)
         elif args.template == "inverted_l":
             if args.height is None or args.top is None:
@@ -212,9 +227,15 @@ def cmd_build(args: argparse.Namespace) -> int:
                 args.freq, radius_mm=args.radius_mm, **extra,
                 zref_ohm=args.zref)
         elif args.template == "quad":
+            kw_q: dict[str, Any] = {}
+            if args.height is not None:
+                kw_q["height_m"] = args.height
+            if args.ground_mode != "free":
+                kw_q["ground_mode"] = args.ground_mode
             doc = builders.build_quad(
-                args.freq, spacing_lambda=args.spacing_lambda,
-                radius_mm=args.radius_mm, **extra,
+                args.freq,
+                spacing_lambda=(0.16 if args.spacing_lambda is None else args.spacing_lambda),
+                radius_mm=args.radius_mm, **extra, **kw_q,
                 zref_ohm=args.zref)
         elif args.template == "biquad":
             doc = builders.build_biquad(
@@ -227,6 +248,284 @@ def cmd_build(args: argparse.Namespace) -> int:
                 n_wires_per_wing=args.ref_wires,
                 radius_mm=args.radius_mm, **extra,
                 zref_ohm=args.zref)
+        elif args.template == "circle":
+            kw: dict[str, Any] = {}
+            if args.radius_lambda is not None:
+                kw["radius_lambda"] = args.radius_lambda
+            if args.sides is not None:
+                kw["sides"] = args.sides
+            if args.plane is not None:
+                kw["plane"] = args.plane
+            doc = builders.build_circle(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "ellipse":
+            kw = {}
+            if args.rx_lambda is not None:
+                kw["rx_lambda"] = args.rx_lambda
+            if args.ry_lambda is not None:
+                kw["ry_lambda"] = args.ry_lambda
+            if args.sides is not None:
+                kw["sides"] = args.sides
+            if args.plane is not None:
+                kw["plane"] = args.plane
+            doc = builders.build_ellipse(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "star":
+            kw = {}
+            if args.points is not None:
+                kw["points"] = args.points
+            if args.r_outer_lambda is not None:
+                kw["r_outer_lambda"] = args.r_outer_lambda
+            if args.r_inner_lambda is not None:
+                kw["r_inner_lambda"] = args.r_inner_lambda
+            if args.plane is not None:
+                kw["plane"] = args.plane
+            if getattr(args, "phased", False):
+                kw["phased"] = True
+            doc = builders.build_star(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "spiral":
+            kw = {}
+            if args.turns is not None:
+                kw["turns"] = args.turns
+            if args.r_inner_lambda is not None:
+                kw["r_inner_lambda"] = args.r_inner_lambda
+            if args.r_outer_lambda is not None:
+                kw["r_outer_lambda"] = args.r_outer_lambda
+            if args.height_lambda is not None:
+                kw["height_lambda"] = args.height_lambda
+            if args.segs_per_turn is not None:
+                kw["segs_per_turn"] = args.segs_per_turn
+            if args.arm_mode is not None:
+                kw["arm_mode"] = args.arm_mode
+            if args.n_radials is not None:
+                kw["n_radials"] = args.n_radials
+            doc = builders.build_spiral(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "parabolic":
+            kw = {}
+            if args.diameter_lambda is not None:
+                kw["diameter_lambda"] = args.diameter_lambda
+            if args.focal_ratio is not None:
+                kw["focal_ratio"] = args.focal_ratio
+            if args.ribs is not None:
+                kw["n_ribs"] = args.ribs
+            if args.rings is not None:
+                kw["n_rings"] = args.rings
+            doc = builders.build_parabolic(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "conical":
+            kw = {}
+            if args.kind is not None:
+                kw["kind"] = args.kind
+            if args.ribs is not None:
+                kw["n_ribs"] = args.ribs
+            if args.height_lambda is not None:
+                kw["height_lambda"] = args.height_lambda
+            if args.radius_lambda is not None:
+                kw["radius_lambda"] = args.radius_lambda
+            doc = builders.build_conical(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "spherical":
+            kw = {}
+            if args.radius_lambda is not None:
+                kw["radius_lambda"] = args.radius_lambda
+            if args.meridians is not None:
+                kw["n_meridians"] = args.meridians
+            if args.rings is not None:
+                kw["n_rings"] = args.rings
+            doc = builders.build_spherical(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "vbeam":
+            kw = {}
+            if args.leg_lambda is not None:
+                kw["leg_lambda"] = args.leg_lambda
+            if args.apex_angle is not None:
+                kw["apex_angle_deg"] = args.apex_angle
+            if args.height_lambda is not None:
+                kw["height_lambda"] = args.height_lambda
+            if args.ground_mode != "free":
+                kw["ground_mode"] = args.ground_mode
+            doc = builders.build_vbeam(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "rhombic":
+            kw = {}
+            if args.leg_lambda is not None:
+                kw["leg_lambda"] = args.leg_lambda
+            if args.tilt_deg is not None:
+                kw["tilt_deg"] = args.tilt_deg
+            if args.height_lambda is not None:
+                kw["height_lambda"] = args.height_lambda
+            if args.rhombic_ground is not None:
+                kw["ground_mode"] = args.rhombic_ground
+            if args.load_ohm is not None:
+                kw["load_ohm"] = args.load_ohm
+            doc = builders.build_rhombic(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "collinear":
+            kw = {}
+            if args.bays is not None:
+                kw["n_bays"] = args.bays
+            if args.stub_lambda is not None:
+                kw["stub_lambda"] = args.stub_lambda
+            doc = builders.build_collinear(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "jpole":
+            kw = {}
+            if args.kind is not None:
+                kw["kind"] = args.kind
+            if args.stub_spacing_lambda is not None:
+                kw["stub_spacing_lambda"] = args.stub_spacing_lambda
+            if args.tap_height_lambda is not None:
+                kw["tap_height_lambda"] = args.tap_height_lambda
+            if args.stub_height_lambda is not None:
+                kw["stub_height_lambda"] = args.stub_height_lambda
+            if args.radiator_height_lambda is not None:
+                kw["radiator_height_lambda"] = args.radiator_height_lambda
+            doc = builders.build_jpole(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "folded_dipole":
+            kw = {}
+            if args.length_lambda is not None:
+                kw["length_lambda"] = args.length_lambda
+            if args.spacing_lambda is not None:
+                kw["spacing_lambda"] = args.spacing_lambda
+            doc = builders.build_folded_dipole(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "ocfd":
+            kw = {}
+            if args.length_lambda is not None:
+                kw["length_lambda"] = args.length_lambda
+            if args.feed_fraction is not None:
+                kw["feed_fraction"] = args.feed_fraction
+            if args.height is not None:
+                kw["height_m"] = args.height
+            if args.ground_mode != "free":
+                kw["ground_mode"] = args.ground_mode
+            doc = builders.build_ocfd(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "lpda":
+            kw = {}
+            if args.n_elements is not None:
+                kw["n_elements"] = args.n_elements
+            if args.tau is not None:
+                kw["tau"] = args.tau
+            if args.sigma is not None:
+                kw["sigma"] = args.sigma
+            if args.boom_spacing_lambda is not None:
+                kw["boom_spacing_lambda"] = args.boom_spacing_lambda
+            if args.lead_lambda is not None:
+                kw["lead_lambda"] = args.lead_lambda
+            doc = builders.build_lpda(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "qfh":
+            kw = {}
+            if args.turns is not None:
+                kw["turns"] = args.turns
+            if args.dh_ratio is not None:
+                kw["diameter_height_ratio"] = args.dh_ratio
+            if args.loop_length_lambda is not None:
+                kw["loop_length_lambda"] = args.loop_length_lambda
+            if args.segs_per_helix is not None:
+                kw["segs_per_helix"] = args.segs_per_helix
+            if args.wind_sense is not None:
+                kw["wind_sense"] = args.wind_sense
+            doc = builders.build_qfh(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "cloverleaf":
+            kw = {}
+            if args.lobes is not None:
+                kw["n_lobes"] = args.lobes
+            if args.lobe_perimeter_lambda is not None:
+                kw["lobe_perimeter_lambda"] = args.lobe_perimeter_lambda
+            if args.tilt_deg is not None:
+                kw["tilt_deg"] = args.tilt_deg
+            if args.alpha_deg is not None:
+                kw["alpha_deg"] = args.alpha_deg
+            if args.gap_lambda is not None:
+                kw["gap_lambda"] = args.gap_lambda
+            if args.segs_arc is not None:
+                kw["segs_arc"] = args.segs_arc
+            doc = builders.build_cloverleaf(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "phased_array":
+            kw = {}
+            if args.architecture is not None:
+                kw["architecture"] = args.architecture
+            if args.nx is not None:
+                kw["nx"] = args.nx
+            if args.ny is not None:
+                kw["ny"] = args.ny
+            if args.dx_lambda is not None:
+                kw["dx_lambda"] = args.dx_lambda
+            if args.dy_lambda is not None:
+                kw["dy_lambda"] = args.dy_lambda
+            if args.steer_az is not None:
+                kw["steer_az_deg"] = args.steer_az
+            if args.steer_el is not None:
+                kw["steer_el_deg"] = args.steer_el
+            if args.null_az is not None:
+                kw["null_az_deg"] = args.null_az
+            if args.taper is not None:
+                kw["taper"] = args.taper
+            if args.no_reflector:
+                kw["reflector"] = False
+            if args.plane is not None:
+                kw["plane"] = args.plane
+            if args.element_length_lambda is not None:
+                kw["element_length_lambda"] = args.element_length_lambda
+            doc = builders.build_phased_array(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "reflectarray":
+            kw = {}
+            if args.nx is not None:
+                kw["nx"] = args.nx
+            if args.ny is not None:
+                kw["ny"] = args.ny
+            if args.spacing_lambda is not None:
+                kw["spacing_lambda"] = args.spacing_lambda
+            if args.focal_lambda is not None:
+                kw["focal_lambda"] = args.focal_lambda
+            if args.steer_az is not None:
+                kw["steer_az_deg"] = args.steer_az
+            if args.steer_el is not None:
+                kw["steer_el_deg"] = args.steer_el
+            doc = builders.build_reflectarray(
+                args.freq, radius_mm=args.radius_mm, **extra, **kw,
+                zref_ohm=args.zref)
+        elif args.template == "surface":
+            s_params: dict[str, float] = {}
+            for raw in args.surface_param:
+                if "=" not in raw:
+                    _err(f"--surface-param needs KEY=VAL, got {raw!r}")
+                    return 2
+                k, _, v = raw.partition("=")
+                s_params[k.strip()] = float(v.strip())
+            doc = builders.build_surface(
+                args.freq,
+                kind=args.surface_kind,
+                params=s_params or None,
+                ground_mode=args.ground_mode,
+                zref_ohm=args.zref,
+                wire_conductivity_s_per_m=args.conductivity,
+            )
         else:  # yagi
             elements = []
             for raw in args.element:
@@ -977,13 +1276,24 @@ def _farfield_dataset(
     consume; the feed segment comes from the resolved feeds.
     """
     from .discretization.segment import discretize_document
-    from .fields.farfield import compute_far_field
+    from .fields.farfield import compute_far_field, compute_surface_far_field
 
     freq = float(doc.meta.freq_hz if freq_hz is None else freq_hz)
+    if doc.has_surface and not any(a.wires for a in doc.antennas):
+        return compute_surface_far_field(
+            doc,
+            solution.effective_currents(),
+            solution.provenance,
+            freq_hz=freq,
+            p_acc_w=float(solution.diagnostics.get("p_acc_w", 0.0)),
+            zenith_step_deg=zenith_step_deg,
+            azimuth_step_deg=azimuth_step_deg,
+            rear_sector_deg=doc.setup.fb_rear_sector_deg,
+        )
     model = discretize_document(doc, freq)
     return compute_far_field(
         model,
-        solution.currents,
+        solution.effective_currents(),
         solution.provenance,
         zin=solution.zin,
         feed_segment=int(model.feeds[0].segment),
@@ -1288,7 +1598,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_build.add_argument("template", choices=(
         "dipole", "loop", "vertical", "yagi", "vquad", "triangle",
         "fan", "gp", "inverted_v", "inverted_l",
-        "moxon", "quad", "biquad", "corner_reflector"))
+        "moxon", "quad", "biquad", "corner_reflector",
+        "circle", "ellipse", "star", "spiral",
+        "parabolic", "conical", "spherical",
+        "vbeam", "rhombic", "collinear",
+        "jpole", "folded_dipole", "ocfd", "lpda", "qfh", "cloverleaf",
+        "phased_array", "reflectarray", "surface"))
     p_build.add_argument("path")
     p_build.add_argument("--freq", type=float, default=14.05e6,
                          help="design frequency [Hz]")
@@ -1331,12 +1646,162 @@ def build_parser() -> argparse.ArgumentParser:
     p_build.add_argument("--ground-mode", default="free",
                          choices=("free", "perfect", "real"),
                          help="yagi: ground mode (free|perfect|real)")
-    p_build.add_argument("--spacing-lambda", type=float, default=0.16,
-                         help="quad: reflector spacing in wavelengths")
+    p_build.add_argument("--spacing-lambda", type=float, default=None,
+                         help="quad/folded_dipole: spacing in wavelengths")
     p_build.add_argument("--ref-wires", type=int, default=7,
                          help="biquad/corner_reflector: reflector wire count")
     p_build.add_argument("--wing-angle", type=float, default=90.0,
                          help="corner_reflector: V-wing angle [deg]")
+    p_build.add_argument("--radius-lambda", type=float, default=None,
+                         help="circle/conical/spherical: radius in wavelengths")
+    p_build.add_argument("--rx-lambda", type=float, default=None,
+                         help="ellipse: semi-axis a in wavelengths")
+    p_build.add_argument("--ry-lambda", type=float, default=None,
+                         help="ellipse: semi-axis b in wavelengths")
+    p_build.add_argument("--sides", type=int, default=None,
+                         help="circle/ellipse: polygon side count")
+    p_build.add_argument("--plane", default=None, choices=("XY", "XZ", "YZ"),
+                         help="circle/ellipse/star: loop plane")
+    p_build.add_argument("--points", type=int, default=None,
+                         help="star: number of radial dipole pairs (>= 2)")
+    p_build.add_argument("--phased", action="store_true", default=False,
+                         help="star: progressively phased crossed dipoles (RHCP)")
+    p_build.add_argument("--r-inner-lambda", type=float, default=None,
+                         help="star/spiral: inner radius in wavelengths")
+    p_build.add_argument("--r-outer-lambda", type=float, default=None,
+                         help="star/spiral: outer radius in wavelengths")
+    p_build.add_argument("--turns", type=float, default=None,
+                         help="spiral: number of turns")
+    p_build.add_argument("--height-lambda", type=float, default=None,
+                         help="spiral/conical/vbeam/rhombic: height in wavelengths")
+    p_build.add_argument("--segs-per-turn", type=int, default=None,
+                         help="spiral: chords per turn")
+    p_build.add_argument("--arm-mode", default=None,
+                         choices=("two_arm", "helix"),
+                         help="spiral: two_arm (planar/conical) or helix")
+    p_build.add_argument("--n-radials", type=int, default=None,
+                         help="spiral (helix): reflector radial count")
+    p_build.add_argument("--diameter-lambda", type=float, default=None,
+                         help="parabolic: dish aperture diameter in wavelengths")
+    p_build.add_argument("--focal-ratio", type=float, default=None,
+                         help="parabolic: focal length / diameter (f/D)")
+    p_build.add_argument("--ribs", type=int, default=None,
+                         help="parabolic/conical: radial rib count")
+    p_build.add_argument("--rings", type=int, default=None,
+                         help="parabolic/spherical: concentric ring count")
+    p_build.add_argument("--kind", default=None,
+                         choices=("discone", "biconical", "cone", "jpole", "slim_jim"),
+                         help="conical/jpole: variant kind")
+    p_build.add_argument("--meridians", type=int, default=None,
+                         help="spherical: number of meridians")
+    p_build.add_argument("--leg-lambda", type=float, default=None,
+                         help="vbeam/rhombic: leg length in wavelengths")
+    p_build.add_argument("--apex-angle", type=float, default=None,
+                         help="vbeam: included apex angle [deg]")
+    p_build.add_argument("--tilt-deg", type=float, default=None,
+                         help="rhombic: tilt angle [deg]")
+    p_build.add_argument("--rhombic-ground", default=None,
+                         choices=("free", "perfect", "real"),
+                         help="rhombic: ground mode (free|perfect|real)")
+    p_build.add_argument("--load-ohm", type=float, default=None,
+                         help="rhombic: terminating load resistance [ohm]")
+    p_build.add_argument("--bays", type=int, default=None,
+                         help="collinear: odd number of radiating bays")
+    p_build.add_argument("--stub-lambda", type=float, default=None,
+                         help="collinear: hairpin phasing stub length [lambda]")
+    p_build.add_argument("--stub-spacing-lambda", type=float, default=None,
+                         help="jpole: matching stub wire spacing [lambda]")
+    p_build.add_argument("--tap-height-lambda", type=float, default=None,
+                         help="jpole: feed tap height above bottom [lambda]")
+    p_build.add_argument("--stub-height-lambda", type=float, default=None,
+                         help="jpole: matching stub height [lambda]")
+    p_build.add_argument("--radiator-height-lambda", type=float, default=None,
+                         help="jpole: total radiator height [lambda]")
+    p_build.add_argument("--length-lambda", type=float, default=None,
+                         help="folded_dipole/ocfd: total length [lambda]")
+    p_build.add_argument("--feed-fraction", type=float, default=None,
+                         help="ocfd: off-center feed fraction in [0.10, 0.50]")
+    p_build.add_argument("--n-elements", type=int, default=None,
+                         help="lpda: number of dipole elements")
+    p_build.add_argument("--tau", type=float, default=None,
+                         help="lpda: geometric scaling factor tau")
+    p_build.add_argument("--sigma", type=float, default=None,
+                         help="lpda: spacing factor sigma")
+    p_build.add_argument("--boom-spacing-lambda", type=float, default=None,
+                         help="lpda: twin-boom separation [lambda]")
+    p_build.add_argument("--lead-lambda", type=float, default=None,
+                         help="lpda: front apex feed lead [lambda]")
+    p_build.add_argument("--dh-ratio", type=float, default=None,
+                         help="qfh: diameter-to-height ratio")
+    p_build.add_argument("--loop-length-lambda", type=float, default=None,
+                         help="qfh: bifilar loop perimeter [lambda]")
+    p_build.add_argument("--segs-per-helix", type=int, default=None,
+                         help="qfh: chord steps per helical arm")
+    p_build.add_argument("--wind-sense", default=None, choices=("rhcp", "lhcp"),
+                         help="qfh: circular polarization handedness")
+    p_build.add_argument("--lobes", type=int, default=None,
+                         help="cloverleaf: petal count (3=Cloverleaf, 4=SPW)")
+    p_build.add_argument("--lobe-perimeter-lambda", type=float, default=None,
+                         help="cloverleaf: single-lobe perimeter [lambda]")
+    p_build.add_argument("--alpha-deg", type=float, default=None,
+                         help="cloverleaf: petal arc angle [deg]")
+    p_build.add_argument("--gap-lambda", type=float, default=None,
+                         help="cloverleaf: central feed hub gap [lambda]")
+    p_build.add_argument("--segs-arc", type=int, default=None,
+                         help="cloverleaf: arc chord segments per petal")
+    p_build.add_argument("--architecture", default=None,
+                         help="phased_array: architecture code (linear, planar, "
+                              "hybrid, dbf_dual, adaptive_null, butler, "
+                              "conformal_ring, sparse, curtain, endfire, tcda, "
+                              "phased_yagi, cross_yagi)")
+    p_build.add_argument("--nx", type=int, default=None,
+                         help="phased_array/reflectarray: X/horizontal element count")
+    p_build.add_argument("--ny", type=int, default=None,
+                         help="phased_array/reflectarray: Y/vertical tier count")
+    p_build.add_argument("--dx-lambda", type=float, default=None,
+                         help="phased_array: spacing along X/Y/radius [lambda]")
+    p_build.add_argument("--dy-lambda", type=float, default=None,
+                         help="phased_array: row/tier spacing [lambda]")
+    p_build.add_argument("--steer-az", type=float, default=None,
+                         help="phased_array/reflectarray: azimuth beam steer [deg]")
+    p_build.add_argument("--steer-el", type=float, default=None,
+                         help="phased_array/reflectarray: elevation beam steer [deg]")
+    p_build.add_argument("--null-az", type=float, default=None,
+                         help="phased_array(adaptive_null): interference null angle [deg]")
+    p_build.add_argument("--taper", default=None,
+                         choices=("uniform", "cosine", "taylor"),
+                         help="phased_array: amplitude taper window")
+    p_build.add_argument("--no-reflector", action="store_true",
+                         help="phased_array: omit rear wire-grid reflector screen")
+    p_build.add_argument("--element-length-lambda", type=float, default=None,
+                         help="phased_array: element dipole length [lambda]")
+    p_build.add_argument("--focal-lambda", type=float, default=None,
+                         help="reflectarray: focal feed distance [lambda]")
+    p_build.add_argument(
+        "--surface-kind",
+        default="patch_ground",
+        choices=(
+            "patch_ground",
+            "bowtie",
+            "strip_dipole",
+            "corner_reflector",
+            "parabolic_dish",
+        ),
+        help="surface: solid 3D metallic surface template (RWG MoM)",
+    )
+    p_build.add_argument(
+        "--surface-param",
+        action="append",
+        default=[],
+        metavar="KEY=VAL",
+        help="surface: repeatable SI parameter override (e.g. patch_l_m=0.055)",
+    )
+    p_build.add_argument(
+        "--conductivity",
+        type=float,
+        default=None,
+        help="surface: finite metallic conductivity sigma [S/m] (default: PEC)",
+    )
     p_build.add_argument("--force", action="store_true")
     p_build.set_defaults(func=cmd_build)
 
@@ -1418,10 +1883,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_solve.add_argument(
         "--backend",
         default="reference_dense",
-        help="solver backend: reference_dense | mixed_dense (Strategy C, M4) | "
+        help="solver backend: galerkin_pws (PWS exact-kernel MoM, FP64) | "
+        "rwg_surface (Full-Wave 3D Surface RWG MoM, FP64) | "
+        "galerkin_dense (Galerkin v2, FP64) | "
+        "reference_dense (Pulse v1, FP64) | mixed_dense (Strategy C, M4) | "
         "matrix_free (Strategy D, M5 GMRES) | hmat (Strategy E/F, M6 ACA "
         "hierarchical) | auto (M7 measured policy, docs/SOLVER_SELECTION.md) | "
         "gpu_dense (Strategy B, M3) | "
+        "gpu_metal (Apple Silicon Metal / Accelerate) | "
         "nec2c (external NEC-2 engine, M2e)",
     )
     p_solve.add_argument(
@@ -1491,8 +1960,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_nf.add_argument(
         "--backend",
         default="reference_dense",
-        help="solver backend (reference_dense | mixed_dense | matrix_free "
-        "| hmat | auto | gpu_dense | nec2c)",
+        help="solver backend (galerkin_pws | rwg_surface | galerkin_dense | "
+        "reference_dense | mixed_dense | matrix_free | hmat | auto | "
+        "gpu_dense | gpu_metal | nec2c)",
     )
     p_nf.add_argument("--out", default=None,
                       help="write near-field CSV to this path")
@@ -1521,8 +1991,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_opt.add_argument(
         "--backend",
         default="reference_dense",
-        help="solver backend (reference_dense | mixed_dense | matrix_free "
-        "| hmat | auto | gpu_dense | nec2c)",
+        help="solver backend (galerkin_pws | rwg_surface | galerkin_dense | "
+        "reference_dense | mixed_dense | matrix_free | hmat | auto | "
+        "gpu_dense | gpu_metal | nec2c)",
     )
     p_opt.add_argument("--out", default=None,
                        help="write the optimized project to this path")
@@ -1546,8 +2017,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_rp.add_argument("--freq", type=float, default=None,
                       help="report frequency Hz (default: project freq_hz)")
     p_rp.add_argument("--backend", default="reference_dense",
-                      help="solver backend (reference_dense | mixed_dense | "
-                           "matrix_free | hmat | auto | gpu_dense | nec2c)")
+                      help="solver backend (galerkin_pws | rwg_surface | "
+                           "galerkin_dense | reference_dense | "
+                           "mixed_dense | matrix_free | hmat | auto | "
+                           "gpu_dense | gpu_metal | nec2c)")
     p_rp.add_argument("--band", type=float, nargs=2, default=None,
                       metavar=("F1", "F2"),
                       help="sweep band Hz (default: design ±1%%)")
@@ -1574,8 +2047,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_ff.add_argument(
         "--backend",
         default="reference_dense",
-        help="solver backend (reference_dense | mixed_dense | matrix_free "
-        "| hmat | auto | gpu_dense | nec2c)",
+        help="solver backend (galerkin_pws | rwg_surface | galerkin_dense | "
+        "reference_dense | mixed_dense | matrix_free | hmat | auto | "
+        "gpu_dense | gpu_metal | nec2c)",
     )
     p_ff.add_argument(
         "--zenith-step",
@@ -1598,8 +2072,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_sw.add_argument(
         "--backend",
         default="reference_dense",
-        help="solver backend (reference_dense | mixed_dense | matrix_free "
-        "| hmat | auto | gpu_dense | nec2c)",
+        help="solver backend (galerkin_pws | rwg_surface | galerkin_dense | "
+        "reference_dense | mixed_dense | matrix_free | hmat | auto | "
+        "gpu_dense | gpu_metal | nec2c)",
     )
     freq_grp = p_sw.add_mutually_exclusive_group(required=True)
     freq_grp.add_argument("--freqs", help="comma-separated frequencies [Hz]")
@@ -1636,8 +2111,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_ex.add_argument(
         "--backend",
         default="reference_dense",
-        help="solver backend (reference_dense | mixed_dense | matrix_free "
-        "| hmat | auto | gpu_dense | nec2c)",
+        help="solver backend (galerkin_pws | rwg_surface | galerkin_dense | "
+        "reference_dense | mixed_dense | matrix_free | hmat | auto | "
+        "gpu_dense | gpu_metal | nec2c)",
     )
     ex_freq = p_ex.add_mutually_exclusive_group()
     ex_freq.add_argument("--freqs", help="for kind=sweep: comma-separated frequencies [Hz]")
@@ -1662,6 +2138,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .runtime import ensure_utf8_stdio
+
+    ensure_utf8_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)
     func = getattr(args, "func", None)

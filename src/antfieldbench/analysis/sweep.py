@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -36,6 +36,7 @@ from ..fields.farfield import (
     DEFAULT_AZIMUTH_STEP_DEG,
     DEFAULT_ZENITH_STEP_DEG,
     compute_far_field,
+    compute_surface_far_field,
 )
 from ..model.document import AntennaDocument
 from ..model.errors import ModelGuardError
@@ -131,6 +132,7 @@ def sweep_frequencies(
     fb_rear_sector_deg: float | None = None,
     zenith_step_deg: float = DEFAULT_ZENITH_STEP_DEG,
     azimuth_step_deg: float = DEFAULT_AZIMUTH_STEP_DEG,
+    progress_cb: Callable[[float], None] | None = None,
 ) -> SweepDataset:
     """Solve ``doc`` at each frequency; optionally compute the far field.
 
@@ -156,7 +158,8 @@ def sweep_frequencies(
 
     backend = get_backend(backend_name)
     points: list[SweepPoint] = []
-    for f in freqs:
+    n_freqs = len(freqs)
+    for idx_f, f in enumerate(freqs, start=1):
         t0 = time.perf_counter()
         solution = backend.solve(
             SolveProblem(document=doc, freq_hz=f),
@@ -169,17 +172,29 @@ def sweep_frequencies(
 
         gain = zenith = azimuth = fb = balance = None
         if far_field:
-            model = discretize_document(doc, f)
-            ff = compute_far_field(
-                model,
-                solution.currents,
-                prov,
-                zin=solution.zin,
-                feed_segment=int(model.feeds[0].segment),
-                zenith_step_deg=zenith_step_deg,
-                azimuth_step_deg=azimuth_step_deg,
-                rear_sector_deg=sector,
-            )
+            if doc.has_surface and not any(a.wires for a in doc.antennas):
+                ff = compute_surface_far_field(
+                    doc,
+                    solution.effective_currents(),
+                    prov,
+                    freq_hz=f,
+                    p_acc_w=float(solution.diagnostics.get("p_acc_w", 0.0)),
+                    zenith_step_deg=zenith_step_deg,
+                    azimuth_step_deg=azimuth_step_deg,
+                    rear_sector_deg=sector,
+                )
+            else:
+                model = discretize_document(doc, f)
+                ff = compute_far_field(
+                    model,
+                    solution.effective_currents(),
+                    prov,
+                    zin=solution.zin,
+                    feed_segment=int(model.feeds[0].segment),
+                    zenith_step_deg=zenith_step_deg,
+                    azimuth_step_deg=azimuth_step_deg,
+                    rear_sector_deg=sector,
+                )
             ex = ff.extras
             gain = ex.get("max_gain_dbi")
             zenith = ex.get("max_gain_direction_zenith_deg")
@@ -210,6 +225,8 @@ def sweep_frequencies(
                 ),
             )
         )
+        if progress_cb is not None:
+            progress_cb(idx_f / n_freqs)
 
     first = points[0]
     return SweepDataset(

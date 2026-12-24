@@ -41,8 +41,24 @@ code 2026-12-20). Tiled == full is likewise pinned byte-for-byte under
 
 ## 3. The RTX 4090 runbook (what "M3 done" requires on hardware)
 
-Environment: `uv sync --extra gpu` (cupy-cuda12x ≥ 13.0), stock driver,
-stock clocks. Then:
+Environment: `uv sync --extra gpu` (`cupy-cuda12x >= 13.0`), stock driver,
+stock clocks.
+
+- **Windows CUDA 12 runtime DLLs:** `cupy-cuda12x` wheels on Windows require
+  either the NVIDIA CUDA Toolkit 12.x (`CUDA_PATH` set) or the PyPI runtime
+  wheels installed into the same venv:
+  `uv pip install nvidia-cuda-runtime-cu12 nvidia-cublas-cu12 nvidia-cusolver-cu12 nvidia-cuda-nvrtc-cu12`.
+- **Turnkey Windows verification script:** run
+  `.\scripts\verify_win_cuda.ps1 -Quick` (or omit `-Quick` for the full
+  `45,201,501,1001,2001` ladder). It checks `nvidia-smi`, verifies CuPy DLL
+  loading, runs `tests/test_m3_gpu_dense.py`, runs packaging + offscreen GUI
+  smoke tests, and saves `dist/cuda_report_win.json`.
+- **Cross-platform benchmark script:** `python scripts/cuda_bench.py --check-only`
+  inspects CUDA metadata on any host (exits `0` without a GPU); dropping
+  `--check-only` on an NVIDIA host runs live FP64 parity and `full` vs `tiled`
+  scaling benchmarks.
+
+Manual checklist:
 
 1. **Parity gates** — run the skip-cleared suite:
    `pytest tests/test_m3_gpu_dense.py` → CPU/GPU Zin parity rel < 1e-9,
@@ -61,6 +77,12 @@ stock clocks. Then:
    starts winning on wall time / where full exceeds VRAM) becomes the
    default-policy rule recorded back into this document as a frozen
    measurement.
+
+Note: `device_report()` queries `xp.cuda.runtime.getDeviceProperties(dev.id)["name"]`
+and `dev.compute_capability` (with fallback to unspaced `ComputeCapabilityMajor` /
+`ComputeCapabilityMinor` attributes) for CuPy 13+ compatibility, and
+`gpu_dense` synchronizes the default CUDA stream before recording
+`timings_s.assemble` and `timings_s.solve`.
 
 Until step 1–3 are executed on the device, this milestone reports
 **"delivered code, measured nothing"** — PLAN.md §12.2: every

@@ -128,15 +128,26 @@ def test_card_free_space_no_gn():
 
 def test_card_perfect_via_pec_impedance_mode():
     """real ground + ground_impedance_mode 'pec' (MMANA semantics) maps to
-    NEC perfect ground GN 0."""
+    NEC-2 perfect conducting ground GN 1 (GN 0 is finite ground -> NaN!)."""
     doc = _doc(
         wires=[(1, (0.0, -1.0, 1.0), (0.0, 1.0, 1.0), 1.0, 21)],
         sources=[(1, "C0")],
         ground=GOLDEN_GROUND,
         gim="pec",
     )
-    assert "GN 0\n" in nec_card(doc)
-    assert "GN 2" not in nec_card(doc)
+    card = nec_card(doc)
+    assert "GN 1\n" in card
+    assert "GN 0\n" not in card
+    assert "GN 2" not in card
+    # Ground-contact monopole emits GE 1 + GN 1
+    mono = _doc(
+        wires=[(1, (0.0, 0.0, 0.0), (0.0, 0.0, 2.5), 1.0, 21)],
+        sources=[(1, "B0")],
+        ground={"mode": "perfect", "layers": []},
+    )
+    mcard = nec_card(mono)
+    assert "GE 1\n" in mcard
+    assert "GN 1\n" in mcard
 
 
 def test_card_lambda_mode_converts_to_metres():
@@ -231,15 +242,23 @@ def test_refuse_insulated_link_radius():
         nec_card(doc)
 
 
-def test_refuse_loads_and_multi_source():
+def test_card_loads_and_multi_source():
+    """Lumped loads map to NEC-2 LD 4 (R + jX) and multiple sources emit one
+    EX card per source."""
     wires = [(1, (0.0, -1.0, 0.0), (0.0, 1.0, 0.0), 1.0, 21)]
     loads = [{"kind": "rjx", "wire": 1, "pulse": "B0",
-              "params": {"r_ohm": 50.0, "x_ohm": 0.0}}]
-    with pytest.raises(NotImplementedError, match="lumped load"):
-        nec_card(_doc(wires=wires, sources=[(1, "C0")], ground=FREE_GROUND, loads=loads))
+              "params": {"r_ohm": 50.0, "x_ohm": 25.0}}]
+    card_ld = nec_card(
+        _doc(wires=wires, sources=[(1, "C0")], ground=FREE_GROUND, loads=loads)
+    )
+    assert "LD 4 1 1 1 50 25\n" in card_ld
+
     two = [(1, "C0"), (1, "B0")]
-    with pytest.raises(NotImplementedError, match="exactly 1 source"):
-        nec_card(_doc(wires=wires, sources=two, ground=FREE_GROUND))
+    card_2s = nec_card(_doc(wires=wires, sources=two, ground=FREE_GROUND))
+    ex_lines = [ln for ln in card_2s.splitlines() if ln.startswith("EX ")]
+    assert len(ex_lines) == 2
+    assert ex_lines[0].startswith("EX 0 1 11 0 ")
+    assert ex_lines[1].startswith("EX 0 1 1 0 ")
 
 
 def test_refuse_multilayer_and_add_height():

@@ -6,6 +6,20 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## Unreleased (M9 in progress)
 
+- Major feature wave:
+  - **Solvers & physics:** `galerkin_pws` (AFB-EFIE-PWS-3.0) is now the
+    default FP64 exact-kernel wire solver and never silently switches to
+    experimental backends; added Apple Silicon Metal GPU backend (`gpu_metal`);
+    added 3D Solid Surface RWG MoM (`rwg_surface`) with 5 templates.
+  - **Ground & environment:** added 10 ITU-R P.527 real-world ground terrain
+    profiles and a dedicated Ground tab with interactive 3D Move/Rotate
+    steppers and Center XY/Z.
+  - **GUI:** fixed `_AutoHeightCard` summary clipping; added Interactive
+    Circuit Schematic with scrolling/Fit Width and a 9-column Lumped Loads
+    table; added FilterBench-style Right Context Help sidebar (Shift+F1).
+  - **Presets:** 73 built-in presets (+17 new: 5 Real-World Applications and
+    12 High-Gain/Phased/Smart/Reflectarray architectures).
+  - **Docs:** comprehensive Docs/ROADMAP/PLAN overhaul.
 - Full codebase audit + FilterBench-grade GUI overhaul:
   - **Physics, fields & ground:** fixed real-ground near-field H reflection
     dyad (`D_H = -ρ_h(I - p̂p̂) + ρ_v p̂p̂`) and below-ground boundary tolerance;
@@ -97,9 +111,387 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     add/remove element controls, click-on-wire selection across 2D & 3D,
     adaptive grid net + auto-connect ON by default, net-point snapping, wire
     ID badges (`#1`, `#2`, …), and rock-steady framing (never zooms on point
-    select/drag); simplified the 3D chart `Wires` toolbar to a single edit
-    button, added 3D `#ID` wire badges, and added bidirectional 3D-chart ↔
-    Geometry-table click-to-select & double-click-to-open-editor sync.
+    select/drag); simplified the 3D chart `Wires` toolbar to a single `Editor`
+    button, moved `↻ Compute` after `ISO/XY/XZ/YZ`, aligned the Geometry
+    buttons to uniform height directly above the wire grid with `Apply edits`
+    at the right end, added 3D `#ID` wire badges and bidirectional 3D-chart ↔
+    Geometry-table sync, plus left-drag diagram panning, `m` / `λ` net step
+    modes, a full `Reset` button, camera-aware 3D volumetric grid planes +
+    lattice points for complex 3D antennas, and 4-pane `3D+3×2D` quad view;
+    expanded HeaderBar/View/Settings layout switcher to 4 modes
+    (`Split | Stack | Model | Chart`), added `3°` (`120×61`) angular step to
+    3D patterns, removed all redundant chart `Compute` buttons so every
+    `Solve` action triggers full chart recalculation while preserving active
+    tab, 3D sub-mode, zoom, rotation, and pan, and upgraded the always-visible
+    top state banner with color-coded live state badges (`READY` / `PENDING` /
+    `SOLVING` / `SYNCED` / `HEAVY` / `ERROR`) and model metadata; upgraded
+    preset combos with FilterBench-style `PresetComboBox`/`PresetItemDelegate`
+    highlighting the last applied preset (`✓`) and auto-centering the popup on
+    it; tightened Pattern cut selector width, unified `Editor` `ToolButton`
+    styling across Geometry and 3D Wires (without hint text), replaced
+    Geometry `+ Element` / `Delete wire` / `Auto-Connect` with compact `+` /
+    `−` buttons, set modal title to `Editor`, ordered bottom modal buttons as
+    `Reset / Cancel / Apply`, added modal Undo/Redo (`Ctrl+Z` / `Ctrl+Shift+Z`)
+    for both pending and structural edits, moved the Transcript into a
+    FilterBench-style `Logs` tab (CLI bar + Copy CLI, entry count, Copy Log,
+    Save Log…, Clear) giving full height to Model & Results, and converted the
+    `Presets` tab into a clean active-preset description readout driven by the
+    single top HeaderBar preset picker.
+  - **Wired geometric shapes, complex 3D pattern presets, 1° grid & Elements
+    toolbar alignment:** added 10 new parametric antenna builders + CLI `build`
+    templates (`build_circle`, `build_ellipse`, `build_star`, `build_spiral`
+    covering planar Archimedean spirals, 3D conical spirals & Kraus axial-mode
+    helices, `build_parabolic` 3D wire-grid dish + focus dipole, `build_conical`
+    discone/biconical/monocone cages, `build_spherical` 3D spherical wire-cage
+    dipole, `build_vbeam`, `build_rhombic` with lumped terminating load, and
+    `build_collinear` Franklin hairpin array) plus 6 matching composable element
+    builders in `model/elements.py` and the unified bilingual `AddElementDialog`;
+    expanded `BUILTIN_PRESETS` to 39 CLI-replay-verified designs across two new
+    groups (`Geometric & 3D Wire Shapes` and `Complex 3D Patterns`); added `1°`
+    (`360 × 181 = 65,160` samples) 3D pattern resolution with chunked BLAS
+    far-field vectorization, step-scaled vectorized sidelobe detection, and
+    clean 10° net lines over smooth 1° surfaces; moved `Apply elements` into
+    the source buttons row on the `Elements` tab for uniform single-row parity
+    with `Geometry`.
+  - **2D chart 4-way panning, FilterBench non-overlapping plates & 3D
+    translucent stability:** added shared curve- and obstacle-aware
+    `FreeSpacePlacer` ([chart_plates.py](src/antfieldbench/ui/chart_plates.py))
+    and upgraded `PatternPlot`, `SmithPlot`, and `SweepPlotCanvas` with full
+    4-direction panning (left/right/top/bottom drag + arrow keys, including
+    synchronized vertical panning across `R`, twin `jX`, and `SWR` on `Sweep`
+    and plain left-drag panning on `SmithPlot` without triggering accidental
+    target scrubs), cursor-centered smooth wheel zoom on `PatternPlot` and
+    `SmithPlot` (wheel zoom intentionally disabled on `SweepPlotCanvas`),
+    interactive on-chart hover tracking, click-to-pin selected points along
+    curves, and non-overlapping description plates (`Max`/`SL`,
+    `Best SWR`/`Start`/`Stop`, `X=0` resonance, `min SWR`, `SWR 2:1 BW`, and
+    pinned points); fixed `Viewport3D._render_current` to capture the live
+    camera pose before re-rendering display toggles (`Translucent`, palette,
+    mesh style, overlays) and wire-table selection changes so camera pose
+    stays bit-identical, preserved the user's selected 3D sub-mode across
+    preset switches without flashing `Wires` first, rendered native
+    polygon-offset `1°` grid edges with adaptive `edge_opacity` so the `1°`
+    net is crisp with zero z-fighting, and moved all PyVista/VTK scene
+    construction (`pattern_scene`, `wires_scene`) strictly onto the GUI main
+    thread with deferred `QTimer` worker draining — eliminating the macOS
+    Cocoa VTK/QThread deadlock when loading `planar_spiral_70cm` and other
+    multi-wire presets.
+  - **Banner cleanup, mA/µA currents, batched VTK multi-wire rendering &
+    linear progress bar:** removed the redundant top-banner state pill
+    (`banner_badge`) and removed the `Editor` button bar from the 3D `Wires`
+    chart tab; auto-scaled `Currents` colorbars and HUD readouts into `mA` /
+    `µA` / `nA` / `A` while keeping canonical SI Amperes in scene data;
+    batched multi-wire tubes, endpoint spheres, and 3D antenna overlays into
+    minimal VTK actors and vectorized `formulation/radiation.py::_pattern_vector`
+    with chunked BLAS + `p_rad` reuse in `analyze_all` (eliminating multi-second
+    freezes on 61-wire `spherical_harmonic_70cm` and 81-wire
+    `parabolic_dish_2450`, >20× faster Wires/Currents rendering); ensured
+    selecting a heavy preset always computes a fast `10°` preview even if
+    `1°`/`3°`/`5°` was previously active, fixed the heavy banner button
+    (`Compute Full Sweep + 5° 3D`) to switch both combo and 3D diagram from
+    `10°` to `5°`, and added real chunk-by-chunk linear progress indicators
+    (`banner_progress` and `v3d_progress_bar`) driven by `ComputeWorker.progress`
+    for `1°`, `3°`, heavy, and sweep calculations; expanded the 3D `Palette`
+    selector to 15 curated EM/RF & scientific colormaps organized into 3 groups
+    (`Perceptually Uniform`: `inferno`, `plasma`, `viridis`, `magma`, `cividis`;
+    `Classic EM / Rainbow`: `turbo`, `jet`, `rainbow`, `nipy_spectral`,
+    `Spectral_r`; `Diverging / Thermal`: `RdYlBu_r`, `coolwarm`, `hot`,
+    `gnuplot2`, `YlGnBu`) with Retina gradient swatch previews
+    (`make_cmap_swatch_icon`), and tagged all 6 heavy built-in presets
+    consistently with `(Heavy)`.
+  - **3D Ground plane visualization (On/Off) & 1-action Ground/Altitude
+    controls:** added headless `antenna_altitude_m`, `set_antenna_altitude_m`,
+    `wavelength_m`, `altitude_to_m`, `altitude_from_m`, `parse_altitude_to_m`,
+    and `apply_ground_and_altitude` in `model/elements.py` (translating physical
+    wire `z` coordinates relative to `z = 0` while keeping `add_height_m = 0`
+    and auto-lifting `z <= 0` or `z = 0`-plane wires cleanly across all 39
+    presets when switching to `real`/`perfect` ground); added `ground_plane_scene`
+    (`view3d.py`) and a `Ground` On/Off toggle (`v3d_chk_ground`) rendering a
+    translucent gridded `z = 0` ground plane + vertical altitude stem in
+    `Wires`/`Currents` and a circular horizon ground disk in `Pattern 3D` while
+    clipping ground-mode 3D radiation surfaces to the physical upper hemisphere
+    (`z >= 0`, removing the invalid below-ground core sphere) and positioning the
+    scaled antenna overlay cleanly above `z = 0` (with ground & altitude
+    `h [m / λ]` in the 3D HUD); added a `"Ground"` label + 1-action Ground mode
+    and `h` controls with synchronized `m` / `λ` unit selectors (plus direct
+    `0.5λ` suffix input and dual-unit tooltips) on the 3D View toolbar, Geometry
+    tab, and Hybrid 2D/3D Editor (with modal Undo/Redo), disabling inapplicable
+    ground toggles, height inputs/units, and ground planes whenever
+    `ground = free`.
+  - **Ground-relative antenna orientation switcher & enhanced 3D Wires ground
+    projection:** added headless `antenna_ground_orientation` (length-weighted
+    wire covariance PCA), `rotate_antenna_3d`, and `set_antenna_orientation`
+    (`parallel` ∥, `perpendicular` ⊥, `slant_45` ∠45°, `tilt_90`, `roll_90`,
+    `turn_90`) in `model/elements.py` with automatic physical-clearance
+    preservation above `z = 0` across all 39 presets × 3 ground modes; added a
+    dedicated always-visible Ground, Altitude (`m` / `λ`), and `Orient` bar on
+    the 3D View (`Pattern 3D`, `Currents`, and `Wires`), `rx`/`ry`/`rz` +
+    `Orient` on the Geometry tab, and `Orient` + projected wire shadow on `z = 0`
+    inside the Hybrid 2D/3D Editor (with modal Undo/Redo); upgraded 3D `Wires`
+    ground visualization (`view3d.py`, `viewport_qt.py`) with exact orthographic
+    wire shadows on `z = 0`, vertical height/elevation drop lines, dual-unit
+    `m / λ` altitude stem labels, cardinal `+X / +Y` ground labels, broken-axis
+    ground reference sheets for extreme far-field heights, and orientation angle
+    readouts in the 3D HUD; fixed 1:1 physical antenna-to-height scaling across
+    `Pattern 3D` (`wires_overlay_scene` exact 1:1 up to `6×` antenna span),
+    `Wires`, and `Currents` (`ground_plane_scene` exact 1:1 up to `25×` span),
+    and added smart bounds-aware camera tracking (`_adapt_camera_for_bounds` +
+    explicit `show_grid(bounds=...)` + `reset_camera_clipping_range`) in
+    `Viewport3D` so large altitude swings preserve viewing direction without
+    stranding the camera or warping VTK axis text.
+  - **IEEE polarization decomposition (V/H/RHCP/LHCP/AR), multi-port
+    superposition, realistic radial star & Student preset group:** added
+    `circular_components`, `axial_ratio_db`, `polarization_gain_db`,
+    `polarization_summary_at`, and deterministic tie-breaking
+    `canonical_peak_index` in `analysis/derived.py` under the frozen
+    `e^{+jωt}` convention (`F_RHCP = (F_θ + j F_φ)/√2`,
+    `F_LHCP = (F_θ − j F_φ)/√2`); added simultaneous multi-port current
+    superposition (`Solution.currents_total` / `effective_currents()`) across
+    all EFIE solvers (preserving the frozen M1 solo-column `Solution.currents`
+    contract) and multi-port `accepted_power` summation in `fields/farfield.py`
+    with JSON-safe peak polarization extras (`peak_ar_db`, `peak_pol_sense`,
+    `peak_g_v/h/rhcp/lhcp`); added synchronized instant zero-re-solve `Pol`
+    selectors (`Total`, `V (Eθ)`, `H (Eφ)`, `RHCP`, `LHCP`, `AR [dB]`) in both
+    the 2D `Pattern` tab (with `Compare V/H · R/L` overlays, `3 dB CP` AR ring,
+    and polarization badge) and `3D View` (`dBi` / `dBic` / `AR [dB]` lobe
+    coloring, reversed AR colormap, active-polarization F/B, and `Pol:` HUD
+    readout) with full EN/RU localization; replaced the closed zig-zag star in
+    `build_star` / `add_star_element` / `AddElementDialog` with a realistic
+    open-center radial multi-dipole star (single-feed wideband fan-star &
+    `--phased` quadrature CP crossed-dipole Turnstile), added the resonant
+    90°-phased RHCP `turnstile_2m` preset (40 built-in CLI-replay-verified
+    presets), and reorganized `PRESET_GROUPS` so practical antennas stay in
+    practical groups (`Wideband & 3D Practical`, `Directional beams`,
+    `Verticals & ground-plane`) while 6 classroom/theory pattern-study presets
+    sit cleanly in `Theory & Reference Shapes` at the bottom right above
+    `Custom User Presets`.
+  - **Collapsible persisted preset groups, CAD-style 3D Height indicator &
+    Real-World Application presets library (51 built-ins):** upgraded
+    `PresetComboBox` / `PresetItemDelegate` (`ui/controls.py`) with interactive
+    collapsible/expandable group headers (`▾` / `▸` chevron, item count badge,
+    collapsed active-preset `✓` indicator, click-to-toggle without closing the
+    popup, and dynamic popup height resizing) persisted across sessions via
+    `AppSettings.collapsed_preset_groups` (`settings.py`); separated the
+    altitude stem out of `wires_overlay_scene` into a dedicated
+    `height_indicator_scene` (`view3d.py`, `viewport_qt.py`) rendered in warm
+    amber as a dashed CAD dimension line with T-cap witness ticks and an
+    explicit `Height: <h> m (<h_wl> wl)` pill across `Pattern 3D`, `Currents`,
+    and `Wires` so it is never mistaken for an antenna wire; added 6 new
+    guarded real-world parametric builders + CLI `build` templates
+    (`build_jpole` J-Pole & Slim Jim, `build_folded_dipole`, `build_ocfd`
+    multi-band Windom, `build_lpda` Carrel physical twin-boom Log-Periodic
+    Dipole Array, `build_qfh` Quadrifilar Helix, and `build_cloverleaf`
+    3-lobe Cloverleaf / 4-lobe Skew-Planar Wheel) plus 11 solver-verified
+    real-world application presets (`qfh_noaa_137`, `cloverleaf_5800`,
+    `spw_5800`, `gps_l1_helix`, `adsb_1090`, `lora_868`, `lpda_uhf`,
+    `folded_dipole_2m`, `ocfd_40_20_10m`, `jpole_2m`, `slim_jim_2m`) —
+    expanding the CLI-replay-verified preset library to 51 designs.
+  - **Unicode `λ` in VTK, 3D `Focus` mode, full-screen preset popup, Log
+    separators & streamlined auto-apply Ground/Orient row:** rendered true
+    Unicode `λ` / `θ` / `φ` / `µ` in 3D VTK labels & colorbars via matplotlib's
+    bundled `DejaVuSans.ttf`, added a `Focus` toggle (`v3d_chk_focus`) on
+    `Currents` & `Wires` tabs to frame antenna details tightly, upgraded the
+    top `PresetComboBox` popup (`combobox-popup: 0;`) to span full screen
+    height cleanly anchored below the HeaderBar with theme-calibrated Light
+    hover, renamed the bottom reference group to `Theory & Reference Shapes`,
+    appended a clean blank separator line (`_log_blank_line`) in `Logs` after
+    every completed calculation (`analyze`, `solve`, `sweep`, `pattern`, `3d`,
+    `match`, `optimize`, or error), removed the redundant `Apply ground` button
+    so Geometry `Ground` / `h` / `εr` / `σ` / `Orient` controls auto-apply only
+    when a value actually changes, moved `Orient` onto the same single row as
+    capitalized `Ground` (`Земля` in RU), and removed redundant ground value
+    controls from the `3D View` chart toolbar while keeping only the `Ground`
+    visibility checkbox.
+  - **Unified 5°/3°/1° full auto-compute, Full-Screen Chart & Detachable
+    Multi-Monitor Results Window:** removed heavy-model deferral throttling,
+    the `Compute Full Sweep + 5° 3D` banner button, and all `(Heavy)` preset
+    tags/group naming (`High-gain & complex arrays`) so every preset computes
+    full sweep + 3D at `5°` by default and preserves user-selected `3°` / `1°` /
+    `10°` across preset switches with live linear progress indicators; added
+    `Detach` / `Dock` (`Ctrl+Shift+D`) to pop `Results` out into an independent
+    themed second-monitor window (`_DetachedChartWindow`, auto-re-docking on
+    close or layout switch while Monitor 1 expands `Model & Solve` to 100%) and
+    `Full Screen` / `Exit Full Screen` (`F11` / `Esc`) max-viewport chart mode
+    working both attached (hiding chrome) and on the detached chart window;
+    added cooperative worker cancellation (`ComputeCancelled`) and a 15-second
+    delayed right-side banner `Stop` button (`banner_stop_btn`) for long-running
+    calculations.
+  - **Typed dependent-fields Build Antenna wizard (30 templates, zero JSON) &
+    Tools audit:** replaced the legacy raw JSON kwargs dialog in
+    `Tools ▸ Build antenna…` with `BuildAntennaDialog` / `AntennaBuilderWidget`
+    ([build_dialog.py](src/antfieldbench/ui/build_dialog.py)) providing typed
+    spinboxes, dropdowns, checkboxes, MHz/kHz/Hz frequency switcher with live
+    `λ` readout, interactive Yagi element & Fan arm tables, live dependent
+    fields (`ground_mode` → height/`εr`/`σ`, `arm_mode` → helix/radials), and
+    live validation preview across all 30 parametric builders; integrated the
+    same 30-template wizard directly into the Geometry & Modal Editor `+`
+    dialog (`AddElementDialog`) with `Add wires to current antenna (X/Y/Z)`
+    (`add_template_element`) and `Replace project` modes; audited and polished
+    all remaining `Tools` dialogs (fixed `optimize_start` `res.swr`/`res.evals`
+    logging bug, added smart band-aware initial bounds & doc refresh in
+    `Optimize SWR`, live theme sync across all Tools dialogs, clean
+    `QFormLayout` & placeholders in `HF calculators` / `Series ladder` /
+    `Lossy pad`, and auto-recompute after applying match networks); restored
+    full ground method labels (`Free space`, `Perfect (PEC)`, `Real (Fresnel)` /
+    RU equivalents) in Geometry and Modal Editor; removed the separate
+    `Transform` and `Apply edits` buttons so delta transforms (`dx`–`rz`) and
+    single-click inline table edits (`wire_table`, `src_table`, `ld_table`)
+    auto-apply and recalculate charts on change (silently ignoring unchanged
+    values / `Esc` and reverting invalid input via the shared guards), while
+    double-clicking a wire row opens the modal `Editor` without turning on
+    inline cell editing; upgraded `Solve / Sweep`, `Settings`, and
+    `Optimize SWR` solver method pickers (`BackendComboBox`) to display
+    localized human-readable method names (`Auto (Best Verified MoM)`,
+    `Dense MoM — Direct LU (FP64)`, `Mixed-Precision MoM (FP32 + FP64)`,
+    `Matrix-Free MoM — GMRES Iterative`, `Hierarchical MoM — H-Matrix (ACA)`,
+    `External NEC-2 Engine (nec2c)`) while keeping canonical CLI codes; removed
+    the redundant separate `Solve` and bottom `Plot Smith chart` buttons from
+    `Solve / Sweep` (using HeaderBar `▶ Solve` and the live `Smith` tab) and
+    made `sweep_table` read-only; upgraded the `Elements` tab with clear
+    `Feed Sources` / `Lumped Loads` headers, typed zero-JSON `SourceEditDialog`
+    and `LoadEditDialog` (`elements_dialog.py`, with live RLC impedance and
+    LC-trap resonance readouts), single-click inline edit vs. double-click
+    dialog disambiguation, and immediate auto-apply on add/edit/remove (removing
+    the separate `Apply elements` button); consolidated `Tools ▸ Build antenna…`
+    and Geometry / Modal Editor `+` into one single wider merged wizard
+    (`AddElementDialog` + `ElementPreviewWidget` in
+    [element_preview.py](src/antfieldbench/ui/element_preview.py)) featuring a
+    live interactive 3D/XY/XZ/YZ geometry preview on the left (showing new wires
+    with optional dimmed existing-antenna context, feedpoint markers, ground
+    plane, and axis triad), a top `Add to current antenna` (default) |
+    `Create new antenna` action switcher, and one unified categorized 34-item
+    selector (4 basic wire elements + all 30 parametric antenna templates with
+    zero duplicates); upgraded 3D Pattern ground-mode framing and camera
+    navigation ([view3d.py](src/antfieldbench/ui/view3d.py),
+    [viewport_qt.py](src/antfieldbench/ui/viewport_qt.py),
+    [main_window.py](src/antfieldbench/ui/main_window.py)): clipped `reference_net_scene`
+    to `z >= 0` over PEC/real ground and shifted default + `ISO`/`XZ`/`YZ`
+    camera bounds and focal point cleanly into the upper hemisphere (`z_c > 0`),
+    added free scene panning (Right-drag pan, `[Orbit | Pan]` toolbar toggle,
+    Shift+drag, and Arrow-key panning with `Space` mode switch), one-click
+    `Peak` main-lobe framing (`P`, moving the orbit pivot onto the main beam),
+    and an `Ortho` parallel-projection toggle; added external solver
+    availability gating and one-click `nec2c` management
+    ([engine.py](src/antfieldbench/solver/nec2c/engine.py),
+    [controls.py](src/antfieldbench/ui/controls.py),
+    [settings_dialog.py](src/antfieldbench/ui/settings_dialog.py),
+    [main_window.py](src/antfieldbench/ui/main_window.py),
+    [optimizer_dlg.py](src/antfieldbench/ui/optimizer_dlg.py)): when `nec2c` is
+    not installed, `External NEC-2 Engine (nec2c)` is disabled and grayed out
+    (`— Not installed` / `— не установлен`) across `Solve / Sweep`, `Settings`,
+    and `Optimize SWR` (automatically falling back to `auto` if removed while
+    selected), while `Settings` now provides a live `External NEC-2 Engine
+    (nec2c)` status row with one-click `Install` (downloads and compiles
+    upstream public-domain `KJ7LNW/nec2c` into the per-user AntFieldBench bin
+    directory with no sudo or autotools) and `Remove` (cleanly deletes only
+    AntFieldBench-managed binaries while leaving system `PATH`/`ANTFIELDBENCH_NEC2C`
+    installs untouched); added high-accuracy built-in Galerkin MoM v2 solver
+    (`galerkin_dense`, formulation `AFB-EFIE-GALERKIN-2.0` in
+    [galerkin.py](src/antfieldbench/formulation/galerkin.py),
+    [sommerfeld.py](src/antfieldbench/formulation/sommerfeld.py),
+    [galerkin_dense/backend.py](src/antfieldbench/solver/galerkin_dense/backend.py))
+    using continuous piecewise-linear rooftop basis functions with zero open-end
+    current (eliminating the `+1`-segment `O(1/N)` elongation of Pulse v1),
+    exact KCL at arbitrary junctions, closed-form static near-singularity
+    extraction (`arcsinh`), PEC grounded monopoles, exact Galerkin Sommerfeld
+    real-ground remainder, and energy-conserving lumped loads — achieving
+    NEC-2-class `O(1/N^2)` accuracy on coarse meshes (`yagi_5el_20m` `seg=19`:
+    `40.34 − 28.98j Ω`, `9.23 dBi`, F/B `16.7 dB` vs `nec2c` `40.56 − 27.69j Ω`,
+    `9.24 dBi`, F/B `17.0 dB` in ~3 ms); fixed `nec2c` card generator bugs
+    ([cardgen.py](src/antfieldbench/solver/nec2c/cardgen.py),
+    [punch.py](src/antfieldbench/solver/nec2c/punch.py),
+    [backend.py](src/antfieldbench/solver/nec2c/backend.py)): switched PEC
+    ground from erroneous `GN 0` (finite ground `NaN`) to `GN 1` (+ `GE 1` for
+    ground-contact monopoles), fixed `>120`-char `GW` line overflow on
+    `biquad_2450`, and added `LD 4` lumped-load + multi-source `EX` support so
+    all 51/51 built-in presets solve in both `galerkin_dense` and `nec2c`; added
+    a bilingual side-by-side `Compare Solvers…` dialog
+    ([compare_dialog.py](src/antfieldbench/ui/compare_dialog.py), accessible
+    from `Solve / Sweep` `Compare…` and `Tools ▸ Compare Solvers…`) with live
+    `ΔZ` / `ΔGain` readouts, optional `2×` mesh convergence check, and 1-click
+    `Use Selected Method`; set `galerkin_dense` as the default solver method for
+    new GUI sessions (`AppSettings.default_backend` & `Reset to Defaults`, while
+    keeping CLI / M1–M9 benchmark parity on `reference_dense`) and refined the
+    default segmentation of multi-wavelength presets (`dipole_35wl_20m` → 105,
+    `vbeam_ground_20m` → 61/leg, `vbeam_25wl_20m` → 75/leg, `~30 seg/λ`) for
+    out-of-the-box convergence across all 51 built-in presets; added next-generation
+    **PWS Exact-Kernel MoM** (`galerkin_pws`, formulation `AFB-EFIE-PWS-3.0` in
+    [pws.py](src/antfieldbench/formulation/pws.py),
+    [galerkin_pws/backend.py](src/antfieldbench/solver/galerkin_pws/backend.py))
+    combining Piecewise-Sinusoidal (`sin(kΔ)`) standing-wave Galerkin basis
+    functions with exact elliptic-integral (`scipy.special.ellipk`) cylindrical
+    surface-kernel integration + closed-form logarithmic singularity extraction
+    (20× lower coarse-mesh reactance error on multi-wavelength wires, solving all
+    51/51 presets in 1.09 s with `3.48%` median `|ΔZ|/|Z|` vs `nec2c`) and set
+    `galerkin_pws` as the new default GUI solver while marking legacy Pulse v1
+    methods `(Experimental)`; added **finite wire & surface conductivity
+    skin-effect loss** ([conductor.py](src/antfieldbench/formulation/conductor.py):
+    exact Schelkunoff/Bessel `I₀(γa)/I₁(γa)` wire internal impedance + metallic
+    sheet `Z_s`, backward-compatible `SolveSetup.wire_conductivity_s_per_m`
+    omitted when PEC, NEC-2 `LD 5` export, Geometry `Wire` material picker for
+    PEC/Copper/Aluminum/Brass/Stainless Steel with Undo/Redo, and live
+    `Efficiency η` readout in `Solve Results`); added built-in **Full-Wave 3D
+    Surface MoM (RWG)** (`rwg_surface`, formulation `AFB-EFIE-RWG-3D-1.0` in
+    [rwg.py](src/antfieldbench/formulation/rwg.py),
+    [rwg_meshes.py](src/antfieldbench/formulation/rwg_meshes.py),
+    [rwg_surface/backend.py](src/antfieldbench/solver/rwg_surface/backend.py))
+    implementing Rao–Wilton–Glisson (1982) triangle-mesh EFIE with exact Wilton
+    (1984) `1/R` singularity extraction, PEC image ground, and metallic sheet
+    loss — solving both extruded 3D wire tubes (matching `nec2c` on `dipole_20m`,
+    `vertical_20m`, `yagi_5el_20m`, and `folded_dipole_2m`) and 5 solid 3D
+    metallic surface antennas (Air-Dielectric Microstrip Patch over Finite 3D
+    Ground, Solid Bowtie Plate, Solid Strip Dipole, Solid 90° Corner Reflector,
+    Solid Parabolic Dish) unified directly into the main workbench (removed the
+    redundant standalone `Tools ▸ 3D Surface / Patch Solver…` dialog; added
+    backward-compatible `SurfaceSpec` on `AntennaModel`, CLI `antfieldbench build
+    surface`, 5 built-in presets under *3D Solid Surfaces & Patch Antennas*,
+    inline Geometry 3D Surface Parameters editor with Undo/Redo & `Reset λ
+    Defaults`, automatic `rwg_surface` solver selection with wire-only method
+    gating, native PyVista 3D triangle mesh + `|J_s|` surface-current rendering
+    and `Pattern 3D` solid antenna overlay, full 2D/3D Pattern, Smith, and
+    frequency sweep support, and `+` wizard integration), plus upgraded
+    `Compare Solvers…` to benchmark all 5 engines side by side
+    (sorted with Reference first, then best-to-worst by `|ΔZ|`); added
+    first-principles **flat metallic wire end-cap physics** (`add_wire_end_caps`
+    with exact `sinh`-substituted disk-to-cylinder scalar coupling and uniform
+    disk self-energy `16/(3πa) − jk` in `galerkin_pws` and `galerkin_dense`, plus
+    exact Schwarz–Christoffel conformal capacitance radius and closed end-cap
+    triangles in `rwg_surface`), cutting 51-preset median `|ΔZ|/|Z|` vs `nec2c`
+    to `2.87%` and eliminating the `-4.5 Ω` reactance / `2.5 dB` shorter `-X`
+    rear-tail offset on thick UHF Yagi rods (`yagi_10el_70cm` now agrees within
+    `0.19 Ω` and `0.13 dB` on the `180°` tail across `nec2c`, `galerkin_pws`,
+    `galerkin_dense`, and `rwg_surface`).
+  - **Preset defaults, custom `+`/`−` presets, FilterBench Documents project
+    workflow, grouped Internal/External solvers, CUDA gating & editable tool
+    paths:** kept the HeaderBar `+`/`−` custom preset add/remove controls (plus
+    `File ▸ Save current as custom preset…` and delete confirmation for user
+    presets while protecting built-ins); selecting any preset always resets
+    geometry, frequency, `Zref`, sweep range/points (`11`), transform fields,
+    altitude unit (`m`), 2D cut, polarization (`Total`), overlay toggle, and
+    wire material back to clean preset defaults, while subsequent edits track as
+    a new unsaved `Untitled Project*` (with `*` dirty indicator, synced live
+    freq/`Zref` on save, and Save/Discard/Cancel close prompt on interactive
+    launches) while keeping the top preset selector showing the last selected
+    preset; aligned project `New`/`Open`/`Save`/`Save as…` with FilterBench's
+    `Documents` folder convention (`default_documents_dir()`, keeping project
+    paths separate from `last_export_dir`, smart default `.afb.json` names, and
+    `.maa` import via Open); fixed macOS `Settings` `Browse…` cancel focus
+    handling and routed all modeless dialog launchers through `_present_dialog()`
+    so dialogs always raise & activate cleanly; split every solver `Method`
+    combo (`Solve / Sweep`, `Settings`, `Optimize SWR`) into **Internal
+    Solvers** (top) and **External Solvers** (bottom) with `NEC-2 / nec2c
+    (External)` (`NEC-2 / nec2c (внешний)` in RU); added `gpu_dense`
+    (`GPU Dense MoM — CUDA (Experimental)`) with live CUDA detection
+    (`cuda_status` / `is_cuda_available` in
+    [device.py](src/antfieldbench/solver/gpu_dense/device.py)) automatically
+    disabling & graying out CUDA on macOS and non-CUDA Linux/Windows hosts;
+    added editable persisted `nec2c_path`, `brew_path`, and `git_path` fields
+    with `Browse…` pickers and live status hints under `Settings ▸ External
+    Solvers & Tool Paths` ([settings.py](src/antfieldbench/settings.py),
+    [engine.py](src/antfieldbench/solver/nec2c/engine.py),
+    [settings_dialog.py](src/antfieldbench/ui/settings_dialog.py)), plus Windows
+    MSYS2/MinGW-w64 compiler discovery and `git clone` fallback in
+    `install_nec2c`.
 - M9u (fix, motivated by the user's first on-screen macOS run): the
   3D viewport's WHOLE GL branch was untested code — every CI run is
   offscreen, and on the Mac it showed the fallback label. Three

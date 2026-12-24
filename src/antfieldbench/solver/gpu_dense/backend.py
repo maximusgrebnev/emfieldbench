@@ -39,6 +39,15 @@ _DEFAULT_TILE_ROWS = 512
 _GPU_OUTPUTS = frozenset(("zin", "currents"))
 
 
+def _sync_device(xp) -> None:
+    """Synchronize the default CUDA stream so wall timings reflect completion."""
+    cuda = getattr(xp, "cuda", None)
+    stream_cls = getattr(cuda, "Stream", None) if cuda is not None else None
+    null_stream = getattr(stream_cls, "null", None) if stream_cls is not None else None
+    if null_stream is not None and hasattr(null_stream, "synchronize"):
+        null_stream.synchronize()
+
+
 class GpuDenseBackend:
     """Dense FP64 GPU solver (Strategy B, CuPy)."""
 
@@ -107,6 +116,7 @@ class GpuDenseBackend:
         z = assemble_impedance_device(
             model, xp, block_rows=block_rows, accounting=acc
         )
+        _sync_device(xp)
         t_assemble = time.perf_counter() - t0
 
         # lumped loads: diagonal insertion on the device (same values, same
@@ -158,6 +168,7 @@ class GpuDenseBackend:
                 f"GPU dense solve failed ({type(exc).__name__}: {exc}) — check "
                 "geometry, feeds and the segmentation validity envelope"
             ) from exc
+        _sync_device(xp)
         t_solve = time.perf_counter() - t0
 
         currents = t_dev @ j_sol if t_dev is not None else j_sol
@@ -231,6 +242,10 @@ class GpuDenseBackend:
             },
         }
 
+        cur_total = (
+            np.ascontiguousarray(np.sum(currents_host, axis=1))
+            if currents_host.shape[1] > 1 else None
+        )
         return Solution(
             currents=currents_np,
             zin=zin,
@@ -243,6 +258,7 @@ class GpuDenseBackend:
                 antfieldbench_version=__version__,
                 formulation=FORMULATION_ID,
             ),
+            currents_total=cur_total,
         )
 
     def _vram_preflight(self, xp, report: dict, n: int, *, mode: str,

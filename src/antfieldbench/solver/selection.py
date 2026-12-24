@@ -143,14 +143,50 @@ class AutoBackend(ReferenceDenseBackend):
             raise ModelGuardError(
                 f"frequency must be finite and > 0, got {problem.freq_hz!r}"
             )
+        if problem.document.has_surface and not any(
+            a.wires for a in problem.document.antennas
+        ):
+            if options.precision != "fp64":
+                raise NotImplementedError(
+                    f"auto: precision {options.precision!r} is not supported "
+                    "on solid 3D surfaces — RWG surface MoM is CPU FP64 only"
+                )
+            from . import get_backend
+
+            delegate = SolverOptions(
+                backend="rwg_surface",
+                precision="fp64",
+                rtol=options.rtol,
+                max_iterations=options.max_iterations,
+                extra=dict(options.extra),
+            )
+            sol = get_backend("rwg_surface").solve(problem, delegate)
+            surf = problem.document.primary_surface
+            sol.diagnostics["auto_selection"] = {
+                "chosen": "rwg_surface",
+                "reason": (
+                    "solid 3D metallic surface model uses Full-Wave 3D Surface "
+                    "RWG MoM (AFB-EFIE-RWG-3D-1.0)"
+                ),
+                "features": {
+                    "surface_template": surf.template if surf is not None else "",
+                    "ground_mode": problem.document.ground.mode,
+                    "precision": options.precision,
+                },
+            }
+            return sol
         model = discretize_document(problem.document, problem.freq_hz)
         sel = decide_backend(model, options.precision)
+        extra = dict(options.extra)
+        if sel.backend in ("hmat", "matrix_free") and "formulation" not in extra:
+            # Keep legacy auto policy formulation-consistent with reference_dense
+            extra["formulation"] = "pulse_v1"
         delegate = SolverOptions(
             backend=sel.backend,
             precision=options.precision,
             rtol=options.rtol,
             max_iterations=options.max_iterations,
-            extra=dict(options.extra),
+            extra=extra,
         )
         from . import get_backend
 

@@ -1,0 +1,76 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Python: текущий файл",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${file}",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "CLI: с аргументами",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "antfieldbench.cli",
+      "args": "${input:cliArgs}",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "GUI: antfieldbench gui",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "antfieldbench.cli",
+      "args": ["gui"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "pytest: текущий файл",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["${file}", "-v"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "pytest: один тест (функция)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["${workspaceFolder}/tests/${input:testFile}::${input:testName}", "-v"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "pytest: весь tests/",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["tests/", "-v", "--tb=short"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "cliArgs",
+      "type": "promptString",
+      "description": "Аргументы CLI, например: solve project.afb.json --solver direct",
+      "default": "--help"
+    },
+    {
+      "id": "testFile",
+      "type": "promptString",
+      "description": "Файл теста, например test_cli.py"
+    },
+    {
+      "id": "testName",
+      "type": "promptString",
+      "description": "Имя функции теста, например test_cli_help"
+    }
+  ]
+}

@@ -64,6 +64,7 @@ Normalization and power bookkeeping (frozen §8, M2):
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 import numpy as np
 
@@ -146,6 +147,8 @@ def _segment_pattern(
     amps: np.ndarray,
     rhats: np.ndarray,
     k: float,
+    *,
+    progress_cb: Callable[[float], None] | None = None,
 ) -> np.ndarray:
     """Pattern vector ``N(r̂)`` (M, 3) for one segment set.
 
@@ -156,22 +159,25 @@ def _segment_pattern(
     m = rhats.shape[0]
     nvec = np.zeros((m, 3), dtype=np.complex128)
     n_seg = los.shape[0]
+    if m == 0 or n_seg == 0:
+        if progress_cb is not None:
+            progress_cb(1.0)
+        return nvec
     inv_2pi = 1.0 / (2.0 * math.pi)
-    for start in range(0, m, _CHUNK):
-        stop = min(start + _CHUNK, m)
+    mids = los + (0.5 * lengths)[:, None] * tans
+    kl_inv2pi = (k * inv_2pi) * lengths
+    scaled_tans = (amps * lengths)[:, None] * tans
+    # Bound temporary (chunk, n_seg) complex128 buffers to ~8 MB even for 1 deg
+    chunk = max(128, min(_CHUNK, 2048, (1 << 19) // max(n_seg, 1)))
+    for start in range(0, m, chunk):
+        stop = min(start + chunk, m)
         rh = rhats[start:stop]
-        acc = np.zeros((stop - start, 3), dtype=np.complex128)
-        for i in range(n_seg):
-            seg_len = lengths[i]
-            mid = los[i] + (0.5 * seg_len) * tans[i]
-            kd = rh @ tans[i]
-            integ = (
-                seg_len
-                * np.exp(1j * k * (rh @ mid))
-                * np.sinc((k * seg_len * inv_2pi) * kd)
-            )
-            acc += (amps[i] * integ)[:, None] * tans[i][None, :]
-        nvec[start:stop] = acc
+        kd = rh @ tans.T
+        km = (k * rh) @ mids.T
+        weights = np.exp(1j * km) * np.sinc(kd * kl_inv2pi[None, :])
+        nvec[start:stop] = weights @ scaled_tans
+        if progress_cb is not None:
+            progress_cb(stop / m)
     return nvec
 
 
@@ -179,6 +185,8 @@ def pattern_vector(
     model: DiscretizedModel,
     currents: np.ndarray,
     rhats: np.ndarray,
+    *,
+    progress_cb: Callable[[float], None] | None = None,
 ) -> np.ndarray:
     """Pattern vector ``N(r̂)`` (M, 3) complex128 for the (ground-corrected) segments.
 
@@ -198,11 +206,15 @@ def pattern_vector(
     if model.ground_mode == "real":
         eps_t, _ground_z = ground_medium(model)
         img = pec_image_segments(model, currents)
+        cb_dir = (lambda f: progress_cb(0.5 * f)) if progress_cb is not None else None
+        cb_img = (lambda f: progress_cb(0.5 + 0.5 * f)) if progress_cb is not None else None
         n_dir = _segment_pattern(
-            model.los, model.his, model.tangents, model.lengths, currents, rhats, k
+            model.los, model.his, model.tangents, model.lengths, currents, rhats, k,
+            progress_cb=cb_dir,
         )
         n_img = _segment_pattern(
-            img.los, img.his, img.tangents, img.lengths, img.amplitudes, rhats, k
+            img.los, img.his, img.tangents, img.lengths, img.amplitudes, rhats, k,
+            progress_cb=cb_img,
         )
         rho_v, rho_h, p_hat = far_field_specular_weights(rhats, eps_t)
         # p̂·r̂ = 0 => D commutes with the transverse projection, so this
@@ -210,13 +222,20 @@ def pattern_vector(
         nvec = n_dir + field_dyad_apply(n_img, rho_v, rho_h, p_hat)
     else:
         los, his, tans, lengths, amps, _radii = combined_arrays(model, currents)
-        nvec = _segment_pattern(los, his, tans, lengths, amps, rhats, k)
+        nvec = _segment_pattern(
+            los, his, tans, lengths, amps, rhats, k, progress_cb=progress_cb
+        )
     if not np.isfinite(nvec.view(np.float64)).all():
         raise ValueError("far-field pattern contains non-finite values")
     return nvec
 
 
-def radiation_power_combined(model: DiscretizedModel, currents: np.ndarray) -> float:
+def radiation_power_combined(
+    model: DiscretizedModel,
+    currents: np.ndarray,
+    *,
+    progress_cb: Callable[[float], None] | None = None,
+) -> float:
     """Full-sphere radiated power [W] over the physical (+ PEC image) segments.
 
     Free space: physical segments — the M1 gate semantics (2·P_rad at
@@ -227,17 +246,33 @@ def radiation_power_combined(model: DiscretizedModel, currents: np.ndarray) -> f
     (proven horizon symmetry, module docstring + tests).
     """
     los, his, _tans, _lengths, amps, _radii = combined_arrays(model, currents)
-    return radiation_power(los, his, amps, model.k)
+    return radiation_power(los, his, amps, model.k, progress_cb=progress_cb)
 
 
-def accepted_power(zin: complex, currents: np.ndarray, feed_segment: int) -> float:
-    """Accepted power [W] = ½·|I_feed|²·Re(Zin) (peak phasors, §3/§8).
+def accepted_power(
+    zin: complex,
+    currents: np.ndarray,
+    feed_segment: int,
+    *,
+    feeds: tuple[object, ...] | list[object] | None = None,
+) -> float:
+    """Accepted power [W] = ½·Σ_k Re(V_k · I_k*) (peak phasors, §3/§8).
 
-    With loads or real ground, Re(Zin) already includes the loss — gain is
-    referenced to accepted power by the frozen §8 rule.
+    For a single feed this reduces identically to ½·|I_feed|²·Re(Zin).
+    For multi-port phased antennas (Turnstile, phased arrays, radial stars)
+    summing every driven port preserves exact P_acc == P_rad energy balance.
+    With loads or real ground, Re(Zin) / port power already includes the loss —
+    gain is referenced to accepted power by the frozen §8 rule.
     """
-    i_feed = abs(complex(currents[feed_segment]))
-    p_acc = 0.5 * i_feed * i_feed * float(np.real(zin))
+    if feeds is not None and len(feeds) > 1:
+        p_acc = 0.0
+        for f in feeds:
+            vk = complex(f.voltage)
+            ik = complex(currents[int(f.segment)])
+            p_acc += 0.5 * float(np.real(vk * np.conj(ik)))
+    else:
+        i_feed = abs(complex(currents[feed_segment]))
+        p_acc = 0.5 * i_feed * i_feed * float(np.real(zin))
     if not math.isfinite(p_acc) or p_acc < 0.0:
         raise ValueError(f"accepted power invalid: {p_acc!r} (Re(Zin) = {zin})")
     return p_acc
@@ -255,6 +290,8 @@ def compute_far_field(
     zenith_deg: np.ndarray | None = None,
     azimuth_deg: np.ndarray | None = None,
     rear_sector_deg: float | None = None,
+    precomputed_p_rad: tuple[float, float | None] | None = None,
+    progress_cb: Callable[[float], None] | None = None,
 ) -> FieldDataset:
     """Far-field ``FieldDataset`` on a (zenith, azimuth) grid or explicit angles.
 
@@ -269,9 +306,10 @@ def compute_far_field(
     """
     from ..analysis.derived import (
         DEFAULT_REAR_SECTOR_DEG,
+        canonical_peak_index,
         fb_ratio_db,
         gain_dbi,
-        max_gain_and_direction,
+        polarization_summary_at,
     )
     from ..model.errors import ModelGuardError
 
@@ -323,7 +361,15 @@ def compute_far_field(
     zenith_deg = np.where(zenith_deg == 0.0, 0.0, zenith_deg)
     azimuth_deg = np.mod(azimuth_deg, 360.0)
     rh = _directions(zenith_deg, azimuth_deg)
-    nvec = pattern_vector(model, currents, rh)
+    need_prad = precomputed_p_rad is None
+    if progress_cb is not None:
+        pat_frac = (1.0 if not need_prad
+                    else (0.45 if rh.shape[0] >= 4000 else 0.10))
+        cb_pat = lambda f: progress_cb(pat_frac * f)  # noqa: E731
+        cb_rad = lambda f: progress_cb(pat_frac + (1.0 - pat_frac) * f)  # noqa: E731
+    else:
+        cb_pat = cb_rad = None
+    nvec = pattern_vector(model, currents, rh, progress_cb=cb_pat)
     theta_hat, phi_hat = _spherical_bases_angles(zenith_deg, azimuth_deg)
     prefactor = -1j * model.k * ETA0 / (4.0 * math.pi)
     f_theta = prefactor * np.sum(nvec * theta_hat, axis=1)
@@ -336,7 +382,9 @@ def compute_far_field(
     else:
         valid = np.ones(zenith_deg.shape, dtype=bool)
 
-    if model.ground_mode == "real":
+    if precomputed_p_rad is not None:
+        p_rad, p_rad_combined = precomputed_p_rad
+    elif model.ground_mode == "real":
         # M2d-A: upper-hemisphere D-weighted radiated power — the physical
         # power leaving the upper half-space (frozen recipe, §8). The PEC-image
         # Zin does NOT include ground absorption, so the balance stays honestly
@@ -353,22 +401,29 @@ def compute_far_field(
             img.los,
             img.his,
             img.amplitudes,
+            progress_cb=cb_rad,
         )
         p_rad_combined = None
     else:
-        p_rad_combined = radiation_power_combined(model, currents)
+        p_rad_combined = radiation_power_combined(
+            model, currents, progress_cb=cb_rad
+        )
         # proven horizon symmetry (module docstring): the combined system
         # radiates equally into both hemispheres; only the upper one is
         # physical for a monopole over the image plane.
         p_rad = 0.5 * p_rad_combined if model.ground_mode == "perfect" else p_rad_combined
-    p_acc = accepted_power(zin, currents, feed_segment)
+    p_acc = accepted_power(
+        zin, currents, feed_segment, feeds=getattr(model, "feeds", None)
+    )
     balance = abs(p_rad - p_acc) / p_acc if p_acc > 0.0 else float("nan")
     gain = gain_dbi(f_theta, f_phi, p_acc)  # §8: accepted-power reference
+    pol_peak: dict[str, object] = {}
     if valid.any():
-        g_max, g_idx = max_gain_and_direction(gain, valid)
+        g_max, g_idx = canonical_peak_index(gain, valid, zenith_deg, azimuth_deg)
         fb = fb_ratio_db(gain, valid, rh, rear_sector_deg=sector, forward_index=g_idx)
         g_dir_zen: float | None = float(zenith_deg[g_idx])
         g_dir_az: float | None = float(azimuth_deg[g_idx])
+        pol_peak = polarization_summary_at(f_theta, f_phi, p_acc, g_idx)
     else:
         # every requested direction is outside the physical domain (e.g. an
         # explicit lower-hemisphere grid over PEC): summaries are undefined,
@@ -388,6 +443,12 @@ def compute_far_field(
         "max_gain_direction_azimuth_deg": g_dir_az,
         "gain_valid_samples": int(valid.sum()),
         "fb_db": fb,
+        "peak_ar_db": pol_peak.get("ar_db"),
+        "peak_pol_sense": pol_peak.get("sense"),
+        "peak_g_v_dbi": pol_peak.get("g_v_dbi"),
+        "peak_g_h_dbi": pol_peak.get("g_h_dbi"),
+        "peak_g_rhcp_dbic": pol_peak.get("g_rhcp_dbic"),
+        "peak_g_lhcp_dbic": pol_peak.get("g_lhcp_dbic"),
     }
     if model.ground_mode == "real":
         # ground provenance (M2d-A §8): the half-space the Fresnel weights
@@ -415,11 +476,224 @@ def compute_far_field(
     )
 
 
+def compute_surface_far_field(
+    doc: object,
+    currents: np.ndarray,
+    provenance: object,
+    *,
+    freq_hz: float,
+    p_acc_w: float,
+    zenith_step_deg: float = DEFAULT_ZENITH_STEP_DEG,
+    azimuth_step_deg: float = DEFAULT_AZIMUTH_STEP_DEG,
+    zenith_deg: np.ndarray | None = None,
+    azimuth_deg: np.ndarray | None = None,
+    rear_sector_deg: float | None = None,
+    precomputed_p_rad: tuple[float, float | None] | None = None,
+    progress_cb: Callable[[float], None] | None = None,
+) -> FieldDataset:
+    """Canonical far-field ``FieldDataset`` for a solid 3D metallic surface solve.
+
+    Evaluates triangle surface currents ``J_s`` from RWG edge weights, computes
+    far-field ``(E_theta, E_phi)`` in memory-bounded angle chunks (with optional
+    ground image / Fresnel half-space weighting), integrates radiated power via
+    Gauss-Legendre quadrature, and populates the exact same ``FieldDataset``
+    contract (gain, F/B, polarization, efficiency) as wire antennas.
+    """
+    from ..analysis.derived import (
+        DEFAULT_REAR_SECTOR_DEG,
+        canonical_peak_index,
+        fb_ratio_db,
+        gain_dbi,
+        polarization_summary_at,
+    )
+    from ..formulation.rwg import rwg_far_field, rwg_triangle_currents
+    from ..formulation.rwg_meshes import build_surface_mesh_from_spec
+    from ..model.errors import ModelGuardError
+
+    sector = DEFAULT_REAR_SECTOR_DEG if rear_sector_deg is None else float(rear_sector_deg)
+    if (zenith_deg is None) != (azimuth_deg is None):
+        raise ModelGuardError(
+            "far-field sampling needs both zenith_deg and azimuth_deg, or neither "
+            "(regular grid)"
+        )
+    if zenith_deg is None:
+        for name, step in (
+            ("zenith_step_deg", zenith_step_deg),
+            ("azimuth_step_deg", azimuth_step_deg),
+        ):
+            if not math.isfinite(step) or step <= 0.0:
+                raise ModelGuardError(f"{name} must be finite and > 0, got {step!r}")
+        n_zen = int(round(180.0 / zenith_step_deg))
+        if abs(n_zen * zenith_step_deg - 180.0) > 1e-9:
+            raise ModelGuardError(
+                f"zenith_step_deg {zenith_step_deg} must divide 180° exactly"
+            )
+        n_az = int(round(360.0 / azimuth_step_deg))
+        if abs(n_az * azimuth_step_deg - 360.0) > 1e-9:
+            raise ModelGuardError(
+                f"azimuth_step_deg {azimuth_step_deg} must divide 360° exactly"
+            )
+        zen = np.arange(n_zen + 1) * zenith_step_deg
+        az = np.arange(n_az) * azimuth_step_deg
+        zz, aa = np.meshgrid(zen, az, indexing="ij")
+        zenith_deg = zz.ravel()
+        azimuth_deg = aa.ravel()
+    else:
+        zenith_deg = np.asarray(zenith_deg, dtype=float).ravel()
+        azimuth_deg = np.asarray(azimuth_deg, dtype=float).ravel()
+        if zenith_deg.shape != azimuth_deg.shape or zenith_deg.size == 0:
+            raise ModelGuardError("zenith_deg and azimuth_deg must be non-empty equal arrays")
+        if not (np.isfinite(zenith_deg).all() and np.isfinite(azimuth_deg).all()):
+            raise ModelGuardError("far-field angles must be finite")
+
+    zenith_deg = np.clip(zenith_deg, 0.0, 180.0)
+    zenith_deg = np.where(zenith_deg == 0.0, 0.0, zenith_deg)
+    azimuth_deg = np.mod(azimuth_deg, 360.0)
+    rh = _directions(zenith_deg, azimuth_deg)
+
+    spec = getattr(doc, "primary_surface", None)
+    if spec is None:
+        raise ModelGuardError("compute_surface_far_field requires a document with a surface")
+    design_freq_hz = float(doc.meta.freq_hz)  # type: ignore[attr-defined]
+    verts, tris, edges, _feeds, _meta = build_surface_mesh_from_spec(spec, design_freq_hz)
+    cents, areas, j_tri = rwg_triangle_currents(
+        verts, tris, edges, np.asarray(currents, dtype=np.complex128)
+    )
+
+    gmode = str(doc.ground.mode)  # type: ignore[attr-defined]
+    ground_eps_r: float | None = None
+    ground_sigma_s_per_m: float | None = None
+    if gmode == "real" and doc.ground.layers:  # type: ignore[attr-defined]
+        layer = doc.ground.layers[0]  # type: ignore[attr-defined]
+        ground_eps_r = float(layer["eps"])
+        ground_sigma_s_per_m = float(layer["sigma_ms_per_m"]) * 1.0e-3
+
+    n_dir = int(zenith_deg.size)
+    f_theta = np.empty(n_dir, dtype=np.complex128)
+    f_phi = np.empty(n_dir, dtype=np.complex128)
+    valid = np.empty(n_dir, dtype=bool)
+    need_prad = precomputed_p_rad is None
+    pat_frac = 1.0 if not need_prad else (0.70 if n_dir >= 4000 else 0.30)
+    chunk = 4096
+    for i0 in range(0, n_dir, chunk):
+        i1 = min(n_dir, i0 + chunk)
+        et, ep, va = rwg_far_field(
+            cents,
+            areas,
+            j_tri,
+            freq_hz,
+            zenith_deg[i0:i1],
+            azimuth_deg[i0:i1],
+            ground_mode=gmode,
+            ground_eps_r=ground_eps_r,
+            ground_sigma_s_per_m=ground_sigma_s_per_m,
+        )
+        f_theta[i0:i1] = et
+        f_phi[i0:i1] = ep
+        valid[i0:i1] = va
+        if progress_cb is not None:
+            progress_cb(pat_frac * (i1 / max(n_dir, 1)))
+
+    if precomputed_p_rad is not None:
+        p_rad, p_rad_combined = precomputed_p_rad
+    else:
+        gl_u, gl_w = np.polynomial.legendre.leggauss(48)
+        if gmode in ("perfect", "real"):
+            u_q = 0.5 * (gl_u + 1.0)
+            w_u = 0.5 * gl_w
+        else:
+            u_q = gl_u
+            w_u = gl_w
+        zen_q = np.rad2deg(np.arccos(np.clip(u_q, -1.0, 1.0)))
+        n_phi_q = 72
+        az_q = np.linspace(0.0, 360.0 - 360.0 / n_phi_q, n_phi_q)
+        dphi = 2.0 * math.pi / n_phi_q
+        zq = np.repeat(zen_q, n_phi_q)
+        aq = np.tile(az_q, zen_q.size)
+        wq = np.repeat(w_u, n_phi_q) * dphi
+        eq_t, eq_p, _ = rwg_far_field(
+            cents,
+            areas,
+            j_tri,
+            freq_hz,
+            zq,
+            aq,
+            ground_mode=gmode,
+            ground_eps_r=ground_eps_r,
+            ground_sigma_s_per_m=ground_sigma_s_per_m,
+        )
+        p_rad = float(np.sum(wq * (np.abs(eq_t) ** 2 + np.abs(eq_p) ** 2))) / (
+            2.0 * ETA0
+        )
+        p_rad_combined = (
+            p_rad if gmode == "free" else (2.0 * p_rad if gmode == "perfect" else None)
+        )
+        if progress_cb is not None:
+            progress_cb(1.0)
+
+    p_acc = float(p_acc_w)
+    balance = abs(p_rad - p_acc) / p_acc if p_acc > 0.0 else float("nan")
+    gain = gain_dbi(f_theta, f_phi, p_acc)
+    pol_peak: dict[str, object] = {}
+    if valid.any():
+        g_max, g_idx = canonical_peak_index(gain, valid, zenith_deg, azimuth_deg)
+        fb = fb_ratio_db(gain, valid, rh, rear_sector_deg=sector, forward_index=g_idx)
+        g_dir_zen: float | None = float(zenith_deg[g_idx])
+        g_dir_az: float | None = float(azimuth_deg[g_idx])
+        pol_peak = polarization_summary_at(f_theta, f_phi, p_acc, g_idx)
+    else:
+        g_max, g_idx = float("nan"), -1
+        fb = None
+        g_dir_zen = g_dir_az = None
+
+    extras: dict[str, object] = {
+        "ground_mode": gmode,
+        "p_rad_w": p_rad,
+        "p_rad_combined_w": p_rad_combined,
+        "p_acc_w": p_acc,
+        "power_balance_rel": balance,
+        "max_gain_dbi": g_max if math.isfinite(g_max) else None,
+        "max_gain_direction_zenith_deg": g_dir_zen,
+        "max_gain_direction_azimuth_deg": g_dir_az,
+        "gain_valid_samples": int(valid.sum()),
+        "fb_db": fb,
+        "peak_ar_db": pol_peak.get("ar_db"),
+        "peak_pol_sense": pol_peak.get("sense"),
+        "peak_g_v_dbi": pol_peak.get("g_v_dbi"),
+        "peak_g_h_dbi": pol_peak.get("g_h_dbi"),
+        "peak_g_rhcp_dbic": pol_peak.get("g_rhcp_dbic"),
+        "peak_g_lhcp_dbic": pol_peak.get("g_lhcp_dbic"),
+    }
+    if gmode == "real":
+        extras["ground_eps_r"] = ground_eps_r
+        extras["ground_sigma_s_per_m"] = ground_sigma_s_per_m
+        extras["ground_z"] = 0.0
+
+    return FieldDataset(
+        kind="farfield",
+        frame=FRAME_SPHERICAL,
+        freq_hz=float(freq_hz),
+        time_convention=TIME_CONVENTION,
+        amplitude_convention=AMPLITUDE_CONVENTION,
+        normalization=FARFIELD_NORMALIZATION,
+        units=dict(FARFIELD_UNITS),
+        coords=rh,
+        valid=valid,
+        provenance=farfield_provenance_from(provenance, float(freq_hz)),
+        zenith_deg=zenith_deg,
+        azimuth_deg=azimuth_deg,
+        e_theta=f_theta,
+        e_phi=f_phi,
+        extras=extras,
+    )
+
+
 __all__ = [
     "DEFAULT_AZIMUTH_STEP_DEG",
     "DEFAULT_ZENITH_STEP_DEG",
     "accepted_power",
     "compute_far_field",
+    "compute_surface_far_field",
     "pattern_vector",
     "radiation_power_combined",
 ]

@@ -248,6 +248,7 @@ class DiscretizedModel:
     ground_eps_r: float | None = None
     ground_sigma_s_per_m: float | None = None
     ground_z: float = 0.0
+    wire_conductivity_s_per_m: float | None = None
 
     @property
     def n_segments(self) -> int:
@@ -649,6 +650,11 @@ def discretize_document(doc: AntennaDocument, freq_hz: float) -> DiscretizedMode
     """
     if not math.isfinite(freq_hz) or freq_hz <= 0.0:
         raise ModelGuardError(f"frequency must be finite and > 0, got {freq_hz!r}")
+    if doc.has_surface and not any(a.wires for a in doc.antennas):
+        raise NotImplementedError(
+            "solid 3D metallic surface models require the 'rwg_surface' "
+            "(Full-Wave 3D Surface MoM — RWG) solver"
+        )
     _check_ground(doc)
 
     length_scale, radius_scale = _unit_scale(doc)
@@ -715,6 +721,7 @@ def discretize_document(doc: AntennaDocument, freq_hz: float) -> DiscretizedMode
         ground_eps_r=ground_eps_r,
         ground_sigma_s_per_m=ground_sigma_s_per_m,
         ground_z=0.0,
+        wire_conductivity_s_per_m=doc.setup.wire_conductivity_s_per_m,
     )
 
 

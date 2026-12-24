@@ -41,6 +41,16 @@ GROUND_IMPEDANCE_MODES = ("pec", "sommerfeld")
 SEG_MODES = ("uniform", "taper")
 SEG_EXPR_KEYS = ("dm1", "dm2", "sc", "ec")
 LOAD_KINDS = ("rlc", "trap", "rjx", "laplace")
+#: Parametric solid 3D metallic surface templates solved natively by RWG MoM
+#: (``AFB-EFIE-RWG-3D-1.0``). Additive at schema major 0; omitted from
+#: wire-only documents so existing model hashes stay bit-exact.
+SURFACE_TEMPLATES = (
+    "patch_ground",
+    "bowtie",
+    "strip_dipole",
+    "corner_reflector",
+    "parabolic_dish",
+)
 #: pulse codes ``C/B/E`` + **signed** segment offset (M2b, MMANA semantics:
 #: base B = first segment, C = centre, E = last; positive offset steps toward
 #: the wire end, negative toward the beginning — resolution + range guards in
@@ -399,20 +409,32 @@ class SolveSetup:
         default_factory=lambda: {"mode": "taper", "dm1": 200.0, "dm2": 20.0, "sc": 2.0, "ec": 1}
     )
     ground_impedance_mode: str = "pec"
+    wire_conductivity_s_per_m: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "zref_ohm": self.zref_ohm,
             "fb_rear_sector_deg": self.fb_rear_sector_deg,
             "seg_defaults": dict(self.seg_defaults),
             "ground_impedance_mode": self.ground_impedance_mode,
         }
+        if self.wire_conductivity_s_per_m is not None:
+            out["wire_conductivity_s_per_m"] = float(self.wire_conductivity_s_per_m)
+        return out
 
     @staticmethod
     def from_dict(name: str, data: Any) -> SolveSetup:
         obj = _obj(name, data)
         _no_unknown_keys(
-            name, obj, ("zref_ohm", "fb_rear_sector_deg", "seg_defaults", "ground_impedance_mode")
+            name,
+            obj,
+            (
+                "zref_ohm",
+                "fb_rear_sector_deg",
+                "seg_defaults",
+                "ground_impedance_mode",
+                "wire_conductivity_s_per_m",
+            ),
         )
         zref = _positive(f"{name}.zref_ohm", obj.get("zref_ohm", 50.0))
         fb = _finite(f"{name}.fb_rear_sector_deg", obj.get("fb_rear_sector_deg", 120.0))
@@ -427,8 +449,18 @@ class SolveSetup:
             obj.get("ground_impedance_mode", "pec"),
             GROUND_IMPEDANCE_MODES,
         )
+        raw_sig = obj.get("wire_conductivity_s_per_m")
+        wire_sig = (
+            None
+            if raw_sig is None
+            else _positive(f"{name}.wire_conductivity_s_per_m", raw_sig)
+        )
         return SolveSetup(
-            zref_ohm=zref, fb_rear_sector_deg=fb, seg_defaults=seg, ground_impedance_mode=gim
+            zref_ohm=zref,
+            fb_rear_sector_deg=fb,
+            seg_defaults=seg,
+            ground_impedance_mode=gim,
+            wire_conductivity_s_per_m=wire_sig,
         )
 
 
@@ -482,29 +514,190 @@ class ProjectMeta:
 
 
 @dataclass
+class SurfaceSpec:
+    """Parametric solid 3D metallic surface antenna specification (RWG MoM).
+
+    All length entries in ``params`` are stored in SI metres; angular entries
+    in degrees; dimensionless fractions as floats. ``offset_m`` and
+    ``rotation_deg`` store rigid-body translation [m] and Roll/Pitch/Yaw
+    rotation [deg] applied around the surface bounding-box center.
+    """
+
+    template: str
+    params: dict[str, float] = field(default_factory=dict)
+    offset_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "template": self.template,
+            "params": {k: float(v) for k, v in sorted(self.params.items())},
+        }
+        if any(abs(float(x)) > 0.0 for x in self.offset_m):
+            out["offset_m"] = [float(x) for x in self.offset_m]
+        if any(abs(float(x)) > 0.0 for x in self.rotation_deg):
+            out["rotation_deg"] = [float(x) for x in self.rotation_deg]
+        return out
+
+    @staticmethod
+    def from_dict(name: str, data: Any) -> SurfaceSpec:
+        obj = _obj(name, data)
+        _no_unknown_keys(
+            name, obj, ("template", "params", "offset_m", "rotation_deg")
+        )
+        tpl = _enum(f"{name}.template", obj.get("template"), SURFACE_TEMPLATES)
+        raw_p = obj.get("params", {})
+        p_obj = _obj(f"{name}.params", raw_p)
+        params: dict[str, float] = {}
+        for k, v in p_obj.items():
+            if not isinstance(k, str) or not k.strip():
+                raise ProjectFileError(
+                    f"{name}.params: parameter keys must be non-empty strings"
+                )
+            params[k] = _finite(f"{name}.params.{k}", v)
+
+        def _vec3_tuple(field_name: str) -> tuple[float, float, float]:
+            raw = obj.get(field_name)
+            if raw is None:
+                return (0.0, 0.0, 0.0)
+            if not isinstance(raw, (list, tuple)) or len(raw) != 3:
+                raise ProjectFileError(
+                    f"{name}.{field_name}: expected a 3-element list"
+                )
+            return (
+                _finite(f"{name}.{field_name}[0]", raw[0]),
+                _finite(f"{name}.{field_name}[1]", raw[1]),
+                _finite(f"{name}.{field_name}[2]", raw[2]),
+            )
+
+        return SurfaceSpec(
+            template=tpl,
+            params=params,
+            offset_m=_vec3_tuple("offset_m"),
+            rotation_deg=_vec3_tuple("rotation_deg"),
+        )
+
+
+@dataclass
+class ParametricSpec:
+    """Optional vector-curve generator metadata enabling dynamic
+    re-tessellation of curved wire antennas without changing legacy hashes."""
+
+    template: str
+    design_freq_hz: float
+    params: dict[str, Any] = field(default_factory=dict)
+    scale: float = 1.0
+    offset_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "template": self.template,
+            "design_freq_hz": float(self.design_freq_hz),
+            "params": dict(sorted(self.params.items())),
+        }
+        if abs(float(self.scale) - 1.0) > 1e-12:
+            out["scale"] = float(self.scale)
+        if any(v != 0.0 for v in self.offset_m):
+            out["offset_m"] = [float(v) for v in self.offset_m]
+        if any(v != 0.0 for v in self.rotation_deg):
+            out["rotation_deg"] = [float(v) for v in self.rotation_deg]
+        return out
+
+    @staticmethod
+    def from_dict(name: str, data: Any) -> ParametricSpec:
+        obj = _obj(name, data)
+        _no_unknown_keys(
+            name,
+            obj,
+            ("template", "design_freq_hz", "params", "scale", "offset_m", "rotation_deg"),
+        )
+        template = _nonempty_str(f"{name}.template", obj.get("template"))
+        design_freq_hz = _positive(f"{name}.design_freq_hz", obj.get("design_freq_hz"))
+        raw_params = obj.get("params", {})
+        params = dict(_obj(f"{name}.params", raw_params))
+        scale = (
+            1.0 if obj.get("scale") is None
+            else _positive(f"{name}.scale", obj.get("scale"))
+        )
+        raw_off = obj.get("offset_m")
+        if raw_off is None:
+            offset_m = (0.0, 0.0, 0.0)
+        else:
+            if not isinstance(raw_off, list) or len(raw_off) != 3:
+                raise ValueError(f"{name}.offset_m must be a list of 3 floats")
+            offset_m = (
+                _finite(f"{name}.offset_m[0]", raw_off[0]),
+                _finite(f"{name}.offset_m[1]", raw_off[1]),
+                _finite(f"{name}.offset_m[2]", raw_off[2]),
+            )
+        raw_rot = obj.get("rotation_deg")
+        if raw_rot is None:
+            rotation_deg = (0.0, 0.0, 0.0)
+        else:
+            if not isinstance(raw_rot, list) or len(raw_rot) != 3:
+                raise ValueError(f"{name}.rotation_deg must be a list of 3 floats")
+            rotation_deg = (
+                _finite(f"{name}.rotation_deg[0]", raw_rot[0]),
+                _finite(f"{name}.rotation_deg[1]", raw_rot[1]),
+                _finite(f"{name}.rotation_deg[2]", raw_rot[2]),
+            )
+        return ParametricSpec(
+            template=template,
+            design_freq_hz=design_freq_hz,
+            params=params,
+            scale=scale,
+            offset_m=offset_m,
+            rotation_deg=rotation_deg,
+        )
+
+
+@dataclass
 class AntennaModel:
-    """One antenna: wires + sources + loads (PRO-style merge = n of these)."""
+    """One antenna: wires + sources + loads (PRO-style merge = n of these),
+    or a parametric solid 3D metallic ``surface`` (RWG MoM)."""
 
     name: str
     wires: list[Wire]
     sources: list[Source] = field(default_factory=list)
     loads: list[Load] = field(default_factory=list)
+    surface: SurfaceSpec | None = None
+    parametric: ParametricSpec | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "name": self.name,
             "wires": [w.to_dict() for w in self.wires],
             "sources": [s.to_dict() for s in self.sources],
             "loads": [ld.to_dict() for ld in self.loads],
         }
+        if self.surface is not None:
+            out["surface"] = self.surface.to_dict()
+        if self.parametric is not None:
+            out["parametric"] = self.parametric.to_dict()
+        return out
 
     @staticmethod
     def from_dict(name: str, data: Any) -> AntennaModel:
         obj = _obj(name, data)
-        _no_unknown_keys(name, obj, ("name", "wires", "sources", "loads"))
+        _no_unknown_keys(
+            name, obj, ("name", "wires", "sources", "loads", "surface", "parametric")
+        )
         model_name = _nonempty_str(f"{name}.name", obj.get("name"))
-        raw_wires = obj.get("wires")
-        if not isinstance(raw_wires, list) or not raw_wires:
+        raw_surface = obj.get("surface")
+        surface = (
+            None
+            if raw_surface is None
+            else SurfaceSpec.from_dict(f"{name}.surface", raw_surface)
+        )
+        raw_p = obj.get("parametric")
+        parametric = (
+            None if raw_p is None else ParametricSpec.from_dict(f"{name}.parametric", raw_p)
+        )
+        raw_wires = obj.get("wires", [] if surface is not None else None)
+        if not isinstance(raw_wires, list) or (
+            not raw_wires and surface is None
+        ):
             raise ProjectFileError(f"{name}.wires: expected a non-empty list")
         wires = [Wire.from_dict(f"{name}.wires[{i}]", w) for i, w in enumerate(raw_wires)]
         ids = [w.id for w in wires]
@@ -518,7 +711,14 @@ class AntennaModel:
         if not isinstance(raw_loads, list):
             raise ProjectFileError(f"{name}.loads: expected a list")
         loads = [Load.from_dict(f"{name}.loads[{i}]", ld) for i, ld in enumerate(raw_loads)]
-        model = AntennaModel(name=model_name, wires=wires, sources=sources, loads=loads)
+        model = AntennaModel(
+            name=model_name,
+            wires=wires,
+            sources=sources,
+            loads=loads,
+            surface=surface,
+            parametric=parametric,
+        )
         model._check_refs(name)
         return model
 
@@ -605,6 +805,30 @@ class AntennaDocument:
             optimizer_history=[dict(h) for h in history],
         )
 
+    @property
+    def has_surface(self) -> bool:
+        """True if any antenna defines a solid 3D metallic surface mesh."""
+        return any(a.surface is not None for a in self.antennas)
+
+    @property
+    def primary_surface(self) -> SurfaceSpec | None:
+        """First solid 3D surface specification in this document, if any."""
+        for a in self.antennas:
+            if a.surface is not None:
+                return a.surface
+        return None
+
+    @property
+    def has_parametric(self) -> bool:
+        return any(a.parametric is not None for a in self.antennas)
+
+    @property
+    def primary_parametric(self) -> ParametricSpec | None:
+        for a in self.antennas:
+            if a.parametric is not None:
+                return a.parametric
+        return None
+
     # -- model audit (CLI `check`) -------------------------------------------
 
     def audit(self) -> tuple[list[str], list[str]]:
@@ -617,6 +841,13 @@ class AntennaDocument:
         warnings: list[str] = []
         for ai, antenna in enumerate(self.antennas):
             where = f"antennas[{ai}] ({antenna.name!r})"
+            if antenna.surface is not None:
+                from ..formulation.rwg_meshes import validate_surface_params
+
+                for err in validate_surface_params(
+                    antenna.surface.template, antenna.surface.params
+                ):
+                    errors.append(f"{where}: surface: {err}")
             seen: dict[tuple, int] = {}
             for wire in antenna.wires:
                 if wire.is_zero_length:
@@ -631,15 +862,18 @@ class AntennaDocument:
                     )
                 else:
                     seen[key] = wire.id
-            if not antenna.sources:
+            if not antenna.sources and antenna.surface is None:
                 warnings.append(f"{where}: no source defined — solve will fail at M1+")
         return errors, warnings
 
     def stats(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "antennas": len(self.antennas),
             "wires": sum(len(a.wires) for a in self.antennas),
             "sources": sum(len(a.sources) for a in self.antennas),
             "loads": sum(len(a.loads) for a in self.antennas),
             "results": len(self.results),
         }
+        if self.has_surface:
+            out["surfaces"] = sum(1 for a in self.antennas if a.surface is not None)
+        return out

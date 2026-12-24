@@ -13,11 +13,14 @@ pipeline owner, CLI ``solve --backend matrix_free``).
 from .backend import MatrixFreeBackend
 from .gmres import GmresResult, gmres
 from .operator import BandPreconditioner, ImpedanceOperator
+from .pws_operator import PwsBandPreconditioner, PwsImpedanceOperator
 
 __all__ = [
     "BandPreconditioner",
     "GmresResult",
     "ImpedanceOperator",
     "MatrixFreeBackend",
+    "PwsBandPreconditioner",
+    "PwsImpedanceOperator",
     "gmres",
 ]

@@ -25,6 +25,7 @@ Gate semantics (frozen):
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 import numpy as np
 
@@ -58,40 +59,57 @@ def _sphere_grids() -> tuple[np.ndarray, np.ndarray]:
 
 
 def _pattern_vector(
-    seg_a: np.ndarray, seg_b: np.ndarray, currents: np.ndarray,
-    rh: np.ndarray, k: float,
+    seg_a: np.ndarray,
+    seg_b: np.ndarray,
+    currents: np.ndarray,
+    rh: np.ndarray,
+    k: float,
+    *,
+    progress_cb: Callable[[float], None] | None = None,
 ) -> np.ndarray:
-    """Pattern vector ``N(r)`` (M, 3) for segment currents — the frozen
-    per-segment radiation-integral loop, shared by the full-sphere recipe
-    and the M2d-A upper-hemisphere real-ground variant (bit-identical
-    spelling: exact pulse-segment line integral, axial limit exp(ph_a)*L).
+    """Pattern vector ``N(r)`` (M, 3) for segment currents — chunked BLAS
+    vectorization of the frozen per-segment midpoint-factored radiation
+    integral, shared by the full-sphere recipe and the M2d-A upper-hemisphere
+    real-ground variant (machine-epsilon identical to the scalar loop).
     """
     n = seg_a.shape[0]
     if currents.shape[0] != n:
         raise ValueError(f"currents length {currents.shape[0]} != segments {n}")
 
-    nvec = np.zeros((rh.shape[0], 3), dtype=np.complex128)
+    m = rh.shape[0]
+    nvec = np.zeros((m, 3), dtype=np.complex128)
+    if m == 0 or n == 0:
+        if progress_cb is not None:
+            progress_cb(1.0)
+        return nvec
+
+    d = seg_b - seg_a
+    lengths = np.linalg.norm(d, axis=1)
+    tans = d / lengths[:, None]
+    mids = 0.5 * (seg_a + seg_b)
     inv_2pi = 1.0 / (2.0 * math.pi)
-    for i in range(n):
-        pa = seg_a[i]
-        pb = seg_b[i]
-        d = pb - pa
-        seg_len = float(np.linalg.norm(d))
-        t = d / seg_len
-        mid = 0.5 * (pa + pb)
-        kd = rh @ t
-        # exact midpoint-factored pulse-segment integral (no broadside cancellation)
-        integ = (
-            seg_len
-            * np.exp(1j * k * (rh @ mid))
-            * np.sinc((k * seg_len * inv_2pi) * kd)
-        )
-        nvec += currents[i] * integ[:, None] * t[None, :]
+    kl_inv2pi = (k * inv_2pi) * lengths
+    scaled_tans = (currents * lengths)[:, None] * tans
+    chunk = max(256, min(4096, (1 << 19) // max(n, 1)))
+    for start in range(0, m, chunk):
+        stop = min(start + chunk, m)
+        rh_c = rh[start:stop]
+        kd = rh_c @ tans.T
+        km = (k * rh_c) @ mids.T
+        weights = np.exp(1j * km) * np.sinc(kd * kl_inv2pi[None, :])
+        nvec[start:stop] = weights @ scaled_tans
+        if progress_cb is not None:
+            progress_cb(stop / m)
     return nvec
 
 
 def radiation_power(
-    seg_a: np.ndarray, seg_b: np.ndarray, currents: np.ndarray, k: float
+    seg_a: np.ndarray,
+    seg_b: np.ndarray,
+    currents: np.ndarray,
+    k: float,
+    *,
+    progress_cb: Callable[[float], None] | None = None,
 ) -> float:
     """Full-sphere radiated power [W] for segment currents (peak phasors).
 
@@ -108,7 +126,7 @@ def radiation_power(
     float — radiated power [W], always finite and >= 0 (explicit check).
     """
     rh, w = _sphere_grids()
-    nvec = _pattern_vector(seg_a, seg_b, currents, rh, k)
+    nvec = _pattern_vector(seg_a, seg_b, currents, rh, k, progress_cb=progress_cb)
 
     n_dot = np.sum(nvec * rh, axis=1)
     n_perp2 = np.sum(np.abs(nvec) ** 2, axis=1) - np.abs(n_dot) ** 2
@@ -154,6 +172,8 @@ def radiation_power_real_ground(
     img_seg_a: np.ndarray,
     img_seg_b: np.ndarray,
     img_amplitudes: np.ndarray,
+    *,
+    progress_cb: Callable[[float], None] | None = None,
 ) -> float:
     """Upper-hemisphere D-weighted radiated power [W] for M2d-A real ground.
 
@@ -179,8 +199,12 @@ def radiation_power_real_ground(
     exactly what the half-space takes out of the reflected rays.
     """
     rh, w = _upper_hemisphere_grids()
-    n_dir = _pattern_vector(seg_a, seg_b, currents, rh, k)
-    n_img = _pattern_vector(img_seg_a, img_seg_b, img_amplitudes, rh, k)
+    cb_dir = (lambda f: progress_cb(0.5 * f)) if progress_cb is not None else None
+    cb_img = (lambda f: progress_cb(0.5 + 0.5 * f)) if progress_cb is not None else None
+    n_dir = _pattern_vector(seg_a, seg_b, currents, rh, k, progress_cb=cb_dir)
+    n_img = _pattern_vector(
+        img_seg_a, img_seg_b, img_amplitudes, rh, k, progress_cb=cb_img
+    )
     rho_v, rho_h, p_hat = far_field_specular_weights(rh, eps_t)
     # D(r) commutes with the transverse projection (p_hat . r = 0), so the
     # weighting order (before/after P_t) cannot matter — spelled exactly as

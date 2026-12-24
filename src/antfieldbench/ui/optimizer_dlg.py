@@ -16,7 +16,6 @@ from .i18n import CATALOG
 def build_optimizer_dialog(win, parent=None, lang: str = "en"):
     """Return the dialog. ``win`` provides _start/_log_action/T."""
     from PySide6.QtWidgets import (
-        QComboBox,
         QDialog,
         QFormLayout,
         QHBoxLayout,
@@ -29,10 +28,18 @@ def build_optimizer_dialog(win, parent=None, lang: str = "en"):
         QVBoxLayout,
     )
 
+    from ..settings import visible_backend_groups
+    from ..solver.gpu_dense import is_cuda_available
+    from ..solver.gpu_metal import is_metal_available
+    from .controls import BackendComboBox, disable_wheel_scroll
+    from .theme import build_qss
+
     tr = CATALOG[lang if lang in CATALOG else "en"]
     dlg = QDialog(parent)
     dlg.setWindowTitle(tr["opt_title"])
     dlg.resize(680, 520)
+    if getattr(win, "_pal", None) is not None:
+        dlg.setStyleSheet(build_qss(win._pal))
     lay = QVBoxLayout(dlg)
     lay.setContentsMargins(14, 14, 14, 14)
     lay.setSpacing(10)
@@ -44,7 +51,24 @@ def build_optimizer_dialog(win, parent=None, lang: str = "en"):
          tr["opt_hdr_lo"], tr["opt_hdr_hi"]])
     dlg.param_table.horizontalHeader().setSectionResizeMode(
         QHeaderView.Stretch)
-    defaults = ["1", "p2", "y", "0.3", "11.0"]
+    def _smart_default_row() -> list[str]:
+        if win.doc is not None and win.doc.antennas and win.doc.antennas[0].wires:
+            w0 = win.doc.antennas[0].wires[0]
+            diffs = [
+                ("x", abs(float(w0.p2.x) - float(w0.p1.x)), float(w0.p2.x)),
+                ("y", abs(float(w0.p2.y) - float(w0.p1.y)), float(w0.p2.y)),
+                ("z", abs(float(w0.p2.z) - float(w0.p1.z)), float(w0.p2.z)),
+            ]
+            ax, span, val = max(diffs, key=lambda t: t[1])
+            margin = max(0.05 * max(span, 0.05), 0.01)
+            lo = val - 0.35 * max(span, margin)
+            hi = val + 0.35 * max(span, margin)
+            if lo >= hi:
+                lo, hi = val - margin, val + margin
+            return [str(int(w0.id)), "p2", ax, f"{lo:.4g}", f"{hi:.4g}"]
+        return ["1", "p2", "y", "0.3", "11.0"]
+
+    defaults = _smart_default_row()
     for c, v in enumerate(defaults):
         dlg.param_table.setItem(0, c, QTableWidgetItem(v))
     note_lbl = QLabel(tr["opt_note_params"])
@@ -66,7 +90,7 @@ def build_optimizer_dialog(win, parent=None, lang: str = "en"):
     def _add_param_row() -> None:
         r = dlg.param_table.rowCount()
         dlg.param_table.insertRow(r)
-        for c, v in enumerate(defaults):
+        for c, v in enumerate(_smart_default_row()):
             dlg.param_table.setItem(r, c, QTableWidgetItem(v))
 
     def _del_param_row() -> None:
@@ -84,10 +108,44 @@ def build_optimizer_dialog(win, parent=None, lang: str = "en"):
     dlg.freq_edit = QLineEdit()
     dlg.zref_edit = QLineEdit()
     dlg.evals_edit = QLineEdit("120")
-    dlg.backend_combo = QComboBox()
-    dlg.backend_combo.addItems(
-        [win.backend_combo.itemText(i)
-         for i in range(win.backend_combo.count())])
+    dlg.backend_combo = BackendComboBox(min_popup_width=360)
+    avail = (
+        win._backend_availability()
+        if hasattr(win, "_backend_availability")
+        else {}
+    )
+    pal = getattr(win, "_pal", None)
+    cur_win_b = win.backend_combo.current_backend()
+    show_exp = bool(
+        getattr(getattr(win, "_settings", None), "show_experimental_solvers", False)
+    )
+    groups = visible_backend_groups(
+        show_experimental=show_exp,
+        cuda_available=bool(is_cuda_available()),
+        metal_available=bool(is_metal_available()),
+        pinned_backend=cur_win_b if not show_exp else None,
+    )
+    for grp_key, codes in groups:
+        dlg.backend_combo.add_group_header(tr[grp_key], pal)
+        for code in codes:
+            dlg.backend_combo.addItem(tr[f"backend_{code}"], code)
+    dlg.backend_combo.reset_base_labels()
+    dlg.backend_combo.set_backend_availability(
+        avail,
+        unavailable_suffix=tr["backend_not_installed"],
+        unavailable_tooltip=tr["backend_not_installed_tip"],
+        per_backend_suffix={
+            "nec2c": tr["backend_not_installed"],
+            "gpu_dense": tr["backend_cuda_unavailable"],
+            "gpu_metal": tr["backend_metal_unavailable"],
+        },
+        per_backend_tooltip={
+            "nec2c": tr["backend_not_installed_tip"],
+            "gpu_dense": tr["backend_cuda_unavailable_tip"],
+            "gpu_metal": tr["backend_metal_unavailable_tip"],
+        },
+    )
+    dlg.backend_combo.set_backend(cur_win_b)
     form.addRow(tr["lbl_freq"], dlg.freq_edit)
     form.addRow(tr["lbl_zref"], dlg.zref_edit)
     form.addRow(tr["opt_lbl_evals"], dlg.evals_edit)
@@ -166,4 +224,5 @@ def build_optimizer_dialog(win, parent=None, lang: str = "en"):
 
     dlg.show_result = show_result
     dlg.show_failure = show_failure
+    disable_wheel_scroll(dlg)
     return dlg

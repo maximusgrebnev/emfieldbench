@@ -22,20 +22,39 @@ def build_hf_tools_dialog(parent=None, title: str = "", lang: str = "en"):
     )
 
     from .i18n import CATALOG
+    from .theme import build_qss
 
     tr = CATALOG[lang if lang in CATALOG else "en"]
     dlg = QDialog(parent)
     dlg.setWindowTitle(title or tr["hf_title"])
     dlg.resize(450, 320)
+    if getattr(parent, "_pal", None) is not None:
+        dlg.setStyleSheet(build_qss(parent._pal))
     lay = QVBoxLayout(dlg)
     lay.setContentsMargins(14, 14, 14, 14)
     lay.setSpacing(10)
     tabs = QTabWidget()
     lay.addWidget(tabs)
 
-    def _row(form: QFormLayout, label: str) -> QLineEdit:
+    _PH = {
+        "lbl_freq": "14.05",
+        "hf_len": "5.0",
+        "hf_velocity": "0.95",
+        "hf_k": "0.4745",
+        "hf_l_uh": "10",
+        "hf_c_pf": "100",
+        "hf_zin_ohm": "50",
+        "hf_zload": "100",
+        "hf_d_in": "1.0",
+        "hf_D_out": "4.6",
+        "hf_eps_r": "2.25",
+    }
+
+    def _row(form: QFormLayout, key: str) -> QLineEdit:
         e = QLineEdit()
-        form.addRow(label, e)
+        if key in _PH:
+            e.setPlaceholderText(_PH[key])
+        form.addRow(tr[key], e)
         return e
 
     def _mk(key: str, label_keys, fn, unit: str) -> dict:
@@ -44,7 +63,7 @@ def build_hf_tools_dialog(parent=None, title: str = "", lang: str = "en"):
         form = QFormLayout(w)
         form.setContentsMargins(12, 12, 12, 12)
         form.setSpacing(8)
-        eds = [_row(form, tr[k]) for k in label_keys]
+        eds = [_row(form, k) for k in label_keys]
         out = QLabel("—")
         out.setObjectName("KpiValue")
         btn = QPushButton(tr["hf_compute"])

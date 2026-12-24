@@ -15,6 +15,19 @@ Honesty envelope (this repo's CUDA policy):
 * fp32/tf32/mixed are M4 experiments — fp64 only at M3.
 """
 from .backend import GpuDenseBackend
-from .device import device_report, get_cupy
+from .device import (
+    _reset_cuda_status_cache,
+    cuda_status,
+    device_report,
+    get_cupy,
+    is_cuda_available,
+)
 
-__all__ = ["GpuDenseBackend", "device_report", "get_cupy"]
+__all__ = [
+    "GpuDenseBackend",
+    "_reset_cuda_status_cache",
+    "cuda_status",
+    "device_report",
+    "get_cupy",
+    "is_cuda_available",
+]

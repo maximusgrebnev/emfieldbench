@@ -98,6 +98,7 @@ def collect_report_data(
         _directions,
         _spherical_bases_angles,
         compute_far_field,
+        compute_surface_far_field,
         pattern_vector,
     )
     from ..solver import get_backend
@@ -127,36 +128,74 @@ def collect_report_data(
         doc, np.linspace(band[0], band[1], n_pts),
         backend_name=backend)
 
-    model = discretize_document(doc, freq)
-    common = dict(zin=sol.zin, feed_segment=int(model.feeds[0].segment),
-                  rear_sector_deg=float(doc.setup.fb_rear_sector_deg))
-    # Full 5x5 deg sphere/upper-hemisphere grid for true global max gain,
-    # direction, and F/B (a horizon-only cut reads nulls over ground planes).
-    full_ff = compute_far_field(model, sol.currents, prov, **common)
-    p_acc = float(full_ff.extras["p_acc_w"])
-    full_gain = gain_dbi(full_ff.e_theta, full_ff.e_phi, p_acc)
-    full_gain_masked = np.where(np.asarray(full_ff.valid), full_gain, np.nan)
+    eff_cur = sol.effective_currents()
+    if doc.has_surface and not any(a.wires for a in doc.antennas):
+        full_ff = compute_surface_far_field(
+            doc,
+            eff_cur,
+            prov,
+            freq_hz=freq,
+            p_acc_w=float(sol.diagnostics.get("p_acc_w", 0.0)),
+            rear_sector_deg=float(doc.setup.fb_rear_sector_deg),
+        )
+        p_acc = float(full_ff.extras["p_acc_w"])
+        full_gain = gain_dbi(full_ff.e_theta, full_ff.e_phi, p_acc)
+        full_gain_masked = np.where(np.asarray(full_ff.valid), full_gain, np.nan)
+        az_mask = np.isclose(np.asarray(full_ff.zenith_deg), 90.0, atol=1e-9)
+        az_angles = np.asarray(full_ff.azimuth_deg)[az_mask]
+        az_gains = full_gain_masked[az_mask]
+        el_zen = np.linspace(0.0, 180.0, 73)
+        el_az = np.zeros(73)
+        el_ff = compute_surface_far_field(
+            doc,
+            eff_cur,
+            prov,
+            freq_hz=freq,
+            p_acc_w=p_acc,
+            zenith_deg=el_zen,
+            azimuth_deg=el_az,
+            rear_sector_deg=float(doc.setup.fb_rear_sector_deg),
+            precomputed_p_rad=(
+                float(full_ff.extras["p_rad_w"]),
+                full_ff.extras.get("p_rad_combined_w"),
+            ),
+        )
+        el_gains = np.where(
+            np.asarray(el_ff.valid),
+            gain_dbi(el_ff.e_theta, el_ff.e_phi, p_acc),
+            np.nan,
+        )
+    else:
+        model = discretize_document(doc, freq)
+        common = dict(zin=sol.zin, feed_segment=int(model.feeds[0].segment),
+                      rear_sector_deg=float(doc.setup.fb_rear_sector_deg))
+        # Full 5x5 deg sphere/upper-hemisphere grid for true global max gain,
+        # direction, and F/B (a horizon-only cut reads nulls over ground planes).
+        full_ff = compute_far_field(model, eff_cur, prov, **common)
+        p_acc = float(full_ff.extras["p_acc_w"])
+        full_gain = gain_dbi(full_ff.e_theta, full_ff.e_phi, p_acc)
+        full_gain_masked = np.where(np.asarray(full_ff.valid), full_gain, np.nan)
 
-    # Azimuth cut (el = 0 deg -> zenith = 90 deg) extracted directly from full_ff
-    az_mask = np.isclose(np.asarray(full_ff.zenith_deg), 90.0, atol=1e-9)
-    az_angles = np.asarray(full_ff.azimuth_deg)[az_mask]
-    az_gains = full_gain_masked[az_mask]
+        # Azimuth cut (el = 0 deg -> zenith = 90 deg) extracted directly from full_ff
+        az_mask = np.isclose(np.asarray(full_ff.zenith_deg), 90.0, atol=1e-9)
+        az_angles = np.asarray(full_ff.azimuth_deg)[az_mask]
+        az_gains = full_gain_masked[az_mask]
 
-    # Elevation cut (az = 0 deg, zenith = 0..180 deg at 2.5 deg) — no duplicate P_rad integral
-    el_zen = np.linspace(0.0, 180.0, 73)
-    el_az = np.zeros(73)
-    el_rh = _directions(el_zen, el_az)
-    el_nvec = pattern_vector(model, sol.currents, el_rh)
-    el_th, el_ph = _spherical_bases_angles(el_zen, el_az)
-    pref = -1j * model.k * ETA0 / (4.0 * math.pi)
-    el_ft = pref * np.sum(el_nvec * el_th, axis=1)
-    el_fp = pref * np.sum(el_nvec * el_ph, axis=1)
-    el_valid = (
-        el_zen <= 90.0 + _HORIZON_TOL_DEG
-        if model.ground_mode in ("perfect", "real")
-        else np.ones(73, dtype=bool)
-    )
-    el_gains = np.where(el_valid, gain_dbi(el_ft, el_fp, p_acc), np.nan)
+        # Elevation cut (az = 0 deg, zenith = 0..180 deg at 2.5 deg) — no duplicate P_rad integral
+        el_zen = np.linspace(0.0, 180.0, 73)
+        el_az = np.zeros(73)
+        el_rh = _directions(el_zen, el_az)
+        el_nvec = pattern_vector(model, eff_cur, el_rh)
+        el_th, el_ph = _spherical_bases_angles(el_zen, el_az)
+        pref = -1j * model.k * ETA0 / (4.0 * math.pi)
+        el_ft = pref * np.sum(el_nvec * el_th, axis=1)
+        el_fp = pref * np.sum(el_nvec * el_ph, axis=1)
+        el_valid = (
+            el_zen <= 90.0 + _HORIZON_TOL_DEG
+            if model.ground_mode in ("perfect", "real")
+            else np.ones(73, dtype=bool)
+        )
+        el_gains = np.where(el_valid, gain_dbi(el_ft, el_fp, p_acc), np.nan)
 
     mg = full_ff.extras["max_gain_dbi"]
     return {

@@ -435,24 +435,38 @@ def test_measured_envelope_map(key):
         from antfieldbench.model.errors import ModelGuardError
 
         with pytest.raises(ModelGuardError, match="stalled"):
-            _solve_mf(doc, precond="none")
+            _solve_mf(doc, formulation="pulse_v1", precond="none")
         return
-    sol = _solve_mf(doc, precond=precond)
+    sol = _solve_mf(doc, formulation="pulse_v1", precond=precond)
     per = sol.diagnostics["solver_extra"]["per_rhs"][0]
     assert (per["iterations"], per["restarts"]) == expected[:2], key
 
 
 def test_backend_parity_with_reference_on_all_decks():
     for name, doc in sorted(_DECKS.items()):
+        # Legacy Pulse v1 opt-in path stays exact against reference_dense
         ref = _solve_ref(doc)
-        mf = _solve_mf(doc)
-        dz = abs(mf.zin - ref.zin) / abs(ref.zin)
+        mf_v1 = _solve_mf(doc, formulation="pulse_v1")
+        dz = abs(mf_v1.zin - ref.zin) / abs(ref.zin)
         assert dz < 1e-7, (name, dz)
-        dc = np.max(np.abs(mf.currents - ref.currents)) / np.max(np.abs(ref.currents))
+        dc = np.max(np.abs(mf_v1.currents - ref.currents)) / np.max(np.abs(ref.currents))
         assert dc < 1e-6, (name, dc)
-        assert mf.diagnostics["formulation"] == ref.diagnostics["formulation"]
-        assert mf.provenance.precision == "fp64-iterative"
-        assert mf.provenance.model_hash == ref.provenance.model_hash
+        assert mf_v1.diagnostics["formulation"] == ref.diagnostics["formulation"]
+        assert mf_v1.provenance.precision == "fp64-iterative"
+        assert mf_v1.provenance.model_hash == ref.provenance.model_hash
+
+        # Default PWS v3 path matches galerkin_pws
+        pws = get_backend("galerkin_pws").solve(
+            SolveProblem(document=doc, freq_hz=FREQ),
+            SolverOptions(backend="galerkin_pws"),
+        )
+        mf_pws = _solve_mf(doc)
+        dz_pws = abs(mf_pws.zin - pws.zin) / abs(pws.zin)
+        assert dz_pws < 1e-6, (name, dz_pws)
+        dc_pws = np.max(np.abs(mf_pws.currents - pws.currents)) / np.max(np.abs(pws.currents))
+        assert dc_pws < 1e-5, (name, dc_pws)
+        assert mf_pws.diagnostics["formulation"] == pws.diagnostics["formulation"]
+        assert mf_pws.provenance.precision == "fp64-iterative"
 
 
 def test_band_preconditioner_is_strong_jacobi_is_a_noop():

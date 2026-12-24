@@ -37,6 +37,7 @@ from __future__ import annotations
 import math
 
 from ...constants import C0
+from ...formulation.loads import load_impedance
 from ...model.document import AntennaDocument
 from ...model.errors import ModelGuardError
 
@@ -44,10 +45,43 @@ from ...model.errors import ModelGuardError
 #: E = last segment (N) — matches discretization/segment.py §5.
 _PULSE_LETTERS = ("C", "B", "E")
 
+#: nec2c 1.3.x reads input lines into a fixed ~128-byte buffer; lines beyond
+#: 120 chars wrap the trailing digits onto the next card ("GEOMETRY DATA CARD").
+_GW_MAX_LINE_LEN = 120
+
 
 def _num(x: float) -> str:
     """Round-trip float token (validated dialect: Python repr parses)."""
     return repr(float(x))
+
+
+def _num_compact(x: float) -> str:
+    """Compact 9-sig-fig float token used when full repr exceeds nec2c line len."""
+    v = float(x)
+    return "0.0" if v == 0.0 else f"{v:.9g}"
+
+
+def _resolve_nec_pulse(pulse: str, n_seg: int, wire_id: int, what: str) -> int:
+    letter, offset = parse_pulse(pulse)
+    if letter == "C":
+        if n_seg % 2 == 0:
+            raise NotImplementedError(
+                f"nec2c adapter: {what} wire {wire_id} has even seg = {n_seg} "
+                "— the odd-N centre-pulse (C0) mapping is pinned; use odd seg "
+                "or B#/E# offsets"
+            )
+        base = (n_seg + 1) // 2
+    elif letter == "B":
+        base = 1
+    else:  # "E"
+        base = n_seg
+    pulse_idx = base + offset
+    if not 1 <= pulse_idx <= n_seg:
+        raise ModelGuardError(
+            f"{what} pulse {pulse!r} maps outside wire {wire_id} "
+            f"(seg = {n_seg}, NEC pulse index {pulse_idx})"
+        )
+    return pulse_idx
 
 
 def parse_pulse(pulse: str) -> tuple[str, int]:
@@ -96,16 +130,8 @@ def nec_card(doc: AntennaDocument, freq_hz: float | None = None) -> str:
     sources = [(ai, ant.name, src) for ai, ant in enumerate(doc.antennas) for src in ant.sources]
     loads = [(ai, ant.name, ld) for ai, ant in enumerate(doc.antennas) for ld in ant.loads]
 
-    if loads:
-        raise NotImplementedError(
-            f"nec2c adapter spike: {len(loads)} lumped load(s) — NEC LD/TL card "
-            "mapping lands after the M2e spike (docs/NEC_ADAPTER.md)"
-        )
-    if len(sources) != 1:
-        raise NotImplementedError(
-            f"nec2c adapter spike: exactly 1 source required, document has "
-            f"{len(sources)} (multi-source NEC deck mapping lands after the spike)"
-        )
+    if not sources:
+        raise ModelGuardError("nec2c adapter: document has no sources")
     if doc.ground.virtual_ground:
         raise NotImplementedError(
             "nec2c adapter spike: virtual_ground=True has no NEC card equivalent "
@@ -121,6 +147,7 @@ def nec_card(doc: AntennaDocument, freq_hz: float | None = None) -> str:
     wire_numbers: dict[tuple[int, int], int] = {}
     wire_lookup: dict[tuple[int, int], object] = {}
     n_total = 0
+    touches_ground = False
     for pos, (ant_idx, _ant_name, wire) in enumerate(wires, start=1):
         if wire.seg <= 0:
             raise NotImplementedError(
@@ -137,47 +164,63 @@ def nec_card(doc: AntennaDocument, freq_hz: float | None = None) -> str:
         wire_numbers[(ant_idx, wire.id)] = pos
         wire_lookup[(ant_idx, wire.id)] = wire
         n_total += int(wire.seg)
-        cards.append(
-            "GW"
-            f" {pos} {int(wire.seg)}"
-            f" {_num(to_m(wire.p1.x))} {_num(to_m(wire.p1.y))} {_num(to_m(wire.p1.z))}"
-            f" {_num(to_m(wire.p2.x))} {_num(to_m(wire.p2.y))} {_num(to_m(wire.p2.z))}"
-            f" {_num(radius_m(wire.radius_mm))}"
+        coords = (
+            to_m(wire.p1.x), to_m(wire.p1.y), to_m(wire.p1.z),
+            to_m(wire.p2.x), to_m(wire.p2.y), to_m(wire.p2.z),
+            radius_m(wire.radius_mm),
         )
-
-    src_ant_idx, ant_name, src = sources[0]
-    src_key = (src_ant_idx, src.wire)
-    if src_key not in wire_numbers:
-        raise ModelGuardError(f"source wire id {src.wire!r} does not name a wire")
-    seg_for_feed = wire_lookup[src_key]
-    n_feed = int(seg_for_feed.seg)  # type: ignore[attr-defined]
-    letter, offset = parse_pulse(src.pulse)
-    if letter == "C":
-        if n_feed % 2 == 0:
-            raise NotImplementedError(
-                f"nec2c adapter spike: feed wire {src.wire} has even seg = {n_feed} "
-                "— the odd-N centre-pulse (C0) mapping is pinned; even grids land later"
+        if abs(coords[2]) <= 1.0e-9 or abs(coords[5]) <= 1.0e-9:
+            touches_ground = True
+        gw_line = (
+            f"GW {pos} {int(wire.seg)} "
+            + " ".join(_num(v) for v in coords)
+        )
+        if len(gw_line) > _GW_MAX_LINE_LEN:
+            gw_line = (
+                f"GW {pos} {int(wire.seg)} "
+                + " ".join(_num_compact(v) for v in coords)
             )
-        base = (n_feed + 1) // 2
-    elif letter == "B":
-        base = 1
-    else:  # "E"
-        base = n_feed
-    pulse_idx = base + offset
-    if not 1 <= pulse_idx <= n_feed:
-        raise ModelGuardError(
-            f"source pulse {src.pulse!r} maps outside wire {src.wire} "
-            f"(seg = {n_feed}, NEC pulse index {pulse_idx})"
+        cards.append(gw_line)
+
+    # Multi-source EX cards (real + imaginary incident voltage: V*cos(phi), V*sin(phi))
+    ex_cards: list[str] = []
+    for src_ant_idx, _ant_name, src in sources:
+        src_key = (src_ant_idx, src.wire)
+        if src_key not in wire_numbers:
+            raise ModelGuardError(f"source wire id {src.wire!r} does not name a wire")
+        seg_for_feed = wire_lookup[src_key]
+        n_feed = int(seg_for_feed.seg)  # type: ignore[attr-defined]
+        pulse_idx = _resolve_nec_pulse(src.pulse, n_feed, src.wire, "feed")
+        phi = math.radians(src.phase_deg)
+        v_re = src.voltage_v * math.cos(phi)
+        v_im = src.voltage_v * math.sin(phi)
+        ex_cards.append(
+            f"EX 0 {wire_numbers[src_key]} {pulse_idx} 0 "
+            f"{_num(v_re)} {_num(v_im)}"
         )
 
-    # NEC-2 EX card carries the REAL and IMAGINARY parts of the incident
-    # voltage (magnitude+phase is the EZ card) — verified empirically on
-    # nec2c 2026-12-21: `EX 0 1 11 0 1. 90.` behaves as V = 1+90j, NOT a
-    # 90-degree phase rotation. AFB's phasor V*exp(j*phi) (§5) therefore
-    # maps to V*cos(phi) V*sin(phi).
-    phi = math.radians(src.phase_deg)
-    v_re = src.voltage_v * math.cos(phi)
-    v_im = src.voltage_v * math.sin(phi)
+    # Lumped loads: evaluate exact complex impedance Z = R + jX at solve freq
+    # (summed per segment) and emit NEC-2 LD type 4 (fixed R + jX in ohms).
+    omega = 2.0 * math.pi * freq
+    load_sum: dict[tuple[int, int], complex] = {}
+    for ld_ant_idx, _ant_name, ld in loads:
+        ld_key = (ld_ant_idx, ld.wire)
+        if ld_key not in wire_numbers:
+            raise ModelGuardError(f"load wire id {ld.wire!r} does not name a wire")
+        seg_for_ld = wire_lookup[ld_key]
+        n_ld = int(seg_for_ld.seg)  # type: ignore[attr-defined]
+        p_idx = _resolve_nec_pulse(ld.pulse, n_ld, ld.wire, "load")
+        z_ld = load_impedance(ld.kind, ld.params, omega)
+        slot = (wire_numbers[ld_key], p_idx)
+        load_sum[slot] = load_sum.get(slot, 0.0j) + z_ld
+    load_cards = [
+        f"LD 4 {tag} {seg_i} {seg_i} {_num_compact(z.real)} {_num_compact(z.imag)}"
+        for (tag, seg_i), z in load_sum.items()
+    ]
+    wire_sig = doc.setup.wire_conductivity_s_per_m
+    if wire_sig is not None and wire_sig > 0.0:
+        # NEC-2 LD type 5: uniform finite wire conductivity [S/m] on all tags/segments
+        load_cards.append(f"LD 5 0 0 0 {_num_compact(wire_sig)}")
 
     g = doc.ground
     ground_cards: list[str] = []
@@ -185,7 +228,8 @@ def nec_card(doc: AntennaDocument, freq_hz: float | None = None) -> str:
         if g.layers:
             raise ModelGuardError("ground mode 'free' must carry no layers")
     elif g.mode == "perfect":
-        ground_cards.append("GN 0")
+        # NEC-2 GN 1 = perfectly conducting ground plane (GN 0 is finite ground!)
+        ground_cards.append("GN 1")
     elif g.mode == "real":
         if len(g.layers) != 1:
             raise NotImplementedError(
@@ -195,24 +239,25 @@ def nec_card(doc: AntennaDocument, freq_hz: float | None = None) -> str:
         eps = float(g.layers[0]["eps"])
         sigma_s_per_m = float(g.layers[0]["sigma_ms_per_m"]) * 1.0e-3
         if doc.setup.ground_impedance_mode == "pec":
-            # MMANA/MININEC semantics (Z on the PEC image) = NEC perfect ground.
-            ground_cards.append("GN 0")
+            # MMANA/MININEC semantics (Z on the PEC image) = NEC perfect ground GN 1.
+            ground_cards.append("GN 1")
         else:
             ground_cards.append(f"GN 2 0 0 0 {_num(eps)} {_num(sigma_s_per_m)}")
     else:  # pragma: no cover - schema-enum guard upstream
         raise ModelGuardError(f"unknown ground mode {g.mode!r}")
 
+    ge_card = "GE 1" if (g.mode in ("perfect", "real") and touches_ground) else "GE"
+
     lines = [
         "# AntFieldBench nec2c card — external NEC-2 engine adapter (M2e spike)",
         "# dialect reference: src/antfieldbench/solver/nec2c/cardgen.py docstring",
         *cards,
-        "GE",
+        ge_card,
         # command cards MUST follow GE (geometry reader consumes everything
         # before it — verified empirically, see this module's docstring)
         *ground_cards,
-        "EX 0"
-        f" {wire_numbers[src_key]} {pulse_idx} 0"
-        f" {_num(v_re)} {_num(v_im)}",
+        *load_cards,
+        *ex_cards,
         f"FR 0 1 0 0 {_num(freq / 1.0e6)}",
         # one-sample far field: forces nec2c 1.3.x to execute and punch
         "RP 0 1 1 0 0 0 0 0",

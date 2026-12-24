@@ -78,7 +78,17 @@ the caller's choice; PERFECT ground), `yagi` (repeatable
 2-el full-wave Cubical Quad), `biquad` (`--ref-wires`, figure-8 double
 quad over parallel wire-grid reflector), and `corner_reflector`
 (`--wing-angle`, `--ref-wires`, driven dipole inside a V wire-grid
-corner reflector). Common: `--freq` Hz, `--zref`, `--radius-mm`, `--seg`
+corner reflector), `phased_array` (`--architecture` ∈ linear, planar,
+hybrid, dbf_dual, adaptive_null, butler, conformal_ring, sparse,
+curtain, endfire, tcda, phased_yagi, cross_yagi; `--nx`, `--ny`,
+`--dx-lambda`, `--dy-lambda`, `--steer-az`, `--steer-el`, `--null-az`
+(adaptive_null), `--taper uniform|cosine|taylor`, `--no-reflector`,
+`--plane XY|XZ|YZ`, `--element-length-lambda`), `reflectarray`
+(`--nx`, `--ny`, `--spacing-lambda`, `--focal-lambda`, `--steer-az`,
+`--steer-el`), and `surface` (solid 3D metallic RWG-MoM bodies:
+`--surface-kind` ∈ patch_ground, bowtie, strip_dipole,
+corner_reflector, parabolic_dish; repeatable `--surface-param KEY=VAL`
+SI overrides; `--conductivity` S/m). Common: `--freq` Hz, `--zref`, `--radius-mm`, `--seg`
 (omit = per-template ODD uniform count; the §5 centre-pulse audit
 rule is enforced AT BUILD TIME), `--force`. Prints the model hash.
 Refusals name the bad input (`perimeter_lambda`, `source_index`,
@@ -96,6 +106,13 @@ validated by the model guards on save AND load; `rm` protects
 built-ins and never deletes unknown keys. Default user store is
 per-user (`~/.config/antfieldbench/presets.json`; macOS
 Application Support; Windows APPDATA); `--store` overrides.
+
+**73 built-in presets across 11 groups:** Dipoles & fans; Real-World
+Applications (Sat / FPV / IoT / Air); 3D Solid Surfaces & Patch
+Antennas; Loops (validated envelope); Verticals & ground-plane;
+Tilted / low-profile; Directional beams; Arrays; Wideband & 3D
+Practical; High-gain & complex arrays; Theory & Reference Shapes
+(user presets live in a 12th group, Custom User Presets).
 
 ## `antfieldbench check <path> [--json]`
 
@@ -187,6 +204,14 @@ as AFB-engine output (docs/NEC_ADAPTER.md). `--backend gpu_dense`
 CuPy — without the `[gpu]` extra → rc 3, never a silent CPU fallback
 (docs/GPU_BASELINE.md). Unknown backends → rc 3 (`not implemented`,
 names what exists).
+
+Backend portfolio (grouped):
+
+| group | backends |
+|---|---|
+| Internal | `galerkin_pws` (default, PWS exact-kernel MoM, FP64), `rwg_surface` (Full-Wave 3D Surface RWG MoM, FP64), `galerkin_dense` (Galerkin v2, FP64), `gpu_metal` (Apple Silicon Metal / Accelerate) |
+| Experimental | `hmat`, `matrix_free`, `gpu_dense` |
+| External | `nec2c` (externally installed NEC-2 engine) |
 
 Output (default): `Zin`, per-source Zin lines when multiple sources exist,
 segment/wire/junction counts, solve residual, Z-symmetry, warnings,

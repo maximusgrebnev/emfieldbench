@@ -5,7 +5,10 @@ CPU FP64 reference oracle. GPU (M3+), matrix-free (M5) and hierarchical (M6)
 strategies register here as they land; every backend implements
 :class:`~antfieldbench.solver.protocol.SolverBackend`.
 """
+from .galerkin_dense import GalerkinDenseBackend
+from .galerkin_pws import GalerkinPwsBackend
 from .gpu_dense import GpuDenseBackend
+from .gpu_metal import GpuMetalBackend
 from .hmat import HmatBackend
 from .matrix_free import MatrixFreeBackend
 from .mixed_dense import MixedDenseBackend
@@ -19,6 +22,7 @@ from .protocol import (
     SolverOptions,
 )
 from .reference_dense import ReferenceDenseBackend
+from .rwg_surface import RwgSurfaceBackend
 from .selection import AutoBackend
 
 #: backend registry (name -> instance); extended as strategies land (M3+).
@@ -26,9 +30,13 @@ from .selection import AutoBackend
 #: honestly at solve time when no external engine is installed. Same
 #: pattern for ``gpu_dense`` (Strategy B, M3): no CUDA stack -> refusal.
 BACKENDS: dict[str, SolverBackend] = {
+    "galerkin_pws": GalerkinPwsBackend(),
+    "rwg_surface": RwgSurfaceBackend(),
+    "galerkin_dense": GalerkinDenseBackend(),
     "reference_dense": ReferenceDenseBackend(),
     "nec2c": Nec2cBackend(),
     "gpu_dense": GpuDenseBackend(),
+    "gpu_metal": GpuMetalBackend(),
     "mixed_dense": MixedDenseBackend(),
     "matrix_free": MatrixFreeBackend(),
     "hmat": HmatBackend(),
@@ -50,7 +58,10 @@ def get_backend(name: str) -> SolverBackend:
 __all__ = [
     "BACKENDS",
     "AutoBackend",
+    "GalerkinDenseBackend",
+    "GalerkinPwsBackend",
     "GpuDenseBackend",
+    "GpuMetalBackend",
     "KNOWN_OUTPUTS",
     "HmatBackend",
     "MatrixFreeBackend",
@@ -58,6 +69,7 @@ __all__ = [
     "Nec2cBackend",
     "Provenance",
     "ReferenceDenseBackend",
+    "RwgSurfaceBackend",
     "Solution",
     "SolveProblem",
     "SolverBackend",

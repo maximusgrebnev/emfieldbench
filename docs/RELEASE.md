@@ -27,13 +27,29 @@ rehearsal verifies what was already true.
 
 ## Artifact policy (v0.1 scope)
 
-- Published artifacts: **sdist + wheel + SBOM + SHA256SUMS**. Nothing
-  else is claimed. PyInstaller bundles (exe/dmg/AppImage per
-  ARCHITECTURE §10) are NOT built yet — saying so in release notes is
-  mandatory until the CI build jobs exist and ran green.
-- Benchmark cards and docs ship inside the sdist (scientific
-  artifacts; immutability rule preserved — retired generations stay
-  retired).
+- Published Python artifacts: **sdist + wheel + SBOM + SHA256SUMS**. The base
+  wheel stays 100% headless (`numpy`, `scipy`, `matplotlib` only); GUI
+  (`PySide6`, `pyvista`, `pyvistaqt`) and CUDA (`cupy-cuda12x`) live in
+  optional extras. `[project.gui-scripts]` declares `antfieldbench-gui`.
+- **Desktop packaging scaffold (scaffolded, CI/hardware runs pending):**
+  PyInstaller specs, portable runtime (`src/antfieldbench/runtime.py`), icon
+  generator (`packaging/generate_icons.py`), platform build scripts, and
+  manual/tag-triggered GitHub Actions workflows live under `packaging/` and
+  `.github/workflows/build-*.yml`:
+  - Windows portable `.exe` & `.zip`: `packaging/build_windows_portable.ps1`
+    (`.github/workflows/build-windows-portable.yml`) — uses
+    `AntFieldBench_Data/` next to the executable for portable settings/cache.
+    CuPy/CUDA is excluded by default (`-BundleCuda` opts in).
+  - macOS `.app` & `.dmg` (arm64 / x86_64): `packaging/build_macos_dmg.sh`
+    (`.github/workflows/build-macos.yml`).
+  - Linux `.tar.gz` & `.AppImage` + Freedesktop `.desktop`/MIME files:
+    `packaging/build_linux.sh` (`.github/workflows/build-linux.yml`).
+  - Status: desktop bundles have **not** yet been executed on hosted CI
+    runners or Windows hardware — treat them as ready-to-run build scripts
+    until the workflows finish green.
+- Benchmark cards, docs, `ROADMAP.md`, `PLAN.md`, and `packaging/` ship inside
+  the sdist (scientific artifacts; immutability rule preserved — retired
+  generations stay retired).
 - No MMANA assets, no nec2c binary, no momwire code redistributed —
   NOTICE + DEPENDENCIES carry the attribution obligations.
 

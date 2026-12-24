@@ -223,3 +223,141 @@ def test_nonqt_offscreen_render_smoke(tmp_path):
     finally:
         plotter.close()
     assert out.is_file() and out.read_bytes()[:4] == b"\x89PNG"
+
+
+def test_mmwave_basis_and_bounds_scale_proportionally():
+    """Millimeter-scale antennas (e.g. 77 GHz array, 1.0x16.4x3.8 mm) must
+    not get clamped to 0.05 m bounds or 0.02 m basis arrows."""
+    from antfieldbench.ui.viewport_qt import (
+        _add_origin_vector_basis,
+        _compute_peak_camera_pose,
+        _compute_wires_world_bounds,
+    )
+
+    wb_bounds = (-0.0005, 0.0005, -0.0082, 0.0082, -0.0019, 0.0019)
+    scene = {
+        "kind": "wires",
+        "wire_bounds": wb_bounds,
+        "ground_mode": "free",
+        "markers": [],
+    }
+    res = _compute_wires_world_bounds(scene, {"show_ground": False})
+    assert res is not None
+    bounds, _center, rad = res
+    assert rad < 0.02, f"mmWave radius clamped too large: {rad}"
+
+    pose = _compute_peak_camera_pose(scene, {"show_ground": False})
+    assert pose is not None
+    assert pose["parallel_scale"] < 0.02
+
+    # Verify _add_origin_vector_basis creates arrows proportional to 0.0164 m
+    added_meshes: list = []
+
+    class _DummyPlotter:
+        def add_mesh(self, mesh, **_kw):
+            added_meshes.append(mesh)
+
+        def add_point_labels(self, *_a, **_kw):
+            pass
+
+    _add_origin_vector_basis(_DummyPlotter(), bounds, is_dark=False)
+    assert len(added_meshes) == 6  # 3 shafts + 3 cones
+    max_coord = max(
+        float(np.max(np.abs(m.bounds))) for m in added_meshes
+    )
+    span = max(wb_bounds[1] - wb_bounds[0], wb_bounds[3] - wb_bounds[2],
+               wb_bounds[5] - wb_bounds[4])
+    assert max_coord < 0.25 * span, (
+        f"mmWave basis arrow tip {max_coord:.5f} m exceeds 0.25x span ({span:.5f} m)"
+    )
+
+
+def test_v3d_sources_checkbox_and_marker_gating():
+    from PySide6.QtWidgets import QApplication
+
+    from antfieldbench.ui.main_window import build_main_window
+    from antfieldbench.ui.viewport_qt import (
+        DEFAULT_DISPLAY_OPTIONS,
+        render_scene_into_plotter,
+    )
+
+    assert DEFAULT_DISPLAY_OPTIONS["show_sources"] is True
+
+    class _MarkerPlotter:
+        def __init__(self):
+            self.points_calls = 0
+            self.label_calls = 0
+
+        def clear(self):
+            pass
+
+        def add_mesh(self, *_a, **_kw):
+            pass
+
+        def add_points(self, *_a, **_kw):
+            self.points_calls += 1
+
+        def add_point_labels(self, *_a, **_kw):
+            self.label_calls += 1
+
+        def show_grid(self, **_kw):
+            pass
+
+        def add_axes(self, **_kw):
+            pass
+
+        def view_isometric(self):
+            pass
+
+        def reset_camera(self, **_kw):
+            pass
+
+        def reset_camera_clipping_range(self):
+            pass
+
+    scene = {
+        "kind": "wires",
+        "blocks": [],
+        "wire_bounds": (-0.01, 0.01, -0.01, 0.01, 0.0, 0.02),
+        "ground_mode": "free",
+        "feed_markers": [{"xyz": (0.0, 0.0, 0.01), "label": "V1 · 1V"}],
+        "load_markers": [{"xyz": (0.005, 0.0, 0.01), "label": "L1 · 1µH"}],
+    }
+    pl_on = _MarkerPlotter()
+    render_scene_into_plotter(
+        pl_on,
+        scene,
+        options={**DEFAULT_DISPLAY_OPTIONS, "show_axes_net": False, "show_sources": True},
+    )
+    assert pl_on.points_calls == 2
+    assert pl_on.label_calls == 2
+
+    pl_off = _MarkerPlotter()
+    render_scene_into_plotter(
+        pl_off,
+        scene,
+        options={**DEFAULT_DISPLAY_OPTIONS, "show_axes_net": False, "show_sources": False},
+    )
+    assert pl_off.points_calls == 0
+    assert pl_off.label_calls == 0
+
+    QApplication.instance() or QApplication([])
+    win = build_main_window(lang="en", persist_settings=False, auto_compute=False)
+    try:
+        assert hasattr(win, "v3d_chk_sources")
+        assert win.v3d_chk_sources.isChecked() is True
+        win._set_3d_mode_ui("pattern")
+        assert win.v3d_chk_sources.isHidden() is True
+        win._set_3d_mode_ui("currents")
+        assert win.v3d_chk_sources.isHidden() is False
+        win._set_3d_mode_ui("wires")
+        assert win.v3d_chk_sources.isHidden() is False
+
+        win.v3d_chk_sources.setChecked(False)
+        if win.viewport is not None:
+            assert win.viewport._options["show_sources"] is False
+        win.v3d_chk_sources.setChecked(True)
+        if win.viewport is not None:
+            assert win.viewport._options["show_sources"] is True
+    finally:
+        win.close()

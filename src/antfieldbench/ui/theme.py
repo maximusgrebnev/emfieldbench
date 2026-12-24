@@ -10,14 +10,15 @@ Adapted from FilterBench ``ui/theme.py`` (Apache-2.0).
 """
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
-_ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+from ..runtime import ui_assets_dir
+
+_ASSETS_DIR = ui_assets_dir()
 
 
 def _asset_url(name: str) -> str:
-    return (_ASSETS_DIR / name).as_posix()
+    return (ui_assets_dir() / name).as_posix()
 
 
 DARK_PALETTE: dict[str, Any] = {
@@ -245,12 +246,17 @@ def build_qss(pal: dict[str, Any]) -> str:
     err_border = ("rgba(255, 69, 58, 0.38)" if is_dark
                   else "rgba(215, 0, 21, 0.28)")
     err_fg = "#FF7A72" if is_dark else "#B80012"
+    solv_bg = ("rgba(10, 132, 255, 0.16)" if is_dark
+               else "rgba(0, 122, 255, 0.10)")
+    solv_border = ("rgba(10, 132, 255, 0.38)" if is_dark
+                   else "rgba(0, 122, 255, 0.28)")
     dis_bg = ("rgba(255, 255, 255, 0.03)" if is_dark
               else "rgba(0, 0, 0, 0.03)")
     dis_fg = ("rgba(242, 242, 247, 0.32)" if is_dark
               else "rgba(29, 29, 31, 0.32)")
     dis_bd = ("rgba(255, 255, 255, 0.07)" if is_dark
               else "rgba(0, 0, 0, 0.08)")
+    dis_chk_bg = "#4A4E5A" if is_dark else "#B6BCC7"
     suf = "dark" if is_dark else "light"
     up_svg = _asset_url(f"arrow_up_{suf}.svg")
     dn_svg = _asset_url(f"arrow_down_{suf}.svg")
@@ -342,9 +348,34 @@ def build_qss(pal: dict[str, Any]) -> str:
         background-color: {warn_bg};
         border-bottom: 1px solid {warn_border};
     }}
+    QFrame#PendingBanner[state="solving"] {{
+        background-color: {solv_bg};
+        border-bottom: 1px solid {solv_border};
+    }}
     QFrame#PendingBanner[state="error"] {{
         background-color: {err_bg};
         border-bottom: 1px solid {err_border};
+    }}
+    QLabel#BannerBadge {{
+        background-color: {sync_fg};
+        color: {"#111318" if is_dark else "#FFFFFF"};
+        border-radius: 4px;
+        padding: 1px 7px;
+        font-size: 9.5px;
+        font-weight: 800;
+        letter-spacing: 0.5px;
+    }}
+    QLabel#BannerBadge[pending="true"] {{
+        background-color: {warn_fg};
+        color: {"#111318" if is_dark else "#FFFFFF"};
+    }}
+    QLabel#BannerBadge[state="solving"] {{
+        background-color: {pal['accent']};
+        color: {accent_fg};
+    }}
+    QLabel#BannerBadge[state="error"] {{
+        background-color: {err_fg};
+        color: #FFFFFF;
     }}
     QLabel#PendingLabel {{
         background-color: transparent;
@@ -355,8 +386,37 @@ def build_qss(pal: dict[str, Any]) -> str:
     QLabel#PendingLabel[pending="true"] {{
         color: {warn_fg};
     }}
+    QLabel#PendingLabel[state="solving"] {{
+        color: {pal['accent']};
+    }}
     QLabel#PendingLabel[state="error"] {{
         color: {err_fg};
+    }}
+    QLabel#BannerMeta {{
+        background-color: transparent;
+        color: {pal['muted']};
+        font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+        font-size: 10.5px;
+        font-weight: 600;
+    }}
+    QProgressBar#BannerProgress {{
+        background-color: {track_bg};
+        border: 1px solid {hairline};
+        border-radius: 4px;
+        text-align: center;
+    }}
+    QProgressBar#BannerProgress::chunk {{
+        background-color: {pal['accent']};
+        border-radius: 3px;
+    }}
+    QProgressBar#ViewProgress {{
+        background-color: {track_bg};
+        border: none;
+        border-radius: 2px;
+    }}
+    QProgressBar#ViewProgress::chunk {{
+        background-color: {pal['accent']};
+        border-radius: 2px;
     }}
     QPushButton#BannerFixButton {{
         background-color: {warn_fg};
@@ -371,7 +431,27 @@ def build_qss(pal: dict[str, Any]) -> str:
         background-color: {pal['accent']};
         color: {accent_fg};
     }}
+    QPushButton#BannerStopButton {{
+        background-color: {err_bg};
+        color: {err_fg};
+        border: 1px solid {err_border};
+        border-radius: 5px;
+        padding: 1px 10px;
+        font-size: 10.5px;
+        font-weight: 700;
+    }}
+    QPushButton#BannerStopButton:hover {{
+        background-color: {"#FF453A" if is_dark else "#D70015"};
+        color: #FFFFFF;
+        border-color: {"#FF453A" if is_dark else "#D70015"};
+    }}
+    QPushButton#BannerStopButton:disabled {{
+        background-color: {dis_bg};
+        color: {dis_fg};
+        border-color: {dis_bd};
+    }}
     QComboBox#PresetCombo {{
+        combobox-popup: 0;
         background-color: {pal['input_bg']};
         color: {pal['text']};
         border: 1px solid {pal['border']};
@@ -388,9 +468,21 @@ def build_qss(pal: dict[str, Any]) -> str:
         color: {pal['text']};
         border: 1px solid {pal['border']};
         border-radius: 6px;
-        padding: 2px 20px 2px 7px;
+        padding: 2px 4px 2px 6px;
         min-height: 20px;
         font-size: 11px;
+    }}
+    QComboBox#CompactCombo::drop-down {{
+        subcontrol-origin: padding;
+        subcontrol-position: top right;
+        width: 18px;
+        border: none;
+        background: transparent;
+    }}
+    QComboBox#CompactCombo:disabled {{
+        background-color: {dis_bg};
+        color: {dis_fg};
+        border-color: {dis_bd};
     }}
     QPushButton#PresetActionButton {{
         background-color: {pill_bg};
@@ -410,6 +502,24 @@ def build_qss(pal: dict[str, Any]) -> str:
         color: {dis_fg};
         border-color: {dis_bd};
     }}
+    QPushButton#PaneActionButton {{
+        background-color: {pill_bg};
+        color: {pal['text']};
+        border: 1px solid {pal['border']};
+        border-radius: 6px;
+        padding: 1px 8px;
+        font-size: 11px;
+        font-weight: 600;
+    }}
+    QPushButton#PaneActionButton:hover {{
+        border-color: {pal['accent']};
+        color: {pal['accent']};
+    }}
+    QPushButton#PaneActionButton:checked {{
+        background-color: {pal['accent']};
+        color: {accent_fg};
+        border-color: {pal['accent']};
+    }}
     QLabel#HudValue {{
         background-color: transparent;
         color: {pal['text']};
@@ -417,10 +527,15 @@ def build_qss(pal: dict[str, Any]) -> str:
         font-size: 11px;
         font-weight: 600;
     }}
-    QFrame#PresetCard, QFrame#KpiCard, QFrame#InfoCard {{
+    QFrame#PresetCard, QFrame#KpiCard, QFrame#InfoCard, QFrame#ContextHelpCard {{
         background-color: {pal['card_bg']};
         border: 1px solid {hairline};
         border-radius: 10px;
+    }}
+    QFrame#HelpTipBox {{
+        background-color: {pill_bg};
+        border: 1px solid {hairline};
+        border-radius: 8px;
     }}
     QFrame#KpiCard {{
         border-left: 3px solid {pal['accent']};
@@ -428,6 +543,34 @@ def build_qss(pal: dict[str, Any]) -> str:
     QScrollArea {{
         background-color: transparent;
         border: none;
+    }}
+    QWidget#TransparentBox, QFrame#InfoCard QWidget#CardBody {{
+        background-color: transparent;
+    }}
+    QPushButton#SectionToggle {{
+        background-color: transparent;
+        border: none;
+        color: {pal['muted']};
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        text-align: left;
+        padding: 2px 4px 2px 2px;
+    }}
+    QPushButton#SectionToggle:hover {{
+        color: {pal['text']};
+    }}
+    QPushButton#ChipBtn {{
+        background-color: {pill_bg};
+        color: {pal['text']};
+        border: 1px solid {hairline};
+        border-radius: 5px;
+        padding: 1px 7px;
+        font-size: 10.5px;
+        font-weight: 600;
+    }}
+    QPushButton#ChipBtn:hover {{
+        border-color: {pal['accent']};
     }}
 
     /* Sleek Thin Pill Scrollbars */
@@ -491,6 +634,9 @@ def build_qss(pal: dict[str, Any]) -> str:
     QLabel {{
         background-color: transparent;
         color: {pal['text']};
+    }}
+    QLabel:disabled {{
+        color: {dis_fg};
     }}
     QLabel#MutedLabel {{
         color: {pal['muted']};
@@ -622,9 +768,13 @@ def build_qss(pal: dict[str, Any]) -> str:
         padding: 3px 10px;
         border-radius: 5px;
     }}
-    QComboBox QAbstractItemView::item:selected,
-    QListView#ComboPopupList::item:selected,
-    QListView#ComboPopupList::item:hover {{
+    QComboBox QAbstractItemView::item:disabled,
+    QListView#ComboPopupList::item:disabled {{
+        color: {dis_fg};
+        background-color: transparent;
+    }}
+    QComboBox QAbstractItemView::item:selected:enabled,
+    QListView#ComboPopupList::item:selected:enabled {{
         background-color: {pal['accent']};
         color: {accent_fg};
     }}
@@ -684,6 +834,16 @@ def build_qss(pal: dict[str, Any]) -> str:
         font-size: 11px;
         padding: 6px 8px;
     }}
+    QLineEdit#CliBar {{
+        background-color: {pal['input_bg']};
+        color: {pal['text']};
+        border: 1px solid {hairline};
+        border-radius: 6px;
+        font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+        font-size: 11px;
+        padding: 3px 8px;
+        min-height: 20px;
+    }}
     QTextBrowser {{
         background-color: {pal['card_bg']};
         color: {pal['text']};
@@ -693,7 +853,11 @@ def build_qss(pal: dict[str, Any]) -> str:
         background-color: transparent;
         color: {pal['text']};
         spacing: 6px;
+        padding-right: 6px;
         font-size: 11.5px;
+    }}
+    QCheckBox:disabled {{
+        color: {dis_fg};
     }}
     QCheckBox::indicator {{
         width: 14px;
@@ -708,6 +872,15 @@ def build_qss(pal: dict[str, Any]) -> str:
     QCheckBox::indicator:checked {{
         background-color: {pal['accent']};
         border-color: {pal['accent']};
+        image: url("{chk_svg}");
+    }}
+    QCheckBox::indicator:disabled {{
+        background-color: {dis_bg};
+        border-color: {dis_bd};
+    }}
+    QCheckBox::indicator:checked:disabled {{
+        background-color: {dis_chk_bg};
+        border-color: {dis_chk_bg};
         image: url("{chk_svg}");
     }}
 
@@ -733,8 +906,9 @@ def build_qss(pal: dict[str, Any]) -> str:
         background-color: {pal['accent']};
         color: {accent_fg};
         border: 1px solid {pal['accent']};
-        border-radius: 8px;
-        padding: 6px 13px;
+        border-radius: 7px;
+        padding: 4px 12px;
+        font-size: 11.5px;
         font-weight: 600;
     }}
     QPushButton#PrimaryButton:hover {{
@@ -765,8 +939,8 @@ def build_qss(pal: dict[str, Any]) -> str:
         color: {pal['text']};
         border: 1px solid {hairline};
         border-radius: 7px;
-        padding: 3px 9px;
-        font-size: 11px;
+        padding: 4px 10px;
+        font-size: 11.5px;
         font-weight: 600;
     }}
     QPushButton#ToolButton:enabled:hover {{

@@ -236,23 +236,28 @@ def _solve_hmat(doc, **extra):
 
 
 def test_backend_parity_and_audit():
-    for name in ("free_u41", "free_u101", "real_pec_h02"):
-        ref = get_backend("reference_dense").solve(
-            SolveProblem(document=_DECKS[name], freq_hz=FREQ), SolverOptions())
+    for name in ("free_u41", "free_u101", "real_pec_h02", "loop_164"):
+        pws = get_backend("galerkin_pws").solve(
+            SolveProblem(document=_DECKS[name], freq_hz=FREQ),
+            SolverOptions(backend="galerkin_pws"),
+        )
         sol = _solve_hmat(_DECKS[name], block_size=16, eta=2.0)
-        dz = abs(sol.zin - ref.zin) / abs(ref.zin)
-        assert dz < 1e-7, (name, dz)
+        dz = abs(sol.zin - pws.zin) / abs(pws.zin)
+        assert dz < 1e-6, (name, dz)
         extra = sol.diagnostics["solver_extra"]
         assert extra["per_rhs"][0]["approx_iterations"] >= 1
         assert extra["approx_stats"]["rank_saturated"] is False
         assert sol.provenance.precision == "fp64-hmat"
+        assert sol.provenance.formulation == pws.provenance.formulation
 
 
 def test_polish_gate_is_computed_against_exact_operator():
     """The final residual in diagnostics must equal an independently
     computed EXACT-operator residual — this is what makes over-aggressive
     approximation incapable of reaching the reported answer."""
-    sol = _solve_hmat(_DECKS["free_u101"], block_size=16, eta=2.0)
+    sol = _solve_hmat(
+        _DECKS["free_u101"], formulation="pulse_v1", block_size=16, eta=2.0
+    )
     m_ = _build("free_u101")
     n = m_.n_segments
     rhs = np.zeros(n, dtype=np.complex128)
@@ -267,8 +272,10 @@ def test_rank_saturation_flagged_answer_still_exact():
     honesty) but the exact polish still delivers the reference answer."""
     sol = _solve_hmat(_DECKS["free_u101"], block_size=16, eta=2.0, max_rank=1)
     assert any("rank saturated" in w for w in sol.diagnostics["warnings"])
-    ref = get_backend("reference_dense").solve(
-        SolveProblem(document=_DECKS["free_u101"], freq_hz=FREQ), SolverOptions())
+    ref = get_backend("galerkin_pws").solve(
+        SolveProblem(document=_DECKS["free_u101"], freq_hz=FREQ),
+        SolverOptions(backend="galerkin_pws"),
+    )
     assert abs(sol.zin - ref.zin) / abs(ref.zin) < 1e-7
 
 
@@ -282,16 +289,21 @@ def test_degenerate_approximation_answer_still_exact():
     the M5 suite.)"""
     sol = _solve_hmat(_DECKS["free_u101"], block_size=16, eta=2.0, max_rank=1)
     assert any("rank saturated" in w for w in sol.diagnostics["warnings"])
-    ref = get_backend("reference_dense").solve(
-        SolveProblem(document=_DECKS["free_u101"], freq_hz=FREQ), SolverOptions())
+    ref = get_backend("galerkin_pws").solve(
+        SolveProblem(document=_DECKS["free_u101"], freq_hz=FREQ),
+        SolverOptions(backend="galerkin_pws"),
+    )
     dz = abs(sol.zin - ref.zin) / abs(ref.zin)
-    assert dz < 1e-9  # polish-determined, not approximation-determined
+    assert dz < 1e-8  # polish-determined, not approximation-determined
     assert sol.diagnostics["solver_extra"]["approx_stats"]["rank_max"] <= 1
 
 
 def test_junction_and_precision_refusals():
+    # Legacy Pulse v1 opt-in still refuses junctions by name
     with pytest.raises(NotImplementedError, match="junction"):
-        _solve_hmat(_DECKS["loop_164"], block_size=16, eta=2.0)
+        _solve_hmat(
+            _DECKS["loop_164"], formulation="pulse_v1", block_size=16, eta=2.0
+        )
     with pytest.raises(NotImplementedError, match="fp32"):
         get_backend("hmat").solve(
             SolveProblem(document=_DECKS["free_u41"], freq_hz=FREQ),

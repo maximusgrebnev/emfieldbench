@@ -14,18 +14,33 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import (
+    QEvent,
+    QItemSelectionModel,
+    QObject,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+)
 from PySide6.QtGui import (
     QColor,
+    QCursor,
+    QFont,
     QFontMetrics,
     QIcon,
+    QLinearGradient,
     QPainter,
     QPainterPath,
+    QPalette,
     QPen,
     QPixmap,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QAbstractSpinBox,
+    QApplication,
     QCheckBox,
     QComboBox,
     QFrame,
@@ -35,7 +50,9 @@ from PySide6.QtWidgets import (
     QMenu,
     QSizePolicy,
     QSlider,
+    QStyle,
     QStyledItemDelegate,
+    QStyleOptionViewItem,
     QWidget,
 )
 
@@ -231,6 +248,209 @@ def disable_wheel_scroll(root: QWidget) -> None:
         w._no_wheel_installed = True
 
 
+class _CleanComboDelegate(QStyledItemDelegate):
+    """Paints ``CleanComboBox`` popup items with a left ``✓`` checkmark on the
+    currently/last selected row, optional icons (e.g. colormap swatches), and
+    clean non-highlighted group headers / disabled items."""
+
+    _GROUP_HEADER_ROLE = Qt.ItemDataRole.UserRole + 11
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        combo: QComboBox | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._combo = combo
+
+    @classmethod
+    def _is_group_header(cls, index) -> bool:
+        flags = index.flags()
+        if (flags & Qt.ItemFlag.ItemIsEnabled) or (
+            flags & Qt.ItemFlag.ItemIsSelectable
+        ):
+            return False
+        if bool(index.data(cls._GROUP_HEADER_ROLE)):
+            return True
+        txt = str(index.data(Qt.ItemDataRole.DisplayRole) or "").strip()
+        return index.data(Qt.ItemDataRole.UserRole) is None and txt.startswith("──")
+
+    def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:  # noqa: N802
+        sz = super().sizeHint(option, index)
+        is_hdr = self._is_group_header(index)
+        w = sz.width() if is_hdr else sz.width() + 20
+        return QSize(w, max(sz.height(), 26 if is_hdr else 28))
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        is_enabled = bool(opt.state & QStyle.StateFlag.State_Enabled) and bool(
+            index.flags() & Qt.ItemFlag.ItemIsEnabled
+        )
+        is_hdr = self._is_group_header(index)
+        if not is_enabled:
+            opt.state &= ~(
+                QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_MouseOver
+            )
+        elif not is_hdr:
+            opt.state &= ~QStyle.StateFlag.State_MouseOver
+
+        style = opt.widget.style() if opt.widget is not None else QApplication.style()
+        painter.save()
+        if style is not None:
+            style.drawPrimitive(
+                QStyle.PrimitiveElement.PE_PanelItemViewItem,
+                opt,
+                painter,
+                opt.widget,
+            )
+
+        is_hi = is_enabled and bool(opt.state & QStyle.StateFlag.State_Selected)
+        if is_hi:
+            fg = opt.palette.color(
+                QPalette.ColorGroup.Active, QPalette.ColorRole.HighlightedText
+            )
+        elif not is_enabled:
+            fg = QColor(
+                opt.palette.color(
+                    QPalette.ColorGroup.Active, QPalette.ColorRole.Text
+                )
+            )
+            fg.setAlphaF(0.42)
+        else:
+            fg = opt.palette.color(
+                QPalette.ColorGroup.Active, QPalette.ColorRole.Text
+            )
+
+        if is_hdr:
+            hdr_font = QFont(opt.font)
+            hdr_font.setBold(True)
+            hdr_fg_role = index.data(Qt.ItemDataRole.ForegroundRole)
+            hdr_fg = hdr_fg_role.color() if hasattr(hdr_fg_role, "color") else fg
+            painter.setFont(hdr_font)
+            painter.setPen(hdr_fg)
+            painter.drawText(
+                opt.rect.adjusted(10, 0, -10, 0),
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                opt.text,
+            )
+            painter.restore()
+            return
+
+        is_current = (
+            self._combo is not None and index.row() == self._combo.currentIndex()
+        )
+        if is_current:
+            chk_font = QFont(opt.font)
+            chk_font.setBold(True)
+            chk_col = (
+                fg
+                if (is_hi or not is_enabled)
+                else opt.palette.color(
+                    QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight
+                )
+            )
+            painter.setFont(chk_font)
+            painter.setPen(chk_col)
+            painter.drawText(
+                QRectF(opt.rect.left() + 8, opt.rect.top(), 16, opt.rect.height()),
+                Qt.AlignmentFlag.AlignCenter,
+                "✓",
+            )
+
+        left = opt.rect.left() + 28
+        if not opt.icon.isNull():
+            icon_sz = (
+                self._combo.iconSize()
+                if (self._combo is not None and self._combo.iconSize().isValid())
+                else opt.decorationSize
+            )
+            icon_w = max(icon_sz.width(), 12)
+            icon_h = max(icon_sz.height(), 12)
+            icon_y = opt.rect.top() + (opt.rect.height() - icon_h) // 2
+            mode = (
+                QIcon.Mode.Active
+                if is_hi
+                else (QIcon.Mode.Normal if is_enabled else QIcon.Mode.Disabled)
+            )
+            opt.icon.paint(
+                painter,
+                int(left),
+                int(icon_y),
+                int(icon_w),
+                int(icon_h),
+                Qt.AlignmentFlag.AlignCenter,
+                mode,
+            )
+            left += icon_w + 6
+
+        painter.setFont(opt.font)
+        painter.setPen(fg)
+        painter.drawText(
+            opt.rect.adjusted(int(left - opt.rect.left()), 0, -10, 0),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            opt.text,
+        )
+        painter.restore()
+
+
+class _PopupHoverSyncFilter(QObject):
+    """Keep exactly one popup row selected under the cursor while scrolling."""
+
+    def __init__(self, combo: QComboBox) -> None:
+        super().__init__(combo)
+        self._combo = combo
+        view = combo.view()
+        if view is not None:
+            sb = view.verticalScrollBar()
+            if sb is not None:
+                sb.valueChanged.connect(lambda _v: self.sync_hover_to_cursor())
+
+    def sync_hover_to_cursor(self) -> None:
+        view = self._combo.view()
+        if view is None or not view.isVisible():
+            return
+        vp = view.viewport()
+        if vp is None:
+            return
+        sel = view.selectionModel()
+        vp_pos = vp.mapFromGlobal(QCursor.pos())
+        if not vp.rect().contains(vp_pos):
+            vp.update()
+            return
+        idx = view.indexAt(vp_pos)
+        if not idx.isValid():
+            if sel is not None:
+                sel.clearSelection()
+            vp.update()
+            return
+        flags = idx.flags()
+        is_group = bool(idx.data(PRESET_ROLE_IS_GROUP))
+        selectable = (
+            bool(flags & Qt.ItemFlag.ItemIsEnabled)
+            and bool(flags & Qt.ItemFlag.ItemIsSelectable)
+            and not is_group
+        )
+        if selectable:
+            view.setCurrentIndex(idx)
+            if sel is not None:
+                sel.setCurrentIndex(
+                    idx,
+                    QItemSelectionModel.SelectionFlag.ClearAndSelect
+                    | QItemSelectionModel.SelectionFlag.Rows,
+                )
+        elif sel is not None:
+            sel.clearSelection()
+        vp.update()
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        et = event.type()
+        if et in (QEvent.Type.Wheel, QEvent.Type.MouseMove):
+            self.sync_hover_to_cursor()
+        return super().eventFilter(obj, event)
+
+
 class CleanComboBox(QComboBox):
     """QComboBox with clean macOS rounded popup and no wheel-scroll hijack."""
 
@@ -241,10 +461,13 @@ class CleanComboBox(QComboBox):
         self.setFocusPolicy(Qt.StrongFocus)
         lv = QListView(self)
         lv.setObjectName("ComboPopupList")
-        lv.setItemDelegate(QStyledItemDelegate(lv))
+        self._clean_delegate = _CleanComboDelegate(lv, combo=self)
+        lv.setItemDelegate(self._clean_delegate)
         lv.setFrameShape(QListView.NoFrame)
         lv.setVerticalScrollMode(QListView.ScrollPerPixel)
         self.setView(lv)
+        self._hover_sync_filter = _PopupHoverSyncFilter(self)
+        lv.viewport().installEventFilter(self._hover_sync_filter)
 
     def wheelEvent(self, event) -> None:  # noqa: N802
         event.ignore()
@@ -252,13 +475,766 @@ class CleanComboBox(QComboBox):
     def required_popup_width(self) -> int:
         fm = QFontMetrics(self.view().font())
         max_w = 0
+        has_icon = False
         for i in range(self.count()):
             max_w = max(max_w, fm.horizontalAdvance(self.itemText(i)))
-        return max(self.width(), self._min_popup_width or 0, max_w + 48)
+            if not self.itemIcon(i).isNull():
+                has_icon = True
+        icon_pad = (max(self.iconSize().width(), 12) + 8) if has_icon else 0
+        return max(
+            self.width(), self._min_popup_width or 0, max_w + 68 + icon_pad
+        )
 
     def showPopup(self) -> None:  # noqa: N802
         polish_combo_popup(self, min_width=self.required_popup_width())
         super().showPopup()
+        cur = self.currentIndex()
+        model = self.model()
+        view = self.view()
+        if view is not None and model is not None and 0 <= cur < model.rowCount():
+            midx = model.index(cur, self.modelColumn(), self.rootModelIndex())
+            if midx.isValid():
+                view.scrollTo(midx, QAbstractItemView.ScrollHint.PositionAtCenter)
+
+
+class BackendComboBox(CleanComboBox):
+    """Solver method picker displaying grouped (Internal / External) localized
+    human-readable method names while storing canonical backend codes
+    (``galerkin_pws``, ``nec2c``, ``gpu_dense``, …) in ``UserRole`` data.
+    Accepts canonical codes in ``setCurrentText`` / ``findText`` for API and
+    test parity, and disables unavailable external or CUDA solvers cleanly."""
+
+    _BASE_LABEL_ROLE = Qt.ItemDataRole.UserRole + 10
+    _IS_GROUP_HEADER_ROLE = Qt.ItemDataRole.UserRole + 11
+
+    def add_group_header(
+        self, title: str, palette: dict[str, Any] | None = None
+    ) -> int:
+        """Insert a non-selectable bold accent section header row."""
+        self.addItem(f"── {title} ──", None)
+        idx = self.count() - 1
+        model = self.model()
+        if hasattr(model, "item"):
+            it = model.item(idx)
+            if it is not None:
+                it.setFlags(Qt.ItemFlag.NoItemFlags)
+                it.setData(True, self._IS_GROUP_HEADER_ROLE)
+                it.setData(None, Qt.ItemDataRole.UserRole)
+                fnt = QFont(it.font())
+                fnt.setBold(True)
+                it.setFont(fnt)
+                acc = (palette or DARK_PALETTE).get("accent", "#0A84FF")
+                it.setForeground(QColor(acc))
+        return idx
+
+    def is_group_header(self, idx: int) -> bool:
+        model = self.model()
+        if hasattr(model, "item") and 0 <= idx < self.count():
+            it = model.item(idx)
+            if it is not None:
+                return bool(it.data(self._IS_GROUP_HEADER_ROLE))
+        return False
+
+    def set_palette(self, palette: dict[str, Any]) -> None:
+        model = self.model()
+        if not hasattr(model, "item"):
+            return
+        acc = QColor(palette.get("accent", "#0A84FF"))
+        for i in range(self.count()):
+            it = model.item(i)
+            if it is not None and bool(it.data(self._IS_GROUP_HEADER_ROLE)):
+                it.setForeground(acc)
+
+    def backend_codes(self) -> list[str]:
+        """Return canonical backend codes in display order (excluding headers)."""
+        out: list[str] = []
+        for i in range(self.count()):
+            if self.is_group_header(i):
+                continue
+            code = self.itemData(i)
+            if code:
+                out.append(str(code))
+        return out
+
+    def backend_labels(self) -> list[str]:
+        """Return display labels for real solver items (excluding headers)."""
+        return [
+            self.itemText(i)
+            for i in range(self.count())
+            if not self.is_group_header(i) and self.itemData(i)
+        ]
+
+    def current_backend(self) -> str:
+        data = self.currentData()
+        return str(data) if data else self.currentText()
+
+    def is_backend_enabled(self, code: str) -> bool:
+        idx = self.findData(str(code))
+        if idx < 0:
+            return False
+        model = self.model()
+        if hasattr(model, "item"):
+            it = model.item(idx)
+            if it is not None:
+                return bool(it.flags() & Qt.ItemFlag.ItemIsEnabled)
+        return True
+
+    def set_backend_availability(
+        self,
+        available: dict[str, bool],
+        *,
+        unavailable_suffix: str = "",
+        unavailable_tooltip: str = "",
+        per_backend_suffix: dict[str, str] | None = None,
+        per_backend_tooltip: dict[str, str] | None = None,
+    ) -> None:
+        """Enable/disable items by canonical backend code. Unavailable items
+        are grayed out and non-selectable; group headers are untouched. If the
+        active selection becomes unavailable, falls back cleanly to ``'auto'``."""
+        model = self.model()
+        if not hasattr(model, "item"):
+            return
+        cur_code = self.current_backend()
+        for i in range(self.count()):
+            it = model.item(i)
+            if it is None or bool(it.data(self._IS_GROUP_HEADER_ROLE)):
+                continue
+            code = str(self.itemData(i) or "")
+            if not code:
+                continue
+            base = it.data(self._BASE_LABEL_ROLE)
+            if not base:
+                base = it.text()
+                it.setData(base, self._BASE_LABEL_ROLE)
+            is_ok = bool(available.get(code, True))
+            if is_ok:
+                it.setFlags(
+                    Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+                )
+                it.setText(str(base))
+                it.setToolTip("")
+            else:
+                it.setFlags(Qt.ItemFlag.NoItemFlags)
+                suf = (
+                    per_backend_suffix.get(code, unavailable_suffix)
+                    if per_backend_suffix
+                    else unavailable_suffix
+                )
+                tip = (
+                    per_backend_tooltip.get(code, unavailable_tooltip)
+                    if per_backend_tooltip
+                    else unavailable_tooltip
+                )
+                it.setText(f"{base}{suf}")
+                it.setToolTip(tip)
+        if not self.is_backend_enabled(cur_code):
+            switched = False
+            for fb_code in ("galerkin_pws", "auto"):
+                fallback = self.findData(fb_code)
+                if fallback >= 0 and self.is_backend_enabled(fb_code):
+                    self.setCurrentIndex(fallback)
+                    switched = True
+                    break
+            if not switched:
+                for i in range(self.count()):
+                    code = str(self.itemData(i) or "")
+                    if code and self.is_backend_enabled(code):
+                        self.setCurrentIndex(i)
+                        break
+
+    def reset_base_labels(self) -> None:
+        """Record current item texts as clean base labels (call after
+        retranslating items before re-applying availability suffixes)."""
+        model = self.model()
+        if not hasattr(model, "item"):
+            return
+        for i in range(self.count()):
+            it = model.item(i)
+            if it is not None and not bool(it.data(self._IS_GROUP_HEADER_ROLE)):
+                it.setData(it.text(), self._BASE_LABEL_ROLE)
+
+    def set_backend(self, code: str) -> None:
+        idx = self.findData(str(code))
+        if idx >= 0 and self.is_backend_enabled(str(code)):
+            self.setCurrentIndex(idx)
+
+    def setCurrentText(self, text: str) -> None:  # noqa: N802
+        idx = self.findData(str(text))
+        if idx >= 0:
+            if self.is_backend_enabled(str(text)):
+                self.setCurrentIndex(idx)
+            return
+        super().setCurrentText(text)
+
+    def findText(self, text: str, *args, **kwargs) -> int:  # noqa: N802
+        idx = self.findData(str(text))
+        if idx >= 0:
+            return idx
+        return super().findText(text, *args, **kwargs)
+
+
+PRESET_ROLE_IS_USER = Qt.ItemDataRole.UserRole + 1
+PRESET_ROLE_LABEL = Qt.ItemDataRole.UserRole + 2
+PRESET_ROLE_IS_ITEM = Qt.ItemDataRole.UserRole + 3
+PRESET_ROLE_IS_LAST = Qt.ItemDataRole.UserRole + 4
+PRESET_ROLE_IS_GROUP = Qt.ItemDataRole.UserRole + 5
+PRESET_ROLE_GROUP_NAME = Qt.ItemDataRole.UserRole + 6
+PRESET_ROLE_GROUP_COUNT = Qt.ItemDataRole.UserRole + 7
+
+
+class PresetItemDelegate(QStyledItemDelegate):
+    """Popup delegate matching FilterBench: collapsible group headers with
+    ▾/▸ chevron & item count, uniform item indent, left-gutter accent ✓ on
+    the last-applied preset, and right-aligned ★ on user presets."""
+
+    def __init__(self, parent: QWidget | None = None,
+                 palette: dict[str, Any] | None = None,
+                 combo: PresetComboBox | None = None):
+        super().__init__(parent)
+        self._pal: dict[str, Any] = palette or DARK_PALETTE
+        self._combo = combo
+
+    def set_palette(self, palette: dict[str, Any]) -> None:
+        self._pal = palette
+
+    def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:  # noqa: N802
+        sz = super().sizeHint(option, index)
+        if bool(index.data(PRESET_ROLE_IS_GROUP)):
+            return QSize(sz.width(), max(sz.height(), 28))
+        return QSize(sz.width(), max(sz.height(), 24))
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem,
+              index) -> None:
+        is_group = bool(index.data(PRESET_ROLE_IS_GROUP))
+        if is_group:
+            gname = str(index.data(PRESET_ROLE_GROUP_NAME) or "")
+            gcount = int(index.data(PRESET_ROLE_GROUP_COUNT) or 0)
+            collapsed = (
+                self._combo.is_group_collapsed(gname)
+                if self._combo is not None else False
+            )
+            has_active = (
+                self._combo.group_contains_last_applied(gname)
+                if self._combo is not None else False
+            )
+            is_dark = bool(self._pal.get("is_dark", True))
+            hovered = bool(option.state & QStyle.State_MouseOver)
+            painter.save()
+            if hovered:
+                bg = QColor("#313646" if is_dark else "#E2E8F2")
+            else:
+                bg = QColor("#20232D" if is_dark else "#F2F4F8")
+            painter.fillRect(option.rect, bg)
+            if index.row() > 1:
+                sep = QColor(
+                    self._pal.get("border", "#343948")
+                    if is_dark else "#D8DEE9"
+                )
+                painter.setPen(QPen(sep, 1.0))
+                painter.drawLine(
+                    option.rect.left() + 6, option.rect.top(),
+                    option.rect.right() - 6, option.rect.top(),
+                )
+            accent = QColor(self._pal.get("accent", "#0A84FF"))
+            muted = QColor(self._pal.get("text_muted", "#8E93A2"))
+            # Draw a crisp vector disclosure triangle (~9 x 6 px) instead of
+            # tiny Unicode ▸/▾ glyphs that render inconsistently across fonts.
+            cy = option.rect.center().y()
+            cx = float(option.rect.left()) + 12.0
+            tri = QPainterPath()
+            if collapsed:
+                tri.moveTo(cx - 2.6, cy - 4.6)
+                tri.lineTo(cx + 3.4, cy)
+                tri.lineTo(cx - 2.6, cy + 4.6)
+            else:
+                tri.moveTo(cx - 4.6, cy - 2.6)
+                tri.lineTo(cx + 4.6, cy - 2.6)
+                tri.lineTo(cx, cy + 3.4)
+            tri.closeSubpath()
+            painter.fillPath(tri, accent)
+            hdr_font = QFont(option.font)
+            hdr_font.setBold(True)
+            painter.setFont(hdr_font)
+            painter.setPen(accent)
+            left_rect = option.rect.adjusted(24, 0, -48, 0)
+            painter.drawText(
+                left_rect,
+                Qt.AlignLeft | Qt.AlignVCenter,
+                gname,
+            )
+            cnt_font = QFont(option.font)
+            cnt_font.setBold(False)
+            painter.setFont(cnt_font)
+            right_rect = option.rect.adjusted(8, 0, -10, 0)
+            if collapsed and has_active:
+                painter.setPen(accent)
+                painter.drawText(
+                    right_rect,
+                    Qt.AlignRight | Qt.AlignVCenter,
+                    f"✓  ({gcount})",
+                )
+            else:
+                painter.setPen(muted)
+                painter.drawText(
+                    right_rect,
+                    Qt.AlignRight | Qt.AlignVCenter,
+                    f"({gcount})",
+                )
+            painter.restore()
+            return
+
+        is_item = bool(index.data(PRESET_ROLE_IS_ITEM))
+        is_user = bool(index.data(PRESET_ROLE_IS_USER))
+        is_last = bool(index.data(PRESET_ROLE_IS_LAST))
+        if not is_item:
+            super().paint(painter, option, index)
+            return
+
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        # Only State_Selected drives the blue pill on items (never stale hover)
+        opt.state &= ~QStyle.StateFlag.State_MouseOver
+        clean_label = str(index.data(PRESET_ROLE_LABEL) or opt.text)
+        opt.text = f"    {clean_label}"
+        style = (opt.widget.style() if opt.widget is not None
+                 else QApplication.style())
+        style.drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+
+        selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+        if is_last:
+            painter.save()
+            chk_color = (
+                QColor("#FFFFFF") if selected
+                else QColor(self._pal.get("accent", "#0A84FF"))
+            )
+            chk_font = QFont(opt.font)
+            chk_font.setBold(True)
+            painter.setPen(chk_color)
+            painter.setFont(chk_font)
+            chk_rect = opt.rect.adjusted(8, 0, 0, 0)
+            painter.drawText(chk_rect, Qt.AlignLeft | Qt.AlignVCenter, "✓")
+            painter.restore()
+
+        if is_user:
+            painter.save()
+            star_color = (
+                QColor("#FFFFFF") if selected
+                else QColor("#FF9F0A" if self._pal.get("is_dark", True)
+                            else "#D97706")
+            )
+            painter.setPen(star_color)
+            painter.setFont(opt.font)
+            star_rect = opt.rect.adjusted(0, 0, -12, 0)
+            painter.drawText(star_rect, Qt.AlignRight | Qt.AlignVCenter, "★")
+            painter.restore()
+
+
+class _PresetGroupClickFilter(QObject):
+    """Intercept mouse clicks on collapsible group header rows inside the
+    PresetComboBox popup viewport so clicking a header toggles collapse/expand
+    smoothly without closing the popup."""
+
+    def __init__(self, combo: PresetComboBox):
+        super().__init__(combo)
+        self._combo = combo
+        self._pressed_group: str | None = None
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        et = event.type()
+        if (
+            et in (
+                QEvent.Type.MouseButtonPress,
+                QEvent.Type.MouseButtonRelease,
+                QEvent.Type.MouseButtonDblClick,
+            )
+            and getattr(event, "button", lambda: None)() == Qt.MouseButton.LeftButton
+        ):
+                view = self._combo.view()
+                pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
+                idx = view.indexAt(pos)
+                if idx.isValid() and bool(idx.data(PRESET_ROLE_IS_GROUP)):
+                    gname = str(idx.data(PRESET_ROLE_GROUP_NAME) or "")
+                    if et == QEvent.Type.MouseButtonPress:
+                        self._pressed_group = gname
+                        return True
+                    if et == QEvent.Type.MouseButtonRelease:
+                        if gname and (self._pressed_group in (None, gname)):
+                            self._combo.toggle_group(gname)
+                        self._pressed_group = None
+                        return True
+                    return True
+                if et == QEvent.Type.MouseButtonRelease and self._pressed_group is not None:
+                    self._pressed_group = None
+                    return True
+        return super().eventFilter(obj, event)
+
+
+class PresetComboBox(CleanComboBox):
+    """Preset selector with collapsible/expandable groups, ✓ marker on the
+    last-applied preset, and auto-scroll onto it (adapted from FilterBench)."""
+
+    def __init__(self, parent: QWidget | None = None, *,
+                 palette: dict[str, Any] | None = None):
+        super().__init__(parent)
+        self._last_applied_key: str | None = None
+        self._collapsed_groups: set[str] = set()
+        self._on_collapsed_changed = None
+        self.setMaxVisibleItems(80)
+        self._delegate = PresetItemDelegate(
+            self.view(), palette=palette, combo=self)
+        self.view().setItemDelegate(self._delegate)
+        self.view().setMouseTracking(True)
+        self.view().setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._group_click_filter = _PresetGroupClickFilter(self)
+        self.view().viewport().installEventFilter(self._group_click_filter)
+
+    def set_palette(self, palette: dict[str, Any]) -> None:
+        self._delegate.set_palette(palette)
+
+    def set_on_collapsed_changed(self, callback) -> None:
+        self._on_collapsed_changed = callback
+
+    def collapsed_groups(self) -> list[str]:
+        return sorted(self._collapsed_groups)
+
+    def is_group_collapsed(self, group: str) -> bool:
+        return str(group) in self._collapsed_groups
+
+    def group_contains_last_applied(self, group: str) -> bool:
+        if not self._last_applied_key:
+            return False
+        model = self.model()
+        if model is None:
+            return False
+        for row in range(model.rowCount()):
+            idx = model.index(row, self.modelColumn(), self.rootModelIndex())
+            if (
+                bool(idx.data(PRESET_ROLE_IS_ITEM))
+                and idx.data(Qt.ItemDataRole.UserRole) == self._last_applied_key
+            ):
+                return str(idx.data(PRESET_ROLE_GROUP_NAME) or "") == str(group)
+        return False
+
+    def set_collapsed_groups(
+        self, groups, *, notify: bool = False
+    ) -> None:
+        cleaned = {str(g).strip() for g in (groups or ()) if str(g).strip()}
+        changed = cleaned != self._collapsed_groups
+        self._collapsed_groups = cleaned
+        self._apply_group_visibility()
+        if notify and changed and self._on_collapsed_changed is not None:
+            self._on_collapsed_changed(self.collapsed_groups())
+
+    def toggle_group(self, group: str) -> bool:
+        """Toggle a preset group's collapsed state; returns True if now collapsed."""
+        gname = str(group).strip()
+        if not gname:
+            return False
+        if gname in self._collapsed_groups:
+            self._collapsed_groups.remove(gname)
+            now_collapsed = False
+        else:
+            self._collapsed_groups.add(gname)
+            now_collapsed = True
+        self._apply_group_visibility()
+        if self._on_collapsed_changed is not None:
+            self._on_collapsed_changed(self.collapsed_groups())
+        return now_collapsed
+
+    def _apply_group_visibility(self) -> None:
+        view = self.view()
+        model = self.model()
+        if view is None or model is None:
+            return
+        for row in range(model.rowCount()):
+            idx = model.index(row, self.modelColumn(), self.rootModelIndex())
+            if bool(idx.data(PRESET_ROLE_IS_ITEM)):
+                gname = str(idx.data(PRESET_ROLE_GROUP_NAME) or "")
+                view.setRowHidden(row, gname in self._collapsed_groups)
+            else:
+                view.setRowHidden(row, False)
+        view.doItemsLayout()
+        view.viewport().update()
+        self._resize_open_popup()
+
+    def _resize_open_popup(self) -> None:
+        view = self.view()
+        if view is None or not view.isVisible():
+            return
+        popup = view.window()
+        if popup is None or popup is self.window():
+            return
+        model = self.model()
+        if model is None:
+            return
+        total_h = 12
+        for row in range(model.rowCount()):
+            if not view.isRowHidden(row):
+                rh = view.sizeHintForRow(row)
+                total_h += rh if rh > 0 else 26
+        pw = self.required_popup_width()
+        anchor_bl = self.mapToGlobal(self.rect().bottomLeft())
+        px = anchor_bl.x()
+        py = anchor_bl.y() + 4
+        max_h = 720
+        try:
+            scr = self.screen() or QApplication.primaryScreen()
+            if scr is not None:
+                avail = scr.availableGeometry()
+                space_below = avail.bottom() - py - 12
+                if space_below >= 260:
+                    max_h = space_below
+                else:
+                    # Fallback near bottom of screen: use full available screen height
+                    max_h = max(320, avail.height() - 32)
+                    py = max(avail.top() + 12, avail.bottom() - min(total_h, max_h) - 12)
+                if px + pw > avail.right() - 8:
+                    px = max(avail.left() + 8, avail.right() - pw - 8)
+        except Exception:
+            pass
+        ph = min(max(total_h, 72), max_h)
+        popup.setMinimumHeight(ph)
+        popup.setMaximumHeight(ph)
+        popup.setGeometry(px, py, pw, ph)
+
+    def setModel(self, model) -> None:  # noqa: N802
+        super().setModel(model)
+        self._apply_group_visibility()
+
+    def last_applied_key(self) -> str | None:
+        return self._last_applied_key
+
+    def set_last_applied_key(self, key: str | None) -> None:
+        self._last_applied_key = str(key) if key else None
+        model = self.model()
+        if model is None:
+            return
+        for row in range(model.rowCount()):
+            idx = model.index(row, self.modelColumn(), self.rootModelIndex())
+            row_key = idx.data(Qt.ItemDataRole.UserRole)
+            is_last = bool(
+                self._last_applied_key and row_key == self._last_applied_key)
+            model.setData(idx, is_last, PRESET_ROLE_IS_LAST)
+
+    def required_popup_width(self) -> int:
+        fm = QFontMetrics(self.view().font())
+        max_w = 0
+        for i in range(self.count()):
+            max_w = max(max_w, fm.horizontalAdvance(self.itemText(i)))
+        return max(self.width(), max_w + 76)
+
+    def _target_popup_row(self) -> int:
+        cur = self.currentIndex()
+        if cur > 0 and self.itemData(cur) is not None:
+            return cur
+        if self._last_applied_key is not None:
+            idx = self.findData(self._last_applied_key)
+            if idx >= 0:
+                return idx
+        return cur
+
+    def _focus_popup_on_target(self) -> None:
+        view = self.view()
+        model = self.model()
+        if view is None or model is None:
+            return
+        row = self._target_popup_row()
+        if row < 0 or row >= model.rowCount():
+            return
+        if view.isRowHidden(row):
+            # Target preset sits inside a collapsed group -> scroll to its header
+            idx_t = model.index(row, self.modelColumn(), self.rootModelIndex())
+            gname = str(idx_t.data(PRESET_ROLE_GROUP_NAME) or "")
+            for r in range(model.rowCount()):
+                ix = model.index(r, self.modelColumn(), self.rootModelIndex())
+                if (
+                    bool(ix.data(PRESET_ROLE_IS_GROUP))
+                    and str(ix.data(PRESET_ROLE_GROUP_NAME) or "") == gname
+                ):
+                    view.scrollTo(ix, QAbstractItemView.PositionAtCenter)
+                    return
+            return
+        midx = model.index(row, self.modelColumn(), self.rootModelIndex())
+        if not midx.isValid():
+            return
+        view.setCurrentIndex(midx)
+        sel = view.selectionModel()
+        if sel is not None:
+            sel.setCurrentIndex(
+                midx,
+                QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows,
+            )
+        view.scrollTo(midx, QAbstractItemView.PositionAtCenter)
+
+    def showPopup(self) -> None:  # noqa: N802
+        self._apply_group_visibility()
+        super().showPopup()
+        self._resize_open_popup()
+        self._focus_popup_on_target()
+        QTimer.singleShot(
+            0,
+            lambda: (self._resize_open_popup(), self._focus_popup_on_target())
+            if self.view().isVisible() else None,
+        )
+
+
+class _CheckedCategoryDelegate(QStyledItemDelegate):
+    """Paints categorized combo items with a left ✓ gutter on the active row."""
+
+    def __init__(self, parent: QWidget | None = None, *,
+                 palette: dict[str, Any] | None = None,
+                 combo: QComboBox | None = None) -> None:
+        super().__init__(parent)
+        self._pal: dict[str, Any] = palette or DARK_PALETTE
+        self._combo = combo
+
+    def set_palette(self, palette: dict[str, Any]) -> None:
+        self._pal = palette
+
+    def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:  # noqa: N802
+        sz = super().sizeHint(option, index)
+        is_hdr = index.data(Qt.ItemDataRole.UserRole) is None
+        return QSize(sz.width(), 24 if is_hdr else 26)
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        is_dark = bool(self._pal.get("is_dark", True))
+        is_hdr = index.data(Qt.ItemDataRole.UserRole) is None
+        txt = str(index.data(Qt.ItemDataRole.DisplayRole) or "").strip()
+
+        painter.save()
+        if is_hdr:
+            bg = QColor("#20242E" if is_dark else "#EEF1F6")
+            fg = QColor("#8E98AC" if is_dark else "#5E687B")
+            painter.fillRect(opt.rect, bg)
+            fnt = QFont(opt.font)
+            fnt.setBold(True)
+            painter.setFont(fnt)
+            painter.setPen(fg)
+            painter.drawText(
+                opt.rect.adjusted(10, 0, -8, 0),
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                txt,
+            )
+            painter.restore()
+            return
+
+        selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+        acc = QColor(self._pal.get("accent", "#0A84FF"))
+        if selected:
+            painter.fillRect(opt.rect, acc)
+            fg = QColor("#FFFFFF")
+        else:
+            fg = QColor(self._pal.get("text", "#F5F5F7" if is_dark else "#1D2433"))
+
+        is_checked = (
+            self._combo is not None and index.row() == self._combo.currentIndex()
+        )
+        if is_checked:
+            chk_font = QFont(opt.font)
+            chk_font.setBold(True)
+            painter.setFont(chk_font)
+            painter.setPen(QColor("#FFFFFF") if selected else acc)
+            painter.drawText(
+                QRectF(opt.rect.left() + 6, opt.rect.top(), 18, opt.rect.height()),
+                Qt.AlignmentFlag.AlignCenter,
+                "✓",
+            )
+
+        painter.setFont(opt.font)
+        painter.setPen(fg)
+        painter.drawText(
+            opt.rect.adjusted(26, 0, -10, 0),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            txt,
+        )
+        painter.restore()
+
+
+class CheckedCategoryComboBox(CleanComboBox):
+    """Categorized combo displaying a ✓ tick on the current item and
+    auto-scrolling the popup straight to it on open."""
+
+    def __init__(self, parent: QWidget | None = None, *,
+                 min_popup_width: int | None = None,
+                 palette: dict[str, Any] | None = None) -> None:
+        super().__init__(parent, min_popup_width=min_popup_width)
+        self.setMaxVisibleItems(80)
+        self._delegate = _CheckedCategoryDelegate(
+            self.view(), palette=palette, combo=self
+        )
+        self.view().setItemDelegate(self._delegate)
+        self.view().setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+
+    def set_palette(self, palette: dict[str, Any]) -> None:
+        self._delegate.set_palette(palette)
+        self.view().viewport().update()
+
+    def required_popup_width(self) -> int:
+        fm = QFontMetrics(self.view().font())
+        max_w = 0
+        for i in range(self.count()):
+            max_w = max(max_w, fm.horizontalAdvance(self.itemText(i)))
+        return max(self.width(), self._min_popup_width or 0, max_w + 56)
+
+    def _size_and_focus_popup(self) -> None:
+        view = self.view()
+        model = self.model()
+        if view is None or model is None or not view.isVisible():
+            return
+        popup = view.window()
+        if popup is not None and popup is not self.window():
+            total_h = 12
+            for r in range(model.rowCount()):
+                rh = view.sizeHintForRow(r)
+                total_h += rh if rh > 0 else 26
+            pw = self.required_popup_width()
+            anchor_bl = self.mapToGlobal(self.rect().bottomLeft())
+            px, py = anchor_bl.x(), anchor_bl.y() + 4
+            max_h = 640
+            try:
+                scr = self.screen() or QApplication.primaryScreen()
+                if scr is not None:
+                    avail = scr.availableGeometry()
+                    max_h = min(640, max(320, avail.height() - 40))
+                    if py + min(total_h, max_h) > avail.bottom() - 8:
+                        py = max(
+                            avail.top() + 12,
+                            avail.bottom() - min(total_h, max_h) - 12,
+                        )
+                    if px + pw > avail.right() - 8:
+                        px = max(avail.left() + 8, avail.right() - pw - 8)
+            except Exception:
+                pass
+            ph = min(max(total_h, 80), max_h)
+            popup.setMinimumHeight(ph)
+            popup.setMaximumHeight(ph)
+            popup.setGeometry(px, py, pw, ph)
+        cur = self.currentIndex()
+        if 0 <= cur < model.rowCount():
+            midx = model.index(cur, self.modelColumn(), self.rootModelIndex())
+            if midx.isValid():
+                view.setCurrentIndex(midx)
+                sel = view.selectionModel()
+                if sel is not None:
+                    sel.setCurrentIndex(
+                        midx,
+                        QItemSelectionModel.SelectionFlag.ClearAndSelect
+                        | QItemSelectionModel.SelectionFlag.Rows,
+                    )
+                view.scrollTo(midx, QAbstractItemView.ScrollHint.PositionAtCenter)
+
+    def showPopup(self) -> None:  # noqa: N802
+        super().showPopup()
+        self._size_and_focus_popup()
+        QTimer.singleShot(
+            0,
+            lambda: self._size_and_focus_popup()
+            if self.view().isVisible() else None,
+        )
 
 
 def make_gear_icon(color: str, size: int = 16) -> QIcon:
@@ -332,6 +1308,40 @@ def make_docs_icon(color: str, size: int = 16) -> QIcon:
     p.setBrush(Qt.NoBrush)
     p.drawRoundedRect(QRectF(2.2, 2.8, 5.6, 10.4), 1.4, 1.4)
     p.drawRoundedRect(QRectF(8.2, 2.8, 5.6, 10.4), 1.4, 1.4)
+    p.end()
+    return QIcon(pm)
+
+
+def make_sidebar_icon(side: str, color: str, size: int = 16) -> QIcon:
+    """Render an SF-Symbols-style ``sidebar.left`` or ``sidebar.right`` QIcon.
+
+    Adapted from FilterBench ``ui/controls.py`` (Apache-2.0).
+    """
+    dpr = 2.0
+    px = int(size * dpr)
+    pm = QPixmap(px, px)
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    col = QColor(color)
+    pen = QPen(col, 1.35, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+
+    outer = QRectF(1.5, 2.5, size - 3.0, size - 5.0)
+    p.drawRoundedRect(outer, 2.6, 2.6)
+
+    div_x = 6.2 if side == "left" else (size - 6.2)
+    p.drawLine(QPointF(div_x, 2.7), QPointF(div_x, size - 2.7))
+
+    p.setPen(QPen(col, 1.15, Qt.SolidLine, Qt.RoundCap))
+    lx0 = 3.1 if side == "left" else (div_x + 1.5)
+    lx1 = (div_x - 1.5) if side == "left" else (size - 3.1)
+    for y in (5.3, 8.0, 10.7):
+        p.drawLine(QPointF(lx0, y), QPointF(lx1, y))
+
     p.end()
     return QIcon(pm)
 
@@ -433,3 +1443,89 @@ class ToastNotification(QFrame):
         self._timer.stop()
         self.hide()
         super().mousePressEvent(event)
+
+
+_CMAP_ICON_CACHE: dict[tuple[str, int, int], QIcon] = {}
+
+
+def make_cmap_swatch_icon(
+    cmap_name: str, width: int = 34, height: int = 12
+) -> QIcon:
+    """Render a Retina-crisp rounded horizontal gradient icon for a Matplotlib
+    colormap name (cached in memory for instant dropdown population)."""
+    key = (str(cmap_name), int(width), int(height))
+    cached = _CMAP_ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
+    dpr = 2.0
+    pm = QPixmap(int(width * dpr), int(height * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    grad = QLinearGradient(0.5, 0.0, float(width) - 0.5, 0.0)
+    try:
+        from matplotlib import colormaps as mpl_cmaps
+
+        cm = mpl_cmaps[cmap_name]
+        n_stops = 16
+        for i in range(n_stops + 1):
+            t = i / n_stops
+            r, g, b, a = cm(t)
+            grad.setColorAt(
+                t,
+                QColor(int(round(r * 255)), int(round(g * 255)),
+                       int(round(b * 255)), int(round(a * 255))),
+            )
+    except Exception:  # noqa: BLE001
+        grad.setColorAt(0.0, QColor("#202430"))
+        grad.setColorAt(1.0, QColor("#F5D76E"))
+    rect = QRectF(0.5, 0.5, float(width) - 1.0, float(height) - 1.0)
+    path = QPainterPath()
+    path.addRoundedRect(rect, 3.0, 3.0)
+    p.fillPath(path, grad)
+    p.setPen(QPen(QColor(128, 134, 148, 120), 0.8))
+    p.drawPath(path)
+    p.end()
+    icon = QIcon(pm)
+    _CMAP_ICON_CACHE[key] = icon
+    return icon
+
+
+_DISCLOSURE_ICON_CACHE: dict[tuple[bool, str, int], QIcon] = {}
+
+
+def make_disclosure_icon(
+    expanded: bool,
+    color: str = "#7A8294",
+    size: int = 14,
+) -> QIcon:
+    """Crisp HiDPI vector expand/collapse triangle icon (~9.5 × 6.5 px)."""
+    key = (bool(expanded), str(color), int(size))
+    cached = _DISCLOSURE_ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
+    dpr = 2.0
+    px = max(16, int(round(size * dpr)))
+    pm = QPixmap(px, px)
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    c = float(size) * 0.5
+    s = float(size) / 14.0
+    tri = QPainterPath()
+    if expanded:
+        tri.moveTo(c - 4.7 * s, c - 2.6 * s)
+        tri.lineTo(c + 4.7 * s, c - 2.6 * s)
+        tri.lineTo(c, c + 3.6 * s)
+    else:
+        tri.moveTo(c - 2.6 * s, c - 4.7 * s)
+        tri.lineTo(c + 3.6 * s, c)
+        tri.lineTo(c - 2.6 * s, c + 4.7 * s)
+    tri.closeSubpath()
+    p.fillPath(tri, QColor(color))
+    p.end()
+    icon = QIcon(pm)
+    _DISCLOSURE_ICON_CACHE[key] = icon
+    return icon

@@ -43,6 +43,9 @@ DBI_TO_DBD = 2.15
 #: default rear sector for F/B [degrees] (schema setup.fb_rear_sector_deg)
 DEFAULT_REAR_SECTOR_DEG = 120.0
 
+#: supported polarization display / analysis modes
+POLARIZATION_MODES: tuple[str, ...] = ("total", "v", "h", "rhcp", "lhcp", "ar")
+
 
 def reflection_coefficient(zin: complex, zref_ohm: float) -> complex:
     """One-port reflection coefficient Γ = (Z − Z_ref)/(Z + Z_ref)."""
@@ -110,6 +113,128 @@ def component_gain_dbi(f_component: np.ndarray, p_ref_w: float) -> np.ndarray:
         return 10.0 * np.log10(4.0 * math.pi * np.abs(comp) ** 2 / (2.0 * ETA0 * p_ref_w))
 
 
+def circular_components(
+    f_theta: np.ndarray, f_phi: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """IEEE Std 145 circular polarization decomposition under ``e^{+jωt}``:
+
+        F_RHCP = (F_θ + j F_φ) / √2,    F_LHCP = (F_θ − j F_φ) / √2
+
+    Preserves total power identically: ``|F_RHCP|² + |F_LHCP|² == |F_θ|² + |F_φ|²``.
+    """
+    ft = np.asarray(f_theta, dtype=np.complex128)
+    fp = np.asarray(f_phi, dtype=np.complex128)
+    if ft.shape != fp.shape:
+        raise ValueError(f"component shape mismatch: {ft.shape} vs {fp.shape}")
+    inv_s2 = 1.0 / math.sqrt(2.0)
+    f_rhcp = (ft + 1j * fp) * inv_s2
+    f_lhcp = (ft - 1j * fp) * inv_s2
+    return f_rhcp, f_lhcp
+
+
+def axial_ratio_db(f_theta: np.ndarray, f_phi: np.ndarray) -> np.ndarray:
+    """IEEE axial ratio ``AR [dB] = 20 log10((|F_R| + |F_L|) / ||F_R| − |F_L||)``.
+
+    Returns values in ``[0, +inf]``: ``0 dB`` is pure circular polarization,
+    ``<= 3 dB`` is standard CP quality, and ``+inf`` is pure linear (or null).
+    """
+    f_r, f_l = circular_components(f_theta, f_phi)
+    a = np.abs(f_r)
+    b = np.abs(f_l)
+    num = a + b
+    den = np.abs(a - b)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = np.where(den > 1e-15 * np.maximum(num, 1.0), num / den, np.inf)
+        ar = np.where(num > 0.0, 20.0 * np.log10(np.maximum(ratio, 1.0)), np.inf)
+    return ar
+
+
+def polarization_gain_db(
+    f_theta: np.ndarray,
+    f_phi: np.ndarray,
+    p_ref_w: float,
+    pol: str = "total",
+) -> np.ndarray:
+    """Compute per-sample polarization pattern values for ``pol``:
+
+    - ``"total"``: total gain [dBi]
+    - ``"v"``: meridional / vertical ``E_θ`` gain [dBi]
+    - ``"h"``: azimuthal / horizontal ``E_φ`` gain [dBi]
+    - ``"rhcp"``: right-hand circular gain [dBic]
+    - ``"lhcp"``: left-hand circular gain [dBic]
+    - ``"ar"``: axial ratio [dB] in ``[0, +inf]``
+    """
+    mode = str(pol).strip().lower()
+    if mode == "total":
+        return gain_dbi(f_theta, f_phi, p_ref_w)
+    if mode == "v":
+        return component_gain_dbi(f_theta, p_ref_w)
+    if mode == "h":
+        return component_gain_dbi(f_phi, p_ref_w)
+    if mode == "rhcp":
+        f_r, _f_l = circular_components(f_theta, f_phi)
+        return component_gain_dbi(f_r, p_ref_w)
+    if mode == "lhcp":
+        _f_r, f_l = circular_components(f_theta, f_phi)
+        return component_gain_dbi(f_l, p_ref_w)
+    if mode == "ar":
+        return axial_ratio_db(f_theta, f_phi)
+    raise ValueError(
+        f"unknown polarization mode {pol!r}; expected one of {POLARIZATION_MODES}"
+    )
+
+
+def polarization_summary_at(
+    f_theta: np.ndarray,
+    f_phi: np.ndarray,
+    p_ref_w: float,
+    idx: int,
+) -> dict[str, object]:
+    """Polarization metrics & sense classification at sample index ``idx``."""
+    ft = complex(np.asarray(f_theta, dtype=np.complex128).ravel()[idx])
+    fp = complex(np.asarray(f_phi, dtype=np.complex128).ravel()[idx])
+    ft_arr = np.array([ft], dtype=np.complex128)
+    fp_arr = np.array([fp], dtype=np.complex128)
+    f_r, f_l = circular_components(ft_arr, fp_arr)
+    g_tot = float(gain_dbi(ft_arr, fp_arr, p_ref_w)[0])
+    g_v = float(component_gain_dbi(ft_arr, p_ref_w)[0])
+    g_h = float(component_gain_dbi(fp_arr, p_ref_w)[0])
+    g_r = float(component_gain_dbi(f_r, p_ref_w)[0])
+    g_l = float(component_gain_dbi(f_l, p_ref_w)[0])
+    ar = float(axial_ratio_db(ft_arr, fp_arr)[0])
+    mag_r = abs(complex(f_r[0]))
+    mag_l = abs(complex(f_l[0]))
+    mag_v = abs(ft)
+    mag_h = abs(fp)
+
+    if math.isfinite(ar) and ar <= 3.0:
+        sense = "RHCP" if mag_r >= mag_l else "LHCP"
+    elif math.isfinite(ar) and ar <= 15.0:
+        sense = "Ellip (R)" if mag_r >= mag_l else "Ellip (L)"
+    elif mag_v >= 2.0 * mag_h:
+        sense = "Linear (V)"
+    elif mag_h >= 2.0 * mag_v:
+        sense = "Linear (H)"
+    else:
+        sense = "Linear (Slant)"
+
+    xpd_cp = (
+        abs(g_r - g_l)
+        if (math.isfinite(g_r) and math.isfinite(g_l))
+        else None
+    )
+    return {
+        "g_total_dbi": g_tot if math.isfinite(g_tot) else None,
+        "g_v_dbi": g_v if math.isfinite(g_v) else None,
+        "g_h_dbi": g_h if math.isfinite(g_h) else None,
+        "g_rhcp_dbic": g_r if math.isfinite(g_r) else None,
+        "g_lhcp_dbic": g_l if math.isfinite(g_l) else None,
+        "ar_db": ar if (math.isfinite(ar) and ar < 100.0) else None,
+        "xpd_cp_db": xpd_cp,
+        "sense": sense,
+    }
+
+
 def max_gain_and_direction(
     gain_dbi_values: np.ndarray, valid: np.ndarray
 ) -> tuple[float, int]:
@@ -134,6 +259,62 @@ def max_gain_and_direction(
     best_rel = int(np.argmax(valid_vals))
     idx = int(valid_idx[best_rel])
     return float(g[idx]), idx
+
+
+def canonical_peak_index(
+    gain_dbi_values: np.ndarray,
+    valid: np.ndarray,
+    zenith_deg: np.ndarray,
+    azimuth_deg: np.ndarray,
+    *,
+    tol_db: float = 1e-4,
+) -> tuple[float, int]:
+    """Global maximum gain with deterministic tie-breaking for symmetric patterns.
+
+    When multiple directions share the global peak within ``tol_db`` (e.g. a
+    horizontal dipole's equatorial ring or a free-space Turnstile's ``±Z``
+    poles):
+    - If any tied peak lies away from the coordinate poles (``1° < θ < 179°``),
+      prefer the direction closest to the horizon (``|θ − 90°|`` minimal, then
+      ``φ`` minimal) so spherical ``V/H`` polarization avoids the pole
+      coordinate singularity.
+    - If all tied peaks are polar (``θ ≤ 1°`` or ``θ ≥ 179°``), prefer the
+      ``+Z`` zenith (``θ`` minimal, then ``φ`` minimal).
+    """
+    gmax, raw_idx = max_gain_and_direction(gain_dbi_values, valid)
+    if not math.isfinite(gmax):
+        return gmax, raw_idx
+    g = np.asarray(gain_dbi_values, dtype=float).ravel()
+    v = np.asarray(valid, dtype=bool).ravel()
+    zen = np.asarray(zenith_deg, dtype=float).ravel()
+    az = np.asarray(azimuth_deg, dtype=float).ravel()
+    tied = np.flatnonzero(v & (g >= gmax - tol_db))
+    if tied.size <= 1:
+        return gmax, raw_idx
+    non_polar = tied[(zen[tied] > 1.0) & (zen[tied] < 179.0)]
+    if non_polar.size > 0:
+        best = int(
+            min(
+                non_polar,
+                key=lambda k: (
+                    round(abs(float(zen[k]) - 90.0), 6),
+                    round(float(az[k]) % 360.0, 6),
+                    -float(g[k]),
+                ),
+            )
+        )
+    else:
+        best = int(
+            min(
+                tied,
+                key=lambda k: (
+                    round(float(zen[k]), 6),
+                    round(float(az[k]) % 360.0, 6),
+                    -float(g[k]),
+                ),
+            )
+        )
+    return float(g[best]), best
 
 
 def fb_ratio_db(
@@ -184,11 +365,17 @@ def fb_ratio_db(
 __all__ = [
     "DBI_TO_DBD",
     "DEFAULT_REAR_SECTOR_DEG",
+    "POLARIZATION_MODES",
+    "axial_ratio_db",
+    "canonical_peak_index",
+    "circular_components",
     "component_gain_dbi",
     "dbd_from_ga",
     "fb_ratio_db",
     "gain_dbi",
     "max_gain_and_direction",
+    "polarization_gain_db",
+    "polarization_summary_at",
     "reflection_coefficient",
     "swr_from_zin",
 ]

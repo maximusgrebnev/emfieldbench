@@ -35,20 +35,20 @@ established empirically (2026-12-20) and is pinned by
 | Rule | Verified behaviour |
 |---|---|
 | Comments | start with `#`; the classic `0` prefix parses as a geometry card → abort |
-| `GW` | 2 ints + 7 reals, **no NDX slot**: `GW n nseg x1 y1 z1 x2 y2 z2 rad` |
+| `GW` | 2 ints + 7 reals, **no NDX slot**: `GW n nseg x1 y1 z1 x2 y2 z2 rad`; lines exceeding 120 chars fall back to 9-sig-fig compact tokens so nec2c's fixed input line buffer never wraps |
 | `GM` | 2 ints + 7 reals; BOTH a rotation triple *and* a translation triple: `GM 0 0 0 0 0 0 0 tx ty tz` — drop one int and a translation silently becomes a rotation (structure not lifted, no error) |
-| Command cards | 4 ints + 6 reals: `EX 0 w p 0 V_re V_im` (**real + imaginary parts** of the incident voltage — magnitude/phase is the `EZ` card; verified: `EX ... 1. 90.` behaves as V = 1+90j), `GN iperf 0 0 0 eps sigma`, `FR 0 1 0 0 mhz` |
-| Card order | structure before `GE`; `EX`/`GN`/`FR`/`RP` **after** `GE` |
+| Command cards | 4 ints + 6 reals: `EX 0 w p 0 V_re V_im` (**real + imaginary parts** of the incident voltage — multiple `EX` cards supported for multi-port arrays), `LD 4 w seg seg R X` (lumped series impedance at solve frequency), `GN 1` (perfect PEC ground; **`GN 0` is finite ground and produces NaN with omitted `eps/sigma`**), `GN 2 0 0 0 eps sigma` (Sommerfeld real ground), `FR 0 1 0 0 mhz` |
+| Card order | structure before `GE` (`GE 1` when any wire touches `z = 0` over ground, else `GE`); `GN`/`LD`/`EX`/`FR`/`RP` **after** `GE` |
 | Run trigger | nec2c 1.3.x executes + prints only on an `RP`/`XQ` card (newer nec2c runs at EOF); the adapter always emits a 1-sample `RP 0 1 1 0 0 0 0 0` |
 | File names | the `-i`/`-o` arguments land in `char[81]` buffers — macOS's default deep `$TMPDIR` overflows them ("Input file name too long"); the adapter shortens its scratch dir |
 
-**Engine capability quirk (nec2c itself, both 1.3.1 and the fork):**
-`GN 0` (perfect-ground images) of *very low horizontal wires* produces
-a singular banded matrix → the punch prints `NAN` currents. The
-adapter converts that into a `ModelGuardError` naming the limitation,
-never a silent NaN solution. (At h = 0.02λ, `GN 1` is numerically the
-robust PEC proxy: it reproduces the PyNEC perfect-ground literal to
-0.02 Ω.)
+**PEC ground audit fix (2026-12-22):**
+The initial M2e spike mistakenly emitted `GN 0` for PEC ground; in NEC-2,
+`GN 0` selects the finite reflection-coefficient ground (dividing by zero when
+`eps/sigma` are omitted and returning `NAN`), whereas **`GN 1`** is NEC-2's
+perfect-ground card (paired with `GE 1` for ground-contact monopoles at
+`z = 0`). Fixed in `cardgen.py`; all 51 built-in presets now solve cleanly in
+`nec2c`.
 
 ## 3. Comparison metadata (read before interpreting any difference)
 
@@ -82,20 +82,20 @@ bit-for-bit at printed precision. Full table: docs/M1_VALIDATION.md §12.
 The 3-wire [21,3,21] fine-feed mapping (`EX 0 2 2` = centre fine
 segment) is the exact oracle deck.
 
-## 5. Spike envelope (honest refusals)
+## 5. Supported envelope & honest refusals
 
-Supported: straight wires (`GW`), explicit uniform `seg > 0`,
-single source with C/B/E + signed-offset pulses on odd-N grids,
-single logical antenna list, ground `free` / `perfect` / single-layer
-`real` (GN 0 for `ground_impedance_mode: "pec"`, GN 2 for
-`"sommerfeld"` — the semantic mapping is exact, not approximate),
-lambda unit mode, `zref`-independent outputs `zin` + `currents`.
+Supported: straight wires (`GW`, with automatic compact formatting when lines
+would exceed nec2c's 120-char line buffer), explicit uniform `seg > 0`,
+single and multi-source `EX` excitations with C/B/E + signed-offset pulses on
+odd-N grids, lumped loads (`LD 4` series R+jX evaluated at solve frequency,
+summed per segment), ground `free` / `perfect` (`GN 1` + `GE 1` on contact) /
+single-layer `real` (`GN 1` for `ground_impedance_mode: "pec"`, `GN 2` for
+`"sommerfeld"`), lambda unit mode, and `zin` + `currents` (+ `zin_per_source`
+and `currents_total` for multi-port decks).
 
-Refused (each `NotImplementedError` naming its path forward): loads
-(NEC `LD`/`TL` mapping), multi-source decks, tapered/auto segmentation
-(`GX`/`GC`), insulated radii, multi-layer ground, `add_height_m`,
-`virtual_ground`, far-field/near-field punch mapping, even-N feed
-grids.
+Refused (each `NotImplementedError` naming its path forward): tapered/auto
+segmentation (`GX`/`GC`), insulated radii, multi-layer ground, `add_height_m`,
+`virtual_ground`, far-field/near-field punch mapping, even-N `C`-pulse grids.
 
 ## 6. Security/licensing
 

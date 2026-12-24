@@ -24,11 +24,14 @@ from .aca import aca_lowrank
 from .backend import HmatBackend
 from .operator import HierarchicalImpedanceOperator
 from .partition import admissible, spatial_blocks
+from .pws_operator import PwsHierarchicalOperator, spatial_dof_blocks
 
 __all__ = [
     "HierarchicalImpedanceOperator",
     "HmatBackend",
+    "PwsHierarchicalOperator",
     "aca_lowrank",
     "admissible",
     "spatial_blocks",
+    "spatial_dof_blocks",
 ]

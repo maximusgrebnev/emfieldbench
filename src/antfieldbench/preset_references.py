@@ -1,0 +1,651 @@
+"""Textbook and datasheet reference target values for built-in presets.
+
+Pure-Python headless catalog used by ``CompareSolversDialog`` (and available
+to scripts/CLI) so every built-in preset displays expected literature ranges
+for ``Zin``, ``SWR``, ``Max Gain``, and ``F/B`` alongside live solver runs.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+PRESET_REFERENCE_SPECS: dict[str, dict[str, str]] = {
+    # -- Dipoles & fans ------------------------------------------------------
+    "dipole_20m": {
+        "zin": "68–73 + 0j",
+        "swr": "1.36–1.46 (50 Ω)",
+        "gain_dbi": "2.15",
+        "fb_db": "0.0 (bidir)",
+        "source": "Balanis §4.6 / ARRL Antenna Book",
+        "note": "Free-space thin half-wave resonant dipole.",
+    },
+    "dipole_40m": {
+        "zin": "65–95",
+        "swr": "1.3–2.0 (50 Ω)",
+        "gain_dbi": "5.5–8.0",
+        "fb_db": "0.0 (bidir)",
+        "source": "Balanis §4.6 / ARRL Antenna Book",
+        "note": "λ/2 dipole 12 m (~0.28 λ) over Real Ground (NVIS / high-angle HF).",
+    },
+    "dipole_10m": {
+        "zin": "60–85",
+        "swr": "1.2–1.8 (50 Ω)",
+        "gain_dbi": "6.5–8.5",
+        "fb_db": "0.0 (bidir)",
+        "source": "Balanis §4.6 / ARRL Antenna Book",
+        "note": "λ/2 dipole 10 m (~0.95 λ) over Real Ground (low-angle DX).",
+    },
+    "folded_dipole_2m": {
+        "zin": "275–300 + 0j",
+        "swr": "1.0–1.1 (300 Ω)",
+        "gain_dbi": "2.15",
+        "fb_db": "0.0 (bidir)",
+        "source": "Balanis §9.5 / Kraus §14",
+        "note": "4:1 step-up impedance transformation of a λ/2 dipole.",
+    },
+    "ocfd_40_20_10m": {
+        "zin": "180–220",
+        "swr": "1.0–1.3 (200 Ω)",
+        "gain_dbi": "5.5–7.5",
+        "fb_db": "0.0 (bidir)",
+        "source": "ARRL Antenna Book (Windom / OCFD)",
+        "note": "22/78% off-center-fed dipole over Real Ground; 4:1 balun target.",
+    },
+    "fan_80_20m": {
+        "zin": "50–80",
+        "swr": "1.1–1.7 (50 Ω)",
+        "gain_dbi": "4.0–7.5",
+        "fb_db": "0.0 (bidir)",
+        "source": "ARRL Antenna Book (Fan Dipoles)",
+        "note": "Coupled 2-band dipole 12 m above Real Ground.",
+    },
+    "fan_40_20_10m": {
+        "zin": "50–85",
+        "swr": "1.1–1.8 (50 Ω)",
+        "gain_dbi": "5.5–8.0",
+        "fb_db": "0.0 (bidir)",
+        "source": "ARRL Antenna Book (Fan Dipoles)",
+        "note": "Coupled 3-band HF fan 10 m above Real Ground (at 14.05 MHz).",
+    },
+    # -- Real-World Applications (Sat / FPV / IoT / Air) ---------------------
+    "qfh_noaa_137": {
+        "zin": "35–55 + 0j",
+        "swr": "1.0–1.5 (50 Ω)",
+        "gain_dbi": "4.0–5.5",
+        "fb_db": "10–15",
+        "source": "Kilgus (1969) IEEE TAP / NOAA APT",
+        "note": "RHCP hemispheric quadrifilar helix for 137.5 MHz LEO weather sats.",
+    },
+    "cloverleaf_5800": {
+        "zin": "40–60",
+        "swr": "1.1–1.4 (50 Ω)",
+        "gain_dbi": "1.0–1.8",
+        "fb_db": "0.0 (omni)",
+        "source": "IBCrazy / FPV RHCP Antenna Standard",
+        "note": "3-lobe skew-balanced circularly polarized omnidirectional TX antenna.",
+    },
+    "spw_5800": {
+        "zin": "40–60",
+        "swr": "1.1–1.4 (50 Ω)",
+        "gain_dbi": "1.0–1.8",
+        "fb_db": "0.0 (omni)",
+        "source": "IBCrazy / FPV RHCP Antenna Standard",
+        "note": "4-lobe skew-planar wheel RHCP omnidirectional RX antenna.",
+    },
+    "gps_l1_helix": {
+        "zin": "140–260",
+        "swr": "1.2–1.9 (140 Ω)",
+        "gain_dbi": "8.5–10.5",
+        "fb_db": "6–12",
+        "source": "Kraus Ch. 7 (Axial-Mode Helix)",
+        "note": "6-turn RHCP axial helix in Free Space over 0.96 λ 3-ring wire-grid screen.",
+    },
+    "adsb_1090": {
+        "zin": "40–55",
+        "swr": "1.1–1.4 (50 Ω)",
+        "gain_dbi": "2.0–5.0",
+        "fb_db": "0.0 (omni)",
+        "source": "ARRL / 1090 MHz Spider GP Spec",
+        "note": "λ/4 monopole with 45°-drooped 8-radial spider counterpoise.",
+    },
+    "lora_868": {
+        "zin": "40–55",
+        "swr": "1.1–1.4 (50 Ω)",
+        "gain_dbi": "2.0–5.0",
+        "fb_db": "0.0 (omni)",
+        "source": "Semtech / EU868 LoRaWAN GP Spec",
+        "note": "868.1 MHz λ/4 vertical ground-plane over real ground.",
+    },
+    "lpda_uhf": {
+        "zin": "45–75",
+        "swr": "1.1–1.8 (50 Ω)",
+        "gain_dbi": "6.5–8.0",
+        "fb_db": "14–22",
+        "source": "Carrel (1961) / Balanis §11.4",
+        "note": "6-element twin-boom UHF log-periodic dipole array.",
+    },
+    # -- Verticals & ground-plane --------------------------------------------
+    "jpole_2m": {
+        "zin": "45–55 + 0j",
+        "swr": "1.0–1.2 (50 Ω)",
+        "gain_dbi": "2.0–2.3",
+        "fb_db": "0.0 (omni)",
+        "source": "ARRL Antenna Book (J-Pole)",
+        "note": "End-fed λ/2 vertical matched via λ/4 shorted twin-line stub.",
+    },
+    "slim_jim_2m": {
+        "zin": "45–55 + 0j",
+        "swr": "1.0–1.2 (50 Ω)",
+        "gain_dbi": "2.0–2.5",
+        "fb_db": "0.0 (omni)",
+        "source": "G2BCX (1978) / ARRL Antenna Book",
+        "note": "Folded end-fed λ/2 element with λ/4 matching stub.",
+    },
+    "vertical_20m": {
+        "zin": "34–37 + 0j",
+        "swr": "1.35–1.47 (50 Ω)",
+        "gain_dbi": "5.15",
+        "fb_db": "0.0 (omni)",
+        "source": "Balanis §4.7 (Image Theory)",
+        "note": "Thin λ/4 monopole over infinite PEC plane (half of λ/2 dipole Z).",
+    },
+    "gp_40m": {
+        "zin": "35–55",
+        "swr": "1.1–1.5 (50 Ω)",
+        "gain_dbi": "0.0–2.5",
+        "fb_db": "0.0 (omni)",
+        "source": "ARRL Antenna Book (Elevated GP)",
+        "note": "40 m λ/4 ground-plane vertical with elevated radials over Real Ground.",
+    },
+    "collinear_5bay_2m": {
+        "zin": "45–75",
+        "swr": "1.1–1.6 (50 Ω)",
+        "gain_dbi": "6.5–8.5",
+        "fb_db": "0.0 (omni)",
+        "source": "ARRL Antenna Book (Franklin Array)",
+        "note": "5-bay stacked in-phase collinear vertical with phasing hairpins.",
+    },
+    # -- Loops (validated envelope) ------------------------------------------
+    "loop_20m": {
+        "zin": "95–120",
+        "swr": "1.9–2.4 (50 Ω)",
+        "gain_dbi": "3.0–3.4",
+        "fb_db": "0.0 (bidir)",
+        "source": "ARRL Antenna Book (1λ Quad Loop)",
+        "note": "Full-wave square loop; textbook radiation resistance ~100–120 Ω.",
+    },
+    "triangle_20m": {
+        "zin": "90–125",
+        "swr": "1.8–2.5 (50 Ω)",
+        "gain_dbi": "2.8–3.3",
+        "fb_db": "0.0 (bidir)",
+        "source": "ARRL Antenna Book (Delta Loop)",
+        "note": "Full-wave triangular loop in free space.",
+    },
+    "vquad_20m": {
+        "zin": "95–130",
+        "swr": "1.9–2.6 (50 Ω)",
+        "gain_dbi": "3.0–3.5",
+        "fb_db": "0.0 (bidir)",
+        "source": "ARRL Antenna Book (Vertical Quad)",
+        "note": "Vertical-plane full-wave square loop; ~1.1 dB over dipole.",
+    },
+    # -- Tilted / low-profile ------------------------------------------------
+    "invv_20m": {
+        "zin": "45–75",
+        "swr": "1.1–1.6 (50 Ω)",
+        "gain_dbi": "5.0–7.5",
+        "fb_db": "0.0 (bidir)",
+        "source": "ARRL Antenna Book (Inverted-V)",
+        "note": "Inverted-V at 10 m apex over Real Ground (leg ends at 6.42 m).",
+    },
+    "invl_40m": {
+        "zin": "20–40",
+        "swr": "1.3–2.5 (50 Ω)",
+        "gain_dbi": "3.5–5.0",
+        "fb_db": "0.0–3.0",
+        "source": "ARRL Antenna Book (Inverted-L)",
+        "note": "λ/4 bent monopole over PEC ground; compact height with horizontal top.",
+    },
+    # -- Directional beams ---------------------------------------------------
+    "moxon_20m": {
+        "zin": "48–55 + 0j",
+        "swr": "1.0–1.2 (50 Ω)",
+        "gain_dbi": "5.8–6.2",
+        "fb_db": "20–30",
+        "source": "Moxon / Cebik (moxonantennaproject)",
+        "note": "Compact 2-element folded beam with deep rear null and 50 Ω match.",
+    },
+    "quad_2el_10m": {
+        "zin": "50–75",
+        "swr": "1.1–1.6 (50 Ω)",
+        "gain_dbi": "11–13.5",
+        "fb_db": "14–20",
+        "source": "ARRL Antenna Book (Cubical Quad)",
+        "note": "2-el full-wave quad at 10.5 m (~1 λ boom) over Real Ground.",
+    },
+    "biquad_2450": {
+        "zin": "45–70",
+        "swr": "1.1–1.5 (50 Ω)",
+        "gain_dbi": "10–12",
+        "fb_db": "15–22",
+        "source": "Marshall (2000) / IEEE 802.11 Biquad",
+        "note": "2.45 GHz double-quad radiator over wire reflector grid.",
+    },
+    "vbeam_ground_20m": {
+        "zin": "50–120",
+        "swr": "1.2–2.5 (50 Ω)",
+        "gain_dbi": "10–14",
+        "fb_db": "0.0–3.0",
+        "source": "ARRL Antenna Book (V-Beam)",
+        "note": "2λ/leg V-Beam elevated 0.75λ over Real Ground.",
+    },
+    "rhombic_20m": {
+        "zin": "550–700",
+        "swr": "1.0–1.3 (600 Ω)",
+        "gain_dbi": "12–16",
+        "fb_db": "15–25",
+        "source": "Bruce (1931) / ARRL Antenna Book",
+        "note": "Terminated traveling-wave rhombic beam matched to 600 Ω line.",
+    },
+    # -- Arrays --------------------------------------------------------------
+    "yagi_3el_20m": {
+        "zin": "25–40",
+        "swr": "1.3–2.0 (50 Ω)",
+        "gain_dbi": "7.5–8.5",
+        "fb_db": "12–20",
+        "source": "Balanis §10.3 / ARRL Antenna Book",
+        "note": "Textbook 3-element Yagi-Uda in free space.",
+    },
+    "yagi_5el_20m": {
+        "zin": "25–40",
+        "swr": "1.3–2.0 (50 Ω)",
+        "gain_dbi": "10.0–11.2",
+        "fb_db": "16–24",
+        "source": "NBS TN-688 / ARRL Antenna Book",
+        "note": "Long-boom 5-element HF Yagi-Uda in free space.",
+    },
+    "yagi_5el_20m_ground": {
+        "zin": "25–45",
+        "swr": "1.2–2.0 (50 Ω)",
+        "gain_dbi": "14–16.5",
+        "fb_db": "16–25",
+        "source": "NBS TN-688 / ARRL Antenna Book",
+        "note": "5-element Yagi at 1λ height over Real Ground (~+4–5 dB ground gain).",
+    },
+    "yagi_7el_2m": {
+        "zin": "25–40",
+        "swr": "1.3–2.0 (50 Ω)",
+        "gain_dbi": "11.5–13.0",
+        "fb_db": "17–24",
+        "source": "NBS TN-688 / DL6WU Design",
+        "note": "7-element 2 m VHF Yagi-Uda beam in free space.",
+    },
+    # -- High-gain & complex arrays ------------------------------------------
+    "corner_ref_70cm": {
+        "zin": "45–75",
+        "swr": "1.1–1.6 (50 Ω)",
+        "gain_dbi": "10–12.5",
+        "fb_db": "20–30",
+        "source": "Kraus (1940) / Balanis §10.4",
+        "note": "90° wire-grid corner reflector at 432.1 MHz.",
+    },
+    "yagi_10el_70cm": {
+        "zin": "25–45",
+        "swr": "1.2–1.9 (50 Ω)",
+        "gain_dbi": "13.0–14.5",
+        "fb_db": "18–25",
+        "source": "NBS TN-688 / DL6WU (2.8λ boom)",
+        "note": "10-element long-boom 70 cm Yagi-Uda beam in free space.",
+    },
+    # -- Wideband & 3D Practical ---------------------------------------------
+    "circle_loop_2m": {
+        "zin": "95–125 + 0j",
+        "swr": "1.9–2.5 (50 Ω)",
+        "gain_dbi": "3.0–3.5",
+        "fb_db": "0.0 (bidir)",
+        "source": "Balanis §5.3 (Large Circular Loop)",
+        "note": "Resonant 1λ circumference circular loop (~100–120 Ω, 3.1 dBi).",
+    },
+    "star_5pt_2m": {
+        "zin": "45–80",
+        "swr": "1.2–1.8 (50 Ω)",
+        "gain_dbi": "2.0–3.0",
+        "fb_db": "0.0 (omni)",
+        "source": "Open-Center Radial Fan Dipole",
+        "note": "6-arm wideband radial fan dipole array at 144.2 MHz.",
+    },
+    "turnstile_2m": {
+        "zin": "35–60",
+        "swr": "1.1–1.5 (50 Ω)",
+        "gain_dbi": "2.0–2.5",
+        "fb_db": "0.0 (bidir)",
+        "source": "Kraus Ch. 14 / ARRL Satellite",
+        "note": "90°-phased crossed λ/2 dipoles for zenith/nadir circular polarization.",
+    },
+    "planar_spiral_70cm": {
+        "zin": "120–190",
+        "swr": "1.0–1.4 (150 Ω)",
+        "gain_dbi": "4.0–6.0",
+        "fb_db": "0.0 (bidir)",
+        "source": "Balanis §11.3 (Archimedean Spiral)",
+        "note": "Frequency-independent 2-arm planar spiral; R_in ≈ 120–188 Ω.",
+    },
+    "conical_spiral_70cm": {
+        "zin": "120–190",
+        "swr": "1.0–1.4 (150 Ω)",
+        "gain_dbi": "5.0–7.5",
+        "fb_db": "8–15",
+        "source": "Dyson (1965) / Balanis §11.3.2",
+        "note": "Unidirectional 2-arm conical log-spiral at 432.1 MHz.",
+    },
+    "helix_6turn_2450": {
+        "zin": "140–280",
+        "swr": "1.2–2.0 (140 Ω)",
+        "gain_dbi": "8.0–10.0",
+        "fb_db": "5–11",
+        "source": "Kraus Ch. 7 (Axial-Mode Helix)",
+        "note": "6-turn RHCP axial helix in Free Space over 0.96 λ 3-ring wire-grid screen.",
+    },
+    "parabolic_dish_2450": {
+        "zin": "40–80",
+        "swr": "1.1–1.7 (50 Ω)",
+        "gain_dbi": "13–17",
+        "fb_db": "15–25",
+        "source": "Balanis §15.4 (2λ Reflector Dish)",
+        "note": "2λ wire-grid parabolic dish with focal λ/2 dipole; η ≈ 50–65%.",
+    },
+    "discone_vhf": {
+        "zin": "45–75",
+        "swr": "1.1–1.6 (50 Ω)",
+        "gain_dbi": "1.8–3.0",
+        "fb_db": "0.0 (omni)",
+        "source": "Kandoian (1945) / ARRL Antenna Book",
+        "note": "Ultra-wideband vertically polarized omnidirectional discone cage.",
+    },
+    "biconical_uhf": {
+        "zin": "45–120",
+        "swr": "1.1–2.4 (50 Ω)",
+        "gain_dbi": "1.8–2.8",
+        "fb_db": "0.0 (omni)",
+        "source": "Balanis §9.2 (Biconical Antenna)",
+        "note": "Symmetric broadband biconical wire cage at 432.1 MHz.",
+    },
+    "monocone_2m": {
+        "zin": "35–65",
+        "swr": "1.1–1.5 (50 Ω)",
+        "gain_dbi": "4.5–5.5",
+        "fb_db": "0.0 (omni)",
+        "source": "Balanis §9.2 (Monocone / PEC)",
+        "note": "Broadband inverted cone over infinite PEC ground plane.",
+    },
+    # -- Theory & Reference Shapes -------------------------------------------
+    "ellipse_loop_20m": {
+        "zin": "75–120",
+        "swr": "1.5–2.4 (50 Ω)",
+        "gain_dbi": "2.8–3.4",
+        "fb_db": "0.0 (bidir)",
+        "source": "Balanis Ch. 5 (Loop Theory)",
+        "note": "1.8:1 aspect resonant elliptical wire loop in free space.",
+    },
+    "dipole_35wl_20m": {
+        "zin": "80–150",
+        "swr": "1.6–3.0 (50 Ω)",
+        "gain_dbi": "4.5–6.0",
+        "fb_db": "0.0 (bidir)",
+        "source": "Balanis §4.6 (Harmonic Dipoles)",
+        "note": "3.5λ center-fed long-wire harmonic dipole; multi-lobed pattern.",
+    },
+    "circle_2wl_clover_2m": {
+        "zin": "120–250",
+        "swr": "2.4–5.0 (50 Ω)",
+        "gain_dbi": "4.0–6.0",
+        "fb_db": "0.0 (sym)",
+        "source": "Balanis §5.3 (2λ Circular Loop)",
+        "note": "Overmoded 2λ circumference loop forming a 4-petal cloverleaf.",
+    },
+    "vbeam_25wl_20m": {
+        "zin": "70–150",
+        "swr": "1.4–3.0 (50 Ω)",
+        "gain_dbi": "7.5–10.0",
+        "fb_db": "0.0–3.0",
+        "source": "ARRL Antenna Book (Long-Wire V)",
+        "note": "2.5λ/leg free-space V-Beam producing multi-lobe 3D rosette.",
+    },
+    "spherical_cage_2m": {
+        "zin": "40–100",
+        "swr": "1.1–2.0 (50 Ω)",
+        "gain_dbi": "1.8–2.5",
+        "fb_db": "0.0 (omni)",
+        "source": "Wheeler / Chu Limit Cage Model",
+        "note": "Split-equatorial 3D spherical dipole cage for broadband Q studies.",
+    },
+    "spherical_harmonic_70cm": {
+        "zin": "30–120",
+        "swr": "1.2–2.5 (50 Ω)",
+        "gain_dbi": "4.0–7.0",
+        "fb_db": "0.0–4.0",
+        "source": "Spherical Mode Theory (0.9λ Cage)",
+        "note": "Higher-order multi-lobe resonant 0.9λ spherical wire cage.",
+    },
+    # -- 3D Solid Surfaces & Patch Antennas (RWG) ----------------------------
+    "surface_patch_2450": {
+        "zin": "25–65",
+        "swr": "1.0–2.2 (50 Ω)",
+        "gain_dbi": "7.0–9.0",
+        "fb_db": "12–20",
+        "source": "Balanis §14.2 (Air Microstrip Patch)",
+        "note": "Air-dielectric λ/2 patch over finite ground plane (3D RWG).",
+    },
+    "surface_bowtie_2450": {
+        "zin": "120–220",
+        "swr": "2.4–4.5 (50 Ω)",
+        "gain_dbi": "2.0–3.5",
+        "fb_db": "0.0 (bidir)",
+        "source": "Balanis §9.2 / Broadband Bowtie",
+        "note": "Solid planar metallic bowtie plate in free space (3D RWG).",
+    },
+    "surface_strip_2m": {
+        "zin": "60–80",
+        "swr": "1.2–1.6 (50 Ω)",
+        "gain_dbi": "2.1–2.3",
+        "fb_db": "0.0 (bidir)",
+        "source": "Balanis §4.6 (Equivalent Radius)",
+        "note": "Solid flat strip/blade λ/2 dipole (a_eq ≈ W/4).",
+    },
+    "surface_corner_70cm": {
+        "zin": "45–80",
+        "swr": "1.1–1.7 (50 Ω)",
+        "gain_dbi": "10–13",
+        "fb_db": "18–28",
+        "source": "Kraus (1940) / Balanis §10.4",
+        "note": "Solid 90° sheet corner reflector + driven blade dipole (3D RWG).",
+    },
+    "surface_dish_2450": {
+        "zin": "40–80",
+        "swr": "1.1–1.7 (50 Ω)",
+        "gain_dbi": "10–13",
+        "fb_db": "16–26",
+        "source": "Balanis §15.4 (1.5λ Solid Dish)",
+        "note": "Curved solid parabolic reflector dish solved via 3D RWG MoM.",
+    },
+    # -- Expanded Real-World Applications (Arrays) ---------------------------
+    "starlink_ka_array": {
+        "zin": "65–95",
+        "swr": "1.3–2.0 (50 Ω)",
+        "gain_dbi": "12–15",
+        "fb_db": "22–32",
+        "source": "Mailloux Ch. 1 / Ku-Band LEO AESA",
+        "note": "4×4 flat-panel XY planar AESA over screen, steered 25° az / 65° el.",
+    },
+    "fiveg_mmwave_hybrid": {
+        "zin": "75–115",
+        "swr": "1.5–2.3 (50 Ω)",
+        "gain_dbi": "11–14",
+        "fb_db": "14–22",
+        "source": "3GPP NR n257 / Molisch Hybrid Arrays",
+        "note": "4×2 hybrid analog-azimuth / digital-elevation subarray steered +20°.",
+    },
+    "wifi6e_sector_4el": {
+        "zin": "75–115",
+        "swr": "1.5–2.4 (50 Ω)",
+        "gain_dbi": "8.5–11.5",
+        "fb_db": "5–14",
+        "source": "WISP / Balanis §6.3 (Sector Array)",
+        "note": "4-bay vertical collinear sector panel (0.65 λ pitch, cosine taper).",
+    },
+    "radar_77ghz_auto": {
+        "zin": "85–125",
+        "swr": "1.7–2.5 (50 Ω)",
+        "gain_dbi": "12–15",
+        "fb_db": "28–40",
+        "source": "Hasch et al. IEEE MTT / ADAS 77 GHz",
+        "note": "8-element linear array with Taylor taper steered +15° azimuth.",
+    },
+    "iss_cross_yagi_2m": {
+        "zin": "30–50",
+        "swr": "1.1–1.8 (50 Ω)",
+        "gain_dbi": "7.0–9.0",
+        "fb_db": "18–25",
+        "source": "ARRL Satellite Handbook (Cross-Yagi)",
+        "note": "Orthogonal 2×3-element VHF Yagi fed 0°/+90° for RHCP (AR ~1.4 dB).",
+    },
+    # -- High-Gain & Complex Arrays (Architecture Taxonomy) ------------------
+    "pesa_linear_8el": {
+        "zin": "85–120",
+        "swr": "1.7–2.4 (50 Ω)",
+        "gain_dbi": "12–15",
+        "fb_db": "22–32",
+        "source": "Balanis §6.4 / Mailloux (PESA)",
+        "note": "8-element uniform linear phased array steered to +30° azimuth.",
+    },
+    "aesa_planar_4x4": {
+        "zin": "60–95",
+        "swr": "1.3–1.9 (50 Ω)",
+        "gain_dbi": "12–15",
+        "fb_db": "22–32",
+        "source": "Skolnik / Mailloux (Planar AESA)",
+        "note": "4×4 2D planar array with cosine taper steered +20° az / +15° el.",
+    },
+    "dbf_dual_beam_8el": {
+        "zin": "85–120",
+        "swr": "1.7–2.4 (50 Ω)",
+        "gain_dbi": "9.5–12.0",
+        "fb_db": "5–12",
+        "source": "Steyskal / DBF Multi-Beam Synthesis",
+        "note": "8-element complex superposition producing simultaneous ±25° beams.",
+    },
+    "adaptive_null_6el": {
+        "zin": "85–120",
+        "swr": "1.7–2.4 (50 Ω)",
+        "gain_dbi": "11–14",
+        "fb_db": "4–12",
+        "source": "Van Trees Ch. 6 (Orthogonal Nulling)",
+        "note": "6-element smart array keeping broadside peak with >20 dB null at +35°.",
+    },
+    "butler_switched_4el": {
+        "zin": "85–120",
+        "swr": "1.7–2.4 (50 Ω)",
+        "gain_dbi": "9.5–12.0",
+        "fb_db": "20–28",
+        "source": "Butler & Lowe (1961) / Port 2R",
+        "note": "4-element switched-beam array with fixed −45° step (+14.5° squint).",
+    },
+    "conformal_circular_8el": {
+        "zin": "60–100",
+        "swr": "1.5–2.5 (50 Ω)",
+        "gain_dbi": "8.0–10.5",
+        "fb_db": "3–8",
+        "source": "Josefsson & Persson (Circular Ring)",
+        "note": "8-element conformal cylindrical ring (R = 0.65 λ) cophased to 0°.",
+    },
+    "sparse_thinned_8el": {
+        "zin": "65–100",
+        "swr": "1.3–2.0 (50 Ω)",
+        "gain_dbi": "14–16.5",
+        "fb_db": "4–12",
+        "source": "Skolnik / Aperiodic Thinned Arrays",
+        "note": "8-element sparse array spanning 6.5 λ for narrow main beamwidth.",
+    },
+    "curtain_broadside_4x2": {
+        "zin": "60–95",
+        "swr": "1.5–2.4 (50 Ω)",
+        "gain_dbi": "11–14",
+        "fb_db": "2–10",
+        "source": "ITU-R BS.705 / HR 4/2 Curtain",
+        "note": "4×2 driven collinear broadside curtain array over reflector wires.",
+    },
+    "endfire_hansen_6el": {
+        "zin": "40–75",
+        "swr": "1.3–2.2 (50 Ω)",
+        "gain_dbi": "9.5–12.5",
+        "fb_db": "6–14",
+        "source": "Balanis §6.3.4 (Hansen-Woodyard)",
+        "note": "6-element 0.25 λ-spaced end-fire array with −(kd + π/N) phase lag.",
+    },
+    "tcda_wideband_6el": {
+        "zin": "50–100",
+        "swr": "1.5–3.8 (50 Ω)",
+        "gain_dbi": "9.5–12.5",
+        "fb_db": "8–15",
+        "source": "Munk (2003) / Tightly Coupled Arrays",
+        "note": "6-element collinear dipoles with 0.03 λ tip gap over λ/4 screen.",
+    },
+    "phased_yagi_2x4": {
+        "zin": "40–65",
+        "swr": "1.0–1.5 (50 Ω)",
+        "gain_dbi": "10.5–13.0",
+        "fb_db": "14–22",
+        "source": "ARRL Antenna Book (Phased Yagi Stack)",
+        "note": "2 parallel 4-element Yagi bays (0.65 λ pitch) phased to +10° az.",
+    },
+    "reflectarray_5x5": {
+        "zin": "45–75",
+        "swr": "1.2–1.9 (50 Ω)",
+        "gain_dbi": "11–14",
+        "fb_db": "7–14",
+        "source": "Huang & Encinar (2008) Reflectarray",
+        "note": "5×5 reactively phase-loaded cells illuminated by focal dipole feed.",
+    },
+}
+
+
+def preset_reference_spec(
+    key: str | None = None, *, title: str | None = None
+) -> dict[str, Any] | None:
+    """Look up textbook/datasheet target values for a built-in preset.
+
+    Matches by canonical preset ``key`` first, falling back to exact
+    case-insensitive match against built-in preset ``title`` or
+    ``preset_label`` when ``key`` is unavailable.
+    """
+    from .presets import BUILTIN_PRESETS
+
+    entry: dict[str, Any] | None = None
+    if key and key in PRESET_REFERENCE_SPECS:
+        for e in BUILTIN_PRESETS:
+            if e["key"] == key:
+                entry = e
+                break
+        spec = dict(PRESET_REFERENCE_SPECS[key])
+        spec["key"] = key
+        spec["title"] = str(entry["title"]) if entry is not None else key
+        return spec
+
+    if title:
+        needle = str(title).strip().lower()
+        for e in BUILTIN_PRESETS:
+            k = e["key"]
+            if k not in PRESET_REFERENCE_SPECS:
+                continue
+            if (
+                str(e.get("title", "")).strip().lower() == needle
+                or str(e.get("preset_label", "")).strip().lower() == needle
+            ):
+                spec = dict(PRESET_REFERENCE_SPECS[k])
+                spec["key"] = k
+                spec["title"] = str(e["title"])
+                return spec
+    return None
+
+
+__all__ = ["PRESET_REFERENCE_SPECS", "preset_reference_spec"]

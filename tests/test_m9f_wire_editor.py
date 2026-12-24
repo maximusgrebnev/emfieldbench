@@ -56,12 +56,21 @@ def test_modal_edit_apply_and_undo(_win):
     dlg = _open_editor(_win)
     dlg.fields[("p2", "y")].setText("2.0")
     dlg.apply_btn.click()
-    assert dlg.isHidden() or not dlg.isVisible()  # committed -> closed
+    assert dlg.isVisible()  # stays open for continued editing
+    assert "committed" in dlg.msg_lbl.text()
     assert _wire_dict(_win, 0)["p2"]["y"] == 2.0
     assert document_model_hash(_win.doc) != h0
     assert _win.wire_table.item(0, 5).text() in ("2", "2.0")
+    # Continue editing directly in the same open Editor
+    dlg.fields[("p2", "y")].setText("2.5")
+    dlg.apply_btn.click()
+    assert dlg.isVisible()
+    assert _wire_dict(_win, 0)["p2"]["y"] == 2.5
+    assert _win.undo() is True
+    assert _wire_dict(_win, 0)["p2"]["y"] == 2.0
     assert _win.undo() is True
     assert document_model_hash(_win.doc) == h0
+    dlg.close()
 
 
 def test_modal_refusal_keeps_dialog_open_and_changes_nothing(_win):
@@ -115,6 +124,7 @@ def test_connect_nearest_exact_junction_and_undo(_win):
     dlg.apply_btn.click()
     w2 = _wire_dict(_win, 1)
     assert (w2["p1"]["x"], w2["p1"]["y"]) == (0.4, 1.3)
+    dlg.close()
 
     dlg2 = _open_editor(_win, row=1)
     # "already connected?" must NOT fire: the endpoints are apart now
@@ -160,9 +170,12 @@ def test_split_shares_endpoints_exact_and_undoes(_win):
     # lives on the id-preserving first sub-wire, whose count must be
     # odd (audit rule) -> 15,14,14
     assert sorted(w["seg"] for w in wires) == [14, 14, 15]
-    assert not dlg.isVisible()  # structural commit closes
+    assert dlg.isVisible()  # stays open for continued editing
+    assert "committed" in dlg.msg_lbl.text()
+    assert dlg.wire_combo.count() == 3
     assert _win.undo() is True
     assert document_model_hash(_win.doc) == h0
+    dlg.close()
 
 
 def test_editor_ru_title(_win):
@@ -170,4 +183,51 @@ def test_editor_ru_title(_win):
     dlg = _open_editor(_win)
     assert "Провод" in dlg.windowTitle()
     assert dlg.fields[("p2", "y")].text() == "1"
+    dlg.cancel_btn.click()
+
+
+def test_editor_sources_layer_toggle(_win):
+    dlg = _open_editor(_win)
+    cb = dlg._sources_cb
+    assert cb.isChecked() is True
+    assert dlg._view3d.show_sources is True
+    assert all(v.show_sources is True for v in dlg._views.values())
+
+    sample_mk = {
+        "element_type": "source",
+        "index": 0,
+        "wire_id": 1,
+        "t_frac": 0.5,
+        "xyz": (0.0, 0.0, 0.0),
+        "short_label": "V1",
+        "label": "V1 · 1V",
+        "color": "#FF2D55",
+    }
+    dlg._view3d.circuit_markers = [sample_mk]
+    for v in dlg._views.values():
+        v.circuit_markers = [sample_mk]
+
+    # When visible, painting populates _marker_hits
+    dlg._view3d.resize(400, 300)
+    dlg._view3d.grab()
+    assert len(dlg._view3d._marker_hits) == 1
+    for v in dlg._views.values():
+        v.resize(400, 300)
+        v.grab()
+        assert len(v._marker_hits) == 1
+
+    # Toggling Sources off hides markers and clears click hit targets
+    cb.setChecked(False)
+    assert dlg._view3d.show_sources is False
+    assert all(v.show_sources is False for v in dlg._views.values())
+    dlg._view3d.grab()
+    assert dlg._view3d._marker_hits == []
+    for v in dlg._views.values():
+        v.grab()
+        assert v._marker_hits == []
+
+    # Toggling back on restores markers
+    cb.setChecked(True)
+    dlg._view3d.grab()
+    assert len(dlg._view3d._marker_hits) == 1
     dlg.cancel_btn.click()

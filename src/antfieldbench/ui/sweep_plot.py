@@ -2,17 +2,50 @@
 
 Plots directly from the engine's ``SweepDataset`` so GUI charts and CLI
 sweeps share a single source of truth.
+
+Interactive FilterBench-inspired features:
+- Smooth 4-way pixel-exact panning (left / right / top / bottom) across both
+  Impedance (R + twin jX) and SWR subplots and arrow-key pan (double-click /
+  R / 0 resets); wheel zoom is intentionally disabled to avoid accidental
+  over-zooming on dual-axis impedance/SWR plots.
+- Curve- & obstacle-aware non-overlapping description plates (``FreeSpacePlacer``)
+  for resonance (jX = 0), min SWR, 2:1 SWR bandwidth edges, and user-pinned
+  points along the lines, auto-relayed on resize / pan.
+- Synchronized interactive on-chart hover crosshair + snapped dots on R, jX,
+  and SWR simultaneously + floating readout callout.
+- Click-to-pin/unpin selected frequency points directly on the sweep lines.
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
+from .chart_plates import FreeSpacePlacer
 from .theme import DARK_PALETTE
+
+
+def _linear_crossings(
+    xs: np.ndarray, ys: np.ndarray, level: float
+) -> list[float]:
+    """Find linearly interpolated x positions where ``ys`` crosses ``level``."""
+    out: list[float] = []
+    for i in range(len(xs) - 1):
+        y0, y1 = float(ys[i]), float(ys[i + 1])
+        if not (math.isfinite(y0) and math.isfinite(y1)):
+            continue
+        d0, d1 = y0 - level, y1 - level
+        if d0 == 0.0:
+            out.append(float(xs[i]))
+        elif d0 * d1 < 0.0:
+            frac = -d0 / (d1 - d0)
+            out.append(float(xs[i] + frac * (xs[i + 1] - xs[i])))
+    return out
 
 
 class SweepPlotCanvas(QWidget):
@@ -28,71 +61,380 @@ class SweepPlotCanvas(QWidget):
         self._fig = Figure(figsize=(5.4, 4.2), dpi=100)
         self._canvas = FigureCanvasQTAgg(self._fig)
         self._ax_z = None
+        self._ax_x = None
         self._ax_s = None
         self._orig_xlim = None
         self._orig_ylim_z = None
+        self._orig_ylim_x = None
         self._orig_ylim_s = None
-        self._pan_state = None
-        self._canvas.mpl_connect("scroll_event", self._on_scroll)
+        self._user_xlim = None
+        self._user_ylim_z = None
+        self._user_ylim_x = None
+        self._user_ylim_s = None
+        self._pan_state: dict[str, Any] | None = None
+        self._f_mhz = np.empty(0, dtype=float)
+        self._r_ohm = np.empty(0, dtype=float)
+        self._x_ohm = np.empty(0, dtype=float)
+        self._swr = np.empty(0, dtype=float)
+        self._pinned_indices: list[int] = []
+        self._plate_groups: list[dict[str, Any]] = []
+        self._tracker: dict[str, Any] | None = None
         self._canvas.mpl_connect("button_press_event", self._on_press)
         self._canvas.mpl_connect("motion_notify_event", self._on_motion)
         self._canvas.mpl_connect("button_release_event", self._on_release)
+        self._canvas.mpl_connect("axes_leave_event", self._on_leave)
+        self._canvas.mpl_connect("figure_leave_event", self._on_leave)
+        self._canvas.mpl_connect("resize_event", self._on_resize)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self._canvas)
+        self.setFocusPolicy(Qt.ClickFocus)
         self.setMinimumSize(360, 320)
         self._redraw()
 
     def reset_view(self) -> None:
+        self._user_xlim = None
+        self._user_ylim_z = None
+        self._user_ylim_x = None
+        self._user_ylim_s = None
         if self._ax_z is not None and self._orig_xlim is not None:
             self._ax_z.set_xlim(*self._orig_xlim)
             if self._orig_ylim_z is not None:
                 self._ax_z.set_ylim(*self._orig_ylim_z)
+        if self._ax_x is not None and self._orig_ylim_x is not None:
+            self._ax_x.set_ylim(*self._orig_ylim_x)
         if self._ax_s is not None and self._orig_ylim_s is not None:
             self._ax_s.set_ylim(*self._orig_ylim_s)
+        self._relayout_plates(force=True)
         self._canvas.draw_idle()
 
-    def _on_scroll(self, event) -> None:
-        if event.inaxes is None or event.xdata is None:
+    def reset_saved_view(self) -> None:
+        """Clear persisted zoom/pan limits (called on new project/preset load)."""
+        self._user_xlim = None
+        self._user_ylim_z = None
+        self._user_ylim_x = None
+        self._user_ylim_s = None
+        self._pinned_indices.clear()
+
+    def clear_pins(self) -> None:
+        if self._pinned_indices:
+            self._pinned_indices.clear()
+            self._redraw()
+
+    @property
+    def pinned_indices(self) -> list[int]:
+        return list(self._pinned_indices)
+
+    def current_xlim(self) -> tuple[float, float] | None:
+        if self._ax_z is not None:
+            return tuple(float(v) for v in self._ax_z.get_xlim())
+        return self._user_xlim
+
+    def current_ylim_z(self) -> tuple[float, float] | None:
+        if self._ax_z is not None:
+            return tuple(float(v) for v in self._ax_z.get_ylim())
+        return self._user_ylim_z
+
+    def current_ylim_s(self) -> tuple[float, float] | None:
+        if self._ax_s is not None:
+            return tuple(float(v) for v in self._ax_s.get_ylim())
+        return self._user_ylim_s
+
+    def _capture_user_view(self) -> None:
+        if self._ax_z is not None:
+            self._user_xlim = tuple(float(v) for v in self._ax_z.get_xlim())
+            self._user_ylim_z = tuple(float(v) for v in self._ax_z.get_ylim())
+        if self._ax_x is not None:
+            self._user_ylim_x = tuple(float(v) for v in self._ax_x.get_ylim())
+        if self._ax_s is not None:
+            self._user_ylim_s = tuple(float(v) for v in self._ax_s.get_ylim())
+
+    def _axes_size_pt(self, ax) -> tuple[float, float]:
+        fig_w_in, fig_h_in = self._fig.get_size_inches()
+        pos = ax.get_position()
+        w_pt = max(140.0, float(pos.width) * float(fig_w_in) * 72.0)
+        h_pt = max(60.0, float(pos.height) * float(fig_h_in) * 72.0)
+        return w_pt, h_pt
+
+    def _relayout_plates(self, *, force: bool = False) -> None:
+        """Re-allocate description plates using live xlim/ylim & axes size."""
+        if not self._plate_groups:
             return
+        for grp in self._plate_groups:
+            ax = grp["ax"]
+            if ax not in self._fig.axes:
+                continue
+            w_pt, h_pt = self._axes_size_pt(ax)
+            xlim = tuple(float(v) for v in ax.get_xlim())
+            ylim = tuple(float(v) for v in ax.get_ylim())
+            if (not force
+                    and grp.get("last_lim") == (xlim, ylim)
+                    and abs(w_pt - grp.get("last_w", 0.0)) < 4.0
+                    and abs(h_pt - grp.get("last_h", 0.0)) < 4.0):
+                continue
+            placer = FreeSpacePlacer(xlim, ylim, ax_w_pt=w_pt, ax_h_pt=h_pt)
+            for cx, cy, cw in grp["curves"]:
+                placer.add_curve(cx, cy, weight=cw)
+            for hl in grp.get("hlines", ()):
+                placer.add_hline(hl)
+            if grp.get("legend_loc"):
+                placer.reserve_legend(
+                    grp["legend_loc"], grp.get("legend_labels", []))
+            for _ann, px, py, _txt in grp["items"]:
+                if xlim[0] <= px <= xlim[1] and ylim[0] <= py <= ylim[1]:
+                    placer.add_marker(px, py)
+            for ann, px, py, txt in grp["items"]:
+                in_view = (xlim[0] <= px <= xlim[1] and ylim[0] <= py <= ylim[1])
+                ann.set_visible(in_view)
+                if not in_view:
+                    continue
+                xy_t, tc_t = placer.allocate(
+                    px, py, txt, fontsize=7.6,
+                    u_bounds=(0.02, 0.98), v_bounds=(0.06, 0.94),
+                )
+                ann.xyann = xy_t
+                if ann.anncoords != tc_t:
+                    ann.anncoords = tc_t
+            grp["last_lim"] = (xlim, ylim)
+            grp["last_w"] = w_pt
+            grp["last_h"] = h_pt
+            grp["occupied"] = list(placer.occupied)
+
+    def _on_resize(self, _event) -> None:
+        self._relayout_plates(force=False)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
         if self._ax_z is None or self._ax_s is None:
+            super().keyPressEvent(event)
             return
-        step = float(getattr(event, "step", 0.0))
-        if step == 0.0:
-            return
-        # Gentle continuous zoom factor centered on cursor frequency
-        scale = float(np.exp(-step * 0.085))
+        key = event.key()
         x0, x1 = self._ax_z.get_xlim()
-        xc = float(event.xdata)
-        nx0 = xc - (xc - x0) * scale
-        nx1 = xc + (x1 - xc) * scale
-        if nx1 - nx0 > 1e-6:
-            self._ax_z.set_xlim(nx0, nx1)
+        dx = 0.08 * (x1 - x0)
+        yz0, yz1 = self._ax_z.get_ylim()
+        dyz = 0.08 * (yz1 - yz0)
+        yx0, yx1 = (self._ax_x.get_ylim()
+                    if self._ax_x is not None else (0.0, 1.0))
+        dyx = 0.08 * (yx1 - yx0)
+        ys0, ys1 = self._ax_s.get_ylim()
+        dys = 0.08 * (ys1 - ys0)
+        if key == Qt.Key.Key_Left:
+            self._ax_z.set_xlim(x0 - dx, x1 - dx)
+        elif key == Qt.Key.Key_Right:
+            self._ax_z.set_xlim(x0 + dx, x1 + dx)
+        elif key == Qt.Key.Key_Up:
+            self._ax_z.set_ylim(yz0 + dyz, yz1 + dyz)
+            if self._ax_x is not None:
+                self._ax_x.set_ylim(yx0 + dyx, yx1 + dyx)
+            self._ax_s.set_ylim(ys0 + dys, ys1 + dys)
+        elif key == Qt.Key.Key_Down:
+            self._ax_z.set_ylim(yz0 - dyz, yz1 - dyz)
+            if self._ax_x is not None:
+                self._ax_x.set_ylim(yx0 - dyx, yx1 - dyx)
+            self._ax_s.set_ylim(ys0 - dys, ys1 - dys)
+        elif key in (Qt.Key.Key_R, Qt.Key.Key_0):
+            self.reset_view()
+            event.accept()
+            return
+        elif key == Qt.Key.Key_Escape:
+            self.clear_pins()
+            event.accept()
+            return
+        else:
+            super().keyPressEvent(event)
+            return
+        self._capture_user_view()
+        self._relayout_plates(force=True)
+        self._canvas.draw_idle()
+        event.accept()
+
+    def _on_scroll(self, _event) -> None:
+        """Scroll-wheel zoom is intentionally disabled on the Sweep chart."""
+        return
+
+    def _hide_tracker(self) -> None:
+        tr = self._tracker
+        if not tr:
+            return
+        changed = False
+        for art in tr["artists"]:
+            if art is not None and art.get_visible():
+                art.set_visible(False)
+                changed = True
+        if changed:
             self._canvas.draw_idle()
+
+    def _on_leave(self, _event) -> None:
+        self._hide_tracker()
+
+    def update_tracker_at(self, ax, xdata: float) -> str | None:
+        """Snap synchronized vertical crosshair & dots on R, jX, SWR at ``xdata``."""
+        tr = self._tracker
+        if tr is None or self._f_mhz.size == 0 or not math.isfinite(xdata):
+            return None
+        idx = int(np.argmin(np.abs(self._f_mhz - xdata)))
+        fx = float(self._f_mhz[idx])
+        rv = float(self._r_ohm[idx])
+        xv = float(self._x_ohm[idx])
+        sv = float(self._swr[idx])
+        zref = float(self._ds.zref_ohm) if self._ds is not None else 50.0
+        g_mag = abs((complex(rv, xv) - zref) / (complex(rv, xv) + zref))
+        rl_db = 20.0 * math.log10(max(g_mag, 1e-12))
+
+        tr["vline_z"].set_xdata([fx, fx])
+        tr["vline_z"].set_visible(True)
+        tr["vline_s"].set_xdata([fx, fx])
+        tr["vline_s"].set_visible(True)
+        tr["dot_r"].set_data([fx], [rv])
+        tr["dot_r"].set_visible(True)
+        tr["dot_x"].set_data([fx], [xv])
+        tr["dot_x"].set_visible(True)
+
+        swr_y = min(sv, tr["swr_cap"]) if math.isfinite(sv) else float("nan")
+        if math.isfinite(swr_y):
+            tr["dot_s"].set_data([fx], [swr_y])
+            tr["dot_s"].set_visible(True)
+        else:
+            tr["dot_s"].set_visible(False)
+
+        txt = (
+            f"f = {fx:.4g} MHz\n"
+            f"Z = {rv:.1f}{xv:+.1f}j Ω\n"
+            f"SWR = {sv:.2f}  (RL {rl_db:.1f} dB)"
+        )
+        # Show callout in whichever panel the cursor is inside
+        in_swr = (ax is self._ax_s)
+        c_show = tr["callout_s"] if in_swr else tr["callout_z"]
+        c_hide = tr["callout_z"] if in_swr else tr["callout_s"]
+        c_hide.set_visible(False)
+        target_ax = self._ax_s if in_swr else self._ax_z
+        anchor_y = swr_y if (in_swr and math.isfinite(swr_y)) else rv
+        x0, x1 = target_ax.get_xlim()
+        y0, y1 = target_ax.get_ylim()
+        xf = (fx - x0) / max(x1 - x0, 1e-12)
+        yf = (anchor_y - y0) / max(y1 - y0, 1e-12)
+        # Pick the quadrant among the 4 corners that stays in-bounds and
+        # avoids colliding with any static/pinned plate in this subplot.
+        occ: list[tuple[float, float, float, float]] = []
+        for grp in self._plate_groups:
+            if grp["ax"] is target_ax:
+                occ = grp.get("occupied", [])
+                break
+        bw_u, bh_v = 0.28, 0.28
+        best_q = None
+        best_score = float("inf")
+        for dx, dy, ha, va in (
+            (14, 14, "left", "bottom"),
+            (-14, 14, "right", "bottom"),
+            (14, -14, "left", "top"),
+            (-14, -14, "right", "top"),
+        ):
+            u0 = xf + 0.02 if dx > 0 else xf - 0.02 - bw_u
+            u1 = u0 + bw_u
+            v0 = yf + 0.04 if dy > 0 else yf - 0.04 - bh_v
+            v1 = v0 + bh_v
+            score = 0.0
+            if u0 < 0.01 or u1 > 0.99:
+                score += 50.0
+            if v0 < 0.02 or v1 > 0.98:
+                score += 50.0
+            for ou0, ov0, ou1, ov1 in occ:
+                if min(u1, ou1) > max(u0, ou0) and min(v1, ov1) > max(v0, ov0):
+                    score += 20.0
+            if score < best_score:
+                best_score = score
+                best_q = (dx, dy, ha, va)
+        dx, dy, ha, va = best_q
+        c_show.xy = (fx, anchor_y)
+        c_show.set_text(txt)
+        c_show.set_position((dx, dy))
+        c_show.set_ha(ha)
+        c_show.set_va(va)
+        c_show.set_visible(True)
+        self._canvas.draw_idle()
+        return txt
+
+    def toggle_pin_index(self, idx: int) -> None:
+        """Pin or unpin a sweep sample index (also testable headless)."""
+        if idx < 0 or idx >= self._f_mhz.size:
+            return
+        if idx in self._pinned_indices:
+            self._pinned_indices.remove(idx)
+        else:
+            if len(self._pinned_indices) >= 5:
+                self._pinned_indices.pop(0)
+            self._pinned_indices.append(idx)
+        self._redraw()
 
     def _on_press(self, event) -> None:
         if event.dblclick:
+            self._pan_state = None
             self.reset_view()
             return
-        if event.inaxes is not None and event.button in (1, 2, 3):
-            self._pan_state = (
-                event.xdata,
-                self._ax_z.get_xlim() if self._ax_z else None,
-            )
+        if (event.inaxes is not None and event.button in (1, 2, 3)
+                and self._ax_z is not None and self._ax_s is not None):
+            in_top = event.inaxes in (self._ax_z, self._ax_x)
+            ref_ax = self._ax_z if in_top else self._ax_s
+            self._pan_state = {
+                "button": event.button,
+                "in_top": in_top,
+                "x_px": float(event.x),
+                "y_px": float(event.y),
+                "xdata": event.xdata,
+                "bbox": ref_ax.bbox,
+                "xlim": self._ax_z.get_xlim(),
+                "ylim_z": self._ax_z.get_ylim(),
+                "ylim_x": (self._ax_x.get_ylim()
+                           if self._ax_x is not None else None),
+                "ylim_s": self._ax_s.get_ylim(),
+                "moved": False,
+            }
 
     def _on_motion(self, event) -> None:
-        if (self._pan_state is None or event.xdata is None
-                or self._ax_z is None):
+        if self._pan_state is not None and self._ax_z is not None and self._ax_s is not None:
+            st = self._pan_state
+            dx_px = float(event.x) - st["x_px"]
+            dy_px = float(event.y) - st["y_px"]
+            if not st["moved"] and math.hypot(dx_px, dy_px) > 4.0:
+                st["moved"] = True
+                self._hide_tracker()
+            if st["moved"]:
+                bbox = st["bbox"]
+                bw = max(float(bbox.width), 1.0)
+                bh = max(float(bbox.height), 1.0)
+                x0, x1 = st["xlim"]
+                dx_data = (dx_px / bw) * (x1 - x0)
+                self._ax_z.set_xlim(x0 - dx_data, x1 - dx_data)
+                if st["in_top"]:
+                    yz0, yz1 = st["ylim_z"]
+                    dyz = (dy_px / bh) * (yz1 - yz0)
+                    self._ax_z.set_ylim(yz0 - dyz, yz1 - dyz)
+                    if self._ax_x is not None and st["ylim_x"] is not None:
+                        yx0, yx1 = st["ylim_x"]
+                        dyx = (dy_px / bh) * (yx1 - yx0)
+                        self._ax_x.set_ylim(yx0 - dyx, yx1 - dyx)
+                else:
+                    ys0, ys1 = st["ylim_s"]
+                    dys = (dy_px / bh) * (ys1 - ys0)
+                    self._ax_s.set_ylim(ys0 - dys, ys1 - dys)
+                self._capture_user_view()
+                self._relayout_plates(force=True)
+                self._canvas.draw_idle()
             return
-        x_start, xlim = self._pan_state
-        if x_start is None or xlim is None:
+        if event.inaxes is None or event.xdata is None:
+            self._hide_tracker()
             return
-        dx = float(event.xdata) - float(x_start)
-        self._ax_z.set_xlim(xlim[0] - dx, xlim[1] - dx)
-        self._canvas.draw_idle()
+        self.update_tracker_at(event.inaxes, float(event.xdata))
 
-    def _on_release(self, _event) -> None:
+    def _on_release(self, event) -> None:
+        st = self._pan_state
         self._pan_state = None
+        if st is None or st["moved"]:
+            return
+        if st["button"] == 1 and st["xdata"] is not None and self._f_mhz.size > 0:
+            idx = int(np.argmin(np.abs(self._f_mhz - float(st["xdata"]))))
+            self.toggle_pin_index(idx)
+        elif st["button"] == 3:
+            self.clear_pins()
 
     def set_palette(self, palette: dict[str, Any]) -> None:
         self._pal = palette
@@ -105,20 +447,60 @@ class SweepPlotCanvas(QWidget):
     def set_sweep(self, ds) -> None:
         """Bind a fresh ``SweepDataset`` (or ``None`` to clear)."""
         self._ds = ds
+        if ds is None or not getattr(ds, "points", None):
+            self._pinned_indices.clear()
+        else:
+            n = len(ds.points)
+            self._pinned_indices = [i for i in self._pinned_indices if 0 <= i < n]
         self._redraw()
 
     def clear(self) -> None:
         self.set_sweep(None)
+
+    def _make_plate_annotation(self, ax, x: float, y: float, text: str,
+                               *, color: str, marker: str = "o",
+                               ms: float = 5.5, zorder: int = 8):
+        pal = self._pal
+        ax.plot(
+            [x], [y], marker=marker, ms=ms, mfc=color,
+            mec=pal["plot_bg"], mew=1.2, linestyle="none", zorder=zorder,
+        )
+        ann = ax.annotate(
+            text,
+            xy=(x, y),
+            xytext=(0.5, 0.5),
+            textcoords="axes fraction",
+            fontsize=7.6,
+            fontweight="bold",
+            color=pal["text"],
+            ha="center",
+            va="center",
+            zorder=zorder + 1,
+            bbox=dict(
+                boxstyle="round,pad=0.28",
+                facecolor=pal["card_bg"],
+                edgecolor=color,
+                linewidth=0.95,
+                alpha=0.92,
+            ),
+            arrowprops=dict(arrowstyle="-", color=color, lw=0.85, alpha=0.85),
+        )
+        ann.set_in_layout(False)
+        return ann
 
     def _redraw(self) -> None:
         pal = self._pal
         ru = self._lang == "ru"
         self._fig.clear()
         self._fig.patch.set_facecolor(pal["plot_bg"])
+        self._plate_groups = []
+        self._tracker = None
 
         if self._ds is None or not getattr(self._ds, "points", None):
-            self._ax_z = self._ax_s = None
-            self._orig_xlim = self._orig_ylim_z = self._orig_ylim_s = None
+            self._ax_z = self._ax_x = self._ax_s = None
+            self._orig_xlim = self._orig_ylim_z = None
+            self._orig_ylim_x = self._orig_ylim_s = None
+            self._f_mhz = self._r_ohm = self._x_ohm = self._swr = np.empty(0)
             ax = self._fig.add_subplot(111)
             ax.set_facecolor(pal["plot_bg"])
             ax.axis("off")
@@ -135,6 +517,9 @@ class SweepPlotCanvas(QWidget):
         r_ohm = np.array([p.zin_ohm.real for p in pts], dtype=float)
         x_ohm = np.array([p.zin_ohm.imag for p in pts], dtype=float)
         swr = np.array([p.swr for p in pts], dtype=float)
+        self._f_mhz, self._r_ohm, self._x_ohm, self._swr = (
+            f_mhz, r_ohm, x_ohm, swr
+        )
 
         ax_z = self._fig.add_subplot(211)
         ax_s = self._fig.add_subplot(212, sharex=ax_z)
@@ -154,15 +539,16 @@ class SweepPlotCanvas(QWidget):
         r_col = pal.get("r_trace", pal["accent"])
         x_col = pal.get("x_trace", "#FF9F0A")
         l1 = ax_z.plot(f_mhz, r_ohm, color=r_col, lw=1.9, marker="o",
-                       ms=3.2, label="R [Ω]")
+                       ms=3.2, label="R [Ω]", zorder=4)
         ax_z.set_ylabel("R [Ω]", color=r_col, fontsize=9)
         ax_z.tick_params(axis="y", colors=r_col, labelsize=8.5)
         ax_z.tick_params(axis="x", labelbottom=False)
 
         ax_x = ax_z.twinx()
+        self._ax_x = ax_x
         ax_x.axhline(0.0, color=pal["muted"], ls="--", lw=0.8, alpha=0.6)
         l2 = ax_x.plot(f_mhz, x_ohm, color=x_col, lw=1.7, ls="-",
-                       marker="s", ms=2.8, label="jX [Ω]")
+                       marker="s", ms=2.8, label="jX [Ω]", zorder=3)
         ax_x.set_ylabel("jX [Ω]", color=x_col, fontsize=9)
         ax_x.tick_params(axis="y", colors=x_col, labelsize=8.5)
         for sp in ax_x.spines.values():
@@ -194,25 +580,168 @@ class SweepPlotCanvas(QWidget):
         else:
             best_i = -1
         swr_plot = np.where(np.isfinite(swr), np.minimum(swr, cap), np.nan)
-        ax_s.plot(f_mhz, swr_plot, color=swr_col, lw=2.0, marker="o", ms=3.2)
+        ax_s.plot(f_mhz, swr_plot, color=swr_col, lw=2.0, marker="o",
+                  ms=3.2, zorder=4)
         ax_s.axhline(2.0, color=pal["muted"], ls=":", lw=0.9, alpha=0.8)
         ax_s.set_ylim(1.0, cap)
         ax_s.set_ylabel("КСВ" if ru else "SWR", color=swr_col, fontsize=9)
         ax_s.set_xlabel("Частота [МГц]" if ru else "Frequency [MHz]",
                         color=pal["text"], fontsize=9)
+
+        # ---- Derived Special-Point & User-Pinned Non-Overlapping Plates ----
+        gold = pal.get("smith_gold", "#FFD60A")
+        accent = pal["accent"]
+        # Map jX into R-axis coordinates so FreeSpacePlacer avoids BOTH R and jX!
+        yz0, yz1 = ax_z.get_ylim()
+        yx0, yx1 = ax_x.get_ylim()
+        x_in_z = yz0 + (x_ohm - yx0) / max(yx1 - yx0, 1e-12) * (yz1 - yz0)
+
+        z_items: list[tuple[Any, float, float, str]] = []
+        # Resonance crossing (jX = 0)
+        res_fs = _linear_crossings(f_mhz, x_ohm, 0.0)
+        if res_fs:
+            f_res = res_fs[0]
+            r_res = float(np.interp(f_res, f_mhz, r_ohm))
+            lbl_res = (f"X=0 @ {f_res:.3f} МГц\nR = {r_res:.1f} Ω" if ru
+                       else f"X=0 @ {f_res:.3f} MHz\nR = {r_res:.1f} Ω")
+            ann = self._make_plate_annotation(
+                ax_z, f_res, r_res, lbl_res, color=gold, marker="D", ms=5.8)
+            z_items.append((ann, f_res, r_res, lbl_res))
+        elif f_mhz.size >= 1:
+            # Nearest-to-resonance point when X doesn't cross 0 in band
+            k_min_x = int(np.argmin(np.abs(x_ohm)))
+            fx, rx, xx = float(f_mhz[k_min_x]), float(r_ohm[k_min_x]), float(x_ohm[k_min_x])
+            lbl_nx = f"{fx:.3f} MHz\n{rx:.1f}{xx:+.1f}j Ω"
+            ann = self._make_plate_annotation(
+                ax_z, fx, rx, lbl_nx, color=gold, marker="D", ms=5.2)
+            z_items.append((ann, fx, rx, lbl_nx))
+
+        for pin_n, pi in enumerate(self._pinned_indices, start=1):
+            fx, rx, xx = float(f_mhz[pi]), float(r_ohm[pi]), float(x_ohm[pi])
+            lbl_p = f"P{pin_n} ({fx:.3f})\n{rx:.1f}{xx:+.1f}j Ω"
+            ann = self._make_plate_annotation(
+                ax_z, fx, rx, lbl_p, color=accent, marker="o", ms=5.5)
+            z_items.append((ann, fx, rx, lbl_p))
+
+        self._plate_groups.append({
+            "ax": ax_z,
+            "curves": [(f_mhz, r_ohm, 1.0), (f_mhz, x_in_z, 0.9)],
+            "hlines": [],
+            "legend_loc": "upper right",
+            "legend_labels": labels,
+            "items": z_items,
+        })
+
+        # SWR panel special & pinned plates
+        s_items: list[tuple[Any, float, float, str]] = []
         if best_i >= 0 and np.isfinite(swr[best_i]):
             bf, bs = float(f_mhz[best_i]), float(swr[best_i])
             if bs <= cap:
-                ax_s.scatter([bf], [bs], color=pal.get("smith_gold", "#FFD60A"),
-                             edgecolors=pal["text"], s=36, zorder=5)
-                lbl = f"min {bs:.2f} @ {bf:.3f} MHz"
-                ax_s.annotate(lbl, xy=(bf, bs), xytext=(8, 8),
-                              textcoords="offset points",
-                              color=pal["text"], fontsize=8,
-                              bbox=dict(boxstyle="round,pad=0.25",
-                                        fc=pal["card_bg"], ec=pal["border"],
-                                        alpha=0.9))
+                lbl_s = f"min {bs:.2f} @ {bf:.3f} MHz"
+                ann = self._make_plate_annotation(
+                    ax_s, bf, bs, lbl_s, color=gold, marker="D", ms=5.6)
+                s_items.append((ann, bf, bs, lbl_s))
+        # 2:1 SWR bandwidth edges if crossed
+        bw_edges = _linear_crossings(f_mhz, swr, 2.0)
+        if len(bw_edges) >= 2 and cap >= 2.0:
+            f_lo, f_hi = bw_edges[0], bw_edges[-1]
+            bw_khz = (f_hi - f_lo) * 1e3
+            bw_str = (f"{bw_khz:.1f} kHz" if bw_khz < 1000.0
+                      else f"{f_hi - f_lo:.3f} MHz")
+            lbl_bw = f"SWR 2:1 BW\n{bw_str}"
+            ann = self._make_plate_annotation(
+                ax_s, f_hi, 2.0, lbl_bw, color=swr_col, marker="s", ms=4.8)
+            s_items.append((ann, f_hi, 2.0, lbl_bw))
+            ax_s.plot([f_lo], [2.0], marker="s", ms=4.8, mfc=swr_col,
+                      mec=pal["plot_bg"], mew=1.1, linestyle="none", zorder=8)
+
+        for pin_n, pi in enumerate(self._pinned_indices, start=1):
+            fx, sv = float(f_mhz[pi]), float(swr[pi])
+            if math.isfinite(sv) and sv <= cap:
+                lbl_ps = f"P{pin_n}: SWR {sv:.2f}\n@ {fx:.3f} MHz"
+                ann = self._make_plate_annotation(
+                    ax_s, fx, sv, lbl_ps, color=accent, marker="o", ms=5.5)
+                s_items.append((ann, fx, sv, lbl_ps))
+
+        self._plate_groups.append({
+            "ax": ax_s,
+            "curves": [(f_mhz, swr_plot, 1.0)],
+            "hlines": [2.0],
+            "legend_loc": None,
+            "legend_labels": [],
+            "items": s_items,
+        })
+
+        # ---- Synchronized Hover Crosshair & Floating Callouts ----
+        f_init = float(f_mhz[0])
+        r_init = float(r_ohm[0])
+        x_init = float(x_ohm[0])
+        s_init = float(swr_plot[0]) if np.isfinite(swr_plot[0]) else 1.0
+        for ax_tmp in (ax_z, ax_x, ax_s):
+            ax_tmp.set_autoscale_on(False)
+        vline_z = ax_z.axvline(
+            f_init, color=accent, lw=0.9, ls=":", alpha=0.8,
+            visible=False, zorder=15)
+        vline_s = ax_s.axvline(
+            f_init, color=accent, lw=0.9, ls=":", alpha=0.8,
+            visible=False, zorder=15)
+        dot_r, = ax_z.plot(
+            [f_init], [r_init], marker="o", ms=6.8, mfc=r_col,
+            mec=pal["text"], mew=1.3, ls="none", visible=False, zorder=18)
+        dot_x, = ax_x.plot(
+            [f_init], [x_init], marker="s", ms=6.0, mfc=x_col,
+            mec=pal["text"], mew=1.2, ls="none", visible=False, zorder=18)
+        dot_s, = ax_s.plot(
+            [f_init], [s_init], marker="o", ms=6.8, mfc=swr_col,
+            mec=pal["text"], mew=1.3, ls="none", visible=False, zorder=18)
+
+        def _make_callout(ax_target, x0_c, y0_c):
+            c = ax_target.annotate(
+                "", xy=(x0_c, y0_c), xytext=(14, 14),
+                textcoords="offset points", fontsize=7.8,
+                family="monospace", color=pal["text"], visible=False,
+                zorder=22,
+                bbox=dict(
+                    boxstyle="round,pad=0.38", facecolor=pal["card_bg"],
+                    edgecolor=accent, linewidth=1.1, alpha=0.95,
+                ),
+            )
+            c.set_in_layout(False)
+            return c
+
+        callout_z = _make_callout(ax_z, f_init, r_init)
+        callout_s = _make_callout(ax_s, f_init, s_init)
+        self._tracker = {
+            "vline_z": vline_z,
+            "vline_s": vline_s,
+            "dot_r": dot_r,
+            "dot_x": dot_x,
+            "dot_s": dot_s,
+            "callout_z": callout_z,
+            "callout_s": callout_s,
+            "swr_cap": cap,
+            "artists": (vline_z, vline_s, dot_r, dot_x, dot_s,
+                        callout_z, callout_s),
+        }
+
         self._orig_xlim = ax_z.get_xlim()
         self._orig_ylim_z = ax_z.get_ylim()
+        self._orig_ylim_x = ax_x.get_ylim()
         self._orig_ylim_s = ax_s.get_ylim()
+
+        # Preserve user zoom/pan across re-solves if still overlapping the sweep
+        if self._user_xlim is not None and f_mhz.size >= 2:
+            ux0, ux1 = self._user_xlim
+            if ux1 > float(f_mhz[0]) and ux0 < float(f_mhz[-1]):
+                ax_z.set_xlim(ux0, ux1)
+                if self._user_ylim_z is not None:
+                    ax_z.set_ylim(*self._user_ylim_z)
+                if self._user_ylim_x is not None:
+                    ax_x.set_ylim(*self._user_ylim_x)
+                if self._user_ylim_s is not None:
+                    ax_s.set_ylim(*self._user_ylim_s)
+            else:
+                self.reset_saved_view()
+
+        self._relayout_plates(force=True)
         self._canvas.draw_idle()

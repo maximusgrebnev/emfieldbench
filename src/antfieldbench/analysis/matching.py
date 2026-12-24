@@ -41,6 +41,40 @@ def _solve_zin(doc, freq_hz: float, backend: str) -> complex:
     return complex(sol.zin)
 
 
+def _solve_port_zins(doc, freq_hz: float, backend: str) -> list[complex]:
+    sol = get_backend(backend).solve(
+        SolveProblem(document=doc, freq_hz=freq_hz),
+        SolverOptions(backend=backend),
+    )
+    zps = sol.diagnostics.get("zin_per_source")
+    if isinstance(zps, (list, tuple)) \
+            and len(zps) == len(doc.antennas[0].sources):
+        return [complex(z) for z in zps]
+    return [complex(sol.zin)]
+
+
+def _prepare_base_doc(doc, *, replace_source_loads: bool, err_msg: str,
+                      allowed_positions: set[tuple[int, str]] | None = None):
+    from ..model.document import AntennaDocument
+
+    dd = doc.to_dict()
+    ant = dd["antennas"][0]
+    loads = ant["loads"]
+    if not loads:
+        return doc, dd
+    if not replace_source_loads:
+        raise MatchError(err_msg)
+    removable = {(int(s["wire"]), str(s["pulse"])) for s in ant["sources"]}
+    removable |= (allowed_positions or set())
+    if all(ld.get("kind") == "rjx"
+           and (int(ld["wire"]), str(ld["pulse"])) in removable
+           for ld in loads):
+        new_dd = copy.deepcopy(dd)
+        new_dd["antennas"][0]["loads"] = []
+        return AntennaDocument.from_dict(new_dd), new_dd
+    raise MatchError("non-matching loads present — remove them first")
+
+
 def _check_single_antenna(dd: dict, what: str) -> dict:
     antennas = dd.get("antennas", [])
     if len(antennas) != 1:
@@ -64,11 +98,100 @@ def _check_finite_complex(val: complex, name: str) -> complex:
     return z
 
 
+def _match_symmetric(base_doc, dd, sources, freq_hz, backend, tol_ohm,
+                     max_evals, zref_ohm):
+    from ..model.document import AntennaDocument
+
+    zref = (float(zref_ohm) if zref_ohm is not None
+            else float(dd["setup"]["zref_ohm"]))
+    if not math.isfinite(zref) or zref <= 0:
+        raise MatchError(f"zref_ohm must be > 0, got {zref}")
+    n_evals = 1
+    z0_list = _solve_port_zins(base_doc, freq_hz, backend)
+    if len(z0_list) != len(sources):
+        raise MatchError(
+            f"backend {backend!r} did not report per-source impedances "
+            f"for {len(sources)} sources")
+    if max(abs(z.imag) for z in z0_list) <= tol_ohm:
+        report = {
+            "freq_hz": float(freq_hz), "backend": backend,
+            "zref_ohm": zref,
+            "zin_before": {"r_ohm": z0_list[0].real,
+                           "x_ohm": z0_list[0].imag},
+            "swr_before": swr_from_zin(z0_list[0], zref),
+            "x_ohm": 0.0,
+            "element": {"kind": "none (already resonant)", "value_H": 0.0,
+                        "ohms": 0.0},
+            "zin_after": {"r_ohm": z0_list[0].real,
+                          "x_ohm": z0_list[0].imag},
+            "swr_after": swr_from_zin(z0_list[0], zref),
+            "n_evals": n_evals,
+            "n_sources": len(sources),
+            "zin_per_source_after": [
+                {"r_ohm": z.real, "x_ohm": z.imag} for z in z0_list],
+        }
+        return base_doc, report
+    x_list = [-z.imag for z in z0_list]
+    zk_list = z0_list
+    while n_evals < max(2, max_evals):
+        trial = copy.deepcopy(dd)
+        trial["antennas"][0]["loads"] = [
+            {"kind": "rjx", "wire": s["wire"], "pulse": s["pulse"],
+             "params": {"r_ohm": 0.0, "x_ohm": float(x_list[k])}}
+            for k, s in enumerate(sources)]
+        zk_list = _solve_port_zins(AntennaDocument.from_dict(trial),
+                                   freq_hz, backend)
+        n_evals += 1
+        if max(abs(z.imag) for z in zk_list) <= tol_ohm:
+            break
+        for k in range(len(sources)):
+            x_list[k] -= zk_list[k].imag
+    if max(abs(z.imag) for z in zk_list) > max(tol_ohm, 1.0):
+        raise MatchError(
+            f"symmetric matching did not converge within "
+            f"{max(2, max_evals)} solves — nothing applied")
+    x_final = float(x_list[0])
+    w = 2.0 * math.pi * float(freq_hz)
+    if x_final > 0:
+        element = {"kind": "series L", "value_H": x_final / w,
+                   "ohms": x_final}
+    elif x_final < 0:
+        element = {"kind": "series C", "value_F": -1.0 / (w * x_final),
+                   "ohms": x_final}
+    else:
+        element = {"kind": "none (already resonant)", "value_H": 0.0,
+                   "ohms": 0.0}
+    trial = copy.deepcopy(dd)
+    trial["antennas"][0]["loads"] = [
+        {"kind": "rjx", "wire": s["wire"], "pulse": s["pulse"],
+         "params": {"r_ohm": 0.0, "x_ohm": float(x_list[k])}}
+        for k, s in enumerate(sources)]
+    new_doc = AntennaDocument.from_dict(trial)  # guards decide
+    report = {
+        "freq_hz": float(freq_hz), "backend": backend,
+        "zref_ohm": zref,
+        "zin_before": {"r_ohm": z0_list[0].real, "x_ohm": z0_list[0].imag},
+        "swr_before": swr_from_zin(z0_list[0], zref),
+        "x_ohm": x_final,
+        "element": element,
+        "zin_after": {"r_ohm": zk_list[0].real, "x_ohm": zk_list[0].imag},
+        "swr_after": swr_from_zin(zk_list[0], zref),
+        "n_evals": n_evals,
+        "n_sources": len(sources),
+        "zin_per_source_after": [
+            {"r_ohm": z.real, "x_ohm": z.imag} for z in zk_list],
+    }
+    return new_doc, report
+
+
 def match_series_reactance(doc, freq_hz: float, *,
                            backend: str = "reference_dense",
                            zref_ohm: float | None = None,
                            tol_ohm: float = 0.25,
-                           max_evals: int = 6) -> tuple[Any, dict]:
+                           max_evals: int = 6,
+                           multi_source: str = "refuse",
+                           replace_source_loads: bool = False
+                           ) -> tuple[Any, dict]:
     """Return (new_doc, report). new_doc adds ONE rjx load (r=0) on
     the source pulse so a FRESH solve gives |Im(Zin)| <= tol_ohm.
     Raises MatchError (document untouched) on: multi-source, existing
@@ -84,16 +207,23 @@ def match_series_reactance(doc, freq_hz: float, *,
     tol_ohm = _check_finite_pos(tol_ohm, "tol_ohm")
     if isinstance(max_evals, bool) or int(max_evals) < 1:
         raise MatchError(f"max_evals must be >= 1, got {max_evals!r}")
+    if multi_source not in ("refuse", "symmetric"):
+        raise MatchError(
+            f"multi_source must be 'refuse' or 'symmetric', got "
+            f"{multi_source!r}")
     sources = ant["sources"]
-    if len(sources) != 1:
+    if len(sources) != 1 and (multi_source != "symmetric" or len(sources) < 1):
         raise MatchError(
             f"matching v1 needs exactly one source, found "
             f"{len(sources)} — multi-source matching deferred")
-    if ant["loads"]:
-        raise MatchError(
-            f"document already has {len(ant['loads'])} load(s) — "
-            "matching onto existing loads is deferred (no silent "
-            "stacking)")
+    base_doc, dd = _prepare_base_doc(
+        doc, replace_source_loads=replace_source_loads,
+        err_msg=f"document already has {len(ant['loads'])} load(s) — "
+        "matching onto existing loads is deferred (no silent "
+        "stacking)")
+    if len(sources) > 1:
+        return _match_symmetric(base_doc, dd, sources, freq_hz, backend,
+                                tol_ohm, max_evals, zref_ohm)
     src = sources[0]
     zref = (float(zref_ohm) if zref_ohm is not None
             else float(dd["setup"]["zref_ohm"]))
@@ -111,7 +241,7 @@ def match_series_reactance(doc, freq_hz: float, *,
                 "evals) — nothing changed; raise max_evals or "
                 "inspect the antenna")
         if x == 0.0:
-            return _solve_zin(doc, freq_hz, backend)
+            return _solve_zin(base_doc, freq_hz, backend)
         trial = copy.deepcopy(dd)
         trial["antennas"][0]["loads"] = [{
             "kind": "rjx", "wire": src["wire"], "pulse": src["pulse"],
@@ -138,7 +268,7 @@ def match_series_reactance(doc, freq_hz: float, *,
             z1 = f(x1)
         x_final = x1
 
-    new_doc = doc
+    new_doc = base_doc
     if x_final != 0.0:
         applied = copy.deepcopy(dd)
         applied["antennas"][0]["loads"] = [{
@@ -175,7 +305,9 @@ def match_series_reactance(doc, freq_hz: float, *,
 
 def series_to_target(doc, freq_hz: float, target_zin_ohm: complex, *,
                      backend: str = "reference_dense",
-                     verify_rel: float = 1e-6) -> tuple[Any, dict]:
+                     verify_rel: float = 1e-6,
+                     multi_source: str = "refuse",
+                     replace_source_loads: bool = False) -> tuple[Any, dict]:
     """One series rjx element (on the source pulse) that moves Zin to
     the requested target — used by the chart's click-to-design flow.
 
@@ -192,17 +324,25 @@ def series_to_target(doc, freq_hz: float, target_zin_ohm: complex, *,
     freq_hz = _check_finite_pos(freq_hz, "freq_hz")
     verify_rel = _check_finite_pos(verify_rel, "verify_rel")
     z_t = _check_finite_complex(target_zin_ohm, "target_zin_ohm")
-    if len(ant["sources"]) != 1:
+    if multi_source not in ("refuse", "symmetric"):
+        raise MatchError(
+            f"multi_source must be 'refuse' or 'symmetric', got "
+            f"{multi_source!r}")
+    sources = ant["sources"]
+    if len(sources) != 1 and (multi_source != "symmetric" or len(sources) < 1):
         raise MatchError(
             f"chart redesign needs exactly one source, found "
             f"{len(ant['sources'])}")
-    if ant["loads"]:
-        raise MatchError(
-            f"document already has {len(ant['loads'])} load(s) — "
-            "redesign onto existing loads is deferred (no silent "
-            "stacking)")
-    src = ant["sources"][0]
-    z0 = _solve_zin(doc, freq_hz, backend)
+    base_doc, dd = _prepare_base_doc(
+        doc, replace_source_loads=replace_source_loads,
+        err_msg=f"document already has {len(ant['loads'])} load(s) — "
+        "redesign onto existing loads is deferred (no silent "
+        "stacking)")
+    if len(sources) > 1:
+        return _series_to_target_symmetric(base_doc, dd, sources, freq_hz,
+                                           backend, verify_rel, z_t)
+    src = sources[0]
+    z0 = _solve_zin(base_doc, freq_hz, backend)
     dz = z_t - z0
     if dz.real < 0.0:
         raise MatchError(
@@ -237,11 +377,75 @@ def series_to_target(doc, freq_hz: float, target_zin_ohm: complex, *,
     return new_doc, report
 
 
+def _series_to_target_symmetric(base_doc, dd, sources, freq_hz, backend,
+                                verify_rel, z_t):
+    from ..model.document import AntennaDocument
+
+    n_evals = 1
+    z0_list = _solve_port_zins(base_doc, freq_hz, backend)
+    if len(z0_list) != len(sources):
+        raise MatchError(
+            f"backend {backend!r} did not report per-source impedances "
+            f"for {len(sources)} sources")
+    if not all(z_t.real >= z.real - 1e-9 for z in z0_list):
+        raise MatchError(
+            f"target {z_t:.6g} needs negative series R on at least one "
+            "source (non-passive); the load guards refuse it: pick a "
+            "target with R >= current R on every source")
+    r_list = [max(0.0, z_t.real - z.real) for z in z0_list]
+    x_list = [z_t.imag - z.imag for z in z0_list]
+    zk_list = z0_list
+    err = 0.0
+    for _ in range(6):
+        trial = copy.deepcopy(dd)
+        trial["antennas"][0]["loads"] = [
+            {"kind": "rjx", "wire": s["wire"], "pulse": s["pulse"],
+             "params": {"r_ohm": float(r_list[k]),
+                        "x_ohm": float(x_list[k])}}
+            for k, s in enumerate(sources)]
+        zk_list = _solve_port_zins(AntennaDocument.from_dict(trial),
+                                   freq_hz, backend)
+        n_evals += 1
+        err = max(abs(z - z_t) for z in zk_list) / max(abs(z_t), 1e-9)
+        if err <= max(verify_rel, 1e-4):
+            break
+        for k in range(len(sources)):
+            r_list[k] = max(0.0, r_list[k] + (z_t.real - zk_list[k].real))
+            x_list[k] += (z_t.imag - zk_list[k].imag)
+    if err > max(verify_rel, 1e-3):
+        raise MatchError(
+            f"verification FAILED: fresh solve gives "
+            f"{zk_list[0]:.6g}, target {z_t:.6g} (rel err {err:.3g}) — "
+            "nothing applied")
+    trial = copy.deepcopy(dd)
+    trial["antennas"][0]["loads"] = [
+        {"kind": "rjx", "wire": s["wire"], "pulse": s["pulse"],
+         "params": {"r_ohm": float(r_list[k]),
+                    "x_ohm": float(x_list[k])}}
+        for k, s in enumerate(sources)]
+    new_doc = AntennaDocument.from_dict(trial)  # guards decide
+    report = {
+        "freq_hz": float(freq_hz), "backend": backend,
+        "zin_before": {"r_ohm": z0_list[0].real, "x_ohm": z0_list[0].imag},
+        "target": {"r_ohm": z_t.real, "x_ohm": z_t.imag},
+        "element": {"r_ohm": float(r_list[0]), "x_ohm": float(x_list[0])},
+        "zin_verified": {"r_ohm": zk_list[0].real, "x_ohm": zk_list[0].imag},
+        "verify_rel_err": err,
+        "n_evals": n_evals,
+        "n_sources": len(sources),
+        "zin_per_source_after": [
+            {"r_ohm": z.real, "x_ohm": z.imag} for z in zk_list],
+    }
+    return new_doc, report
+
+
 def match_series_ladder(doc, freq_hz: float, target_zin_ohm: complex,
                         positions: list[tuple[int, str]], *,
                         backend: str = "reference_dense",
                         tol_rel: float = 1e-4,
-                        max_evals: int = 160) -> tuple[Any, dict]:
+                        max_evals: int = 160,
+                        multi_source: str = "refuse",
+                        replace_source_loads: bool = False) -> tuple[Any, dict]:
     """M9p spike: a SERIES LADDER of lossless reactances at distinct
     wire pulses — N unknowns x_i, Zin(x) responds position-dependently
     (unlike port-transparent loading at the source pulse), so even
@@ -272,21 +476,52 @@ def match_series_ladder(doc, freq_hz: float, target_zin_ohm: complex,
     z_t = _check_finite_complex(target_zin_ohm, "target_zin_ohm")
     if isinstance(max_evals, bool) or int(max_evals) < 1:
         raise MatchError(f"max_evals must be >= 1, got {max_evals!r}")
-    if len(ant["sources"]) != 1:
+    if multi_source not in ("refuse", "symmetric"):
+        raise MatchError(
+            f"multi_source must be 'refuse' or 'symmetric', got "
+            f"{multi_source!r}")
+    sources = ant["sources"]
+    if len(sources) != 1 and (multi_source != "symmetric" or len(sources) < 1):
         raise MatchError(
             f"ladder matching needs exactly one source, found "
             f"{len(ant['sources'])}")
-    if ant["loads"]:
-        raise MatchError(
-            f"document already has {len(ant['loads'])} load(s) — "
-            "ladder onto existing loads is deferred (no silent "
-            "stacking)")
     if not positions:
         raise MatchError("match_series_ladder: needs >= 1 position")
     pos = [(int(w), str(p)) for w, p in positions]
     if len(set(pos)) != len(pos):
         raise MatchError(
             f"ladder positions must be distinct pulses, got {pos}")
+    if len(sources) == 1:
+        mirror_groups = [[p] for p in pos]
+    else:
+        w0 = int(sources[0]["wire"])
+        wire_map = {int(w["id"]): w for w in ant["wires"]}
+        mirror_groups = []
+        for (pw, pp) in pos:
+            if pw not in wire_map:
+                raise MatchError(
+                    f"ladder position wire {pw} not found in document")
+            group = [(pw, pp)]
+            for s_k in sources[1:]:
+                delta = int(s_k["wire"]) - w0
+                mw = pw + delta
+                if mw not in wire_map \
+                        or wire_map[mw]["seg"] != wire_map[pw]["seg"]:
+                    raise MatchError(
+                        "symmetric ladder needs structurally identical "
+                        "source loops")
+                group.append((mw, pp))
+            mirror_groups.append(group)
+        flat = [gp for grp in mirror_groups for gp in grp]
+        if len(set(flat)) != len(flat):
+            raise MatchError(
+                f"ladder positions must be distinct pulses, got {flat}")
+    allowed_pos = {gp for grp in mirror_groups for gp in grp}
+    base_doc, dd = _prepare_base_doc(
+        doc, replace_source_loads=replace_source_loads,
+        err_msg=f"document already has {len(ant['loads'])} load(s) — "
+        "ladder onto existing loads is deferred (no silent "
+        "stacking)", allowed_positions=allowed_pos)
     n = len(pos)
 
     def build(x: list[float]):
@@ -294,10 +529,11 @@ def match_series_ladder(doc, freq_hz: float, target_zin_ohm: complex,
 
         trial = copy.deepcopy(dd)
         trial["antennas"][0]["loads"] = [
-            {"kind": "rjx", "wire": w, "pulse": p,
+            {"kind": "rjx", "wire": mw, "pulse": mp,
              "params": {"r_ohm": 0.0, "x_ohm": float(xi)}}
-            for (w, p), xi in zip(pos, x, strict=True)
+            for grp, xi in zip(mirror_groups, x, strict=True)
             if xi != 0.0
+            for (mw, mp) in grp
         ]
         return AntennaDocument.from_dict(trial)
 
@@ -390,13 +626,16 @@ def match_series_ladder(doc, freq_hz: float, target_zin_ohm: complex,
         "zin_verified": {"r_ohm": z.real, "x_ohm": z.imag},
         "verify_rel_err": err,
         "n_evals": n_evals,
+        "n_sources": len(sources),
     }
     return new_doc, report
 
 
 def pad_match(doc, freq_hz: float, *, zref_ohm: float = 50.0,
               backend: str = "reference_dense",
-              verify_rel: float = 1e-6) -> tuple[Any, dict]:
+              verify_rel: float = 1e-6,
+              multi_source: str = "refuse",
+              replace_source_loads: bool = False) -> tuple[Any, dict]:
     """M9r lossy-pad match: ONE series r+jX (on the source pulse)
     that lands Zin exactly on zref, accepting the dissipation and
     REPORTING it honestly.
@@ -414,19 +653,27 @@ def pad_match(doc, freq_hz: float, *, zref_ohm: float = 50.0,
     ant = _check_single_antenna(dd, "pad match")
     freq_hz = _check_finite_pos(freq_hz, "freq_hz")
     verify_rel = _check_finite_pos(verify_rel, "verify_rel")
-    if len(ant["sources"]) != 1:
+    if multi_source not in ("refuse", "symmetric"):
+        raise MatchError(
+            f"multi_source must be 'refuse' or 'symmetric', got "
+            f"{multi_source!r}")
+    sources = ant["sources"]
+    if len(sources) != 1 and (multi_source != "symmetric" or len(sources) < 1):
         raise MatchError(
             f"pad match needs exactly one source, found "
             f"{len(ant['sources'])}")
-    if ant["loads"]:
-        raise MatchError(
-            f"document already has {len(ant['loads'])} load(s) — "
-            "pad onto existing loads is deferred (no silent "
-            "stacking)")
+    base_doc, dd = _prepare_base_doc(
+        doc, replace_source_loads=replace_source_loads,
+        err_msg=f"document already has {len(ant['loads'])} load(s) — "
+        "pad onto existing loads is deferred (no silent "
+        "stacking)")
     if not math.isfinite(zref_ohm) or zref_ohm <= 0.0:
         raise MatchError(f"zref must be positive, got {zref_ohm}")
-    src = ant["sources"][0]
-    z0 = _solve_zin(doc, freq_hz, backend)
+    if len(sources) > 1:
+        return _pad_match_symmetric(base_doc, dd, sources, freq_hz,
+                                    backend, verify_rel, zref_ohm)
+    src = sources[0]
+    z0 = _solve_zin(base_doc, freq_hz, backend)
     if z0.real > zref_ohm:
         raise MatchError(
             f"Re(Zin) = {z0.real:.6g} > zref = {zref_ohm:.6g}: a "
@@ -462,5 +709,71 @@ def pad_match(doc, freq_hz: float, *, zref_ohm: float = 50.0,
         "pad_dissipated_fraction": 1.0 - eff,
         "verify_rel_err": err,
         "n_evals": 2,
+    }
+    return new_doc, report
+
+
+def _pad_match_symmetric(base_doc, dd, sources, freq_hz, backend,
+                         verify_rel, zref_ohm):
+    from ..model.document import AntennaDocument
+
+    n_evals = 1
+    z0_list = _solve_port_zins(base_doc, freq_hz, backend)
+    if len(z0_list) != len(sources):
+        raise MatchError(
+            f"backend {backend!r} did not report per-source impedances "
+            f"for {len(sources)} sources")
+    if not all(z.real <= zref_ohm + 1e-9 for z in z0_list):
+        raise MatchError(
+            f"Re(Zin) > zref = {zref_ohm:.6g} on at least one source: a "
+            "SERIES pad can only raise the real part — lowering it "
+            "needs a shunt arm (no ground terminal in the wire "
+            "kernel) or antenna resizing; refused, not approximated")
+    r_list = [max(0.0, zref_ohm - z.real) for z in z0_list]
+    x_list = [-z.imag for z in z0_list]
+    zk_list = z0_list
+    err = 0.0
+    for _ in range(6):
+        trial = copy.deepcopy(dd)
+        trial["antennas"][0]["loads"] = [
+            {"kind": "rjx", "wire": s["wire"], "pulse": s["pulse"],
+             "params": {"r_ohm": float(r_list[k]),
+                        "x_ohm": float(x_list[k])}}
+            for k, s in enumerate(sources)]
+        zk_list = _solve_port_zins(AntennaDocument.from_dict(trial),
+                                   freq_hz, backend)
+        n_evals += 1
+        err = max(abs(z - zref_ohm) for z in zk_list) / max(zref_ohm, 1e-9)
+        if err <= max(verify_rel, 1e-4):
+            break
+        for k in range(len(sources)):
+            r_list[k] = max(0.0, r_list[k] + (zref_ohm - zk_list[k].real))
+            x_list[k] -= zk_list[k].imag
+    if err > max(verify_rel, 1e-3):
+        raise MatchError(
+            f"verification FAILED: fresh solve gives "
+            f"{zk_list[0]:.6g}, zref {zref_ohm:.6g} (rel err {err:.3g}) "
+            "— nothing applied")
+    trial = copy.deepcopy(dd)
+    trial["antennas"][0]["loads"] = [
+        {"kind": "rjx", "wire": s["wire"], "pulse": s["pulse"],
+         "params": {"r_ohm": float(r_list[k]),
+                    "x_ohm": float(x_list[k])}}
+        for k, s in enumerate(sources)]
+    new_doc = AntennaDocument.from_dict(trial)  # guards decide
+    eff = z0_list[0].real / zref_ohm
+    report = {
+        "freq_hz": float(freq_hz), "backend": backend,
+        "zref_ohm": float(zref_ohm),
+        "zin_before": {"r_ohm": z0_list[0].real, "x_ohm": z0_list[0].imag},
+        "pad": {"r_ohm": float(r_list[0]), "x_ohm": float(x_list[0])},
+        "zin_after": {"r_ohm": zk_list[0].real, "x_ohm": zk_list[0].imag},
+        "efficiency": eff,
+        "pad_dissipated_fraction": 1.0 - eff,
+        "verify_rel_err": err,
+        "n_evals": n_evals,
+        "n_sources": len(sources),
+        "zin_per_source_after": [
+            {"r_ohm": z.real, "x_ohm": z.imag} for z in zk_list],
     }
     return new_doc, report

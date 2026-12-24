@@ -31,42 +31,44 @@ def _floats(line: str) -> list[float]:
     return [float(tok) for tok in line.split()]
 
 
-def parse_punch(text: str, *, expected_segments: int | None = None) -> tuple[complex, np.ndarray]:
-    """Return ``(zin, currents)`` from nec2c punch ``text``.
-
-    ``expected_segments`` optionally cross-checks the current table length
-    against the segmentation the card asked for.
-    """
+def parse_punch_full(
+    text: str, *, expected_segments: int | None = None
+) -> tuple[complex, list[complex], np.ndarray]:
+    """Return ``(zin, zin_per_source, currents)`` from nec2c punch ``text``."""
     lines = text.splitlines()
 
-    zin: complex | None = None
+    zins: list[complex] = []
     for i, line in enumerate(lines):
         if "ANTENNA INPUT PARAMETERS" in line:
             for row in lines[i + 3 :]:
                 if not row.strip():
-                    break
+                    if zins:
+                        break
+                    continue
                 toks = row.split()
                 if len(toks) >= 8 and toks[0].isdigit():
                     try:
-                        zin = complex(float(toks[6]), float(toks[7]))
+                        z_row = complex(float(toks[6]), float(toks[7]))
                     except ValueError as exc:
                         raise Nec2cPunchError(
                             f"malformed impedance row in nec2c punch: {row!r}"
                         ) from exc
+                    if not (math.isfinite(z_row.real) and math.isfinite(z_row.imag)):
+                        raise Nec2cPunchError(
+                            f"nec2c returned a non-finite Zin ({z_row!r}) — "
+                            "singular matrix or invalid ground card; see docs/NEC_ADAPTER.md"
+                        )
+                    zins.append(z_row)
+                elif zins:
                     break
             break
-    if zin is None:
+    if not zins:
         tail = "\n".join(lines[-6:]).strip()
         raise Nec2cPunchError(
             "no impedance row in nec2c punch output — the run aborted or the "
             f"card dialect drifted; output tail:\n{tail}"
         )
-    if not (math.isfinite(zin.real) and math.isfinite(zin.imag)):
-        raise Nec2cPunchError(
-            f"nec2c returned a non-finite Zin ({zin!r}) — its banded solver met a "
-            "singular matrix (known for 'perfect'/GN 0 images of very low "
-            "horizontal wires); engine limitations: docs/NEC_ADAPTER.md"
-        )
+    zin = zins[0]
 
     currents: list[complex] = []
     start = None
@@ -105,4 +107,12 @@ def parse_punch(text: str, *, expected_segments: int | None = None) -> tuple[com
             f"current table has {arr.size} segments, card declared "
             f"{expected_segments} — punch/card mismatch"
         )
+    return zin, zins, arr
+
+
+def parse_punch(
+    text: str, *, expected_segments: int | None = None
+) -> tuple[complex, np.ndarray]:
+    """Return ``(zin, currents)`` from nec2c punch ``text``."""
+    zin, _zins, arr = parse_punch_full(text, expected_segments=expected_segments)
     return zin, arr

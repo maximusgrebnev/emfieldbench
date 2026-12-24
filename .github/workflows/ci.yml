@@ -63,11 +63,19 @@ jobs:
           tests/test_m9l_smith.py tests/test_m9m_match_marker.py
           tests/test_m9n_redesign.py tests/test_m9o_scrub.py
           tests/test_m9p_ladder.py tests/test_m9q_ladder_gui.py
-          tests/test_m9r_pad.py tests/test_m9s_presets.py -q
+          tests/test_m9r_pad.py tests/test_m9s_presets.py
+          tests/test_gpu_metal_and_ui_stage1.py
+          tests/test_ground_presets_and_popup_hover.py
+          tests/test_context_help_and_docs.py
+          tests/test_runtime_portable.py -q
 
   packaging:
-    name: packaging smoke (build -> fresh venv -> CLI)
-    runs-on: ubuntu-latest
+    name: packaging smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Install uv

@@ -192,6 +192,10 @@ class ReferenceDenseBackend:
                 "are planned (M5/M6)"
             )
 
+        cur_total = (
+            np.ascontiguousarray(np.sum(currents, axis=1))
+            if currents.shape[1] > 1 else None
+        )
         return Solution(
             currents=np.ascontiguousarray(currents[:, 0]),
             zin=zin,
@@ -204,6 +208,7 @@ class ReferenceDenseBackend:
                 antfieldbench_version=__version__,
                 formulation=FORMULATION_ID,
             ),
+            currents_total=cur_total,
         )
 
     # ------------------------------------------------------------------

@@ -1206,9 +1206,135 @@ def assemble_sommerfeld_remainder(
     return Q
 
 
+def assemble_sommerfeld_remainder_galerkin(
+    seg_l,
+    seg_r,
+    tang,
+    ground_z,
+    eps_t,
+    k2,
+    omega=None,
+    mu=_MU0,
+    q=8,
+    grid=None,
+    grid_rtol=1e-6,
+):
+    """Linear-rooftop Galerkin Sommerfeld remainder block ``Q2``, (2N, 2N) complex.
+
+    Evaluates ``Q2[2m+a, 2n+b] = ∫∫ phi_m^a(s) phi_n^b(s') [t_m · F_rem(r, r') · t_n] ds ds'``
+    for the piecewise-linear half-segment basis ``phi^-(t) = 1 - t`` (index ``2s``)
+    and ``phi^+(t) = t`` (index ``2s+1``), using the exact same NEC-2 contour
+    engine (:class:`SommerfeldGrid` + :func:`remainder_field_proj`) as
+    :func:`assemble_sommerfeld_remainder`.
+
+    Limits: ``eps_t == 1.0`` returns exact zeros (free space);
+    ``eps_t -> inf`` vanishes as ``O(1/eps_t)`` (PEC image limit).
+    """
+    seg_l = np.asarray(seg_l, dtype=np.float64)
+    seg_r = np.asarray(seg_r, dtype=np.float64)
+    tang = np.asarray(tang, dtype=np.float64)
+    n_seg = seg_l.shape[0]
+    eps_t = complex(eps_t)
+    if eps_t == 1.0:
+        return np.zeros((2 * n_seg, 2 * n_seg), dtype=np.complex128)
+    if grid is None:
+        r1_max = max_image_distance(seg_l, seg_r, ground_z)
+        grid = SommerfeldGrid(eps_t, k2, r1_max, rtol=grid_rtol, omega=omega, mu=mu)
+
+    gx, gw = np.polynomial.legendre.leggauss(q)
+    t_nodes = 0.5 * (1.0 + gx)
+    seg_len = np.sqrt(np.sum((seg_r - seg_l) ** 2, axis=1))
+    weights = 0.5 * seg_len[:, None] * gw[None, :]  # (N, q)
+    w_basis = np.stack(
+        [weights * (1.0 - t_nodes)[None, :], weights * t_nodes[None, :]],
+        axis=1,
+    )  # (N, 2, q)
+    nodes = seg_l[:, None, :] + t_nodes[None, :, None] * (seg_r - seg_l)[:, None, :]
+
+    n_nodes = n_seg * q
+    src = nodes.reshape(n_nodes, 3)
+    t_src = np.repeat(tang, q, axis=0)
+
+    chunk = max(1, (1 << 19) // max(n_nodes * q, 1))
+    q2 = np.zeros((2 * n_seg, 2 * n_seg), dtype=np.complex128)
+    for i0 in range(0, n_seg, chunk):
+        i1 = min(i0 + chunk, n_seg)
+        obs = nodes[i0:i1].reshape(-1, 3)
+        t_obs = np.repeat(tang[i0:i1], q, axis=0)
+        proj = remainder_field_proj(obs, t_obs, src, t_src, ground_z, k2, grid)
+        fq = proj.reshape(i1 - i0, q, n_seg, q)
+        block = np.einsum(
+            "oia,oasb,sjb->oisj", w_basis[i0:i1], fq, w_basis, optimize=True
+        )
+        q2[2 * i0 : 2 * i1, :] = block.reshape(2 * (i1 - i0), 2 * n_seg)
+    return q2
+
+
+def assemble_sommerfeld_remainder_pws(
+    seg_l,
+    seg_r,
+    tang,
+    ground_z,
+    eps_t,
+    k2,
+    omega=None,
+    mu=_MU0,
+    q=8,
+    grid=None,
+    grid_rtol=1e-6,
+):
+    """Piecewise-sinusoidal (PWS) Galerkin Sommerfeld remainder block ``Q2``, (2N, 2N)."""
+    seg_l = np.asarray(seg_l, dtype=np.float64)
+    seg_r = np.asarray(seg_r, dtype=np.float64)
+    tang = np.asarray(tang, dtype=np.float64)
+    n_seg = seg_l.shape[0]
+    eps_t = complex(eps_t)
+    if eps_t == 1.0:
+        return np.zeros((2 * n_seg, 2 * n_seg), dtype=np.complex128)
+    if grid is None:
+        r1_max = max_image_distance(seg_l, seg_r, ground_z)
+        grid = SommerfeldGrid(eps_t, k2, r1_max, rtol=grid_rtol, omega=omega, mu=mu)
+
+    gx, gw = np.polynomial.legendre.leggauss(q)
+    t_nodes = 0.5 * (1.0 + gx)
+    seg_len = np.sqrt(np.sum((seg_r - seg_l) ** 2, axis=1))
+    weights = 0.5 * seg_len[:, None] * gw[None, :]  # (N, q)
+
+    k_len = (float(k2) * seg_len)[:, None]
+    small = np.abs(k_len) < 1.0e-3
+    k_safe = np.where(small, 1.0, k_len)
+    sin_kl = np.sin(k_safe)
+    phi_m = np.where(
+        small, 1.0 - t_nodes[None, :], np.sin(k_safe * (1.0 - t_nodes[None, :])) / sin_kl
+    )
+    phi_p = np.where(small, t_nodes[None, :], np.sin(k_safe * t_nodes[None, :]) / sin_kl)
+    w_basis = np.stack([weights * phi_m, weights * phi_p], axis=1)  # (N, 2, q)
+
+    nodes = seg_l[:, None, :] + t_nodes[None, :, None] * (seg_r - seg_l)[:, None, :]
+    n_nodes = n_seg * q
+    src = nodes.reshape(n_nodes, 3)
+    t_src = np.repeat(tang, q, axis=0)
+
+    chunk = max(1, (1 << 19) // max(n_nodes * q, 1))
+    q2 = np.zeros((2 * n_seg, 2 * n_seg), dtype=np.complex128)
+    for i0 in range(0, n_seg, chunk):
+        i1 = min(i0 + chunk, n_seg)
+        obs = nodes[i0:i1].reshape(-1, 3)
+        t_obs = np.repeat(tang[i0:i1], q, axis=0)
+        proj = remainder_field_proj(obs, t_obs, src, t_src, ground_z, k2, grid)
+        fq = proj.reshape(i1 - i0, q, n_seg, q)
+        block = np.einsum(
+            "oia,oasb,sjb->oisj", w_basis[i0:i1], fq, w_basis, optimize=True
+        )
+        q2[2 * i0 : 2 * i1, :] = block.reshape(2 * (i1 - i0), 2 * n_seg)
+    return q2
+
+
 __all__ = [
     "SommerfeldGrid",
     "assemble_sommerfeld_remainder",
+    "assemble_sommerfeld_remainder_galerkin",
+    "assemble_sommerfeld_remainder_pws",
     "far_surfaces",
     "greens_free_space_check",
     "iv_surfaces_direct",

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=AntFieldBench
+GenericName=Wire-Antenna MoM Workbench
+GenericName[ru]=Среда моделирования проволочных антенн (MoM)
+Comment=Open-source wire-antenna Method-of-Moments modeling and analysis workbench
+Comment[ru]=Открытая инженерная среда моделирования и анализа антенн методом моментов
+Exec=AntFieldBench %F
+Icon=org.antfieldbench.workbench
+Terminal=false
+Categories=Science;Engineering;Electronics;Development;
+Keywords=antenna;electromagnetics;MoM;EFIE;RF;NEC;MMANA;Yagi;Smith;
+StartupNotify=true
+StartupWMClass=AntFieldBench
+MimeType=application/x-antfieldbench-project;application/x-mmana-antenna;application/x-nec2-deck;

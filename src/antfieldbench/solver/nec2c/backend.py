@@ -33,7 +33,7 @@ from .engine import (
     find_engine,
     run_engine,
 )
-from .punch import Nec2cPunchError, parse_punch
+from .punch import Nec2cPunchError, parse_punch_full
 
 #: formulation id recorded for external NEC-2 runs (never the AFB id)
 EXTERNAL_FORMULATION_ID = "EXTERNAL-NEC2 (nec2c)"
@@ -69,10 +69,13 @@ class Nec2cBackend:
         except Nec2cPunchRunError as exc:
             raise ModelGuardError(f"nec2c run failed: {exc}") from exc
         try:
-            zin, currents = parse_punch(punch_text, expected_segments=n_segments)
+            zin, zin_per_source, currents = parse_punch_full(
+                punch_text, expected_segments=n_segments
+            )
         except Nec2cPunchError as exc:
             raise ModelGuardError(f"nec2c punch error: {exc}") from exc
 
+        n_sources = sum(len(ant.sources) for ant in doc.antennas)
         return Solution(
             currents=currents,
             zin=zin,
@@ -81,6 +84,8 @@ class Nec2cBackend:
                 "engine_version": engine_version(engine),
                 "card_sha256": hashlib.sha256(card.encode("utf-8")).hexdigest(),
                 "n_segments": int(currents.size),
+                "n_sources": n_sources,
+                "zin_per_source": zin_per_source,
                 "residual": None,  # external engine: no AFB residual gate possible
                 "comparison_metadata": (
                     "pulse/delta-gap/kernel conventions differ from "
@@ -96,6 +101,7 @@ class Nec2cBackend:
                 antfieldbench_version=__version__,
                 formulation=EXTERNAL_FORMULATION_ID,
             ),
+            currents_total=currents if n_sources > 1 else None,
         )
 
     def _preflight(self, problem: SolveProblem, options: SolverOptions) -> None:

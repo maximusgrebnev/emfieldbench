@@ -263,3 +263,98 @@ def test_live_tiled_vs_full_device_parity():
     tiled = _solve("gpu_dense", doc, assembly="tiled", tile_rows=8)
     assert tiled.diagnostics["gpu"]["assembly_mode"] == "tiled"
     assert abs(tiled.zin - full.zin) / abs(full.zin) < 1e-9
+
+
+# ---------------------------------------------------------------------------
+# layer 4: CuPy 13+ device discovery & status caching (no GPU needed)
+# ---------------------------------------------------------------------------
+
+
+def _make_fake_cupy(
+    *,
+    name: bytes | str = b"NVIDIA GeForce RTX 4090",
+    compute_capability: str | None = "89",
+    attrs: dict | None = None,
+    runtime_ver: int = 12060,
+    driver_ver: int = 12080,
+):
+    from types import SimpleNamespace
+
+    class _Dev:
+        id = 0
+        mem_info = (22 * 1024**3, 24 * 1024**3)
+        attributes = attrs if attrs is not None else {}
+
+    if compute_capability is not None:
+        _Dev.compute_capability = compute_capability
+
+    runtime = SimpleNamespace(
+        getDeviceProperties=lambda _id: {"name": name},
+        runtimeGetVersion=lambda: runtime_ver,
+        driverGetVersion=lambda: driver_ver,
+    )
+    return SimpleNamespace(
+        __version__="13.4.0",
+        cuda=SimpleNamespace(Device=_Dev, runtime=runtime),
+    )
+
+
+def test_device_report_parses_cupy13_metadata():
+    from antfieldbench.solver.gpu_dense.device import device_report
+
+    xp = _make_fake_cupy()
+    rep = device_report(xp)
+    assert rep["name"] == "NVIDIA GeForce RTX 4090"
+    assert rep["capability"] == "8.9"
+    assert rep["cuda_runtime_version"] == "12.6"
+    assert rep["cuda_driver_version"] == "12.8"
+    assert rep["cupy_version"] == "13.4.0"
+    assert rep["vram_total_bytes"] == 24 * 1024**3
+    assert rep["vram_free_bytes_at_entry"] == 22 * 1024**3
+
+
+def test_device_report_fallback_to_unspaced_attributes():
+    from antfieldbench.solver.gpu_dense.device import device_report
+
+    xp = _make_fake_cupy(
+        name="",
+        compute_capability=None,
+        attrs={"ComputeCapabilityMajor": 12, "ComputeCapabilityMinor": 0},
+    )
+    rep = device_report(xp)
+    assert rep["name"] == "CUDA GPU"
+    assert rep["capability"] == "12.0"
+
+
+def test_cuda_status_caches_and_resets(monkeypatch):
+    import sys
+
+    from antfieldbench.solver.gpu_dense import device as gpu_dev
+
+    calls = 0
+
+    def _fake_get_cupy():
+        nonlocal calls
+        calls += 1
+        return _make_fake_cupy(name=b"NVIDIA GeForce RTX 4090")
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(gpu_dev, "get_cupy", _fake_get_cupy)
+    gpu_dev._reset_cuda_status_cache()
+
+    st1 = gpu_dev.cuda_status()
+    st2 = gpu_dev.cuda_status()
+    assert st1["available"] is True
+    assert st1["device"] == "NVIDIA GeForce RTX 4090"
+    assert st2 == st1
+    assert calls == 1
+
+    gpu_dev._reset_cuda_status_cache()
+    st3 = gpu_dev.cuda_status()
+    assert st3["available"] is True
+    assert calls == 2
+
+    # Monkeypatching get_cupy to a new callable invalidates the cache key.
+    monkeypatch.setattr(gpu_dev, "get_cupy", lambda: None)
+    assert gpu_dev.cuda_status()["available"] is False
+    gpu_dev._reset_cuda_status_cache()

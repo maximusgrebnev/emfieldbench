@@ -53,3 +53,33 @@ register-#37 discipline).
   shipped M8i.)
 - Any GPU performance statement: prohibited until
   docs/GPU_BASELINE.md §3 runbook runs on hardware.
+
+## PWS-3.0 exact cylindrical kernel (wire)
+
+- `galerkin_pws` (default, FP64): exact cylindrical-cell kernel for thin
+  wires; validated against the FP64 reference path on the model classes
+  above. Validity boundary: thin-wire regime only (radius ≪ λ, segment
+  length within the frozen recipe); no surface/volume currents.
+
+## RWG 3D solid metallic surfaces (`rwg_surface`)
+
+- 3D surface MoM (RWG triangular patches) for closed/open PEC solids:
+  validated on 5 templates — patch, bowtie, strip, corner reflector,
+  parabolic dish. Validity boundary: perfectly conducting, zero-thickness
+  surfaces in free space; dielectrics, thick shells, and wire-to-surface
+  junctions are outside the validated envelope.
+
+## Coherent multi-source phased / smart arrays
+
+- Simultaneous multi-source excitation (V_k ∠ φ_k superposition) with
+  coherent pattern combination; validated for wire arrays built from the
+  model classes above. Boundary: linear superposition of the wire kernel —
+  mutual coupling included, but feed-network hardware and active
+  impedance drift are not modeled.
+
+## Reactively loaded planar reflectarrays
+
+- Wire-dipole phase-compensated unit cells (`build_reflectarray`, solved via
+  `galerkin_pws`) illuminated by a focal dipole feed over a backing wire-grid
+  screen. Boundary: thin-wire cells with lossless single-frequency `rjx`
+  phase loads; broadband and dielectric-substrate reflectarrays are unvalidated.

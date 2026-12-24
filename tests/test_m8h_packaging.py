@@ -49,7 +49,7 @@ def test_build_install_run_headless(tmp_path):
     assert wheels and sdists
 
     # ui/ must be IN the wheel but only in the optional layer
-    listing = subprocess.run(["python3", "-c",
+    listing = subprocess.run([sys.executable, "-c",
                               "import zipfile,sys;"
                               "print('\\n'.join(zipfile.ZipFile(sys.argv[1]).namelist()))",
                               str(wheels[0])],
@@ -61,12 +61,13 @@ def test_build_install_run_headless(tmp_path):
     r = subprocess.run(["uv", "venv", str(venv)], capture_output=True,
                        text=True)
     assert r.returncode == 0, r.stderr
-    py = venv / "bin" / "python"
+    bin_dir = venv / ("Scripts" if os.name == "nt" else "bin")
+    py = bin_dir / ("python.exe" if os.name == "nt" else "python")
     r = subprocess.run(["uv", "pip", "install", "--python", str(py),
                         str(wheels[0])], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
-    exe = venv / "bin" / "antfieldbench"
+    exe = bin_dir / ("antfieldbench.exe" if os.name == "nt" else "antfieldbench")
     assert exe.is_file(), "console script must be installed"
     r = subprocess.run([str(exe), "--help"], capture_output=True, text=True)
     assert r.returncode == 0 and "nearfield" in r.stdout
@@ -87,14 +88,17 @@ def test_build_install_run_headless(tmp_path):
     assert r.stdout.strip() == "False", "gui extra leaked into base install"
 
 
-@pytest.mark.skipif(
-    sys.platform != "darwin",
-    reason="offscreen Qt sanity is only claimed on the dev platform",
-)
 def test_gui_extra_declared():
     meta = importlib.metadata.metadata("antfieldbench")
     extras = meta.get_all("Provides-Extra") or []
     assert "gui" in extras
+    assert "gpu" in extras
     reqs = meta.get_all("Requires-Dist") or []
     assert any("pyside6" in r.lower() for r in reqs
                if "extra ==" in r and "gui" in r)
+    assert any("cupy-cuda12x" in r.lower() for r in reqs
+               if "extra ==" in r and "gpu" in r)
+    gui_eps = [e for e in importlib.metadata.entry_points(
+        group="gui_scripts") if e.name == "antfieldbench-gui"]
+    assert gui_eps, "gui script 'antfieldbench-gui' must be registered"
+    assert gui_eps[0].value.startswith("antfieldbench.ui.main_window:run_gui")

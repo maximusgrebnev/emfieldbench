@@ -41,6 +41,7 @@ import scipy.linalg as sla
 from ... import __version__
 from ...discretization.segment import discretize_document
 from ...formulation.efie import FORMULATION_ID
+from ...formulation.pws import FORMULATION_PWS_ID, build_pws_basis_and_caps
 from ...model.errors import ModelGuardError
 from ...model.hashing import document_model_hash
 from ..protocol import Provenance, Solution, SolveProblem, SolverOptions
@@ -53,6 +54,7 @@ from ..reference_dense.backend import (
 )
 from .gmres import gmres
 from .operator import BandPreconditioner, ImpedanceOperator
+from .pws_operator import PwsBandPreconditioner, PwsImpedanceOperator
 
 #: defaults measured on this machine (docs/MATRIX_FREE.md §3)
 _DEFAULT_TILE_ROWS = 256
@@ -70,7 +72,209 @@ class MatrixFreeBackend(ReferenceDenseBackend):
 
     def solve(self, problem: SolveProblem, options: SolverOptions) -> Solution:
         self._preflight(problem, options)
+        form_req = str(options.extra.get("formulation", "pws")).strip().lower()
+        if form_req in ("pulse_v1", "pulse", "afb-efie-pulse-1.0"):
+            return self._solve_pulse_v1(problem, options)
+        if form_req in ("pws", "pws_v3", "afb-efie-pws-3.0"):
+            return self._solve_pws(problem, options)
+        raise NotImplementedError(
+            f"matrix_free formulation {form_req!r} not implemented — "
+            "available: 'pws' (default, AFB-EFIE-PWS-3.0) or 'pulse_v1'"
+        )
 
+    def _solve_pws(self, problem: SolveProblem, options: SolverOptions) -> Solution:
+        doc = problem.document
+        t0 = time.perf_counter()
+        model = discretize_document(doc, problem.freq_hz)
+        t_discretize = time.perf_counter() - t0
+
+        n = model.n_segments
+        tile_rows = int(options.extra.get("tile_rows", _DEFAULT_TILE_ROWS))
+        precond = str(options.extra.get("precond", "band"))
+        if precond not in ("band", "none"):
+            raise NotImplementedError(
+                f"matrix_free preconditioner {precond!r} not implemented — "
+                "available: 'band' (measured-strong) or 'none'; Jacobi was "
+                "measured to be a no-op on these systems (register #35)"
+            )
+        band_width = int(options.extra.get("band_width", _DEFAULT_BAND_WIDTH))
+
+        t0 = time.perf_counter()
+        basis = build_pws_basis_and_caps(model)
+        m = basis.m_total
+        if m == 0:
+            raise ModelGuardError(
+                "matrix_free (PWS v3): model has 0 continuous basis functions "
+                "(e.g. a 1-segment wire with both ends open in free space) — "
+                "use seg >= 3 on isolated open-ended wires"
+            )
+        operator = PwsImpedanceOperator(model, tile_rows=tile_rows, basis=basis)
+        op_ws = operator.peak_workspace_bytes()
+        krylov_ws = 16 * m * (GMRES_M + 1) * 2
+        need = op_ws + krylov_ws
+        if need > _WORKSPACE_CAP_BYTES:
+            raise ModelGuardError(
+                f"matrix_free preflight: N = {n} (M = {m} DOFs) with "
+                f"tile_rows = {tile_rows} needs ~{need / 1024**3:.1f} GiB "
+                f"workspace (> {_WORKSPACE_CAP_BYTES / 1024**3:.0f} GiB cap)"
+            )
+
+        if precond == "band":
+            pre = PwsBandPreconditioner(model, band_width, basis=basis)
+            apply_precond = pre.apply
+            t_precond = time.perf_counter() - t0
+        else:
+            apply_precond = None
+            t_precond = 0.0
+
+        m_cycle = GMRES_M
+        max_restarts = GMRES_MAX_RESTARTS
+        if options.max_iterations is not None:
+            m_cycle = min(GMRES_M, int(options.max_iterations))
+            max_restarts = max(0, (int(options.max_iterations) - 1) // m_cycle)
+
+        rhs_cols: list[np.ndarray] = []
+        for si, feed in enumerate(model.feeds):
+            w_f = np.asarray(
+                basis.seg_avg_csr.getrow(feed.segment).toarray()[0],
+                dtype=np.float64,
+            )
+            if not np.any(w_f):
+                raise ModelGuardError(
+                    f"matrix_free (PWS v3): source {si} lies on an isolated "
+                    "1-segment open-ended wire with zero interior basis "
+                    "functions — increase seg to >= 3"
+                )
+            rhs_cols.append(feed.voltage * w_f.astype(np.complex128))
+
+        t0 = time.perf_counter()
+        solutions: list[np.ndarray] = []
+        per_rhs: list[dict] = []
+        for rhs in rhs_cols:
+            result = gmres(
+                operator.matvec,
+                rhs,
+                m=m_cycle,
+                max_restarts=max_restarts,
+                rtol=options.rtol,
+                apply_precond=apply_precond,
+            )
+            if not result.converged:
+                raise ModelGuardError(
+                    f"matrix_free GMRES stalled at relative residual "
+                    f"{result.residual_rel:.3e} after {result.iterations} "
+                    f"iterations ({m_cycle} x {max_restarts} budget) — "
+                    f"refusing to report a stalled Krylov solve; use "
+                    f"'galerkin_pws' (direct FP64) for this problem"
+                )
+            solutions.append(result.x)
+            per_rhs.append({
+                "iterations": result.iterations,
+                "restarts": result.restarts,
+                "residual_rel": result.residual_rel,
+            })
+        t_solve = time.perf_counter() - t0
+
+        i_dof = np.column_stack(solutions)
+        if not np.all(np.isfinite(i_dof.view(np.float64))):
+            raise ModelGuardError(
+                "matrix_free (PWS v3) produced non-finite basis currents — refusing"
+            )
+
+        scale = max(float(np.max(np.abs(rr))) for rr in rhs_cols)
+        residual = (
+            max(
+                float(np.max(np.abs(operator.matvec(i_dof[:, si]) - rhs_cols[si])))
+                for si in range(len(rhs_cols))
+            ) / scale
+            if scale > 0.0
+            else 0.0
+        )
+        if not (residual <= RESIDUAL_GATE):
+            raise ModelGuardError(
+                f"solve residual {residual:.3e} exceeds {RESIDUAL_GATE:.1e} — "
+                "ill-conditioned system; result refused (not silently reported)"
+            )
+
+        currents = np.asarray(basis.seg_avg_csr @ i_dof, dtype=np.complex128)
+        if not np.all(np.isfinite(currents.view(np.float64))):
+            raise ModelGuardError(
+                "matrix_free (PWS v3) produced non-finite segment currents — refusing"
+            )
+
+        zin_per_source: list[complex] = []
+        for si, feed in enumerate(model.feeds):
+            i_feed = complex(currents[feed.segment, si])
+            if i_feed == 0.0:
+                raise ModelGuardError(
+                    f"source {si} feed current is identically zero (open circuit) — "
+                    "cannot compute finite Zin"
+                )
+            z_s = complex(feed.voltage / i_feed)
+            if not (math.isfinite(z_s.real) and math.isfinite(z_s.imag)):
+                raise ModelGuardError(
+                    f"source {si} produced non-finite Zin ({z_s!r}) — refusing"
+                )
+            zin_per_source.append(z_s)
+        zin = zin_per_source[0]
+
+        diagnostics: dict = {
+            "formulation": FORMULATION_PWS_ID,
+            "n_segments": n,
+            "n_dofs": m,
+            "n_wires": len(model.wires),
+            "n_sources": len(model.feeds),
+            "n_loads": len(model.loads),
+            "wire_conductivity_s_per_m": model.wire_conductivity_s_per_m,
+            "load_segments": [ld.segment for ld in model.loads],
+            "load_impedances_ohm": [ld.impedance for ld in model.loads],
+            "solve_residual_rel": residual,
+            "zin_per_source": zin_per_source,
+            "feed_segments": [f.segment for f in model.feeds],
+            "wavelength_m": model.wavelength,
+            "warnings": list(model.warnings),
+            "timings_s": {
+                "discretize": t_discretize,
+                "preconditioner": t_precond,
+                "solve": t_solve,
+            },
+            "solver_extra": {
+                "algorithm": f"pws gmres(m={GMRES_M}, right-preconditioned)",
+                "precond": precond,
+                "band_width": band_width if precond == "band" else None,
+                "tile_rows": tile_rows,
+                "matvecs": operator.matvecs,
+                "per_rhs": per_rhs,
+            },
+        }
+        if n > VALIDATED_ENVELOPE_SEGMENTS:
+            diagnostics["warnings"].append(
+                f"N = {n} exceeds the validated dense envelope "
+                f"({VALIDATED_ENVELOPE_SEGMENTS} segments)"
+            )
+
+        cur_total = (
+            np.ascontiguousarray(np.sum(currents, axis=1))
+            if currents.shape[1] > 1 else None
+        )
+        return Solution(
+            currents=np.ascontiguousarray(currents[:, 0]),
+            zin=zin,
+            diagnostics=diagnostics,
+            provenance=Provenance(
+                solver="efie_pws",
+                precision="fp64-iterative",
+                backend=self.name,
+                model_hash=f"sha256:{document_model_hash(doc)}",
+                antfieldbench_version=__version__,
+                formulation=FORMULATION_PWS_ID,
+            ),
+            currents_total=cur_total,
+        )
+
+    def _solve_pulse_v1(
+        self, problem: SolveProblem, options: SolverOptions
+    ) -> Solution:
         doc = problem.document
         t0 = time.perf_counter()
         model = discretize_document(doc, problem.freq_hz)
@@ -278,6 +482,10 @@ class MatrixFreeBackend(ReferenceDenseBackend):
                 "unverified (docs/MATRIX_FREE.md)"
             )
 
+        cur_total = (
+            np.ascontiguousarray(np.sum(currents, axis=1))
+            if currents.shape[1] > 1 else None
+        )
         return Solution(
             currents=np.ascontiguousarray(currents[:, 0]),
             zin=zin,
@@ -290,6 +498,7 @@ class MatrixFreeBackend(ReferenceDenseBackend):
                 antfieldbench_version=__version__,
                 formulation=FORMULATION_ID,
             ),
+            currents_total=cur_total,
         )
 
     @staticmethod

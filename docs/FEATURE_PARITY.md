@@ -14,6 +14,23 @@ M9; post-1.x expansion covers coherent phased arrays + 2-port L/Pi/T matching
 Legend: **M0–M11** = milestones · 🆕 = modern addition not in MMANA · ⚠️ = semantic
 difference to document · ❌ = deliberately not replicated (see notes).
 
+## Recent Shipped Updates
+
+- **PWS-3.0** — `galerkin_pws` is the default solver; FP64 reference path.
+- **3D RWG solid surfaces** — `rwg_surface` backend with 5 templates
+  (patch, bowtie, strip, corner reflector, parabolic dish).
+- **Apple Silicon Metal GPU** — `gpu_metal` backend.
+- **73 presets**, including 12 Real-World Applications and 14 High-Gain &
+  Complex Arrays (PESA, AESA, DBF, Hybrid, Butler, Adaptive Null, Conformal,
+  Sparse, Curtain, End-Fire, TCDA, Phased Yagi, Crossed-Yagi, Reflectarray).
+- **Dedicated Ground tab** — 10 ITU-R P.527 terrain profiles + 3D
+  Move/Rotate steppers.
+- **Interactive Circuit Schematic** + 9-column Lumped Loads table.
+- **Excel/CSV wire I/O** import/export.
+- **Compare Solvers** with reference targets.
+- **Detach / Full-Screen charts**.
+- **Right Context Help sidebar** (Shift+F1).
+
 ## 1. Engine & scale
 
 | MMANA-GAL | AntFieldBench | Milestone | Notes |

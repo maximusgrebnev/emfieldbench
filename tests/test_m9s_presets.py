@@ -161,21 +161,25 @@ def test_side_panel_structure_and_info_seam():
     try:
         panes = [f for f in win.findChildren(QFrame)
                  if f.objectName() == "WorkPane"]
-        assert len(panes) == 3  # left | right | transcript
-        assert len(win.findChildren(QSplitter)) == 2
-        # inputs live LEFT, charts RIGHT, log is NOT a tab anymore
+        assert len(panes) == 2  # left (Model & Solve) | right (Results)
+        # 1 main workspace splitter (+ 1 Elements tab schematic/table splitter)
+        splitters = [s for s in win.findChildren(QSplitter) if s is not win.el_splitter]
+        assert len(splitters) == 1
+        # inputs + Logs live LEFT (FilterBench layout), charts RIGHT
         left_keys = [win.tabs.tabText(i) for i in
                      range(win.tabs.count())]
         right_keys = [win.tabs_out.tabText(i) for i in
                       range(win.tabs_out.count())]
         assert left_keys == [CATALOG["en"][k] for k in
                              ("tab_geometry", "tab_elements",
-                              "tab_solve", "tab_presets")]
+                              "tab_ground", "tab_solve", "tab_presets",
+                              "tab_log")]
         assert right_keys == [CATALOG["en"][k] for k in
                               ("tab_pattern", "tab_view3d",
                                "tab_smith", "tab_sweep_chart")]
-        assert not win.tabs.isAncestorOf(win.log_view)
+        assert win.tabs.isAncestorOf(win.log_view)
         assert not win.tabs_out.isAncestorOf(win.log_view)
+        assert win.preset_combo is win.top_preset_combo
         # info seam shows the honesty card fields:
         _select(win, "gp_40m")
         txt = win.preset_info.text()

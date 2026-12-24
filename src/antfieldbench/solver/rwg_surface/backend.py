@@ -1,0 +1,352 @@
+"""Full-Wave 3D Surface RWG MoM solver backend (``AFB-EFIE-RWG-3D-1.0``).
+
+Implements the canonical :class:`~antfieldbench.solver.protocol.SolverBackend`
+contract by extruding AntFieldBench wire models into finite-radius 3D polygonal
+cylindrical tubes and solving the full 3D Rao–Wilton–Glisson surface EFIE with
+exact Wilton ``1/R`` triangle potential extraction.
+"""
+from __future__ import annotations
+
+import math
+import time
+
+import numpy as np
+
+from ... import __version__
+from ...constants import C0
+from ...discretization.segment import discretize_document
+from ...formulation.rwg import (
+    DEFAULT_MAX_RWG_EDGES,
+    FORMULATION_RWG_ID,
+    assemble_rwg_impedance,
+    extrude_wire_model_to_rwg,
+)
+from ...formulation.rwg_meshes import build_surface_mesh_from_spec
+from ...model.errors import ModelGuardError
+from ...model.hashing import document_model_hash
+from ..protocol import Provenance, Solution, SolveProblem, SolverOptions
+from ..reference_dense.backend import RESIDUAL_GATE
+
+_SUPPORTED_OUTPUTS = frozenset(("zin", "currents"))
+
+
+class RwgSurfaceBackend:
+    """Dense CPU FP64 Full-Wave 3D Surface RWG MoM solver."""
+
+    name = "rwg_surface"
+
+    def solve(self, problem: SolveProblem, options: SolverOptions) -> Solution:
+        self._preflight(problem, options)
+
+        doc = problem.document
+        if doc.has_surface and not any(a.wires for a in doc.antennas):
+            return self._solve_native_surface(problem, options)
+
+        t0 = time.perf_counter()
+        model = discretize_document(doc, problem.freq_hz)
+        t_discretize = time.perf_counter() - t0
+
+        if (
+            model.ground_mode == "real"
+            and model.ground_impedance_mode == "sommerfeld"
+        ):
+            raise NotImplementedError(
+                "rwg_surface: Sommerfeld real-ground impedance is not yet "
+                "supported for 3D triangle meshes — use 'galerkin_pws' or "
+                "switch ground_impedance_mode to 'pec'"
+            )
+
+        t0 = time.perf_counter()
+        verts, tris, edges, seg_groups, feed_groups = extrude_wire_model_to_rwg(
+            model, max_edges=DEFAULT_MAX_RWG_EDGES
+        )
+        m = len(edges)
+        z_mat, z_sym = assemble_rwg_impedance(
+            verts,
+            tris,
+            edges,
+            model.freq_hz,
+            ground_mode=model.ground_mode,
+            sigma_s_per_m=model.wire_conductivity_s_per_m,
+        )
+        t_assemble = time.perf_counter() - t0
+
+        # Build (N, M) segment axial-current extraction matrix A_seg
+        n = model.n_segments
+        a_seg = np.zeros((n, m), dtype=np.float64)
+        for s_idx, grp in enumerate(seg_groups):
+            for e_idx, w_sgn in grp:
+                a_seg[s_idx, e_idx] += w_sgn * edges[e_idx].length
+
+        # Energy-conserving lumped loads: Z += Z_load * w w^T on axial current
+        t0 = time.perf_counter()
+        for load in model.loads:
+            w = a_seg[load.segment]
+            if np.any(w):
+                z_mat = z_mat + load.impedance * np.outer(w, w)
+        t_loads = time.perf_counter() - t0
+
+        # Multi-source RHS across feed cross-section rings
+        rhs = np.zeros((m, len(model.feeds)), dtype=np.complex128)
+        for si, (feed, grp) in enumerate(zip(model.feeds, feed_groups, strict=True)):
+            for e_idx, w_sgn in grp:
+                rhs[e_idx, si] += feed.voltage * w_sgn * edges[e_idx].length
+
+        t0 = time.perf_counter()
+        try:
+            i_edge = np.linalg.solve(z_mat, rhs)
+        except np.linalg.LinAlgError as exc:
+            raise ModelGuardError(
+                f"rwg_surface matrix is singular or ill-conditioned ({exc})"
+            ) from exc
+        t_solve = time.perf_counter() - t0
+
+        if not np.all(np.isfinite(i_edge.view(np.float64))):
+            raise ModelGuardError("rwg_surface produced non-finite edge currents")
+
+        scale = float(np.max(np.abs(rhs)))
+        residual = (
+            float(np.max(np.abs(z_mat @ i_edge - rhs))) / scale
+            if scale > 0.0
+            else 0.0
+        )
+        if not (residual <= RESIDUAL_GATE):
+            raise ModelGuardError(
+                f"rwg_surface residual {residual:.3e} exceeds {RESIDUAL_GATE:.1e}"
+            )
+
+        currents = a_seg @ i_edge
+        zin_per_source: list[complex] = []
+        for si, (feed, grp) in enumerate(zip(model.feeds, feed_groups, strict=True)):
+            # Port current weighted consistently with excitation weights
+            i_port = sum(
+                w_sgn * edges[e_idx].length * complex(i_edge[e_idx, si])
+                for e_idx, w_sgn in grp
+            )
+            if i_port == 0.0:
+                raise ModelGuardError(
+                    f"source {si} 3D surface feed current is identically zero"
+                )
+            z_s = complex(feed.voltage / i_port)
+            if not (math.isfinite(z_s.real) and math.isfinite(z_s.imag)):
+                raise ModelGuardError(
+                    f"source {si} produced non-finite Zin ({z_s!r})"
+                )
+            zin_per_source.append(z_s)
+        zin = zin_per_source[0]
+
+        cur_total = (
+            np.ascontiguousarray(np.sum(currents, axis=1))
+            if currents.shape[1] > 1
+            else None
+        )
+        return Solution(
+            currents=np.ascontiguousarray(currents[:, 0]),
+            zin=zin,
+            diagnostics={
+                "formulation": FORMULATION_RWG_ID,
+                "n_segments": n,
+                "n_triangles": int(len(tris)),
+                "n_edges": m,
+                "n_wires": len(model.wires),
+                "n_sources": len(model.feeds),
+                "n_loads": len(model.loads),
+                "wire_conductivity_s_per_m": model.wire_conductivity_s_per_m,
+                "z_symmetry_rel": z_sym,
+                "solve_residual_rel": residual,
+                "zin_per_source": zin_per_source,
+                "feed_segments": [f.segment for f in model.feeds],
+                "wavelength_m": model.wavelength,
+                "warnings": list(model.warnings),
+                "timings_s": {
+                    "discretize": t_discretize,
+                    "assemble": t_assemble,
+                    "loads": t_loads,
+                    "solve": t_solve,
+                },
+            },
+            provenance=Provenance(
+                solver="efie_rwg_3d",
+                precision="fp64",
+                backend=self.name,
+                model_hash=f"sha256:{document_model_hash(doc)}",
+                antfieldbench_version=__version__,
+                formulation=FORMULATION_RWG_ID,
+            ),
+            currents_total=cur_total,
+        )
+
+    def _solve_native_surface(
+        self, problem: SolveProblem, _options: SolverOptions
+    ) -> Solution:
+        """Solve a native solid 3D metallic surface model via RWG EFIE."""
+        doc = problem.document
+        freq_hz = float(problem.freq_hz)
+        if not math.isfinite(freq_hz) or freq_hz <= 0.0:
+            raise ModelGuardError(
+                f"frequency must be finite and > 0, got {problem.freq_hz!r}"
+            )
+        spec = doc.primary_surface
+        if spec is None:  # pragma: no cover
+            raise ModelGuardError("surface solve called without a SurfaceSpec")
+
+        gmode = doc.ground.mode
+        if gmode == "real" and doc.setup.ground_impedance_mode == "sommerfeld":
+            raise NotImplementedError(
+                "rwg_surface: Sommerfeld real-ground impedance is not yet "
+                "supported for 3D triangle meshes — switch "
+                "ground_impedance_mode to 'pec' or use Free / Perfect ground"
+            )
+        if doc.ground.add_height_m != 0.0:
+            raise NotImplementedError(
+                "rwg_surface: ground.add_height_m != 0 is not supported — "
+                "set physical altitude via geometry offset_m[2]"
+            )
+        if doc.ground.virtual_ground:
+            raise NotImplementedError(
+                "rwg_surface: virtual_ground is not supported"
+            )
+
+        t0 = time.perf_counter()
+        try:
+            verts, tris, edges, feeds, _meta = build_surface_mesh_from_spec(
+                spec, doc.meta.freq_hz
+            )
+        except ValueError as exc:
+            raise ModelGuardError(str(exc)) from exc
+        t_discretize = time.perf_counter() - t0
+
+        m = len(edges)
+        if m == 0:
+            raise ModelGuardError("rwg_surface: surface mesh has 0 interior RWG edges")
+        if m > DEFAULT_MAX_RWG_EDGES:
+            raise ModelGuardError(
+                f"rwg_surface: surface mesh has {m} RWG edges (exceeds dense cap "
+                f"{DEFAULT_MAX_RWG_EDGES})"
+            )
+        if not feeds:
+            raise ModelGuardError("rwg_surface: surface mesh has no feed edge")
+
+        if gmode in ("perfect", "real"):
+            z_min = float(verts[:, 2].min())
+            if z_min < -1.0e-6:
+                raise ModelGuardError(
+                    "rwg_surface: solid 3D surface extends below the z = 0 ground "
+                    "plane — raise antenna altitude or switch ground to Free space"
+                )
+            tri_z = verts[tris, 2]
+            if bool(np.any(np.max(np.abs(tri_z), axis=1) < 1.0e-6)):
+                raise ModelGuardError(
+                    "rwg_surface: solid 3D surface triangles lie directly on the "
+                    "z = 0 ground plane — raise antenna altitude above z = 0 or "
+                    "switch ground to Free space"
+                )
+
+        t0 = time.perf_counter()
+        z_mat, z_sym = assemble_rwg_impedance(
+            verts,
+            tris,
+            edges,
+            freq_hz,
+            ground_mode=gmode,
+            sigma_s_per_m=doc.setup.wire_conductivity_s_per_m,
+        )
+        t_assemble = time.perf_counter() - t0
+
+        rhs = np.zeros(m, dtype=np.complex128)
+        for e_idx, v_eff in feeds:
+            rhs[e_idx] += edges[e_idx].length * complex(v_eff)
+
+        t0 = time.perf_counter()
+        try:
+            i_edge = np.linalg.solve(z_mat, rhs)
+        except np.linalg.LinAlgError as exc:
+            raise ModelGuardError(
+                f"rwg_surface matrix is singular or ill-conditioned ({exc})"
+            ) from exc
+        t_solve = time.perf_counter() - t0
+
+        if not np.all(np.isfinite(i_edge.view(np.float64))):
+            raise ModelGuardError("rwg_surface produced non-finite edge currents")
+
+        scale = float(np.max(np.abs(rhs)))
+        residual = (
+            float(np.max(np.abs(z_mat @ i_edge - rhs))) / scale
+            if scale > 0.0
+            else 0.0
+        )
+        if not (residual <= RESIDUAL_GATE):
+            raise ModelGuardError(
+                f"rwg_surface residual {residual:.3e} exceeds {RESIDUAL_GATE:.1e}"
+            )
+
+        v0_ref = complex(feeds[0][1])
+        if abs(v0_ref) <= 0.0:
+            v0_ref = 1.0 + 0.0j
+        p_acc = 0.5 * float(np.real(np.vdot(i_edge, rhs)))
+        i_port = sum(
+            (complex(v_eff) / v0_ref) * edges[e_idx].length * complex(i_edge[e_idx])
+            for e_idx, v_eff in feeds
+        )
+        if i_port == 0.0:
+            raise ModelGuardError("rwg_surface: 3D surface feed current is zero")
+        zin = complex(v0_ref / i_port)
+        if not (math.isfinite(zin.real) and math.isfinite(zin.imag)):
+            raise ModelGuardError(f"rwg_surface produced non-finite Zin ({zin!r})")
+
+        return Solution(
+            currents=np.ascontiguousarray(i_edge),
+            zin=zin,
+            diagnostics={
+                "formulation": FORMULATION_RWG_ID,
+                "is_surface": True,
+                "surface_template": spec.template,
+                "n_segments": m,
+                "n_triangles": int(len(tris)),
+                "n_edges": m,
+                "n_wires": 0,
+                "n_sources": 1,
+                "n_loads": 0,
+                "p_acc_w": p_acc,
+                "wire_conductivity_s_per_m": doc.setup.wire_conductivity_s_per_m,
+                "z_symmetry_rel": z_sym,
+                "solve_residual_rel": residual,
+                "zin_per_source": [zin],
+                "feed_segments": [int(feeds[0][0])],
+                "wavelength_m": float(C0 / freq_hz),
+                "warnings": [],
+                "timings_s": {
+                    "discretize": t_discretize,
+                    "assemble": t_assemble,
+                    "loads": 0.0,
+                    "solve": t_solve,
+                },
+            },
+            provenance=Provenance(
+                solver="efie_rwg_3d",
+                precision="fp64",
+                backend=self.name,
+                model_hash=f"sha256:{document_model_hash(doc)}",
+                antfieldbench_version=__version__,
+                formulation=FORMULATION_RWG_ID,
+            ),
+            currents_total=None,
+        )
+
+    @staticmethod
+    def _preflight(problem: SolveProblem, options: SolverOptions) -> None:
+        if options.backend not in ("rwg_surface", "reference_dense"):
+            raise NotImplementedError(
+                f"rwg_surface backend called with mismatched backend {options.backend!r}"
+            )
+        if options.precision != "fp64":
+            raise NotImplementedError(
+                f"precision {options.precision!r} on rwg_surface is refused — "
+                "3D Surface RWG MoM is CPU FP64 only"
+            )
+        unsupported = [o for o in problem.outputs if o not in _SUPPORTED_OUTPUTS]
+        if unsupported:
+            raise NotImplementedError(
+                f"rwg_surface: outputs {unsupported} are computed by the "
+                "fields/analysis layer from solved currents"
+            )

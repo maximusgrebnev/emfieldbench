@@ -91,6 +91,12 @@ class Solution:
     zin: complex
     diagnostics: dict[str, Any] = field(default_factory=dict)
     provenance: Provenance | None = None
+    currents_total: np.ndarray | None = None
+
+    def effective_currents(self) -> np.ndarray:
+        """Simultaneous superposed segment currents across all driven sources
+        when ``len(sources) > 1``, or ``self.currents`` for single-source."""
+        return self.currents_total if self.currents_total is not None else self.currents
 
 
 @runtime_checkable

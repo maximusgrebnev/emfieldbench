@@ -45,6 +45,7 @@ SCHEMA = "antfieldbench/bakeoff@0.1"
 
 #: (backend, precision) specs — the whole Strategy portfolio, PLAN §4
 DEFAULT_SPECS: list[tuple[str, str]] = [
+    ("galerkin_pws", "fp64"),
     ("reference_dense", "fp64"),
     ("mixed_dense", "fp32"),
     ("matrix_free", "fp64"),
@@ -121,7 +122,7 @@ def run_bakeoff(
 
     specs = list(specs or DEFAULT_SPECS)
     results: list[dict[str, Any]] = []
-    zin_ref: dict[float, complex] = {}
+    zin_ref_by_form: dict[str, dict[float, complex]] = {}
 
     for backend, precision in specs:
         for freq in clean_freqs:
@@ -155,22 +156,25 @@ def run_bakeoff(
                         "external engine: compared, NOT parity-gated "
                         "(convention drift documented, docs/NEC_ADAPTER.md §3)"
                     )
-                if backend == "reference_dense":
-                    zin_ref[freq] = sol.zin
+                if backend in ("reference_dense", "galerkin_pws"):
+                    zin_ref_by_form.setdefault(
+                        sol.provenance.formulation, {}
+                    )[freq] = sol.zin
             except Exception as exc:  # noqa: BLE001 — classified below
                 status, msg = _classify(exc)
                 entry["status"] = status
                 entry["message"] = msg[:400]
             results.append(entry)
 
-    # Order-independent parity comparison against reference_dense
+    # Order-independent parity comparison against each formulation's dense reference
     for entry in results:
+        form = entry.get("formulation")
         if (
             entry.get("status") == "ok"
-            and entry.get("backend") != "reference_dense"
-            and entry.get("formulation") == "AFB-EFIE-PULSE-1.0"
+            and entry.get("backend") not in ("reference_dense", "galerkin_pws")
+            and form in zin_ref_by_form
         ):
-            ref = zin_ref.get(entry["freq_hz"])
+            ref = zin_ref_by_form[form].get(entry["freq_hz"])
             if ref is not None and abs(ref) > 0.0:
                 z = complex(entry["zin_ohm"]["re"], entry["zin_ohm"]["im"])
                 entry["rel_zin_vs_reference"] = abs(z - ref) / abs(ref)
