@@ -1439,6 +1439,12 @@ def _make_workbench_class():
                 extra_header=[self.chart_detach_btn, self.chart_fullscreen_btn],
             )
             self.panes = QSplitter(Qt.Orientation.Horizontal)
+            # A vertical splitter's minimum size hint sums both panes' minimum
+            # heights. Let it shrink to the available workspace instead of
+            # growing the top-level window when switching to Stacked mode.
+            self.panes.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored
+            )
             self.panes.addWidget(self.pane_left)
             self.panes.addWidget(self.pane_right)
             self.panes.setSizes([560, 592])
