@@ -1,11 +1,13 @@
 # AntFieldBench — GPU Baseline (M3, Strategy B)
 
-Status: **code + gates landed M3; hardware measurements pending** — this
-repo is developed on macOS/arm64 (no CUDA). Everything that can be
-verified without an NVIDIA device IS verified here (bitwise gates,
-below); everything that needs the RTX 4090 ships as gated live tests
-that skip with a named reason until a CUDA host runs them. No number in
-this document is fabricated; the measurement protocol is a runbook.
+Status: **code + gates landed M3; the full RTX 4090 acceptance runbook remains
+open** — this repo is developed on macOS/arm64 (no CUDA). Everything that can
+be verified without an NVIDIA device IS verified here (bitwise gates, below);
+everything that needs the RTX 4090 ships as gated live tests that skip with a
+named reason until a CUDA host runs them. A portable CUDA smoke result is
+recorded separately below and does not waive the pinned checksum or parity
+gates. No number in this document is fabricated; the measurement protocol is
+a runbook.
 
 ## 1. What landed
 
@@ -48,6 +50,38 @@ stock clocks.
   either the NVIDIA CUDA Toolkit 12.x (`CUDA_PATH` set) or the PyPI runtime
   wheels installed into the same venv:
   `uv pip install nvidia-cuda-runtime-cu12 nvidia-cublas-cu12 nvidia-cusolver-cu12 nvidia-cuda-nvrtc-cu12`.
+- **Portable CUDA bundle:** on Windows run
+  `.\packaging\build_windows_portable.ps1 -Mode both -BundleCuda`. The option
+  installs `cuda-toolkit` 12.9.2.0 and its CUDA 12 runtime/math wheels into the
+  ignored, build-only `.build/cuda12/` target (not the application venv), then
+  freezes those DLLs and headers with a runtime loader hook. The resulting
+  onefile/onedir bundles need an NVIDIA driver, but no host CUDA toolkit or
+  `CUDA_PATH`; the ordinary CPU-only build and `[gpu]` extra are unchanged.
+- **Portable smoke evidence (2026-12-24):** the actual
+  `packaging/build_windows_portable.ps1 -BundleCuda -SkipTests` workflow
+  completed for onefile and onedir in the isolated Windows clone. On an NVIDIA
+  GeForce RTX 4090 (driver 13.5, CC 8.9; CuPy 14.3.0 / CUDA RT 12.9), both
+  scripted artifacts completed `gpu_dense` with `CUDA_PATH` and `CUDA_HOME`
+  pointing to a nonexistent host toolkit. The solve returned
+  `Zin = +1.703090 -2218.806270j ohm`, residual `6.68e-15`, and zero
+  Z-symmetry error. The onedir executable also opened its native GUI in
+  interactive Windows session 1. The preserved scripted EXE/ZIP SHA-256 values
+  are `44f088fc05fd2a563baad9daa4fdcd70eaf7a405bb753dee206db43153b41e81` and
+  `ab989712667035095e096d9849ae76016352735c42b0af5fff60bcbac21c21f0`.
+  This is a smoke result, not the full acceptance ladder.
+- **CPU-only compatibility (2026-12-24):** the actual no-`-BundleCuda`
+  onedir workflow completed. Its bundle audit found no CuPy/CUDA/NVIDIA
+  package directories, CUDA `.libs` directories, or root-level CUDA DLLs;
+  the default `solve` returned 0, while `gpu_dense` returned 3 with the
+  documented no-CUDA refusal.
+- **Open acceptance failures:** the Windows `tests/test_m3_gpu_dense.py` run
+  was **25 passed, 3 failed**: frozen-Z keys 1–3 remain failing; their pinned
+  hashes were not changed. The native
+  `tests/test_windows_fullscreen.py::test_detached_fullscreen_controls_and_win_id_workaround`
+  also fails in interactive session 1 (`inferno` instead of expected `plasma`);
+  diagnostics did not establish a focus versus product cause, and no UI code
+  was changed. The full verification script and full Windows suite were not
+  completed.
 - **Turnkey Windows verification script:** run
   `.\scripts\verify_win_cuda.ps1 -Quick` (or omit `-Quick` for the full
   `45,201,501,1001,2001` ladder). It checks `nvidia-smi`, verifies CuPy DLL

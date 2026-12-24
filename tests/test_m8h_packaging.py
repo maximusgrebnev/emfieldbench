@@ -15,6 +15,7 @@ imported.
 from __future__ import annotations
 
 import importlib.metadata
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -102,3 +103,80 @@ def test_gui_extra_declared():
         group="gui_scripts") if e.name == "antfieldbench-gui"]
     assert gui_eps, "gui script 'antfieldbench-gui' must be registered"
     assert gui_eps[0].value.startswith("antfieldbench.ui.main_window:run_gui")
+
+
+def _load_cuda_runtime_hook():
+    path = ROOT / "packaging" / "cuda_runtime_hook.py"
+    spec = importlib.util.spec_from_file_location("afb_cuda_runtime_hook_test", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_cuda_runtime_hook_uses_bundled_paths_and_retains_handles(tmp_path, monkeypatch):
+    hook = _load_cuda_runtime_hook()
+    monkeypatch.setattr(hook, "_HANDLES", [])
+    directory_handles = []
+    loaded_libraries = []
+
+    def add_directory(path):
+        handle = object()
+        directory_handles.append((path, handle))
+        return handle
+
+    def load_library(path):
+        handle = object()
+        loaded_libraries.append((path, handle))
+        return handle
+
+    monkeypatch.setattr(hook.os, "add_dll_directory", add_directory, raising=False)
+    monkeypatch.setattr(hook.ctypes, "CDLL", load_library)
+    monkeypatch.setenv("CUDA_PATH", str(tmp_path / "host-cuda"))
+    monkeypatch.setenv("CUDA_HOME", str(tmp_path / "host-cuda"))
+
+    runtime_bin = tmp_path / "nvidia" / "cuda_runtime" / "bin"
+    cublas_bin = tmp_path / "nvidia" / "cublas" / "bin"
+    nvrtc_bin = tmp_path / "nvidia" / "cuda_nvrtc" / "bin"
+    for directory in (runtime_bin, cublas_bin, nvrtc_bin, tmp_path / "cupy_cuda12x.libs"):
+        directory.mkdir(parents=True)
+    (runtime_bin / "cudart64_12.dll").write_bytes(b"")
+    (cublas_bin / "cublas64_12.dll").write_bytes(b"")
+    (nvrtc_bin / "nvrtc64_120_0.dll").write_bytes(b"")
+    (nvrtc_bin / "nvrtc64_120_0.alt.dll").write_bytes(b"")
+
+    hook._configure_bundled_cuda(tmp_path)
+
+    runtime_root = tmp_path / "nvidia" / "cuda_runtime"
+    assert os.environ["CUDA_PATH"] == str(runtime_root)
+    assert "CUDA_HOME" not in os.environ
+    assert {Path(path).name for path, _ in directory_handles} >= {
+        "cupy_cuda12x.libs",
+        "bin",
+    }
+    loaded_names = {Path(path).name for path, _ in loaded_libraries}
+    assert loaded_names == {"cudart64_12.dll", "cublas64_12.dll", "nvrtc64_120_0.dll"}
+    assert len(hook._HANDLES) == len(directory_handles) + len(loaded_libraries)
+    assert all(handle in hook._HANDLES for _, handle in directory_handles + loaded_libraries)
+
+
+def test_cuda_spec_preserves_runtime_files_and_licenses():
+    spec = (ROOT / "packaging" / "antfieldbench_win_portable.spec").read_text(encoding="utf-8")
+    assert 'hiddenimports += ["graphlib"]' in spec
+    assert "ANTFIELDBENCH_CUDA12_ROOT" in spec
+    for libs_name in ("cupy_cuda12x.libs", "cuda_core.libs", "cuda_bindings.libs"):
+        assert libs_name in spec
+    assert "third_party_licenses" in spec
+    assert "destination_root / relative.parent" in spec
+    assert "runtime_hooks.append" in spec
+    assert "source.is_relative_to(cuda12_root)" in spec
+    assert "nvidia gpu computing toolkit" in spec
+
+
+def test_bundle_cuda_build_uses_ignored_isolated_toolkit_target():
+    script = (ROOT / "packaging" / "build_windows_portable.ps1").read_text(encoding="utf-8")
+    assert "cuda-toolkit[cublas,cudart,cufft,curand,cusolver,cusparse,nvrtc]==12.9.2.0" in script
+    assert '".build\\cuda12"' in script
+    assert "--target $Cuda12Root" in script
+    assert "ANTFIELDBENCH_CUDA12_ROOT" in script
+    assert ".build/" in (ROOT / ".gitignore").read_text(encoding="utf-8")

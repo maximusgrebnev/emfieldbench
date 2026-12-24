@@ -28,6 +28,22 @@ input). Project license: **Apache-2.0** (LICENSE + NOTICE).
 |---|---|---|---|
 | cupy-cuda12x | ≥13.0 | MIT | cuBLAS/cuSOLVER access. NVIDIA CUDA Toolkit/driver are separate — redistribution obligations tracked when bundling. **Status M3:** consumed by `solver/gpu_dense` (Strategy B) via lazy import only; absent → honest refusal (docs/GPU_BASELINE.md) |
 
+## Windows portable `-BundleCuda` (build-only toolkit input)
+
+The optional Windows portable build installs the following into the ignored
+`.build/cuda12/` target and redistributes the resulting runtime files in the
+CUDA-enabled artifact; it does not change the `[gpu]` extra policy:
+
+| Component | License | Redistribution notes |
+|---|---|---|
+| `cuda-toolkit==12.9.2.0` and its NVIDIA `cu12` cublas, cudart, cufft, curand, cusolver, cusparse, nvrtc, and nvjitlink wheels | NVIDIA CUDA Toolkit End User License Agreement | DLLs and headers are bundled; the target NVIDIA driver is not bundled |
+| `cuda-bindings`, `cuda-core`, `cuda-pathfinder`, and `nvmath-python` | Apache-2.0 | Frozen Python/runtime support files; license and notice texts are included |
+| `cupy-cuda12x` | MIT | Frozen CuPy runtime; license texts are included |
+
+CUDA-enabled artifacts carry the applicable texts under
+`third_party_licenses/` and identify the optional components in `NOTICE`.
+The normal CPU-only bundle does not redistribute these CUDA components.
+
 ## Dev / build (not shipped)
 
 | Package | License | Role |

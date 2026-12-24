@@ -39,14 +39,18 @@ rehearsal verifies what was already true.
   - Windows portable `.exe` & `.zip`: `packaging/build_windows_portable.ps1`
     (`.github/workflows/build-windows-portable.yml`) — uses
     `AntFieldBench_Data/` next to the executable for portable settings/cache.
-    CuPy/CUDA is excluded by default (`-BundleCuda` opts in).
+    CuPy/CUDA is excluded by default (`-BundleCuda` opts in). The opt-in build
+    installs CUDA 12.9 toolkit wheels into ignored `.build/cuda12/`, bundles
+    their DLLs, headers, and license texts, and does not require a host CUDA
+    toolkit on the target (an NVIDIA driver is still required).
   - macOS `.app` & `.dmg` (arm64 / x86_64): `packaging/build_macos_dmg.sh`
     (`.github/workflows/build-macos.yml`).
   - Linux `.tar.gz` & `.AppImage` + Freedesktop `.desktop`/MIME files:
     `packaging/build_linux.sh` (`.github/workflows/build-linux.yml`).
-  - Status: desktop bundles have **not** yet been executed on hosted CI
-    runners or Windows hardware — treat them as ready-to-run build scripts
-    until the workflows finish green.
+  - Status: the isolated Windows CUDA and CPU-only portable builds have local
+    smoke evidence (see `docs/GPU_BASELINE.md`), but hosted CI and the full
+    Windows acceptance run remain pending. Treat the other desktop bundles as
+    ready-to-run build scripts until their workflows finish green.
 - Benchmark cards, docs, `ROADMAP.md`, `PLAN.md`, and `packaging/` ship inside
   the sdist (scientific artifacts; immutability rule preserved — retired
   generations stay retired).

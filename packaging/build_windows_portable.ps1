@@ -6,13 +6,14 @@
     custom presets, and Matplotlib font cache are stored next to AntFieldBench.exe
     inside AntFieldBench_Data\ (no installer, no registry writes).
     Note: CuPy/CUDA is excluded by default to keep bundles lean. Set -BundleCuda to
-    opt in (requires CUDA 12 runtime DLLs on target host).
+    opt in; it bundles CUDA 12.9 runtime/math DLLs and headers. An NVIDIA driver
+    is still required on the target host.
 .PARAMETER Mode
     "both" (default), "onefile" (single .exe), or "onedir" (fast-launch portable .zip).
 .PARAMETER SkipTests
     Skip running pytest before packaging.
 .PARAMETER BundleCuda
-    Include optional CuPy/CUDA packages in the frozen bundle.
+    Include CuPy/CUDA and build-only CUDA 12.9 toolkit wheels in the frozen bundle.
 #>
 [CmdletBinding()]
 param(
@@ -51,6 +52,31 @@ if ($UseUv) {
     & $PyExe -m pip install --upgrade pip
     $Extras = if ($BundleCuda) { "gui,gpu" } else { "gui" }
     & $PyExe -m pip install -e ".[$Extras]" pyinstaller pytest
+}
+
+# CUDA toolkit wheels are a build-only input to the PyInstaller spec. They are
+# installed with --target (not into the application venv) and ignored by git.
+$Cuda12Root = Join-Path $RepoRoot ".build\cuda12"
+if ($BundleCuda) {
+    Write-Host "[1/4] Installing build-only CUDA 12.9 toolkit wheels..." -ForegroundColor Yellow
+    if (Test-Path $Cuda12Root) {
+        Remove-Item $Cuda12Root -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $Cuda12Root | Out-Null
+    $CudaToolkitSpec = "cuda-toolkit[cublas,cudart,cufft,curand,cusolver,cusparse,nvrtc]==12.9.2.0"
+    if ($UseUv) {
+        uv pip install --python $PyExe --target $Cuda12Root $CudaToolkitSpec
+    } else {
+        & $PyExe -m pip install --target $Cuda12Root $CudaToolkitSpec
+    }
+    if ($LASTEXITCODE -ne 0) { throw "CUDA 12 toolkit wheel installation failed." }
+    if (-not (Test-Path (Join-Path $Cuda12Root "nvidia\cuda_runtime\include\cuda_runtime.h"))) {
+        throw "CUDA 12 runtime headers were not installed under $Cuda12Root"
+    }
+    $env:ANTFIELDBENCH_CUDA12_ROOT = $Cuda12Root
+    Write-Host "CUDA 12 root : $Cuda12Root" -ForegroundColor Green
+} else {
+    Remove-Item Env:ANTFIELDBENCH_CUDA12_ROOT -ErrorAction SilentlyContinue
 }
 
 if ($BundleCuda) {

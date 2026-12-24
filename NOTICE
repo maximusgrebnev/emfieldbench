@@ -26,6 +26,13 @@ ported from momwire's _sommerfeld.py — preserves its attribution and is
 inventoried in docs/DEPENDENCIES.md. momwire is not linked at runtime
 and is never redistributed with AntFieldBench.
 
+CUDA-enabled Windows portable bundles additionally include CuPy (MIT),
+CUDA Python / cuda-core / cuda-pathfinder and nvmath-python (Apache-2.0),
+and NVIDIA CUDA 12 runtime/math libraries distributed under the NVIDIA CUDA
+Toolkit End User License Agreement. Their applicable license and notice texts
+are included under third_party_licenses/ in those bundles. The NVIDIA display
+driver is not redistributed and remains a target-host requirement.
+
 Algorithmic references (studied and reimplemented, not copied):
 - MININEC — moment-method thin-wire algorithm, published public-domain
   program description (PDS).

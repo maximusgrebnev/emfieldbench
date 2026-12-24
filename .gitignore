@@ -6,7 +6,8 @@ build/
 dist/
 .venv/
 
-# Tooling caches
+# Tooling caches and build-only dependency targets
+.build/
 .pytest_cache/
 .ruff_cache/
 .coverage

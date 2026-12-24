@@ -417,6 +417,11 @@ _CONTENT: dict[str, dict[str, Any]] = {
                 Settings (where it stays disabled / grayed out without CUDA).</td>
           </tr>
         </table>
+        <div class="callout"><b>Windows portable CUDA:</b> build with
+        <code>packaging/build_windows_portable.ps1 -BundleCuda</code> to include
+        CuPy and CUDA 12.9 runtime/math libraries and headers. The target needs
+        an NVIDIA driver, not a host CUDA toolkit. Without this option,
+        <code>gpu_dense</code> refuses honestly when CuPy/CUDA is unavailable.</div>
         <h3>External Solvers</h3>
         <table>
           <tr><th>Backend</th><th>Method</th><th>Best For</th></tr>
@@ -851,6 +856,12 @@ antfieldbench nec-export model.afb.json -o model.nec</pre>
                 экспериментальные решатели</b> в Настройках.</td>
           </tr>
         </table>
+        <div class="callout"><b>Портативная сборка CUDA для Windows:</b>
+        используйте <code>packaging/build_windows_portable.ps1 -BundleCuda</code>,
+        чтобы включить CuPy и библиотеки времени выполнения CUDA 12.9 и заголовки.
+        На целевом компьютере нужен драйвер NVIDIA, а не toolkit CUDA хоста.
+        Без этой опции <code>gpu_dense</code> честно отклоняет запуск при
+        отсутствии CuPy/CUDA.</div>
         <h3>Внешние решатели</h3>
         <table>
           <tr><th>Метод</th><th>Алгоритм</th><th>Назначение</th></tr>

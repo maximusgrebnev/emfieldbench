@@ -202,8 +202,10 @@ engine installed → rc 3 refusal naming the env var; results carry
 as AFB-engine output (docs/NEC_ADAPTER.md). `--backend gpu_dense`
 (M3, Strategy B) runs the same frozen formulation on NVIDIA GPUs via
 CuPy — without the `[gpu]` extra → rc 3, never a silent CPU fallback
-(docs/GPU_BASELINE.md). Unknown backends → rc 3 (`not implemented`,
-names what exists).
+(docs/GPU_BASELINE.md). Windows portable builds can opt into bundled CUDA 12.9
+with `packaging/build_windows_portable.ps1 -BundleCuda`; the target still needs
+an NVIDIA driver, but not a host CUDA toolkit. Unknown backends → rc 3
+(`not implemented`, names what exists).
 
 Backend portfolio (grouped):
 

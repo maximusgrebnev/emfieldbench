@@ -1,4 +1,4 @@
-# -*- mode: python ; coding: utf-8 -*-
+# -*- mode: python -*-
 """PyInstaller spec for AntFieldBench Portable (Windows x64 .exe & folder).
 
 Usage (from repository root on Windows):
@@ -8,6 +8,7 @@ Environment variables:
     ANTFIELDBENCH_BUNDLE_MODE  "onefile" (default) or "onedir"
     ANTFIELDBENCH_EXE_NAME     Override output executable name ("AntFieldBench")
     ANTFIELDBENCH_BUNDLE_CUDA  Set to "1" to include CuPy/CUDA (large bundle)
+    ANTFIELDBENCH_CUDA12_ROOT  Isolated CUDA 12 wheel directory for -BundleCuda
 
 Pattern adapted from FilterBench (Apache-2.0).
 """
@@ -16,6 +17,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 ROOT = Path(SPECPATH).resolve().parent
@@ -61,6 +63,65 @@ hiddenimports = [
 ]
 hiddenimports += collect_submodules("antfieldbench")
 hiddenimports += collect_submodules("vtkmodules")
+runtime_hooks = []
+
+
+def _is_license_file(path: Path) -> bool:
+    return path.parent.name.lower() == "licenses" or path.name.lower().startswith(
+        ("license", "copying", "notice")
+    )
+
+
+def _add_license_files(root: Path, destination_root: Path) -> None:
+    """Preserve the license and notice texts shipped by a wheel or wheel target."""
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and _is_license_file(path):
+            relative = path.relative_to(root)
+            # PyInstaller treats a file source's destination as a directory.
+            datas.append((str(path), str(destination_root / relative.parent)))
+
+
+if BUNDLE_CUDA:
+    # CuPy discovers some of these lazily. graphlib is needed by cuda.core's
+    # merged-wheel compatibility layer and is not pulled in by static analysis.
+    hiddenimports += ["graphlib"]
+    for package in ("cupy", "cupy_backends", "cupyx", "cuda", "nvmath"):
+        hiddenimports += collect_submodules(package)
+        datas += collect_data_files(package)
+
+    cuda12_root = Path(
+        os.environ.get("ANTFIELDBENCH_CUDA12_ROOT", str(ROOT / ".build" / "cuda12"))
+    ).resolve()
+    if not cuda12_root.is_dir():
+        raise FileNotFoundError(f"CUDA 12 wheel directory not found: {cuda12_root}")
+
+    # The toolkit wheels use a splayed nvidia/<component>/{bin,include} layout.
+    # Keep that layout: the runtime hook loads these exact CUDA 12 DLLs and
+    # headers instead of discovering a host toolkit at runtime.
+    for path in sorted(cuda12_root.rglob("*")):
+        if not path.is_file() or path.name.lower().endswith(".alt.dll"):
+            continue
+        relative = path.relative_to(cuda12_root)
+        if path.suffix.lower() == ".dll" or "include" in relative.parts:
+            datas.append((str(path), str(path.parent.relative_to(cuda12_root))))
+
+    # delvewheel puts required support DLLs in sibling .libs directories.
+    # PyInstaller does not preserve those directories by default.
+    site_packages = Path(sys.prefix) / "Lib" / "site-packages"
+    for libs_name in ("cupy_cuda12x.libs", "cuda_core.libs", "cuda_bindings.libs"):
+        libs_dir = site_packages / libs_name
+        if libs_dir.is_dir():
+            datas.append((str(libs_dir), libs_name))
+
+    # Keep redistribution notices with the frozen application. The NVIDIA
+    # toolkit wheels carry their own EULA texts; CUDA Python and CuPy carry
+    # their Apache-2.0/MIT texts in their dist-info directories.
+    _add_license_files(cuda12_root, Path("third_party_licenses"))
+    for dist_info in sorted(site_packages.glob("*.dist-info")):
+        if dist_info.name.lower().startswith(("cupy", "cuda", "nvmath")):
+            _add_license_files(dist_info, Path("third_party_licenses") / dist_info.name)
+
+    runtime_hooks.append(str(ROOT / "packaging" / "cuda_runtime_hook.py"))
 
 excludes = [
     "tkinter",
@@ -114,11 +175,39 @@ a = Analysis(
     hooksconfig={
         "matplotlib": {"backends": ["QtAgg", "Agg", "pdf", "svg"]},
     },
-    runtime_hooks=[],
+    runtime_hooks=runtime_hooks,
     excludes=excludes,
     noarchive=False,
     optimize=0,
 )
+
+if BUNDLE_CUDA:
+    # Analysis may copy NVIDIA dependencies to the bundle root (and may find
+    # the host toolkit through PATH). The hook loads the bundled copy under
+    # nvidia/, so remove only root duplicates and host-toolkit binaries. CUDA
+    # Python wheels also have required support DLLs in their own .libs dirs.
+    host_cuda_roots = [
+        Path(value).resolve()
+        for value in (os.environ.get("CUDA_PATH"), os.environ.get("CUDA_HOME"))
+        if value
+    ]
+
+    def _is_cuda_binary(entry):
+        destination, source = Path(entry[0]), Path(entry[1])
+        if source.suffix.lower() != ".dll":
+            return False
+        if source.is_relative_to(cuda12_root):
+            # Keep the reclassified nvidia/... entry; drop root duplicates.
+            return not destination.parts or destination.parts[0].lower() != "nvidia"
+        if any(source.is_relative_to(root) for root in host_cuda_roots):
+            return True
+        # Also exclude the standard host toolkit location when its environment
+        # variables are unset. Do not match every path containing "cuda": the
+        # CUDA Python wheels' own support DLLs must remain in the bundle.
+        source_text = str(source).lower().replace("/", "\\")
+        return "nvidia gpu computing toolkit\\cuda\\" in source_text
+
+    a.binaries = [entry for entry in a.binaries if not _is_cuda_binary(entry)]
 
 pyz = PYZ(a.pure)
 
