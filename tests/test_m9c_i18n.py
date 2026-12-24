@@ -30,6 +30,17 @@ def test_catalog_key_parity():
     assert len(CATALOG["en"]) >= 50  # the catalog is real, not a stub
 
 
+def test_about_body_describes_current_features():
+    for lang in ("en", "ru"):
+        body = CATALOG[lang]["about_body"]
+        assert "{ver}" in body
+        assert "Apache-2.0" in body
+        assert "2D/3D" in body
+        assert "GUI" in body and "CLI" in body
+        assert "FilterBench" not in body
+        assert "AFB-EFIE-PULSE-1.0" not in body
+
+
 def test_en_values_have_no_cyrillic():
     leaks = {k: v for k, v in CATALOG["en"].items() if has_cyrillic(v)}
     assert not leaks

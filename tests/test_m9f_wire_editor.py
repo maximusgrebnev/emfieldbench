@@ -51,6 +51,15 @@ def _wire_dict(win, row):
     return [w for a in dd["antennas"] for w in a["wires"]][row]
 
 
+def test_editor_opens_with_larger_default_size(_win):
+    dlg = _open_editor(_win)
+    try:
+        assert dlg.width() >= 1440
+        assert dlg.height() >= 960
+    finally:
+        dlg.close()
+
+
 def test_modal_edit_apply_and_undo(_win):
     h0 = document_model_hash(_win.doc)
     dlg = _open_editor(_win)
@@ -182,6 +191,7 @@ def test_editor_ru_title(_win):
     _win.set_lang("ru")
     dlg = _open_editor(_win)
     assert "Провод" in dlg.windowTitle()
+    assert dlg._sources_cb.text() == "Питание и нагрузки"
     assert dlg.fields[("p2", "y")].text() == "1"
     dlg.cancel_btn.click()
 
@@ -189,6 +199,7 @@ def test_editor_ru_title(_win):
 def test_editor_sources_layer_toggle(_win):
     dlg = _open_editor(_win)
     cb = dlg._sources_cb
+    assert cb.text() == "Feed && Loads"
     assert cb.isChecked() is True
     assert dlg._view3d.show_sources is True
     assert all(v.show_sources is True for v in dlg._views.values())
@@ -216,7 +227,7 @@ def test_editor_sources_layer_toggle(_win):
         v.grab()
         assert len(v._marker_hits) == 1
 
-    # Toggling Sources off hides markers and clears click hit targets
+    # Toggling Feed & Loads off hides markers and clears click hit targets
     cb.setChecked(False)
     assert dlg._view3d.show_sources is False
     assert all(v.show_sources is False for v in dlg._views.values())

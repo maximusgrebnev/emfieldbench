@@ -345,6 +345,7 @@ def test_v3d_sources_checkbox_and_marker_gating():
     win = build_main_window(lang="en", persist_settings=False, auto_compute=False)
     try:
         assert hasattr(win, "v3d_chk_sources")
+        assert win.v3d_chk_sources.text() == "Feed && Loads"
         assert win.v3d_chk_sources.isChecked() is True
         win._set_3d_mode_ui("pattern")
         assert win.v3d_chk_sources.isHidden() is True

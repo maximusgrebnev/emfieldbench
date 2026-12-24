@@ -150,6 +150,27 @@ def _select(win, key: str) -> None:
     raise AssertionError(f"preset {key} not in combo")
 
 
+def test_top_preset_combo_fits_long_label():
+    app = _qapp()
+    from antfieldbench.ui.main_window import build_main_window
+
+    win = build_main_window(DECK)
+    try:
+        win.show()
+        win.resize(1600, 900)
+        _select(win, "phased_yagi_2x4")
+        app.processEvents()
+        combo = win.top_preset_combo
+        # Include the combo's horizontal padding and drop-down arrow.
+        required = combo.fontMetrics().horizontalAdvance(combo.currentText()) + 48
+        assert combo.width() >= required, (
+            f"Preset label is clipped: {combo.width()} < {required} px "
+            f"for {combo.currentText()!r}"
+        )
+    finally:
+        win.close()
+
+
 def test_side_panel_structure_and_info_seam():
     _qapp()
     from PySide6.QtWidgets import QFrame, QSplitter

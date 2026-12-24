@@ -214,6 +214,12 @@ def test_context_help_sidebar_wiring_docs_jump_and_fullscreen(tmp_path: Path):
             app.processEvents()
             assert win._context_topic == expected
 
+        # Quick-topic pills escape '&' so Qt renders a literal ampersand.
+        feeds_btn = next(
+            b for b, k, _en, _ru in win._quick_topic_btns if k == "elements"
+        )
+        assert feeds_btn.text() == "Feeds && Loads"
+
         # Quick-topic pill click -> Open in Documentation jumps to right tab
         arrays_btn = next(
             b for b, k, _en, _ru in win._quick_topic_btns if k == "arrays"

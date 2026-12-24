@@ -1211,7 +1211,8 @@ def _make_workbench_class():
             self.top_preset_combo.setObjectName("PresetCombo")
             self.top_preset_combo.setFixedHeight(28)
             self.top_preset_combo.setMinimumWidth(190)
-            self.top_preset_combo.setMaximumWidth(270)
+            # Allow long array names and frequencies to fit without eliding.
+            self.top_preset_combo.setMaximumWidth(420)
             self.top_preset_combo.activated.connect(
                 self._on_top_preset_activated)
             self.top_preset_combo.currentIndexChanged.connect(
@@ -1456,7 +1457,7 @@ def _make_workbench_class():
             tgrid.setContentsMargins(6, 6, 6, 6)
             tgrid.setSpacing(5)
             for idx, (tkey, en_lbl, ru_lbl) in enumerate(QUICK_TOPICS):
-                tb = QPushButton(en_lbl, self.ctx_topics_box)
+                tb = QPushButton(en_lbl.replace("&", "&&"), self.ctx_topics_box)
                 tb.setObjectName("ToolButton")
                 tb.setFixedHeight(25)
                 tb.setStyleSheet(
@@ -4313,7 +4314,8 @@ def _make_workbench_class():
 
         def _retranslate_context_help(self) -> None:
             for btn, _k, en_lbl, ru_lbl in self._quick_topic_btns:
-                btn.setText(ru_lbl if self.lang == "ru" else en_lbl)
+                label = ru_lbl if self.lang == "ru" else en_lbl
+                btn.setText(label.replace("&", "&&"))
             if hasattr(self, "lbl_help_tip"):
                 self.lbl_help_tip.setText(
                     TIPS_HTML_RU if self.lang == "ru" else TIPS_HTML_EN
@@ -4755,7 +4757,7 @@ def _make_workbench_class():
             self.v3d_chk_sources = QCheckBox("")
             self.v3d_chk_sources.setChecked(True)
             self._reg(lambda: self.v3d_chk_sources.setText(
-                self.T("v3d_chk_sources")))
+                self.T("v3d_chk_sources").replace("&", "&&")))
             self._reg(lambda: self.v3d_chk_sources.setToolTip(
                 self.T("v3d_chk_sources_tip")))
             self.v3d_chk_sources.setVisible(False)

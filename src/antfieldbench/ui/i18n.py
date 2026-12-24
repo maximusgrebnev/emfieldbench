@@ -554,7 +554,7 @@ CATALOG: dict[str, dict[str, str]] = {
             "Zoom tightly onto antenna wires & current details "
             "(ignores distant ground plane)"
         ),
-        "v3d_chk_sources": "Sources",
+        "v3d_chk_sources": "Feed & Loads",
         "v3d_chk_sources_tip": (
             "Show or hide feed source and load badges on wires"
         ),
@@ -780,11 +780,13 @@ CATALOG: dict[str, dict[str, str]] = {
         "about_title": "About AntFieldBench",
         "about_body": (
             "AntFieldBench {ver}\n\n"
-            "Open-source Method-of-Moments (MoM) wire-antenna modeling "
-            "and verification workbench.\n"
-            "Formulation: AFB-EFIE-PULSE-1.0 · License: Apache-2.0\n"
-            "Desktop UI theming & controls adapted from FilterBench "
-            "(Apache-2.0)."),
+            "Open-source antenna modeling and verification workbench.\n\n"
+            "• Wire and 3D surface MoM modeling\n"
+            "• Impedance, SWR, gain and 2D/3D patterns\n"
+            "• Near-field analysis, currents and frequency sweeps\n"
+            "• Hybrid editor, presets, matching and optimization\n"
+            "• GUI + CLI / headless core · EN/RU\n"
+            "License: Apache-2.0"),
     },
     "ru": {
         "menu_file": "&Файл",
@@ -1314,7 +1316,7 @@ CATALOG: dict[str, dict[str, str]] = {
             "Сфокусироваться на деталях антенны и токов "
             "(без учёта далёкой земли)"
         ),
-        "v3d_chk_sources": "Источники",
+        "v3d_chk_sources": "Питание и нагрузки",
         "v3d_chk_sources_tip": (
             "Показать или скрыть метки источников питания и нагрузок на проводах"
         ),
@@ -1547,11 +1549,15 @@ CATALOG: dict[str, dict[str, str]] = {
         "about_title": "О программе AntFieldBench",
         "about_body": (
             "AntFieldBench {ver}\n\n"
-            "Открытая среда моделирования и верификации проволочных "
-            "антенн методом моментов (MoM).\n"
-            "Формулировка: AFB-EFIE-PULSE-1.0 · Лицензия: Apache-2.0\n"
-            "Темы оформления и элементы интерфейса адаптированы из "
-            "FilterBench (Apache-2.0)."),
+            "Открытая среда моделирования и верификации антенн.\n\n"
+            "• Моделирование проводов и 3D-поверхностей "
+            "методом моментов\n"
+            "• Импеданс, КСВ, усиление и 2D/3D-диаграммы\n"
+            "• Ближнее поле, токи и частотные развёртки\n"
+            "• Гибридный редактор, пресеты, согласование "
+            "и оптимизация\n"
+            "• GUI + CLI / автономное ядро · EN/RU\n"
+            "Лицензия: Apache-2.0"),
     },
 }
 

@@ -1397,7 +1397,7 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
     # -- dialog assembly ------------------------------------------------
     dlg = QDialog(win)
     dlg.setWindowTitle(tr["we_title"].format(wire=state["wire_id"]))
-    dlg.resize(1080, 760)
+    dlg.resize(1440, 960)
     dlg.setStyleSheet(build_qss(pal_init))
     lay = QHBoxLayout(dlg)
     lay.setContentsMargins(10, 10, 10, 10)
@@ -1451,7 +1451,7 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
     ground_cb.setChecked(True)
     vbar.addWidget(ground_cb)
 
-    sources_cb = QCheckBox("Источники" if ru else "Sources")
+    sources_cb = QCheckBox(tr["v3d_chk_sources"].replace("&", "&&"))
     sources_cb.setChecked(True)
     sources_cb.setToolTip(
         "Показать или скрыть слой источников и нагрузок"
