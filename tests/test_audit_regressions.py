@@ -3733,6 +3733,15 @@ def test_inline_table_auto_apply_and_apply_edits_removed():
         win.close()
 
 
+def test_gpu_dense_labels_marked_experimental_in_all_catalogs():
+    from antfieldbench.ui.i18n import CATALOG
+    from antfieldbench.ui.settings_dialog import _STRINGS
+
+    for catalog in (CATALOG, _STRINGS):
+        assert "(Experimental)" in catalog["en"]["backend_gpu_dense"]
+        assert "(экспериментальный)" in catalog["ru"]["backend_gpu_dense"]
+
+
 def test_solve_tab_method_names_and_typed_elements_dialogs():
     """Verify:
     1. Solver method combos (Solve/Sweep, Settings, Optimizer) display normal

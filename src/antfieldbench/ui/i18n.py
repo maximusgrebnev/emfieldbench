@@ -492,7 +492,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "backend_matrix_free": "PWS Matrix-Free MoM — GMRES (Experimental)",
         "backend_hmat": "PWS Hierarchical MoM — H-Matrix ACA (Experimental)",
         "backend_gpu_metal": "GPU Dense MoM — Metal (MPS / Accelerate)",
-        "backend_gpu_dense": "GPU Dense MoM — CUDA (FP64)",
+        "backend_gpu_dense": "GPU Dense MoM — CUDA (FP64) (Experimental)",
         "backend_nec2c": "NEC-2 / nec2c (External)",
         "backend_not_installed": " — Not installed",
         "backend_not_installed_tip": (
@@ -1251,7 +1251,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "backend_matrix_free": "PWS безматричный MoM — GMRES (экспериментальный)",
         "backend_hmat": "PWS иерархический MoM — H-матрица ACA (экспериментальный)",
         "backend_gpu_metal": "GPU плотный MoM — Metal (MPS / Accelerate)",
-        "backend_gpu_dense": "GPU плотный MoM — CUDA (FP64)",
+        "backend_gpu_dense": "GPU плотный MoM — CUDA (FP64) (экспериментальный)",
         "backend_nec2c": "NEC-2 / nec2c (внешний)",
         "backend_not_installed": " — не установлен",
         "backend_not_installed_tip": (
