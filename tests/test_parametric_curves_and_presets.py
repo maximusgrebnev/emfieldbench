@@ -168,31 +168,46 @@ def test_gui_curve_resolution_bar_and_ru_ground_row_polish() -> None:
         app.processEvents()
         assert win.geom_curve_bar.isHidden() is True
 
-        # 4. RU Ground row polish: zero horizontal overlap at 1280x800
+        # 4. RU Ground rows polish: no horizontal overlap in either row.
         win._load_preset_by_key("qfh_noaa_137", force_auto=False)
         win.set_lang("ru")
-        win.tabs.setCurrentIndex(0)
-        app.processEvents()
-        row_widgets = [
-            win.gnd_lbl,
-            win.gnd_kind_combo,
-            win.gnd_z_lbl,
-            win.gnd_z_edit,
-            win.gnd_alt_unit_combo,
-            win.gnd_eps_lbl,
-            win.gnd_eps_edit,
-            win.gnd_sigma_lbl,
-            win.gnd_sigma_edit,
-            win.geom_orient_lbl,
-            win.geom_orient_combo,
-        ]
-        for a, b in zip(row_widgets, row_widgets[1:], strict=False):
-            ra = a.geometry()
-            rb = b.geometry()
-            assert ra.right() < rb.left(), (
-                f"Overlap between {a.objectName() or type(a).__name__} ({ra}) "
-                f"and {b.objectName() or type(b).__name__} ({rb})"
-            )
+        ground_tab = next(
+            i for i in range(win.tabs.count())
+            if win.tabs.tabText(i) == win.T("tab_ground")
+        )
+        win.tabs.setCurrentIndex(ground_tab)
+        row_groups = (
+            [
+                win.gnd_lbl,
+                win.gnd_kind_combo,
+                win.gnd_z_lbl,
+                win.gnd_z_edit,
+                win.gnd_alt_unit_combo,
+                win.geom_orient_lbl,
+                win.geom_orient_combo,
+            ],
+            [
+                win.gnd_soil_lbl,
+                win.gnd_soil_combo,
+                win.gnd_eps_lbl,
+                win.gnd_eps_edit,
+                win.gnd_sigma_lbl,
+                win.gnd_sigma_edit,
+                win.gnd_sigma_unit_lbl,
+            ],
+        )
+        for width in (1600, 1280):
+            win.resize(width, 900)
+            app.processEvents()
+            for row_widgets in row_groups:
+                for a, b in zip(row_widgets, row_widgets[1:], strict=False):
+                    ra = a.geometry()
+                    rb = b.geometry()
+                    assert ra.right() < rb.left(), (
+                        f"Overlap at {width}px between "
+                        f"{a.objectName() or type(a).__name__} ({ra}) and "
+                        f"{b.objectName() or type(b).__name__} ({rb})"
+                    )
         win.set_lang("en")
     finally:
         win.close()
