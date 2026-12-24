@@ -1351,7 +1351,7 @@ def _make_workbench_class():
             blay.addWidget(self.banner_stop_btn)
             rlay.addWidget(self.pending_banner)
 
-            # ---- Main 2-WorkPane / 1-QSplitter Workspace (FilterBench) ----
+            # ---- Left/right workspace panes + Right Context Help sidebar ----
             body = QWidget(root)
             body_lay = QVBoxLayout(body)
             self._body_lay = body_lay

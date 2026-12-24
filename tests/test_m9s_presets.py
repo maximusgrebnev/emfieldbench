@@ -161,10 +161,13 @@ def test_side_panel_structure_and_info_seam():
     try:
         panes = [f for f in win.findChildren(QFrame)
                  if f.objectName() == "WorkPane"]
-        assert len(panes) == 2  # left (Model & Solve) | right (Results)
-        # 1 main workspace splitter (+ 1 Elements tab schematic/table splitter)
+        assert len(panes) == 3  # left | right | Right Context Help
+        # Two workspace splitters (outer workspace/help and inner left/right),
+        # plus the separate Elements tab schematic/table splitter.
         splitters = [s for s in win.findChildren(QSplitter) if s is not win.el_splitter]
-        assert len(splitters) == 1
+        assert len(splitters) == 2
+        assert win.main_splitter in splitters
+        assert win.panes in splitters
         # inputs + Logs live LEFT (FilterBench layout), charts RIGHT
         left_keys = [win.tabs.tabText(i) for i in
                      range(win.tabs.count())]
