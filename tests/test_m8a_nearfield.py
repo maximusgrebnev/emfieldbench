@@ -16,6 +16,18 @@ from antfieldbench import cli
 DECKS = Path("benchmarks/bakeoffs/decks")
 
 
+def test_cli_negative_coordinate_tuples_use_equals_syntax():
+    parser = cli.build_parser()
+    box = parser.parse_args([
+        "nearfield", "deck.afb.json", "--box=-1,-1,0,1,1,2",
+    ])
+    points = parser.parse_args([
+        "nearfield", "deck.afb.json", "--points=-1,0,0",
+    ])
+    assert box.box == "-1,-1,0,1,1,2"
+    assert points.points == "-1,0,0"
+
+
 def test_cli_points_symmetric_free_samples_match(capsys):
     rc = cli.main([
         "nearfield", str(DECKS / "free_u41.afb.json"), "--json",

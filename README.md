@@ -78,7 +78,7 @@ uv run antfieldbench check dipole.afb.json
 uv run antfieldbench solve dipole.afb.json --backend galerkin_pws   # default FP64 exact-kernel wire solver
 uv run antfieldbench farfield dipole.afb.json --out out/ant   # pattern + §5 dataset
 uv run antfieldbench sweep dipole.afb.json --range 13e6 15e6 41 --out out/sweep.csv
-uv run antfieldbench nearfield dipole.afb.json --box -1,-1,0,1,1,2 --samples 5,5,5
+uv run antfieldbench nearfield dipole.afb.json --box=-1,-1,0,1,1,2 --samples 5,5,5
 uv run antfieldbench optimize dipole.afb.json --param 1:p2:y:0.3:11.0 --out tuned.afb.json
 uv run antfieldbench convert model.maa project.afb.json      # clean-room .maa interop
 uv run antfieldbench report dipole.afb.json --out report.pdf --figs figs

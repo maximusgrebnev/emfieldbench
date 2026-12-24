@@ -364,10 +364,12 @@ ANTFIELDBENCH_NEC2C=/path/to/nec2c \
   antfieldbench solve dipole.afb.json --backend nec2c       # live external solve
 ```
 
-## `antfieldbench nearfield <path> (--points "x,y,z;…" | --box x0,y0,z0,x1,y1,z1 [--samples nx,ny,nz]) [--backend B] [--out FILE] [--json]`  (M8; engine M2a)
+## `antfieldbench nearfield <path> (--points="x,y,z;…" | --box=x0,y0,z0,x1,y1,z1 [--samples nx,ny,nz]) [--backend B] [--out FILE] [--json]`  (M8; engine M2a)
 
 Near-field E/H samples at the design frequency, metres, project frame
-(z-up). `--box` builds a grid (default 5,5,5; ≤ 100 000 samples).
+(z-up). Use the `--option=value` form for coordinate tuples, especially
+when the first coordinate is negative (for example, `--box=-1,-1,0,1,1,2`
+or `--points=-1,0,0`). `--box` builds a grid (default 5,5,5; ≤ 100 000 samples).
 Samples inside a conductor → rc 2 refusal; samples below a ground plane
 are **masked invalid** (reported as masked rows — never silently
 zeroed). `--out` writes the canonical long-form CSV: six component rows
