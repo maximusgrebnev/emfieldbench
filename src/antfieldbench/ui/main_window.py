@@ -2222,9 +2222,10 @@ def _make_workbench_class():
             env_title.setObjectName("HudValue")
             elay.addWidget(env_title)
 
-            # Row 1: Ground mode, Height h (widened so 0.2502 fits), Orient
+            # Row 1: Ground mode, Height h (widened so 0.2502 fits), Orient.
+            # Compact spacing keeps the Russian labels separated at the minimum layout width.
             grow = QHBoxLayout()
-            grow.setSpacing(5)
+            grow.setSpacing(3)
             self.gnd_lbl = self._lbl("lbl_ground")
             self.gnd_lbl.setSizePolicy(
                 QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
