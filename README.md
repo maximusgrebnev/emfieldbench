@@ -84,7 +84,7 @@ uv run antfieldbench convert model.maa project.afb.json      # clean-room .maa i
 uv run antfieldbench report dipole.afb.json --out report.pdf --figs figs
 uv run antfieldbench bench benchmarks/cards/*-v2.json        # benchmark card gates → rc 0
 
-# Parametric builds (30+ templates, guard-valid by construction)
+# Parametric builds (32 wire/array templates + surface; guard-valid by construction)
 uv run antfieldbench build phased_array array.afb.json --architecture linear --nx 8 --freq 5.8e9
 uv run antfieldbench build reflectarray reflectarray.afb.json --nx 10 --ny 10 --freq 10e9
 uv run antfieldbench build surface patch.afb.json --surface-kind patch_ground --freq 2.45e9

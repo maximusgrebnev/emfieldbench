@@ -3308,13 +3308,13 @@ def test_banner_stop_button_appears_after_15s_and_cancels_cleanly():
         win.close()
 
 
-def test_typed_build_antenna_wizard_all_30_templates_and_editor_integration():
+def test_typed_build_antenna_wizard_all_32_templates_and_editor_integration():
     """Verify:
     1. ONE merged unified wizard (open_build_dialog & open_add_element share
        the same AddElementDialog gate) with NO duplicate lists, NO raw JSON,
        top Action switcher ('Add to current antenna' default | 'Create new
        antenna'), and a wider split layout with live 3D/2D preview on the left.
-    2. All 4 basic wire elements + all 30 parametric builders live in one
+    2. All 4 basic wire elements + all 32 parametric builders live in one
        single categorized dropdown and update the left preview canvas live.
     3. Dependent fields react cleanly (e.g. Yagi ground_mode toggles height/εr/σ).
     4. Both Append (with X/Y/Z offset + undoable apply) and Create New modes
@@ -3352,15 +3352,15 @@ def test_typed_build_antenna_wizard_all_30_templates_and_editor_integration():
         assert bdlg.antenna_builder._tpl_row_w.isHidden() is True
         assert not hasattr(bdlg, "mode_el_btn")  # no 2 independent lists
 
-        # Single merged combo exposes all 39 unique items
-        # (4 basic + 5 solid 3D surfaces + 30 wire templates)
+        # Single merged combo exposes all 41 unique items
+        # (4 basic + 5 solid 3D surfaces + 32 wire/array templates)
         combo_keys = [
             bdlg.kind_combo.itemData(i)
             for i in range(bdlg.kind_combo.count())
             if bdlg.kind_combo.itemData(i) is not None
         ]
         assert combo_keys == list(ALL_UNIFIED_KEYS)
-        assert len(combo_keys) == len(set(combo_keys)) == 39
+        assert len(combo_keys) == len(set(combo_keys)) == 41
 
         raw_json_edits = [
             e for e in bdlg.findChildren(QLineEdit)

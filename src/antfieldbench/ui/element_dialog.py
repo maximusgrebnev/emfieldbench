@@ -1,7 +1,7 @@
 """Unified Add / Build Antenna Element wizard (single gate, live 3D/2D preview).
 
 Combines the 4 context-aware basic wire elements (simple wire, attached branch,
-parasitic director/reflector, stepped telescoping tube) and all 30 validated
+parasitic director/reflector, stepped telescoping tube) and all 32 validated
 parametric antenna templates into ONE single categorized dropdown — zero raw
 JSON, zero duplicate lists.
 
@@ -123,6 +123,8 @@ UNIFIED_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "lpda",
             "vbeam",
             "rhombic",
+            "phased_array",
+            "reflectarray",
         ),
     ),
     (
@@ -1345,7 +1347,7 @@ class AddElementDialog(QDialog):
                 )
             return
 
-        # Template mode (all 30 parametric builders)
+        # Template mode (all 32 parametric builders)
         tpl_doc = self.antenna_builder.last_preview_doc()
         tpl_err = self.antenna_builder.last_preview_error()
         if tpl_doc is None:

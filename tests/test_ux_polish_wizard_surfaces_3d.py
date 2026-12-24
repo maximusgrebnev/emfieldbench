@@ -1,6 +1,6 @@
 """Tests for UX polish batch:
 1. Reduced trackpad / wheel zoom sensitivity across canvases.
-2. All 30 wire templates valid at HF, VHF, UHF (432.1 MHz), and SHF (2450 MHz).
+2. All 32 wire/array templates valid at HF, VHF, UHF (432.1 MHz), and SHF (2450 MHz).
 3. Element wizard preserves 'Add to current antenna' when browsing 3D surfaces.
 4. Surface/plate mesh subdivision controls + biquad/corner_reflector parametric controls.
 5. CheckedCategoryComboBox tick + scroll + remembering last selected element.
@@ -73,7 +73,7 @@ def test_zoom_sensitivity_reduced_across_canvases():
 
 
 @pytest.mark.parametrize("freq_hz", [14.05e6, 145.0e6, 432.1e6, 2450.0e6])
-def test_all_30_templates_valid_across_hf_vhf_uhf_shf(freq_hz):
+def test_all_32_templates_valid_across_hf_vhf_uhf_shf(freq_hz):
     QApplication.instance() or QApplication([])
     from antfieldbench.ui.build_dialog import AntennaBuilderWidget
 

@@ -2,7 +2,7 @@
 
 Replaces the legacy raw JSON kwargs dialog with adaptive native Qt controls
 (spinboxes, dropdowns, checkboxes, and interactive element/arm tables) covering
-all 30 validated parametric builders in :mod:`antfieldbench.model.builders`.
+all 32 validated wire/array parametric builders in :mod:`antfieldbench.model.builders`.
 
 ``AntennaBuilderWidget`` is shared by BOTH:
 - ``Tools ▸ Build antenna…`` (:class:`BuildAntennaDialog`), and
@@ -795,7 +795,7 @@ def _default_fan_rows(lam: float) -> list[tuple[float, float]]:
 
 
 class AntennaBuilderWidget(QWidget):
-    """Reusable typed dependent-fields builder for all 30 antenna templates."""
+    """Reusable typed dependent-fields builder for all 32 antenna templates."""
 
     template_changed = Signal(str)
     preview_changed = Signal()
