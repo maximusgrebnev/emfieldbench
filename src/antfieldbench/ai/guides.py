@@ -211,7 +211,10 @@ full-wave MoM solvers (`galerkin_pws` for wires, `rwg_surface` for 3D surfaces).
     (`subdiv=2/3/4` = 4,805 / 11,333 / 20,933 edges). Up to 5x5 `subdiv=4`,
     6x6 `subdiv=3`, and 8x8 `subdiv=2` solve cleanly at the default
     {DEFAULT_MAX_SURFACE_RWG_EDGES} cap; raising Settings to 12,000+ unlocks
-    6x6 `subdiv=4` and 8x8 `subdiv=3`.
+    6x6 `subdiv=4` and 8x8 `subdiv=3`. For `mesh_subdiv >= 3`, `feed_offset_frac`
+    (`0.18..0.40`, default `0.25`) pins the exact probe inset to tune active-port
+    $R_{{in}}$ consistently across `subdiv=3` and `subdiv=4` (`subdiv=2` uses the
+    compact edge-fed 3-cell mesh).
   - `hex_patch_aesa`: `mesh_subdiv=1` and `2` both use the minimal 3-cell
     dual-probe patch (~85 edges/element); 1..4 rings (7..61 elements, up to
     ~5,158 edges) fit within the dense cap. Larger rings (e.g., 12 rings = 469

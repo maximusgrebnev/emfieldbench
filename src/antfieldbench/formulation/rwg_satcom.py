@@ -248,9 +248,9 @@ def _symmetric_patch_stations(
             dtype=np.float64,
         )
         return coords, 0, 1, 2
+    off = max(0.18, min(0.40, float(feed_frac))) * size
     if n_sub == 3:
         # 5-cell symmetric grid with explicit inset probe station at +-off
-        off = max(0.20, min(0.38, float(feed_frac))) * size
         coords = np.array(
             [
                 center - half,
@@ -263,15 +263,21 @@ def _symmetric_patch_stations(
             dtype=np.float64,
         )
         return coords, 1, 2, 3
-    # Finer meshes (n_sub >= 4): symmetric odd cell count with inset probe
-    n_side = max(2, (n_sub // 2) + 1)
-    pos = np.linspace(0.5 * wp, half, n_side + 1)
+    # Finer meshes (n_sub >= 4): pin +-off as an exact grid station and
+    # subdivide [0.5*wp, off] and [off, half] proportionally so mesh refinement
+    # never shifts the physical probe inset (preventing spurious R_in collapse).
+    n_side = max(3, n_sub - 1)
+    span_in = off - 0.5 * wp
+    span_out = half - off
+    n_in = max(1, min(n_side - 1, int(round(n_side * span_in / (span_in + span_out)))))
+    n_out = n_side - n_in
+    pos_in = np.linspace(0.5 * wp, off, n_in + 1)
+    pos_out = np.linspace(off, half, n_out + 1)[1:]
+    pos = np.concatenate([pos_in, pos_out])
     coords = np.concatenate([center - pos[::-1], center + pos])
     mid_lo = n_side
     mid_hi = n_side + 1
-    target = center - max(0.18, min(0.40, float(feed_frac))) * size
-    f_idx = int(np.argmin(np.abs(coords[:mid_lo] - target)))
-    f_idx = max(1, min(mid_lo - 1, f_idx))
+    f_idx = n_out
     return coords, f_idx, mid_lo, mid_hi
 
 
@@ -672,6 +678,7 @@ def build_sotm_phased_array(
     pitch_m: float | None = None,
     patch_size_m: float | None = None,
     height_m: float | None = None,
+    feed_offset_frac: float = 0.25,
     taylor_sll_db: float = 28.0,
     steer_theta_deg: float = 0.0,
     steer_phi_deg: float = 0.0,
@@ -689,6 +696,7 @@ def build_sotm_phased_array(
         0.88 * pitch,
     )
     h = float(height_m) if height_m is not None else 0.055 * lam
+    f_off = max(0.18, min(0.40, float(feed_offset_frac)))
     m = max(2, min(4, int(round(mesh_subdiv))))
     sense = int(round(pol_sense))
 
@@ -699,11 +707,11 @@ def build_sotm_phased_array(
 
     x_gnd_list: list[float] = []
     for cx in cxs:
-        xs_c, _, _, _ = _symmetric_patch_stations(cx, psize, m, feed_frac=0.25)
+        xs_c, _, _, _ = _symmetric_patch_stations(cx, psize, m, feed_frac=f_off)
         x_gnd_list.extend(xs_c.tolist())
     y_gnd_list: list[float] = []
     for cy in cys:
-        ys_c, _, _, _ = _symmetric_patch_stations(cy, psize, m, feed_frac=0.25)
+        ys_c, _, _, _ = _symmetric_patch_stations(cy, psize, m, feed_frac=f_off)
         y_gnd_list.extend(ys_c.tolist())
     x_gnd = np.array(sorted(set(round(v, 9) for v in x_gnd_list)), dtype=np.float64)
     y_gnd = np.array(sorted(set(round(v, 9) for v in y_gnd_list)), dtype=np.float64)
@@ -728,8 +736,8 @@ def build_sotm_phased_array(
 
     raw_ports: list[tuple[tuple[int, int], complex]] = []
     for ix, iy, cx, cy, amp in el_items:
-        xs, f_ix, mid_lo, mid_hi = _symmetric_patch_stations(cx, psize, m, feed_frac=0.25)
-        ys, f_iy, _, _ = _symmetric_patch_stations(cy, psize, m, feed_frac=0.25)
+        xs, f_ix, mid_lo, mid_hi = _symmetric_patch_stations(cx, psize, m, feed_frac=f_off)
+        ys, f_iy, _, _ = _symmetric_patch_stations(cy, psize, m, feed_frac=f_off)
         p_grid = mb.add_grid(xs, ys, h)
         v_el = amp * np.exp(-1j * k0 * (cx * ux + cy * uy))
 
@@ -782,6 +790,7 @@ def build_sotm_phased_array(
         "pitch_m": pitch,
         "patch_size_m": psize,
         "height_m": h,
+        "feed_offset_frac": f_off,
         "taylor_sll_db": float(taylor_sll_db),
         "wavelength_m": lam,
         "port_edge_groups": port_groups,

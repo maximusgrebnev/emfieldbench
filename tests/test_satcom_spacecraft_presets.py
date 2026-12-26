@@ -424,3 +424,84 @@ def test_gui_surface_pill_efficiency_clamp_dbic_unit_zenith_cut_and_ff_limits():
         assert "dBi" in win.gain_lbl.text() and "dBic" not in win.gain_lbl.text()
     finally:
         win.close()
+
+
+def test_symmetric_patch_stations_exact_probe_pinning_and_sotm_subdiv4_convergence():
+    """Regression guard: finer patch meshes (n_cells >= 4) must pin the exact
+    feed_frac inset station instead of snapping to uniform linspace nodes (which
+    previously shifted the probe from 0.25*L to 0.20*L at subdiv=4 and collapsed
+    active R_in by ~30%), and sotm_phased_array exposes feed_offset_frac cleanly.
+    """
+    from antfieldbench.formulation.rwg_satcom import _symmetric_patch_stations
+
+    # 1. Station geometry invariants across n_cells=2..6 and feed_frac=0.18..0.40
+    counts = []
+    for n_cells in (2, 3, 4, 5, 6):
+        c0, _, _, _ = _symmetric_patch_stations(0.015, 0.0114, n_cells, feed_frac=0.25)
+        counts.append(len(c0))
+    assert counts == sorted(counts) and len(set(counts)) == len(counts), counts
+
+    for n_cells in (3, 4, 5, 6):
+        for frac in (0.18, 0.22, 0.25, 0.30, 0.36, 0.40):
+            coords, f_idx, mid_lo, mid_hi = _symmetric_patch_stations(
+                0.015, 0.0114, n_cells, feed_frac=frac
+            )
+            assert np.all(np.diff(coords) > 0.0)
+            assert np.allclose(coords + coords[::-1], 2.0 * 0.015, atol=1e-15)
+            assert coords[0] == pytest.approx(0.015 - 0.5 * 0.0114, abs=1e-15)
+            assert coords[-1] == pytest.approx(0.015 + 0.5 * 0.0114, abs=1e-15)
+            assert coords[mid_hi] - coords[mid_lo] == pytest.approx(
+                0.10 * 0.0114, abs=1e-15
+            )
+            assert 1 <= f_idx < mid_lo
+            assert coords[f_idx] == pytest.approx(
+                0.015 - frac * 0.0114, abs=1e-15
+            )
+            # Mirrored probe station on odd-indexed elements also lands on +frac*L
+            fx_mir = len(coords) - 1 - f_idx
+            assert coords[fx_mir] == pytest.approx(
+                0.015 + frac * 0.0114, abs=1e-15
+            )
+
+    # 2. Full-wave EM convergence (subdiv 3 -> 4) & monotonic feed_offset_frac tuning
+    b_rwg = get_backend("rwg_surface")
+    freq = 11.7e9
+    base_params = {
+        "nx": 2.0,
+        "ny": 2.0,
+        "patch_size_m": 0.0114,
+        "height_m": 0.00085,
+        "pitch_m": 0.0138,
+        "taylor_sll_db": 28.0,
+        "pol_sense": 1.0,
+    }
+    sol_s3 = b_rwg.solve(
+        SolveProblem(
+            build_surface(
+                freq,
+                kind="sotm_phased_array",
+                params={**base_params, "mesh_subdiv": 3.0, "feed_offset_frac": 0.25},
+            ),
+            freq,
+        ),
+        SolverOptions(backend="rwg_surface"),
+    )
+    rs_s4 = []
+    for f_off in (0.20, 0.25, 0.32):
+        sol_f = b_rwg.solve(
+            SolveProblem(
+                build_surface(
+                    freq,
+                    kind="sotm_phased_array",
+                    params={**base_params, "mesh_subdiv": 4.0, "feed_offset_frac": f_off},
+                ),
+                freq,
+            ),
+            SolverOptions(backend="rwg_surface"),
+        )
+        rs_s4.append(float(sol_f.zin.real))
+
+    # At default 0.25, subdiv=4 must stay close to subdiv=3 (no 30% R_in collapse)
+    assert rs_s4[1] > 0.78 * float(sol_s3.zin.real)
+    # Increasing feed_offset_frac toward radiating edge raises active R_in monotonically
+    assert rs_s4[0] < rs_s4[1] < rs_s4[2], rs_s4

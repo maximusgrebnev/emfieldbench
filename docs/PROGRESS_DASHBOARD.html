@@ -586,7 +586,7 @@
       tracks: [
         { id: "shipped", name: "Shipped Core (M0–M9+)", repo: "MoM PWS-3.0 · RWG-3D · Metal · CUDA FP64", status: "done" },
         { id: "v020",    name: "Active Track v0.2.0",    repo: "AFB-01…AFB-10 Design-Iteration Workbench", status: "active" },
-        { id: "m10m11",  name: "Next Track (M10–M11)",   repo: "2-Port ABCD · 3D FEM/FDTD · MLFMA · MSI", status: "planned" }
+        { id: "m10m11",  name: "v0.3.0 & M10–M11 Track", repo: "AFB-11 CAD/AESA · AFB-12 Rust ✅ · AFB-13 H-Mat/GPU", status: "active" }
       ],
       metrics: [
         // Zero-target quality gates
@@ -962,7 +962,7 @@
     let metricsGroup = "all";
     let plansTrack = "all";
     let plansFilter = "all";
-    const openPhases = new Set(["AFB-11", "AFB-12"]);
+    const openPhases = new Set(["AFB-11", "AFB-12", "AFB-13"]);
 
     function renderHeader() {
       const z = countZeroGates();
@@ -981,7 +981,7 @@
           ? `${fmt(STATE.metrics.tests)} tests · ${STATE.metrics.presets} presets · ${STATE.metrics.backends} backends`
           : tr.id === "v020"
             ? `10 audited specs · ~39–54 d est · zero kernel changes`
-            : `AFB-11 STL/OBJ + AESA · AFB-12 Rust Kernels · 2-port ABCD · MLFMA`;
+            : `AFB-11 CAD/AESA · AFB-12 Rust ✅ · AFB-13 H-Mat/GPU · M10/M11`;
         return `
           <div class="card">
             <div class="card-header">
@@ -1034,18 +1034,18 @@
         ],
         [
           "Solver & GPU Stack",
-          `<span class="mono">${STATE.metrics.backends}</span> backends · Default <code>galerkin_pws</code> (PWS-3.0) · <code>rwg_surface</code> (20 3D templates) · <code>gpu_metal</code> (macOS) · <code>gpu_dense</code> FP64 CUDA verified on RTX 4090`,
-          `Zero kernel changes in <code>v0.2.0</code>; <code>AFB-05</code> multi-port Y/Z/S &amp; MIMO built on top of verified MoM`
+          `<span class="mono">${STATE.metrics.backends}</span> backends · <code>galerkin_pws</code> + <code>rwg_surface</code> (20 3D templates, 8.5k–32k cap) · <code>AFB-12</code> Rust ABI v2 (96/96 presets Mac &amp; Win11) · <code>gpu_metal</code> &amp; RTX 4090 <code>gpu_dense</code>`,
+          `Next: <code>AFB-13</code> 3D RWG H-Matrix/ACA (20k–60k+ edges) &amp; RTX 4090 mixed-precision LU`
         ],
         [
           "Codebase & Docs",
-          `<span class="mono">${fmt(STATE.metrics.lines)}</span> lines across <span class="mono">${STATE.metrics.pyFiles}</span> modules (<span class="mono">${STATE.metrics.files1000}</span> &gt;1k, <code>main_window.py</code> 15,538) · Full parity docs + 11 audited specs`,
-          `Serial <code>main_window.py</code> wiring rule; new headless modules isolated under <code>core/</code>, <code>analysis/</code>, <code>io/</code>, <code>ai/</code>`
+          `<span class="mono">${fmt(STATE.metrics.lines)}</span> Py + <span class="mono">2,694</span> Rust lines across <span class="mono">${STATE.metrics.pyFiles}</span> Py + <span class="mono">7</span> Rust modules · Full parity docs + 13 audited specs`,
+          `Serial <code>main_window.py</code> wiring rule; new headless modules isolated under <code>core/</code>, <code>analysis/</code>, <code>io/</code>, <code>ai/</code>, <code>native/</code>`
         ],
         [
           "Active Focus (Next Up)",
-          `<span class="success" style="font-weight:600">AFB-01…AFB-10 done (10/10) · AFB-11 core landed · AFB-12 Rust kernels active</span>`,
-          `Active: <code>AFB-12</code> Rust <code>cdylib</code> RWG/PWS/Far-Field kernels + <code>AFB-11</code> GUI import dialog &amp; tests`
+          `<span class="success" style="font-weight:600">AFB-01…AFB-10 done (10/10) · AFB-12 Rust kernels done (5/5) · AFB-11 core landed</span>`,
+          `Next: <code>AFB-13</code> 3D RWG H-Matrix solver &amp; GPU mixed-precision, plus <code>AFB-11</code> GUI import dialog &amp; tests`
         ]
       ];
       document.getElementById("overview-tbody").innerHTML = rows.map(([a, b, c]) => `
