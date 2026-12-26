@@ -15,10 +15,11 @@
 
 * **Hybrid Full-Wave MoM Solvers:**
   * **Thin Wires (`galerkin_pws`, `AFB-EFIE-PWS-3.0`):** Piecewise-sinusoidal Galerkin basis functions with exact elliptic-integral cylindrical surface kernels, flat metallic end-cap physics, Kelvin/Bessel skin-effect conductor losses, and exact KCL at arbitrary multi-wire junctions.
-  * **3D Solid Metallic Surfaces (`rwg_surface`, `AFB-EFIE-RWG-3D-1.0`):** Rao–Wilton–Glisson triangular-patch EFIE with exact Wilton (1984) `1/R` singularity extraction across **20 parametric solid 3D templates** (patches, stacked apertures, hexagonal AESAs, Taylor-tapered Ka-band SOTM arrays, 37-element DRA, Vivaldi TSAs & egg-crate UWB arrays, 77 GHz series-fed radar arrays, airborne conformal cylindrical & adaptive nulling arrays, GNSS choke-rings, corner reflectors, and parabolic dishes), plus CAD `.stl`/`.obj` import & custom arbitrary-ring AESA core (`AFB-11`), interactive 3D Surface Editor (layer visibility, explode slider, 3D surface current animation), and a hardware-aware configurable RWG dense edge cap (`6,000–20,000`, default `6,500`).
+  * **3D Solid Metallic Surfaces (`rwg_surface`, `AFB-EFIE-RWG-3D-1.0`):** Rao–Wilton–Glisson triangular-patch EFIE with exact Wilton (1984) `1/R` singularity extraction across **20 parametric solid 3D templates** (patches, stacked apertures, hexagonal AESAs, Taylor-tapered Ka-band SOTM arrays, 37-element DRA, Vivaldi TSAs & egg-crate UWB arrays, 77 GHz series-fed radar arrays, airborne conformal cylindrical & adaptive nulling arrays, GNSS choke-rings, corner reflectors, and parabolic dishes), plus CAD `.stl`/`.obj` import & custom arbitrary-ring AESA core (`AFB-11`), interactive 3D Surface Editor (layer visibility, explode slider, 3D surface current animation), and a hardware-aware configurable RWG dense edge cap (`6,000–32,000`, default `8,000`).
   * **Real-Ground Physics:** PEC image ground, Fresnel reflection half-space, Sommerfeld composed ground (`NEC-2 gn-2` semantics), and **10 ITU-R P.527 terrain profiles** (Average, Sea, Fresh Water, Farmland, Forest, Suburban, City, Rocky, Desert, Ice).
   * **Independent Cross-Check & Experimental Solvers:** External user-installed `nec2c` subprocess adapter, fast linear-rooftop `galerkin_dense`, and experimental `hmat` (`~O(N log N)` ACA) & `matrix_free` (`O(N)` RAM GMRES).
-* **Multi-Core CPU & Full-GPU Acceleration:**
+* **Multi-Core CPU, Rust Native Kernels & Full-GPU Acceleration:**
+  * **Rust Native CPU Kernels (`AFB-12`, `native/antfieldbench_native/`):** Zero-dependency `std` Rust `cdylib` loaded via zero-copy `ctypes` (`core/native_rust.py`, automatic pure-Python NumPy fallback, `AFB_NATIVE_RUST=0` toggle) delivering FP64 parity `< 1e-12` across 3D RWG assembly (**11.9×–18.8× vs 1T / 3.4×–5.2× vs 10T**), PWS thin wires (**4.4×–5.6× vs 1T**), Sommerfeld real-ground `Q` assembly (**66×–69×**), `hmat` (**6.3×**) / `matrix_free` (**18.6×**), fused 3D far-field & 288k-dir radiation power, and 3D `RwgHierarchicalOperator`.
   * **Multi-Core CPU (`core/parallel.py`):** Persistent reentrancy-safe thread pool across RWG/PWS/Galerkin/Sommerfeld assembly, 3D far-field/near-field/radiation power, sweeps, S-parameters, and parameter scrubs (`3.6×–4.1×` on 10-core Apple Silicon with bit-exact parity; configurable in Settings or via `AFB_CPU_THREADS`).
   * **`gpu_metal` (macOS Apple Silicon):** Full end-to-end Metal GPU 3D RWG assembly (far-field + exact Wilton `1/R` + edge accumulation), PWS far-field offload, Apple Accelerate LU/IR solve, and GPU 3D far-field evaluation.
   * **`gpu_dense` (Windows / Linux NVIDIA CUDA):** Native IEEE `FP64` CUDA C++ `RawKernel`s + cuSOLVER with zero `(M, M)` host round-trips on RWG surfaces, matching CPU FP64 to `~1e-14`.
@@ -42,29 +43,33 @@
 
 All benchmarks measure **end-to-end wall time** (discretization, matrix assembly, linear solve, and field evaluation) against verified double-precision (`FP64`) reference solutions. Full methodology and hardware notes: [docs/GPU_BASELINE.md](docs/GPU_BASELINE.md).
 
-### Apple M5 (Metal Full-GPU vs. 10-Core CPU — End-to-End)
+### Apple M5 (10-Core CPU Python vs. Rust Native vs. Metal Full-GPU — End-to-End)
 
-| Workload | 1T CPU | 10T CPU | Metal Full-GPU | Speedup vs 1T | Speedup vs 10T | Accuracy vs FP64 |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `leo_ku_hex_aesa_19el` ($M = 1{,}600$ RWG) | 2.767 s | 0.694 s | **0.076 s** | **36.5×** | **9.2×** | `6.16e-06` |
-| `ka_sotm_array_tapered` ($M = 2{,}657$ RWG) | 4.878 s | 1.355 s | **0.178 s** | **27.5×** | **7.6×** | `1.17e-06` |
-| `spacecraft_leo_dra_37el` ($M = 3{,}250$ RWG) | 7.614 s | 2.206 s | **0.281 s** | **27.1×** | **7.8×** | `8.23e-06` |
-| `reflectarray_5x5` ($N = 272$ wire) | 0.070 s | 0.043 s | **0.034 s** | **2.1×** | **1.3×** | `7.49e-08` |
-| `1° 3D Far-Field` (37-el DRA, 65k dirs) | 1.608 s | 0.409 s | **0.037 s** | **43.6×** | **11.1×** | `ΔGmax = 0.0000 dB` |
-| `11-pt RWG Sweep` (2×2 CP Array, $M = 1{,}200$) | 16.087 s | 4.221 s | **0.412 s** | **39.0×** | **10.2×** | `1.05e-05` |
+| Workload | 1T Python | 10T Python | 10T Rust (`AFB-12`) | Metal Full-GPU | Rust vs 1T / 10T | Metal vs 1T / 10T | Rust / Metal Accuracy |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `leo_ku_hex_aesa_19el` ($M = 1{,}600$ RWG) | 2.708 s | 0.692 s | **0.177 s** | **0.075 s** | **15.3× / 3.9×** | **36.3× / 9.3×** | `3.09e-14` / `6.16e-06` |
+| `ka_sotm_array_tapered` ($M = 2{,}657$ RWG) | 4.845 s | 1.377 s | **0.391 s** | **0.183 s** | **12.4× / 3.5×** | **26.4× / 7.5×** | `4.76e-15` / `1.17e-06` |
+| `spacecraft_leo_dra_37el` ($M = 3{,}250$ RWG) | 7.612 s | 2.189 s | **0.625 s** | **0.274 s** | **12.2× / 3.5×** | **27.8× / 8.0×** | `1.26e-14` / `8.23e-06` |
+| `reflectarray_5x5` ($N = 272$ wire) | 0.087 s | 0.043 s | **0.016 s** | 0.034 s | **5.4× / 2.6×** | **2.6× / 1.3×** | `5.78e-15` / `7.49e-08` |
+| `1° 3D Far-Field` (37-el DRA, 65k dirs) | 1.558 s | 0.384 s | **0.175 s** | **0.032 s** | **8.9× / 2.2×** | **48.0× / 11.8×** | `2.80e-15` / `8.07e-06` |
+| `11-pt RWG Sweep` (2×2 CP Array, $M = 1{,}200$) | 15.380 s | 3.826 s | **0.991 s** | **0.383 s** | **15.5× / 3.9×** | **40.1× / 10.0×** | `2.28e-14` / `1.05e-05` |
+| `Sommerfeld Q` (`reflectarray_5x5`, $N = 272$) | 2.640 s | 2.640 s | **0.038 s** | — | **70.1×** | — | `1.22e-16` |
+| `matrix_free` GMRES (`reflectarray_5x5`) | — | 2.195 s | **0.116 s** | — | **19.0×** (vs 10T) | — | `4.49e-15` |
 
-### NVIDIA GeForce RTX 4090 (Live CUDA FP64 Full-GPU vs. 32-Thread Desktop CPU — End-to-End)
+### Windows 11 Desktop (32-Thread CPU [16T Auto] Python vs. Rust Native vs. RTX 4090 CUDA FP64)
 
-| Workload | 1T CPU | 32T CPU | RTX 4090 FP64 | Speedup vs 1T | Speedup vs 32T | Accuracy vs FP64 |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `leo_ku_hex_aesa_19el` ($M = 1{,}600$ RWG) | 5.809 s | 1.974 s | **0.070 s** | **83.3×** | **28.3×** | `2.59e-14` |
-| `ka_sotm_array_tapered` ($M = 2{,}657$ RWG) | 10.600 s | 3.771 s | **0.139 s** | **76.2×** | **27.1×** | `4.04e-14` |
-| `spacecraft_leo_dra_37el` ($M = 3{,}250$ RWG) | 16.295 s | 5.931 s | **0.183 s** | **89.2×** | **32.5×** | `1.81e-14` |
-| `reflectarray_5x5` ($N = 272$ wire) | 0.243 s | 0.163 s | **0.132 s** | **1.8×** | **1.2×** | `5.73e-15` |
-| `1° 3D Far-Field` (37-el DRA, 65k dirs) | 4.962 s | 1.025 s | **0.089 s** | **55.9×** | **11.5×** | `3.02e-14` |
-| `11-pt RWG Sweep` (2×2 CP Array, $M = 1{,}200$) | — | 11.213 s | **0.344 s** | — | **32.6×** | `1.08e-13` |
+| Workload | 1T Python | 16T Python | 16T Rust (`AFB-12`) | RTX 4090 FP64 | Rust vs 1T / 16T | RTX 4090 vs 1T / 16T | Rust / CUDA Accuracy |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `leo_ku_hex_aesa_19el` ($M = 1{,}600$ RWG) | 5.727 s | 2.167 s | **0.253 s** | **0.072 s** | **22.6× / 8.6×** | **79.5× / 30.1×** | `3.33e-14` / `2.59e-14` |
+| `ka_sotm_array_tapered` ($M = 2{,}657$ RWG) | 10.376 s | 3.540 s | **0.529 s** | **0.128 s** | **19.6× / 6.7×** | **81.1× / 27.7×** | `2.11e-14` / `4.04e-14` |
+| `spacecraft_leo_dra_37el` ($M = 3{,}250$ RWG) | 16.003 s | 5.712 s | **0.797 s** | **0.184 s** | **20.1× / 7.2×** | **87.0× / 31.0×** | `4.92e-15` / `1.81e-14` |
+| `reflectarray_5x5` ($N = 272$ wire) | 0.242 s | 0.168 s | **0.110 s** | 0.150 s | **2.2× / 1.5×** | **1.6× / 1.1×** | `3.36e-15` / `5.73e-15` |
+| `1° 3D Far-Field` (37-el DRA, 65k dirs) | 4.879 s | 1.042 s | **0.226 s** | **0.073 s** | **21.6× / 4.6×** | **66.8× / 14.3×** | `2.06e-15` / `3.02e-14` |
+| `11-pt RWG Sweep` (2×2 CP Array, $M = 1{,}200$) | 31.483 s | 10.191 s | **1.538 s** | **0.356 s** | **20.5× / 6.6×** | **88.4× / 28.6×** | `4.41e-14` / `1.08e-13` |
+| `Sommerfeld Q` (`reflectarray_5x5`, $N = 272$) | 5.598 s | 5.598 s | **0.035 s** | — | **161.5×** | — | `1.25e-16` |
+| `matrix_free` GMRES (`reflectarray_5x5`) | — | 5.705 s | **0.250 s** | — | **22.8×** (vs 16T) | — | `4.77e-15` |
 
-> **Honest Scaling Discipline:** For small thin-wire models ($N < 300$), GPU launch overhead dominates and multi-core CPU (`galerkin_pws`) completes in tens of milliseconds. For 3D RWG surfaces, multi-ring phased arrays, sweeps, and fine 1° 3D radiation grids, Apple Metal and NVIDIA CUDA FP64 deliver **7.6×–32.6×** speedups over multi-threaded CPUs (**up to 89.2× vs. 1T**). CPU-only operation remains 100% supported.
+> **Honest Scaling Discipline:** Reproducible via `uv run python scripts/bench_mac_desktop.py`. For small thin-wire models ($N < 300$), GPU launch overhead dominates and native Rust CPU (`galerkin_pws` + `antfieldbench_native`) beats both Metal (`16 ms` vs `34 ms`) and RTX 4090 (`110 ms` vs `150 ms`). On CPU-only hosts, Rust delivers **12×–23×** over 1T Python (**3.5×–8.6×** over multi-core Python) on 3D RWG surfaces and sweeps, **19×–23×** on `matrix_free`, and **70×–162×** on Sommerfeld `Q`. For large 3D RWG arrays, 1° far-field grids, and wideband sweeps, Apple Metal (**26×–48× vs. 1T**) and NVIDIA CUDA FP64 (**67×–88× vs. 1T**, `~1e-14` parity) remain fastest. Pure-Python CPU-only operation remains 100% supported.
 
 ---
 

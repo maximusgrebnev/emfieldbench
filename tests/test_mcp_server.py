@@ -1773,7 +1773,7 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
 
 
 def test_configurable_rwg_edge_limit_settings_ram_bounds_and_ui(tmp_path: Path) -> None:
-    """Dense RWG cap defaults to 6500 (covers 6x6 subdiv 3), scales by RAM, and works in UI."""
+    """Dense RWG cap defaults to 8000 (covers 5x5 subdiv 4 & 6x6 subdiv 3), scales by RAM."""
     from PySide6.QtWidgets import QApplication
 
     from antfieldbench.formulation.rwg import (
@@ -1789,44 +1789,45 @@ def test_configurable_rwg_edge_limit_settings_ram_bounds_and_ui(tmp_path: Path) 
     from antfieldbench.ui.settings_dialog import SettingsDialog
 
     assert MIN_SURFACE_RWG_EDGES == 6000
-    assert DEFAULT_MAX_SURFACE_RWG_EDGES == 6500
-    assert HARD_MAX_SURFACE_RWG_EDGES == 20000
+    assert DEFAULT_MAX_SURFACE_RWG_EDGES == 8000
+    assert HARD_MAX_SURFACE_RWG_EDGES == 32000
 
-    # Hardware-aware machine caps scale cleanly with system RAM
-    assert recommended_max_surface_rwg_edges(8.0) == 8000
-    assert recommended_max_surface_rwg_edges(16.0) == 11500
-    assert recommended_max_surface_rwg_edges(32.0) == 16000
-    assert recommended_max_surface_rwg_edges(64.0) == HARD_MAX_SURFACE_RWG_EDGES
-    assert recommended_max_surface_rwg_edges(0.0) == 12000
+    # Hardware-aware machine caps scale cleanly with system RAM (23% matrix budget)
+    assert recommended_max_surface_rwg_edges(8.0) == 11000
+    assert recommended_max_surface_rwg_edges(16.0) == 15500
+    assert recommended_max_surface_rwg_edges(32.0) == 22000
+    assert recommended_max_surface_rwg_edges(64.0) == 31000
+    assert recommended_max_surface_rwg_edges(128.0) == HARD_MAX_SURFACE_RWG_EDGES
+    assert recommended_max_surface_rwg_edges(0.0) == 16000
     assert (
         DEFAULT_MAX_SURFACE_RWG_EDGES
         <= recommended_max_surface_rwg_edges(None)
         <= HARD_MAX_SURFACE_RWG_EDGES
     )
 
-    mat_gb, peak_gb = estimate_rwg_dense_ram_gb(6500)
-    assert 0.5 < mat_gb < 0.8 and peak_gb > mat_gb
+    mat_gb, peak_gb = estimate_rwg_dense_ram_gb(8000)
+    assert 0.8 < mat_gb < 1.1 and peak_gb > mat_gb
 
-    # 6x6 SOTM at subdiv=3 (6,305 edges) fits under default 6,500 cap
+    # 6x6 SOTM subdiv=3 (6,305 edges) & 5x5 subdiv=4 (~7,720 edges) fit under default 8,000 cap
     _v, _t, edges_6x6_s3, _f, _m = build_sotm_phased_array(19.95e9, nx=6, ny=6, mesh_subdiv=3)
     assert 6000 < len(edges_6x6_s3) <= DEFAULT_MAX_SURFACE_RWG_EDGES
 
     # AppSettings normalization + disk round-trip
-    assert AppSettings().normalized().max_surface_rwg_edges == 6500
+    assert AppSettings().normalized().max_surface_rwg_edges == 8000
     assert AppSettings(max_surface_rwg_edges=100).normalized().max_surface_rwg_edges == 6000
-    assert AppSettings(max_surface_rwg_edges=999999).normalized().max_surface_rwg_edges == 20000
+    assert AppSettings(max_surface_rwg_edges=999999).normalized().max_surface_rwg_edges == 32000
 
     cfg_path = tmp_path / "settings.json"
-    save_settings(AppSettings(max_surface_rwg_edges=9500), cfg_path)
-    assert load_settings(cfg_path).max_surface_rwg_edges == 9500
+    save_settings(AppSettings(max_surface_rwg_edges=12500), cfg_path)
+    assert load_settings(cfg_path).max_surface_rwg_edges == 12500
 
     # Runtime override flows into get_max_surface_rwg_edges() & af_list_catalog cleanly
     try:
-        set_max_surface_rwg_edges(9000)
-        assert get_max_surface_rwg_edges() == 9000
+        set_max_surface_rwg_edges(12000)
+        assert get_max_surface_rwg_edges() == 12000
         cat_live = dispatch_tool("af_list_catalog", {"kind": "all"})
         assert cat_live["ok"] is True
-        assert cat_live["solver_limits"]["max_surface_rwg_edges"] == 9000
+        assert cat_live["solver_limits"]["max_surface_rwg_edges"] == 12000
         set_max_surface_rwg_edges(100)
         assert get_max_surface_rwg_edges() == MIN_SURFACE_RWG_EDGES
     finally:
@@ -1835,20 +1836,20 @@ def test_configurable_rwg_edge_limit_settings_ram_bounds_and_ui(tmp_path: Path) 
     # SettingsDialog linear slider + spinbox sync, caution states, EN & RU
     app = QApplication.instance() or QApplication([])
     assert app is not None
-    dlg = SettingsDialog(AppSettings(language="en", max_surface_rwg_edges=6500))
+    dlg = SettingsDialog(AppSettings(language="en", max_surface_rwg_edges=8000))
     try:
         assert dlg.sl_max_rwg_edges.minimum() == MIN_SURFACE_RWG_EDGES
-        assert dlg.sp_max_rwg_edges.value() == 6500
+        assert dlg.sp_max_rwg_edges.value() == 8000
         assert "Default safe range" in dlg.lbl_rwg_limit_desc.text()
 
-        dlg.sl_max_rwg_edges.setValue(8000)
-        assert dlg.sp_max_rwg_edges.value() == 8000
-        assert dlg.current_settings().max_surface_rwg_edges == 8000
+        dlg.sl_max_rwg_edges.setValue(10000)
+        assert dlg.sp_max_rwg_edges.value() == 10000
+        assert dlg.current_settings().max_surface_rwg_edges == 10000
         assert "Caution" in dlg.lbl_rwg_limit_desc.text()
 
-        if dlg.sl_max_rwg_edges.maximum() >= 10500:
-            dlg.sp_max_rwg_edges.setValue(10500)
-            assert dlg.sl_max_rwg_edges.value() == 10500
+        if dlg.sl_max_rwg_edges.maximum() >= 16500:
+            dlg.sp_max_rwg_edges.setValue(16500)
+            assert dlg.sl_max_rwg_edges.value() == 16500
             assert "High memory" in dlg.lbl_rwg_limit_desc.text()
 
         dlg.retranslate_ui("ru")

@@ -202,17 +202,17 @@ _STRINGS: dict[str, dict[str, str]] = {
         "rwg_ram_gb": "{gb:.0f} GB RAM",
         "rwg_ram_unknown": "auto-detected limit",
         "rwg_note_safe": (
-            "Default safe range — solves up to 6×6 arrays at fine mesh "
-            "(subdiv 3) and 8×8 at coarse mesh."
+            "Default safe range — solves up to 5×5 arrays at subdiv 4, "
+            "6×6 at subdiv 3, and 8×8 at subdiv 2."
         ),
         "rwg_note_caution": (
             "⚠ Caution: dense RWG scales as O(N²) memory and O(N³) time. "
-            "Values above 6,500 increase RAM use and solve time per frequency."
+            "Values above 8,000 increase RAM use and solve time per frequency."
         ),
         "rwg_note_high": (
-            "⚠ High memory & time warning: above 10,000 edges, dense solves "
-            "need several GB of RAM and can take minutes per frequency point "
-            "(especially during sweeps)."
+            "⚠ High memory & time warning: above 16,000 edges, dense solves "
+            "need 6–20+ GB peak RAM (24 GB GPUs cap near ~25,000) and can "
+            "take tens of seconds to minutes per frequency point."
         ),
         "backend_grp_internal": "Internal Solvers",
         "backend_grp_experimental": "Experimental Solvers",
@@ -435,17 +435,17 @@ _STRINGS: dict[str, dict[str, str]] = {
         "rwg_ram_gb": "{gb:.0f} ГБ ОЗУ",
         "rwg_ram_unknown": "автолимит",
         "rwg_note_safe": (
-            "Безопасный диапазон по умолчанию — решает массивы до 6×6 на "
-            "мелкой сетке (subdiv 3) и 8×8 на базовой."
+            "Безопасный диапазон по умолчанию — решает массивы до 5×5 (subdiv 4), "
+            "6×6 (subdiv 3) и 8×8 (subdiv 2)."
         ),
         "rwg_note_caution": (
             "⚠ Осторожно: плотный RWG растёт как O(N²) по памяти и O(N³) по "
-            "времени. Значения выше 6 500 увеличивают расход ОЗУ и время расчёта."
+            "времени. Значения выше 8 000 увеличивают расход ОЗУ и время расчёта."
         ),
         "rwg_note_high": (
-            "⚠ Высокая нагрузка на ОЗУ и CPU: выше 10 000 рёбер плотный расчёт "
-            "требует несколько ГБ памяти и может занимать минуты на одну частоту "
-            "(особенно при развёртках)."
+            "⚠ Высокая нагрузка на ОЗУ и CPU: выше 16 000 рёбер плотный расчёт "
+            "требует 6–20+ ГБ пиковой памяти (GPU 24 ГБ ограничен ~25 000) и может "
+            "занимать десятки секунд и минуты на одну частоту."
         ),
         "backend_grp_internal": "Внутренние решатели",
         "backend_grp_experimental": "Экспериментальные решатели",
@@ -888,7 +888,7 @@ class SettingsDialog(QDialog):
             mat=mat_gb, peak=peak_gb, cap=cap, ram=ram_txt
         )
         muted = self._pal.get("muted", "#8E929E")
-        if val >= 10000:
+        if val >= 16000:
             note = self._tr("rwg_note_high", active)
             note_color = self._pal.get("err_color", "#FF5A52")
             weight = "600"

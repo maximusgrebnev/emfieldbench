@@ -46,7 +46,7 @@
   patch, Taylor-tapered Ka-band SOTM array, S-band isoflux TT&C, 3U CubeSat
   turnstile, offset dish+horn, GNSS choke-ring, bowtie, strip dipole, 90° corner
   reflector, and parabolic dish), plus hardware-aware configurable RWG dense
-  edge cap (`6,000–20,000`, default `6,500`).
+  edge cap (`6,000–32,000`, default `8,000`).
 - **`[CPU] Galerkin MoM — Linear Rooftop (FP64)` (`galerkin_dense`)**
   (`AFB-EFIE-GALERKIN-2.0`): fast multi-core linear-rooftop wire solver.
 - **`[GPU] Dense MoM — CUDA (FP64)` (`gpu_dense`) — primary NVIDIA CUDA solver**:
@@ -148,6 +148,18 @@
 - **Audited Spec:** [AFB-11_CAD_Mesh_Import_Custom_AESA.md](docs/plans/v0.3.0/specs/AFB-11_CAD_Mesh_Import_Custom_AESA.md)
 - **Module A (CAD Mesh Import):** Pure headless ASCII/binary `.stl` & `.obj` parser (`io/cad_mesh.py`), spatial vertex welding, 4-gate `validate_rwg_mesh` (`MeshValidationError`), `imported_mesh` `SurfaceSpec` (+ `zlib+base64` option for `>5k` triangles), `--feed-xyz` / 3D edge-pick / `.obj` two-group bridge feeds, CLI `import-mesh`, and GUI import preview dialog.
 - **Module B (Custom AESA Engine):** Consolidate `rwg_airborne.py:circular_taylor_weights` + `_taylor_weights` into `analysis/array_taper.py` alongside Chebyshev & cosine-on-pedestal tapers; unlock `rings` `1..12` across `hex`/`rect`/`circular_rings` lattices, live element/edge/RAM + grating-lobe readout, `port_mode` (`superposed_single` / `multiport_per_element`), and CLI `build aesa-custom`.
+
+### `AFB-12` — Rust Native Solver Kernels (`antfieldbench_native`) ✅
+
+- **Audited Spec:** [AFB-12_Rust_Native_Solver_Kernels.md](docs/plans/v0.3.0/specs/AFB-12_Rust_Native_Solver_Kernels.md)
+- **Zero-Dependency Rust `cdylib` (`native/antfieldbench_native/`, ABI v2) + Zero-Copy `ctypes` Bridge (`core/native_rust.py`):** Compiles offline in ~2 s via `scripts/build_native_rust.py` with automatic pure-Python NumPy fallback (`AFB_NATIVE_RUST=0`), honors `AFB_CPU_THREADS` without nested thread oversubscription, and bundles optionally in macOS/Windows/Linux PyInstaller specs & build scripts.
+- **Verified Stages 1–5 (`tests/test_native_rust.py`, 19 tests, `< 1e-12` FP64 parity):** Fused L2-resident 3D RWG assembly (**11.9×–18.8× vs 1T / 3.4×–5.2× vs 10T**), PWS wire square & rectangular blocks (`galerkin_pws` **4.4×–5.6×**, `hmat` **6.3×**, `matrix_free` **18.6×**), Sommerfeld real-ground `Q` assembly (**66×–69×**), 3D far-field & fused 288k-dir `radiation_power` (**1.8×–2.2× vs 10T**), and `RwgHierarchicalOperator` (`solver/hmat/rwg_operator.py`) for large-$M$ 3D surface ACA compression.
+
+### `AFB-13` — Large-Scale 3D RWG H-Matrix Solver & GPU Mixed-Precision Acceleration
+
+- **Audited Spec:** [AFB-13_RWG_HMat_and_GPU_Mixed_Precision.md](docs/plans/v0.3.0/specs/AFB-13_RWG_HMat_and_GPU_Mixed_Precision.md)
+- **3D Surface H-Matrix Backend (`20k–60k+` edges):** Wire `RwgHierarchicalOperator` + block-Jacobi / near-block ILU preconditioned GMRES into `HmatBackend`, plus multi-level cluster tree & native Rust ABI v3 ACA/matvec to unlock 12-ring 469-element AESAs and fine CAD meshes beyond the dense RAM/VRAM ceiling.
+- **GPU Mixed-Precision & Hybrid Speedups:** RTX 4090 `FP32` LU + `FP64` iterative refinement (exploiting 64× FP32/FP64 TFLOPS while preserving `< 1e-12` accuracy), RWG sweep mesh/basis caching, and Rust PWS near-pair offload inside `gpu_metal` / `gpu_dense`.
 
 ### M10 — Multi-port arrays & matching networks
 

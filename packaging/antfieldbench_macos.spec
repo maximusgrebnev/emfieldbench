@@ -104,10 +104,28 @@ excludes = [
     "PySide6.QtHelp",
 ]
 
+import subprocess
+
+NATIVE_DIR = SRC / "antfieldbench" / "_native"
+binaries = []
+if NATIVE_DIR.is_dir():
+    for _lib in sorted(NATIVE_DIR.iterdir()):
+        if _lib.is_file() and _lib.suffix.lower() in (".dylib", ".so", ".dll"):
+            if TARGET_ARCH and _lib.suffix.lower() == ".dylib":
+                _r = subprocess.run(
+                    ["lipo", "-archs", str(_lib)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if _r.returncode == 0 and TARGET_ARCH not in _r.stdout.split():
+                    continue
+            binaries.append((str(_lib), "antfieldbench/_native"))
+
 a = Analysis(
     [str(ROOT / "packaging" / "antfieldbench_entry.py")],
     pathex=[str(SRC)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

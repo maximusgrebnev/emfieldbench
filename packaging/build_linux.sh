@@ -76,6 +76,12 @@ if [[ ! -f "$ICON_PNG" ]]; then
 fi
 echo "App icon       : $ICON_PNG"
 
+# Optional AFB-12 Rust native solver library (when cargo is present)
+if command -v cargo >/dev/null 2>&1 || [[ -x "$HOME/.cargo/bin/cargo" ]]; then
+    echo "Building optional native Rust solver kernels ($ARCH)..."
+    PATH="$HOME/.cargo/bin:$PATH" "$PY_EXE" "$REPO_ROOT/scripts/build_native_rust.py"
+fi
+
 # 2. Smoke tests
 if [[ "$SKIP_TESTS" -eq 0 ]]; then
     echo "[2/4] Running portable runtime & packaging smoke tests..."

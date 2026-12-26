@@ -104,10 +104,17 @@ excludes = [
 if not BUNDLE_CUDA:
     excludes += ["cupy", "cupy_backends"]
 
+NATIVE_DIR = SRC / "antfieldbench" / "_native"
+binaries = []
+if NATIVE_DIR.is_dir():
+    for _lib in sorted(NATIVE_DIR.iterdir()):
+        if _lib.is_file() and _lib.suffix.lower() in (".dylib", ".so", ".dll"):
+            binaries.append((str(_lib), "antfieldbench/_native"))
+
 a = Analysis(
     [str(ROOT / "packaging" / "antfieldbench_entry.py")],
     pathex=[str(SRC)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

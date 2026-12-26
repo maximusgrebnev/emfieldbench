@@ -117,6 +117,15 @@ build_for_arch() {
         QT_QPA_PLATFORM=offscreen run_target "$PY_EXE" "$REPO_ROOT/packaging/generate_icons.py"
     fi
 
+    # Optional AFB-12 Rust native solver library (native host arch when cargo is present)
+    if [[ "$TARGET_ARCH" == "$HOST_ARCH" ]]; then
+        if command -v cargo >/dev/null 2>&1 || [[ -x "/opt/homebrew/opt/rustup/bin/cargo" ]]; then
+            echo "Building optional native Rust solver kernels ($TARGET_ARCH)..."
+            PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH" \
+                "$PY_EXE" "$REPO_ROOT/scripts/build_native_rust.py"
+        fi
+    fi
+
     # 2. Smoke tests
     if [[ "$SKIP_TESTS" -eq 0 ]]; then
         echo "[2/4] Running portable runtime & packaging smoke tests ($TARGET_ARCH)..."

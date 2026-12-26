@@ -11,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 import scipy.sparse as sp
 
+from ...core.parallel import parallel_map
 from ...discretization.segment import DiscretizedModel
 from ...formulation.pws import PwsBasisData, build_pws_basis_and_caps
 from .aca import AcaFactors, aca_lowrank
@@ -93,73 +94,78 @@ class PwsHierarchicalOperator:
         self.matvecs = 0
         self.build_entry_evals = 0
 
-        for bi, b_a in enumerate(self.blocks):
+        pairs = [
+            (bi, bj)
+            for bi in range(len(self.blocks))
+            for bj in range(len(self.blocks))
+        ]
+
+        def _build_pair(
+            _idx: int, pair: tuple[int, int]
+        ) -> tuple[bool, np.ndarray, np.ndarray, AcaFactors | np.ndarray, int]:
+            bi, bj = pair
+            b_a = self.blocks[bi]
+            b_b = self.blocks[bj]
             pa = b_a.idx
+            pb = b_b.idx
             prep_a = self._prepared[bi]
-            for bj, b_b in enumerate(self.blocks):
-                pb = b_b.idx
-                prep_b = self._prepared[bj]
-                if admissible(b_a, b_b, self.eta):
-                    row_cache: dict[int, tuple[np.ndarray, sp.csc_matrix]] = {}
-                    col_cache: dict[int, tuple[np.ndarray, sp.csc_matrix]] = {}
+            prep_b = self._prepared[bj]
+            if admissible(b_a, b_b, self.eta):
+                row_cache: dict[int, tuple[np.ndarray, sp.csc_matrix]] = {}
+                col_cache: dict[int, tuple[np.ndarray, sp.csc_matrix]] = {}
 
-                    def entry_row(
-                        i: int,
-                        pa: np.ndarray = pa,
-                        pb: np.ndarray = pb,
-                        prep_b: tuple[np.ndarray, sp.csc_matrix] = prep_b,
-                        rc: dict[int, tuple[np.ndarray, sp.csc_matrix]] = row_cache,
-                    ) -> np.ndarray:
-                        if i not in rc:
-                            rc[i] = self.basis.prepare_dofs(pa[i : i + 1])
-                        return self.basis.eval_dof_block(
-                            self.model,
-                            pa[i : i + 1],
-                            pb,
-                            exact_cylinder=self.exact_cylinder,
-                            p_prepared=rc[i],
-                            q_prepared=prep_b,
-                        )[0]
-
-                    def entry_col(
-                        j: int,
-                        pa: np.ndarray = pa,
-                        pb: np.ndarray = pb,
-                        prep_a: tuple[np.ndarray, sp.csc_matrix] = prep_a,
-                        cc: dict[int, tuple[np.ndarray, sp.csc_matrix]] = col_cache,
-                    ) -> np.ndarray:
-                        if j not in cc:
-                            cc[j] = self.basis.prepare_dofs(pb[j : j + 1])
-                        return self.basis.eval_dof_block(
-                            self.model,
-                            pa,
-                            pb[j : j + 1],
-                            exact_cylinder=self.exact_cylinder,
-                            p_prepared=prep_a,
-                            q_prepared=cc[j],
-                        )[:, 0]
-
-                    fac = aca_lowrank(
-                        entry_row,
-                        entry_col,
-                        pa.size,
-                        pb.size,
-                        tol=self.tol,
-                        max_rank=self.max_rank,
-                    )
-                    self._far.append((pa, pb, fac))
-                    self.build_entry_evals += fac.entry_evals
-                else:
-                    blk = self.basis.eval_dof_block(
+                def entry_row(i: int) -> np.ndarray:
+                    if i not in row_cache:
+                        row_cache[i] = self.basis.prepare_dofs(pa[i : i + 1])
+                    return self.basis.eval_dof_block(
                         self.model,
-                        pa,
+                        pa[i : i + 1],
                         pb,
                         exact_cylinder=self.exact_cylinder,
-                        p_prepared=prep_a,
+                        p_prepared=row_cache[i],
                         q_prepared=prep_b,
-                    )
-                    self._near.append((pa, pb, blk))
-                    self.build_entry_evals += int(pa.size * pb.size)
+                    )[0]
+
+                def entry_col(j: int) -> np.ndarray:
+                    if j not in col_cache:
+                        col_cache[j] = self.basis.prepare_dofs(pb[j : j + 1])
+                    return self.basis.eval_dof_block(
+                        self.model,
+                        pa,
+                        pb[j : j + 1],
+                        exact_cylinder=self.exact_cylinder,
+                        p_prepared=prep_a,
+                        q_prepared=col_cache[j],
+                    )[:, 0]
+
+                fac = aca_lowrank(
+                    entry_row,
+                    entry_col,
+                    pa.size,
+                    pb.size,
+                    tol=self.tol,
+                    max_rank=self.max_rank,
+                )
+                return True, pa, pb, fac, fac.entry_evals
+
+            blk = self.basis.eval_dof_block(
+                self.model,
+                pa,
+                pb,
+                exact_cylinder=self.exact_cylinder,
+                p_prepared=prep_a,
+                q_prepared=prep_b,
+            )
+            return False, pa, pb, blk, int(pa.size * pb.size)
+
+        for is_far, pa, pb, payload, evals in parallel_map(
+            pairs, _build_pair, min_items=4
+        ):
+            if is_far:
+                self._far.append((pa, pb, payload))  # type: ignore[arg-type]
+            else:
+                self._near.append((pa, pb, payload))  # type: ignore[arg-type]
+            self.build_entry_evals += evals
 
     def matvec(self, v: np.ndarray) -> np.ndarray:
         """Apply the H-matrix operator to DOF vector ``v``."""

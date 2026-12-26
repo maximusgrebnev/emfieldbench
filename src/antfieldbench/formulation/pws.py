@@ -31,6 +31,7 @@ import scipy.sparse as sp
 from scipy.special import ellipk
 
 from ..constants import EPS0, MU0
+from ..core.native_rust import rust_pws_rect_blocks, rust_pws_segment_blocks
 from ..core.parallel import parallel_for_ranges, resolved_cpu_workers
 from ..discretization.segment import DiscretizedModel
 from .conductor import wire_internal_impedance_per_m
@@ -160,6 +161,28 @@ def assemble_pws_segment_blocks(
         mids_s = mids
         cur_tans_s = tans
     assert his_s is not None and mids_s is not None and cur_tans_s is not None
+
+    if far_z2_fn is None:
+        z2_rust = rust_pws_segment_blocks(
+            los,
+            his,
+            mids,
+            tans,
+            los_s,
+            his_s,
+            mids_s,
+            cur_tans_s,
+            lengths,
+            radii,
+            k,
+            omega,
+            scalar_sign,
+            exact_cylinder,
+            MU0,
+            EPS0,
+        )
+        if z2_rust is not None:
+            return z2_rust
 
     d_m_all = his - los
     d_n_all = his_s - los_s
@@ -587,6 +610,29 @@ def _pws_rect_segment_block(
     ns = int(lengths_s.shape[0])
     if nm == 0 or ns == 0:
         return np.zeros((2 * nm, 2 * ns), dtype=np.complex128)
+
+    z2_rust = rust_pws_rect_blocks(
+        los_m,
+        his_m,
+        mids_m,
+        tans_m,
+        lengths_m,
+        radii_m,
+        los_s,
+        his_s,
+        mids_s,
+        cur_tans_s,
+        lengths_s,
+        radii_s,
+        k,
+        omega,
+        scalar_sign,
+        exact_cylinder,
+        MU0,
+        EPS0,
+    )
+    if z2_rust is not None:
+        return z2_rust
 
     d_m_all = his_m - los_m
     d_n_all = his_s - los_s

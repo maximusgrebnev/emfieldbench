@@ -86,8 +86,8 @@ BEST_DEFAULT_BACKEND = "galerkin_pws"
 
 #: Safe floor, default, and hard ceiling for dense 3D surface RWG edge cap.
 MIN_SURFACE_RWG_EDGES = 6000
-DEFAULT_MAX_SURFACE_RWG_EDGES = 6500
-HARD_MAX_SURFACE_RWG_EDGES = 20000
+DEFAULT_MAX_SURFACE_RWG_EDGES = 8000
+HARD_MAX_SURFACE_RWG_EDGES = 32000
 
 _MAX_RWG_EDGES_OVERRIDE: int | None = None
 _SETTINGS_RWG_CACHE: tuple[str, float, int] | None = None
@@ -137,18 +137,19 @@ def estimate_rwg_dense_ram_gb(n_edges: int) -> tuple[float, float]:
 def recommended_max_surface_rwg_edges(ram_gb: float | None = None) -> int:
     """Return a hardware-aware safe upper bound for the dense RWG slider.
 
-    Budgets ~12.5% of physical RAM for the dense ``complex128`` matrix so peak
-    assembly + LU memory stays safely within ~20% of RAM, snapped to 500-edge
-    steps and clamped to ``[8000, HARD_MAX_SURFACE_RWG_EDGES]`` (or ``6500``
-    on very low-RAM systems).
+    With Rust ``O(T)`` scratch assembly (``AFB-12``) and GPU backends, peak
+    dense solve memory is ~1.55x the ``complex128`` matrix ``Z``. Budgets ~23%
+    of physical RAM for ``Z`` (~35% peak RAM), snapped to 500-edge steps and
+    clamped to ``[10000, HARD_MAX_SURFACE_RWG_EDGES]`` (or ``8000`` on very
+    low-RAM systems).
     """
     mem = detect_system_ram_gb() if ram_gb is None else ram_gb
     if mem is None or not math.isfinite(mem) or mem <= 0.0:
-        return 12000
-    budget_bytes = (0.125 * float(mem)) * (1024.0 ** 3)
+        return 16000
+    budget_bytes = (0.23 * float(mem)) * (1024.0 ** 3)
     raw_edges = math.sqrt(max(budget_bytes / 16.0, 0.0))
     snapped = int(raw_edges // 500) * 500
-    floor = DEFAULT_MAX_SURFACE_RWG_EDGES if mem < 7.5 else 8000
+    floor = DEFAULT_MAX_SURFACE_RWG_EDGES if mem < 7.5 else 10000
     return max(floor, min(HARD_MAX_SURFACE_RWG_EDGES, snapped))
 
 
@@ -180,7 +181,7 @@ def get_max_surface_rwg_edges() -> int:
     2. ``ANTFIELDBENCH_MAX_RWG_EDGES`` environment variable.
     3. Persisted ``max_surface_rwg_edges`` in the user's ``settings.json``
        (mtime-cached so live MCP servers pick up GUI settings changes).
-    4. :data:`DEFAULT_MAX_SURFACE_RWG_EDGES` (6500).
+    4. :data:`DEFAULT_MAX_SURFACE_RWG_EDGES` (8000).
     """
     global _SETTINGS_RWG_CACHE
     if _MAX_RWG_EDGES_OVERRIDE is not None:

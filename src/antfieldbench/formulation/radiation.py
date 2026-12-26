@@ -31,6 +31,7 @@ from collections.abc import Callable
 import numpy as np
 
 from ..constants import ETA0
+from ..core.native_rust import rust_wire_far_field_nvec, rust_wire_radiation_power_sum
 from ..core.parallel import parallel_for_ranges
 from .ground import far_field_specular_weights, field_dyad_apply
 
@@ -92,6 +93,13 @@ def _pattern_vector(
     inv_2pi = 1.0 / (2.0 * math.pi)
     kl_inv2pi = (k * inv_2pi) * lengths
     scaled_tans = (currents * lengths)[:, None] * tans
+
+    nvec_rust = rust_wire_far_field_nvec(rh, mids, tans, kl_inv2pi, scaled_tans, k)
+    if nvec_rust is not None:
+        if progress_cb is not None:
+            progress_cb(1.0)
+        return nvec_rust
+
     chunk = max(256, min(4096, (1 << 19) // max(n, 1)))
     prog_lock = threading.Lock()
     done_dirs = 0
@@ -135,6 +143,28 @@ def radiation_power(
     float — radiated power [W], always finite and >= 0 (explicit check).
     """
     rh, w = _sphere_grids()
+    n = seg_a.shape[0]
+    if currents.shape[0] != n:
+        raise ValueError(f"currents length {currents.shape[0]} != segments {n}")
+    if n > 0 and rh.shape[0] > 0:
+        d = seg_b - seg_a
+        lengths = np.linalg.norm(d, axis=1)
+        tans = d / lengths[:, None]
+        mids = 0.5 * (seg_a + seg_b)
+        inv_2pi = 1.0 / (2.0 * math.pi)
+        kl_inv2pi = (k * inv_2pi) * lengths
+        scaled_tans = (currents * lengths)[:, None] * tans
+        p_sum = rust_wire_radiation_power_sum(
+            rh, w, mids, tans, kl_inv2pi, scaled_tans, k
+        )
+        if p_sum is not None:
+            if progress_cb is not None:
+                progress_cb(1.0)
+            power = (k * k * ETA0 / (32.0 * math.pi**2)) * p_sum
+            if not math.isfinite(power) or power < 0.0:
+                raise ValueError(f"radiation power invalid: {power!r}")
+            return power
+
     nvec = _pattern_vector(seg_a, seg_b, currents, rh, k, progress_cb=progress_cb)
 
     n_dot = np.sum(nvec * rh, axis=1)

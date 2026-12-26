@@ -19,3 +19,10 @@ htmlcov/
 # User data (never commit project results)
 snapshots/
 *.tmp
+
+# Rust native extension build artifacts
+native/*/target/
+src/antfieldbench/_native/*.dylib
+src/antfieldbench/_native/*.so
+src/antfieldbench/_native/*.dll
+src/antfieldbench/_native/*.pdb

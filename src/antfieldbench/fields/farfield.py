@@ -70,6 +70,11 @@ from collections.abc import Callable
 import numpy as np
 
 from ..constants import ETA0
+from ..core.native_rust import (
+    is_native_rust_available,
+    rust_rwg_far_field_nvec,
+    rust_wire_far_field_nvec,
+)
 from ..core.parallel import parallel_for_ranges
 from ..discretization.segment import DiscretizedModel
 from ..formulation.ground import (
@@ -221,6 +226,14 @@ def _segment_pattern(
             if progress_cb is not None:
                 progress_cb(1.0)
             return gpu_res
+    elif gpu_nvec_fn is None and m * n_seg >= 16_384:
+        rust_res = rust_wire_far_field_nvec(
+            rhats, mids, tans, kl_inv2pi, scaled_tans, k
+        )
+        if rust_res is not None:
+            if progress_cb is not None:
+                progress_cb(1.0)
+            return rust_res
     # Bound temporary (chunk, n_seg) complex128 buffers to ~8 MB even for 1 deg
     chunk = max(128, min(_CHUNK, 2048, (1 << 19) // max(n_seg, 1)))
     if m * n_seg < 65_536:
@@ -678,6 +691,24 @@ def compute_surface_far_field(
             ground_eps_r=ground_eps_r,
             ground_sigma_s_per_m=ground_sigma_s_per_m,
             nvec_fn=gpu_surf_fn,
+        )
+        f_theta[:] = et
+        f_phi[:] = ep
+        valid[:] = va
+        if progress_cb is not None:
+            progress_cb(pat_frac)
+    elif gpu_surf_fn is None and n_dir * n_tri >= 16_384 and is_native_rust_available():
+        et, ep, va = rwg_far_field(
+            cents,
+            areas,
+            j_tri,
+            freq_hz,
+            zenith_deg,
+            azimuth_deg,
+            ground_mode=gmode,
+            ground_eps_r=ground_eps_r,
+            ground_sigma_s_per_m=ground_sigma_s_per_m,
+            nvec_fn=rust_rwg_far_field_nvec,
         )
         f_theta[:] = et
         f_phi[:] = ep

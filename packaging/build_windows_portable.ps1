@@ -110,6 +110,12 @@ if (-not (Test-Path $IconPath)) {
 if (-not (Test-Path $IconPath)) { throw "Windows icon not found: $IconPath" }
 Write-Host "App icon       : $IconPath" -ForegroundColor Green
 
+# Optional AFB-12 Rust native solver library (when cargo is present on PATH)
+if (Get-Command cargo -ErrorAction SilentlyContinue) {
+    Write-Host "Building optional native Rust solver kernels..." -ForegroundColor Yellow
+    & $PyExe (Join-Path $RepoRoot "scripts\build_native_rust.py")
+}
+
 # 2. Optional test gate
 if (-not $SkipTests) {
     Write-Host "[2/4] Running portable runtime & packaging smoke tests..." -ForegroundColor Yellow

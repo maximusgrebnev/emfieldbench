@@ -25,13 +25,16 @@ from .backend import HmatBackend
 from .operator import HierarchicalImpedanceOperator
 from .partition import admissible, spatial_blocks
 from .pws_operator import PwsHierarchicalOperator, spatial_dof_blocks
+from .rwg_operator import RwgHierarchicalOperator, spatial_rwg_edge_blocks
 
 __all__ = [
     "HierarchicalImpedanceOperator",
     "HmatBackend",
     "PwsHierarchicalOperator",
+    "RwgHierarchicalOperator",
     "aca_lowrank",
     "admissible",
     "spatial_blocks",
     "spatial_dof_blocks",
+    "spatial_rwg_edge_blocks",
 ]

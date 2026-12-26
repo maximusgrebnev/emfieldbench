@@ -42,33 +42,43 @@ via `clang` with IEEE strict `fastMathEnabled = NO`) + Apple Accelerate AMX:
   / `metal_wire_far_field_nvec` (routed automatically from `fields/farfield.py`
   only for `gpu_metal` solutions).
 
-## 1.5. Live Measured Benchmarks (2026-12-26)
+## 1.5. Live Measured Benchmarks (2026-12-27 — `scripts/bench_mac_desktop.py`)
 
 All timings are **end-to-end wall time** (discretization + assembly + linear
 solve, or full far-field / 11-point sweep) measured against verified CPU FP64
-references after one kernel warmup.
+references after one kernel warmup. Both hosts ran `AFB-12` Rust native ABI v2
+(`libantfieldbench_native.dylib` on macOS arm64; `antfieldbench_native.dll` on
+Windows x86_64 MSVC, `19/19` tests passed on both).
 
-### Apple M5 (10-Core Apple Silicon, 26 GB Unified Memory, macOS)
+### Apple M5 (10-Core Apple Silicon, 26 GB Unified Memory, macOS `arm64`)
 
-| Workload | 1T CPU | 10T CPU | Metal Full-GPU | Speedup vs 1T | Speedup vs 10T | Accuracy vs FP64 |
-|---|---:|---:|---:|---:|---:|---:|
-| `leo_ku_hex_aesa_19el` (`M=1,600` RWG) | 2.767 s | 0.694 s | **0.076 s** | **36.5×** | **9.2×** | `6.16e-06` |
-| `ka_sotm_array_tapered` (`M=2,657` RWG) | 4.878 s | 1.355 s | **0.178 s** | **27.5×** | **7.6×** | `1.17e-06` |
-| `spacecraft_leo_dra_37el` (`M=3,250` RWG) | 7.614 s | 2.206 s | **0.281 s** | **27.1×** | **7.8×** | `8.23e-06` |
-| `reflectarray_5x5` (`N=272` wire) | 0.070 s | 0.043 s | **0.034 s** | **2.1×** | **1.3×** | `7.49e-08` |
-| `1° 3D Far-Field` (37-el DRA, 65k dirs) | 1.608 s | 0.409 s | **0.037 s** | **43.6×** | **11.1×** | `ΔGmax = 0.0000 dB` |
-| `11-pt RWG Sweep` (2×2 CP Array, `M=1,200`) | 16.087 s | 4.221 s | **0.412 s** | **39.0×** | **10.2×** | `1.05e-05` |
-
-### NVIDIA GeForce RTX 4090 (24 GB VRAM, Stock Clocks, Windows 11 32-Thread CPU, CuPy 14.3.0 / CUDA 12.9)
-
-| Workload | 1T CPU | 32T CPU | RTX 4090 FP64 | Speedup vs 1T | Speedup vs 32T | Accuracy vs FP64 | PCIe H2D / D2H |
+| Workload | 1T Python | 10T Python | 10T Rust (`AFB-12`) | Metal Full-GPU | Rust vs 1T / 10T | Metal vs 1T / 10T | Rust / Metal Accuracy |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `leo_ku_hex_aesa_19el` (`M=1,600` RWG) | 5.809 s | 1.974 s | **0.070 s** | **83.3×** | **28.3×** | `2.59e-14` | 266 KB / 25 KB |
-| `ka_sotm_array_tapered` (`M=2,657` RWG) | 10.600 s | 3.771 s | **0.139 s** | **76.2×** | **27.1×** | `4.04e-14` | 446 KB / 42 KB |
-| `spacecraft_leo_dra_37el` (`M=3,250` RWG) | 16.295 s | 5.931 s | **0.183 s** | **89.2×** | **32.5×** | `1.81e-14` | 539 KB / 51 KB |
-| `reflectarray_5x5` (`N=272` wire) | 0.243 s | 0.163 s | **0.132 s** | **1.8×** | **1.2×** | `5.73e-15` | 1.6 MB / 4.6 MB |
-| `1° 3D Far-Field` (37-el DRA, 65k dirs) | 4.962 s | 1.025 s | **0.089 s** | **55.9×** | **11.5×** | `3.02e-14` | — |
-| `11-pt RWG Sweep` (2×2 CP Array, `M=1,200`) | — | 11.213 s | **0.344 s** | — | **32.6×** | `1.08e-13` | — |
+| `leo_ku_hex_aesa_19el` (`M=1,600` RWG) | 2.708 s | 0.692 s | **0.177 s** | **0.075 s** | **15.3× / 3.9×** | **36.3× / 9.3×** | `3.09e-14` / `6.16e-06` |
+| `ka_sotm_array_tapered` (`M=2,657` RWG) | 4.845 s | 1.377 s | **0.391 s** | **0.183 s** | **12.4× / 3.5×** | **26.4× / 7.5×** | `4.76e-15` / `1.17e-06` |
+| `spacecraft_leo_dra_37el` (`M=3,250` RWG) | 7.612 s | 2.189 s | **0.625 s** | **0.274 s** | **12.2× / 3.5×** | **27.8× / 8.0×** | `1.26e-14` / `8.23e-06` |
+| `reflectarray_5x5` (`N=272` wire) | 0.087 s | 0.043 s | **0.016 s** | 0.034 s | **5.4× / 2.6×** | **2.6× / 1.3×** | `5.78e-15` / `7.49e-08` |
+| `1° 3D Far-Field` (37-el DRA, 65k dirs) | 1.558 s | 0.384 s | **0.175 s** | **0.032 s** | **8.9× / 2.2×** | **48.0× / 11.8×** | `2.80e-15` / `8.07e-06` |
+| `11-pt RWG Sweep` (2×2 CP Array, `M=1,200`) | 15.380 s | 3.826 s | **0.991 s** | **0.383 s** | **15.5× / 3.9×** | **40.1× / 10.0×** | `2.28e-14` / `1.05e-05` |
+| `Sommerfeld Q` (`reflectarray_5x5`, `N=272`) | 2.640 s | 2.640 s | **0.038 s** | — | **70.1×** | — | `1.22e-16` |
+| `hmat` ACA (`reflectarray_5x5`, `N=272`) | — | 0.216 s | **0.034 s** | — | **6.4×** (vs 10T) | — | `3.25e-15` |
+| `matrix_free` GMRES (`reflectarray_5x5`) | — | 2.195 s | **0.116 s** | — | **19.0×** (vs 10T) | — | `4.49e-15` |
+| `1° 3D Wire FF` (65k+288k, 5×5 RA) | — | 0.281 s | **0.140 s** | — | **2.0×** (vs 10T) | — | `ΔG = 7.11e-15 dB` |
+
+### Windows 11 Desktop (`VAULT`, 32-Thread CPU [16T Auto] + NVIDIA GeForce RTX 4090 24 GB, CuPy 14.3.0 / CUDA 12.9)
+
+| Workload | 1T Python | 16T Python | 16T Rust (`AFB-12`) | RTX 4090 FP64 | Rust vs 1T / 16T | RTX 4090 vs 1T / 16T | Rust / CUDA Accuracy | PCIe H2D / D2H |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `leo_ku_hex_aesa_19el` (`M=1,600` RWG) | 5.727 s | 2.167 s | **0.253 s** | **0.072 s** | **22.6× / 8.6×** | **79.5× / 30.1×** | `3.33e-14` / `2.59e-14` | 266 KB / 25 KB |
+| `ka_sotm_array_tapered` (`M=2,657` RWG) | 10.376 s | 3.540 s | **0.529 s** | **0.128 s** | **19.6× / 6.7×** | **81.1× / 27.7×** | `2.11e-14` / `4.04e-14` | 446 KB / 42 KB |
+| `spacecraft_leo_dra_37el` (`M=3,250` RWG) | 16.003 s | 5.712 s | **0.797 s** | **0.184 s** | **20.1× / 7.2×** | **87.0× / 31.0×** | `4.92e-15` / `1.81e-14` | 539 KB / 51 KB |
+| `reflectarray_5x5` (`N=272` wire) | 0.242 s | 0.168 s | **0.110 s** | 0.150 s | **2.2× / 1.5×** | **1.6× / 1.1×** | `3.36e-15` / `5.73e-15` | 1.6 MB / 4.6 MB |
+| `1° 3D Far-Field` (37-el DRA, 65k dirs) | 4.879 s | 1.042 s | **0.226 s** | **0.073 s** | **21.6× / 4.6×** | **66.8× / 14.3×** | `2.06e-15` / `3.02e-14` | — |
+| `11-pt RWG Sweep` (2×2 CP Array, `M=1,200`) | 31.483 s | 10.191 s | **1.538 s** | **0.356 s** | **20.5× / 6.6×** | **88.4× / 28.6×** | `4.41e-14` / `1.08e-13` | — |
+| `Sommerfeld Q` (`reflectarray_5x5`, `N=272`) | 5.598 s | 5.598 s | **0.035 s** | — | **161.5×** | — | `1.25e-16` | — |
+| `hmat` ACA (`reflectarray_5x5`, `N=272`) | — | 0.564 s | **0.147 s** | — | **3.8×** (vs 16T) | — | `6.09e-15` | — |
+| `matrix_free` GMRES (`reflectarray_5x5`) | — | 5.705 s | **0.250 s** | — | **22.8×** (vs 16T) | — | `4.77e-15` | — |
+| `1° 3D Wire FF` (65k+288k, 5×5 RA) | — | 1.060 s | **0.130 s** | — | **8.2×** (vs 16T) | — | `ΔG = 1.78e-15 dB` | — |
 
 *Note:* Small thin-wire problems (`N < 300`) are dominated by kernel launch
 latency so multi-core CPU `galerkin_pws` remains competitive; 3D RWG surfaces,

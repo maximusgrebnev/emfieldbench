@@ -65,7 +65,8 @@ from scipy.special import hankel2, jv, wofz
 
 from ..constants import C0 as _C_LIGHT
 from ..constants import MU0 as _MU0
-from ..core.parallel import parallel_map
+from ..core.native_rust import rust_sommerfeld_assemble_q
+from ..core.parallel import parallel_for_ranges, resolved_cpu_workers
 
 # --- lattice / quadrature constants (ported calibration, see the
 # reference's inline notes for the full measurements) ----------------------
@@ -422,17 +423,30 @@ def _six_integrals(eps_t, k2, rho, h, rtol=1e-9, form=None):
 
 
 def _six_integrals_batch(eps_t, k2, rho, h, rtol=1e-9, form=None):
-    """``_six_integrals`` over parallel (ρ, h) arrays; returns (n, 6)
-    complex. Pure-python per-node loop (M2d-B scope: no accelerator
-    routes; the grid fill amortizes the cost once per solve)."""
+    """``_six_integrals`` over parallel (ρ, h) arrays; returns (n, 6) complex.
+
+    Distributes independent contour evaluations across CPU worker threads
+    (SciPy/AMOS Bessel & Hankel evaluations release the GIL), preserving
+    exact per-point numerical identity with the sequential loop.
+    """
     rho = np.asarray(rho, dtype=float).ravel()
     h = np.asarray(h, dtype=float).ravel()
     eps_t = complex(eps_t)
+    n = int(rho.size)
     if eps_t == 1.0:
-        return np.zeros((rho.size, 6), dtype=np.complex128)
-    out = np.empty((rho.size, 6), dtype=np.complex128)
-    for i in range(rho.size):
-        out[i] = _six_integrals(eps_t, k2, rho[i], h[i], rtol, form)
+        return np.zeros((n, 6), dtype=np.complex128)
+    out = np.empty((n, 6), dtype=np.complex128)
+    if n == 0:
+        return out
+
+    workers = max(1, resolved_cpu_workers())
+    chunk = max(1, min(16, n // (workers * 4)))
+
+    def _run_chunk(i0: int, i1: int) -> None:
+        for i in range(i0, i1):
+            out[i] = _six_integrals(eps_t, k2, rho[i], h[i], rtol, form)
+
+    parallel_for_ranges(n, chunk, _run_chunk, min_blocks=2)
     return out
 
 
@@ -958,7 +972,12 @@ class SommerfeldGrid:
                 "vals": vals,
             }
 
-        self._regions = parallel_map(layout, _build_region, min_items=2)
+        # Evaluate regions sequentially at the top level so `_six_integrals_batch`
+        # distributes all grid points evenly across every CPU core (avoiding the
+        # single-region Region-2 bottleneck where 60% of points sit in one region).
+        self._regions = [
+            _build_region(reg_idx, spec) for reg_idx, spec in enumerate(layout)
+        ]
 
     @staticmethod
     def _lagrange4(u):
@@ -1184,6 +1203,12 @@ def assemble_sommerfeld_remainder(
     weights = 0.5 * seg_len[:, None] * gw[None, :]  # (N, q)
     nodes = seg_l[:, None, :] + t_nodes[None, :, None] * (seg_r - seg_l)[:, None, :]
 
+    q_rust = rust_sommerfeld_assemble_q(
+        nodes, tang, weights[:, None, :], ground_z, k2, grid
+    )
+    if q_rust is not None:
+        return q_rust
+
     n_nodes = n_seg * q
     src = nodes.reshape(n_nodes, 3)
     t_src = np.repeat(tang, q, axis=0)
@@ -1254,6 +1279,10 @@ def assemble_sommerfeld_remainder_galerkin(
     )  # (N, 2, q)
     nodes = seg_l[:, None, :] + t_nodes[None, :, None] * (seg_r - seg_l)[:, None, :]
 
+    q_rust = rust_sommerfeld_assemble_q(nodes, tang, w_basis, ground_z, k2, grid)
+    if q_rust is not None:
+        return q_rust
+
     n_nodes = n_seg * q
     src = nodes.reshape(n_nodes, 3)
     t_src = np.repeat(tang, q, axis=0)
@@ -1314,6 +1343,11 @@ def assemble_sommerfeld_remainder_pws(
     w_basis = np.stack([weights * phi_m, weights * phi_p], axis=1)  # (N, 2, q)
 
     nodes = seg_l[:, None, :] + t_nodes[None, :, None] * (seg_r - seg_l)[:, None, :]
+
+    q_rust = rust_sommerfeld_assemble_q(nodes, tang, w_basis, ground_z, k2, grid)
+    if q_rust is not None:
+        return q_rust
+
     n_nodes = n_seg * q
     src = nodes.reshape(n_nodes, 3)
     t_src = np.repeat(tang, q, axis=0)

@@ -27,6 +27,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from ..constants import C0, EPS0, ETA0, MU0
+from ..core.native_rust import rust_rwg_assemble_z, rust_rwg_far_field_nvec
 from ..core.parallel import parallel_for_ranges, resolved_cpu_workers
 from ..discretization.segment import DiscretizedModel
 from ..model.errors import ModelGuardError
@@ -525,64 +526,93 @@ def assemble_rwg_impedance(
     if m == 0:
         return np.zeros((0, 0), dtype=np.complex128), 0.0
 
-    v0 = verts[tris[:, 0]]
-    v1 = verts[tris[:, 1]]
-    v2 = verts[tris[:, 2]]
-    areas = 0.5 * np.linalg.norm(np.cross(v1 - v0, v2 - v0), axis=-1)
-    cents = (v0 + v1 + v2) / 3.0
-    diam = np.maximum(
-        np.maximum(
-            np.linalg.norm(v1 - v0, axis=-1),
-            np.linalg.norm(v2 - v1, axis=-1),
-        ),
-        np.linalg.norm(v0 - v2, axis=-1),
-    )
-
-    s0, sm, sn, d_dot = _triangle_pair_moments(
-        v0, v1, v2, areas, cents, diam,
-        v0, v1, v2, areas, cents, diam,
-        k,
-        far_s0_fn=far_s0_fn,
-    )
-    z_mat = np.zeros((m, m), dtype=np.complex128)
     c_v = 1j * omega * MU0 / 4.0
     c_s = 1.0 / (1j * omega * EPS0)
-    _accumulate_rwg_from_moments(
-        z_mat, edges, verts, areas, s0, sm, sn, d_dot, c_v, c_s
+    z_s = (
+        surface_sheet_impedance(omega, sigma_s_per_m)
+        if (sigma_s_per_m is not None and sigma_s_per_m > 0.0)
+        else 0.0j
     )
+    has_image = ground_mode in ("perfect", "real")
 
-    if ground_mode in ("perfect", "real"):
-        # Mirror across z = 0: M = diag(1, 1, -1). Since r_img - r_opp_img = M*(r - r_opp)
-        # and the PEC image current satisfies J_img = -M*J, the image basis vector is
-        # (-M)*(M*(r - r_opp)) = -(r - r_opp) -> simply negate c_v and c_s with no extra flip!
-        verts_i = verts * _IMAGE_FLIP[None, :]
-        v0_i = v0 * _IMAGE_FLIP[None, :]
-        v1_i = v1 * _IMAGE_FLIP[None, :]
-        v2_i = v2 * _IMAGE_FLIP[None, :]
-        cents_i = cents * _IMAGE_FLIP[None, :]
-        s0_i, sm_i, sn_i, d_dot_i = _triangle_pair_moments(
+    z_mat: np.ndarray | None = None
+    if far_s0_fn is None:
+        tp_arr = np.array([e.t_plus for e in edges], dtype=np.int64)
+        tm_arr = np.array([e.t_minus for e in edges], dtype=np.int64)
+        op_arr = np.array([e.opp_plus for e in edges], dtype=np.int64)
+        om_arr = np.array([e.opp_minus for e in edges], dtype=np.int64)
+        el_arr = np.array([e.length for e in edges], dtype=np.float64)
+        z_mat = rust_rwg_assemble_z(
+            verts,
+            tris,
+            tp_arr,
+            tm_arr,
+            op_arr,
+            om_arr,
+            el_arr,
+            k,
+            c_v,
+            c_s,
+            has_image=has_image,
+            z_s=z_s,
+        )
+
+    if z_mat is None:
+        v0 = verts[tris[:, 0]]
+        v1 = verts[tris[:, 1]]
+        v2 = verts[tris[:, 2]]
+        areas = 0.5 * np.linalg.norm(np.cross(v1 - v0, v2 - v0), axis=-1)
+        cents = (v0 + v1 + v2) / 3.0
+        diam = np.maximum(
+            np.maximum(
+                np.linalg.norm(v1 - v0, axis=-1),
+                np.linalg.norm(v2 - v1, axis=-1),
+            ),
+            np.linalg.norm(v0 - v2, axis=-1),
+        )
+
+        s0, sm, sn, d_dot = _triangle_pair_moments(
             v0, v1, v2, areas, cents, diam,
-            v0_i, v1_i, v2_i, areas, cents_i, diam,
+            v0, v1, v2, areas, cents, diam,
             k,
             far_s0_fn=far_s0_fn,
         )
+        z_mat = np.zeros((m, m), dtype=np.complex128)
         _accumulate_rwg_from_moments(
-            z_mat,
-            edges,
-            verts,
-            areas,
-            s0_i,
-            sm_i,
-            sn_i,
-            d_dot_i,
-            -c_v,
-            -c_s,
-            src_verts=verts_i,
+            z_mat, edges, verts, areas, s0, sm, sn, d_dot, c_v, c_s
         )
 
-    if sigma_s_per_m is not None and sigma_s_per_m > 0.0:
-        z_s = surface_sheet_impedance(omega, sigma_s_per_m)
-        _add_rwg_sheet_loss(z_mat, edges, verts, tris, areas, z_s)
+        if has_image:
+            # Mirror across z = 0: M = diag(1, 1, -1). Since r_img - r_opp_img = M*(r - r_opp)
+            # and the PEC image current satisfies J_img = -M*J, the image basis vector is
+            # (-M)*(M*(r - r_opp)) = -(r - r_opp) -> simply negate c_v and c_s with no extra flip!
+            verts_i = verts * _IMAGE_FLIP[None, :]
+            v0_i = v0 * _IMAGE_FLIP[None, :]
+            v1_i = v1 * _IMAGE_FLIP[None, :]
+            v2_i = v2 * _IMAGE_FLIP[None, :]
+            cents_i = cents * _IMAGE_FLIP[None, :]
+            s0_i, sm_i, sn_i, d_dot_i = _triangle_pair_moments(
+                v0, v1, v2, areas, cents, diam,
+                v0_i, v1_i, v2_i, areas, cents_i, diam,
+                k,
+                far_s0_fn=far_s0_fn,
+            )
+            _accumulate_rwg_from_moments(
+                z_mat,
+                edges,
+                verts,
+                areas,
+                s0_i,
+                sm_i,
+                sn_i,
+                d_dot_i,
+                -c_v,
+                -c_s,
+                src_verts=verts_i,
+            )
+
+        if z_s != 0.0:
+            _add_rwg_sheet_loss(z_mat, edges, verts, tris, areas, z_s)
 
     if not np.isfinite(z_mat.view(np.float64)).all():
         raise ModelGuardError("RWG 3D impedance matrix contains non-finite entries")
@@ -749,6 +779,10 @@ def rwg_far_field(
     def _eval_n(c_arr: np.ndarray, m_arr: np.ndarray) -> np.ndarray:
         if nvec_fn is not None:
             res = nvec_fn(r_hat, c_arr, m_arr, k)
+            if res is not None:
+                return res
+        elif r_hat.shape[0] * c_arr.shape[0] >= 8192:
+            res = rust_rwg_far_field_nvec(r_hat, c_arr, m_arr, k)
             if res is not None:
                 return res
         return np.exp(1j * k * (r_hat @ c_arr.T)) @ m_arr
