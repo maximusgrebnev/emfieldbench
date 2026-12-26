@@ -175,3 +175,74 @@ def test_gui_smith_chart_qfh_buttons_ladder_and_surface() -> None:
         assert win.smith_apply_btn.isEnabled() is False
     finally:
         win.close()
+
+
+def test_tcda_coupled_array_resonate_and_pad_schur() -> None:
+    """Tightly coupled 6-element TCDA array must converge in 2 solves via exact
+    Schur-complement port admittance (previously oscillated and failed in 6
+    evals) on both galerkin_pws and rwg_surface, reach Pad at Zref=120 Ω, and
+    honestly refuse Pad at unreachable Zref=50 Ω."""
+    tcda = preset_document(find_preset("tcda_wideband_6el"))
+    f = tcda.meta.freq_hz
+
+    for bk in ("galerkin_pws", "rwg_surface"):
+        res_doc, rep = match_series_reactance(
+            tcda, f, backend=bk, multi_source="symmetric",
+            replace_source_loads=True,
+        )
+        assert len(res_doc.antennas[0].loads) == 6
+        assert rep["n_evals"] == 2
+        assert max(abs(z["x_ohm"]) for z in rep["zin_per_source_after"]) < 1e-6
+
+    pad_doc, rep_120 = pad_match(
+        tcda, f, zref_ohm=120.0, backend="galerkin_pws",
+        multi_source="symmetric", replace_source_loads=True,
+    )
+    assert len(pad_doc.antennas[0].loads) == 6
+    assert rep_120["n_evals"] == 2
+    assert rep_120["verify_rel_err"] < 1e-9
+
+    with pytest.raises(MatchError, match="passive series r >= 0"):
+        pad_match(
+            tcda, f, zref_ohm=50.0, backend="galerkin_pws",
+            multi_source="symmetric", replace_source_loads=True,
+        )
+
+
+def test_gui_smith_pad_refusal_after_resonate_clears_stale_state_and_keeps_banner() -> None:
+    """Pressing Resonate then Pad->Zref when Re(Zin) > Zref (e.g. dipole_20m
+    or axial helix) must clear the stale Resonate Apply button and preview
+    overlay, show the honest refusal in the Smith HUD, and NOT flip the top
+    project sync banner into a red error state."""
+    from PySide6.QtWidgets import QApplication
+
+    from antfieldbench.ui.main_window import build_main_window
+
+    app = QApplication.instance() or QApplication([])
+    win = build_main_window(auto_compute=False)
+    try:
+        win._load_preset_by_key("dipole_20m", force_auto=False)
+        assert win.analyze_all(include_sweep=True, step_3d_deg=15.0) is True
+        while win._worker is not None:
+            app.processEvents()
+        assert win._banner_state == "synced_all"
+
+        # 1. Resonate succeeds -> Apply Match enabled & preview trace shown
+        win.smith_resonate_btn.click()
+        app.processEvents()
+        assert win.smith_apply_btn.isEnabled() is True
+        assert win._emb_smith_state["dd"] is not None
+        assert len(win.smith_plot.match_data()[0]) > 0
+
+        # 2. Pad -> Zref refuses because Re(Zin) ~ 73 ohm > Zref = 50 ohm
+        win.smith_pad_btn.click()
+        app.processEvents()
+        assert win.smith_apply_btn.isEnabled() is False
+        assert win._emb_smith_state["dd"] is None
+        assert win.smith_plot.match_data()[0] == []
+        assert getattr(win.smith_plot, "_target", None) is None
+        assert "SERIES pad" in win.smith_hud_lbl.text()
+        # Global project banner stays synced — not hijacked into red error!
+        assert win._banner_state == "synced_all"
+    finally:
+        win.close()

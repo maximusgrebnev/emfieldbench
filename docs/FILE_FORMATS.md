@@ -16,7 +16,7 @@ optimizer history.
 {
   "schema": "antfieldbench/project@0.1",
   "meta":  { "name": "20m dipole", "unit_mode": "m",          // "m" | "lambda"
-             "freq_hz": 14.05e6, "created": "...", "antfieldbench_version": "0.1.0" },
+             "freq_hz": 14.05e6, "created": "...", "antfieldbench_version": "0.1.1" },
   "ground": { "mode": "real",                                 // "free" | "perfect" | "real"
               "layers": [ {"eps": 5, "sigma_ms_per_m": 1.0} ], // first layer h=0;
               "add_height_m": 0.0, "virtual_ground": false },  // "free" => layers must be []
@@ -79,6 +79,20 @@ M1 additions (additive within schema major 0 — old files keep loading):
   negative = taper marker **delivered M2c** (absolute value used, geometry
   bit-identical); `0` = insulated link stays a schema-legal honest refusal
   (insulated-wire kernel not implemented).
+- **v0.2.0 additive fields (schema major 0, all optional on load, omitted when empty):**
+  - `setup.limits` (`AFB-02`): optional list of pass/fail specification rules
+    `{"id", "metric", "op", "threshold", "f_min_hz"?, "f_max_hz"?}` where
+    `metric ∈ {"swr", "gain_dbi", "fb_db", "r_ohm", "x_ohm"}` and `op ∈ {"<=", ">="}`.
+    Strictly validated at load time (`ProjectFileError` on duplicate ID, non-finite
+    threshold, or `f_min_hz > f_max_hz`). **Excluded from `document_model_hash()`**
+    so editing visual pass/fail masks never invalidates cached EM solves.
+  - Top-level `head`, `branches`, `revisions` (`AFB-01`): in-file Git-like version
+    history (`head: {"branch": str | null, "rev_id": str | null}`,
+    `branches: {name: tip_rev_id | null}`, `revisions: {rev_id: {...}}`). Each
+    revision stores only `model_snapshot = {meta, ground, setup, antennas}` (never
+    `results`, `optimizer_history`, or nested history) and optional `metrics_summary`
+    (`null` when committed without a synced solve). Pre-v0.2.0 files without these
+    keys load and save without emitting empty revision blocks until the first commit.
 - The example above shows the full format surface. As of **M2d-A** the solver
   implements tapering segmentation, loads/offsets (M2b) and real ground
   (reflection-coefficient fields for wires clear of the plane, PEC-image Z —
@@ -160,8 +174,45 @@ Non-finite tokens: `inf` / `-inf` / `nan` in CSV, `null` in JSON.
 | `*_nf.csv` | X, Y, Z, component, Re, Im, magnitude, phase_deg | near-field CSV (same columns) |
 | `*_sweep.csv` | freq_hz, r_ohm, x_ohm, swr, ga_dbi, fb_db (Ga/F-B empty without `--far-field`) | frequency characteristics CSV |
 | `*.s1p` | Touchstone 1.0/2.0 1-port: `# Hz Z RI R 1` (unnormalized Z in ohms; `! zref_ohm=...` header comment) | 🆕 (FilterBench `exports.py` pattern) |
+| `*.sNp` (`N ≥ 2`) | Touchstone multi-port S-parameters (`analysis/multiport.py`, CLI `s-params --out`): `# <Hz\|kHz\|MHz\|GHz> S <RI\|MA\|DB> R <zref>` with `!` provenance comments and column-major order `S11, S21, …, SN1, S12, …, SNN` per frequency | 🆕 (AFB-05, M10 part 1) |
 | `report.pdf` | bilingual vector dossier (model, setup, curves, patterns, diffs) — **delivered M8e** (`io/report.py`, CLI `report`); diff pages pending | 🆕 (FilterBench `pdf_report.py` pattern, Apache-2.0, attribution-cited — independent implementation) |
 | `*.png` / `*.svg` | figures (2D cuts, 3D views, geometry) — sweep + pattern cuts **delivered M8e** (`report --figs STEM --fig-format`); 3D/geometry figures pending with the 3D viewport | replaces bitmap copy |
+
+### 4.1 Touchstone 1-port `.s1p` reader (AFB-09) — headless
+
+`io/touchstone.py:read_s1p(path, *, zref_ohm=50.0) -> Touchstone1Port`
+parses a Touchstone 1.0 1-port file (NanoVNA exports and AntFieldBench's
+own exports) into `freqs_hz` / `gamma` renormalized to `zref_ohm`, plus
+`z0_file_ohm`, `data_format`, `param`, `freq_unit`, and `source`.
+Companion helpers: `gamma_to_z` / `z_to_gamma` and the text-level
+`parse_s1p_text`. The reader is headless (pure NumPy/stdlib); live
+auto-reload is a GUI-only `QFileSystemWatcher` layer on top of it.
+
+The existing `.s1p` **writer** (`io/exports.py:write_touchstone_s1p`,
+`# Hz Z RI R 1`) is **untouched** — the reader accepts that format so
+AntFieldBench exports round-trip, but never modifies the writer's format.
+
+Header: `# <unit> <param> <format> R <z0>` where `unit ∈ {Hz, kHz, MHz,
+GHz}`, `param ∈ {S, Z}`, `format ∈ {RI, MA, DB}`. Data lines are
+`freq v1 v2`; `!` starts a comment and blank lines are ignored.
+
+- `S` (standard NanoVNA): `RI` is `Γ = v1 + 1j·v2` directly (real/imag
+  of `S11`, not `Z`); `MA` is `Γ = v1·exp(1j·deg2rad(v2))` (linear
+  magnitude + phase in degrees); `DB` is
+  `Γ = (10 ** (v1 / 20))·exp(1j·deg2rad(v2))`.
+- `Z` (e.g. AntFieldBench `# Hz Z RI R 1`): values are normalized by
+  `z0_file` (`RI`: `Z = z0_file·(v1 + 1j·v2)`; `MA`/`DB` analogous for
+  `Z / z0_file`), then `Γ = (Z − z0_file) / (Z + z0_file)`.
+- **Renormalization to `zref_ohm`** when `z0_file != zref_ohm`: via
+  `Z = z0_file·(1 + Γ) / (1 − Γ)` (guard `|1 − Γ| < 1e-12` → open,
+  `Γ_new = +1`), then `Γ_new = (Z − zref) / (Z + zref)`.
+- **Passive guard:** `|Γ| > 1 + 1e-9` ⇒ `ProjectFileError`; tiny
+  numerical overshoot `1 < |Γ| ≤ 1 + 1e-9` is clamped to `1.0`
+  (open/short `|Γ| == 1` calibration checks stay legal).
+- **Strict refusals (`ProjectFileError`):** missing/duplicate header,
+  unknown unit/param/format, non-finite values, ≤ 1 data point,
+  non-increasing or duplicate frequencies, negative `MA` magnitude,
+  singular `Z + z0_file == 0`, and unreadable files.
 
 ## 5. Field dataset files (`.afb.ff.json` / `.afb.nf.json`) — FROZEN M2a
 

@@ -152,6 +152,15 @@ class GalerkinPwsBackend:
                 "solve": t_solve,
             },
         }
+        if len(model.feeds) > 1:
+            diagnostics["y_port"] = [
+                [complex(currents[fi.segment, sj] / fj.voltage)
+                 for sj, fj in enumerate(model.feeds)]
+                for fi in model.feeds
+            ]
+            diagnostics["unit_currents_per_source"] = np.column_stack(
+                [currents[:, sj] / fj.voltage for sj, fj in enumerate(model.feeds)]
+            )
         if n > VALIDATED_ENVELOPE_SEGMENTS:
             diagnostics["warnings"].append(
                 f"N = {n} exceeds the validated dense envelope "

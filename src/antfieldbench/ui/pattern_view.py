@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
@@ -30,6 +30,9 @@ FLOOR_DB = -30.0
 class PatternPlot(QWidget):
     """Polar plot of one gain cut: (angle_deg, gain_dbi) samples."""
 
+    pins_changed = Signal(int)
+    hover_readout_changed = Signal(object)
+
     def __init__(self, parent=None, *,
                  palette: dict[str, Any] | None = None) -> None:
         super().__init__(parent)
@@ -38,6 +41,13 @@ class PatternPlot(QWidget):
         self._gain: list[float] = []
         self._unit: str = "dBi"
         self._overlays: list[dict[str, Any]] = []
+        self._compare_overlay: dict[str, Any] | None = None
+        self._trace_vis: dict[str, bool] = {
+            "unmatched": True,
+            "mask": True,
+            "matched": True,
+            "reference": True,
+        }
         self._ar_mode: bool = False
         self._pol_badge: str = ""
         self._title = "no pattern computed"
@@ -71,10 +81,46 @@ class PatternPlot(QWidget):
         self._zoom_timer.stop()
         self.update()
 
+    def set_trace_visibility(self, vis: dict[str, bool]) -> None:
+        """Toggle main/overlay/reference curve visibility (AFB-08 §3.1)."""
+        for k in ("unmatched", "mask", "matched", "reference"):
+            if k in vis:
+                self._trace_vis[k] = bool(vis[k])
+        self.update()
+
+    def design_readout_text(self) -> str:
+        """Peak gain summary shown on legend strip when crosshair is idle."""
+        finite = [
+            (a, g) for a, g in zip(self._angles, self._gain, strict=False)
+            if math.isfinite(g)
+        ]
+        if not finite:
+            return "—"
+        if self._ar_mode:
+            best_a, best_g = min(finite, key=lambda p: p[1])
+            return f"min AR: {best_g:.2f} {self._unit} @ {best_a:.0f}°"
+        best_a, best_g = max(finite, key=lambda p: p[1])
+        return f"Gmax: {best_g:+.2f} {self._unit} @ {best_a:.0f}°"
+
+    def set_compare_curve(
+        self, angles_deg, values_db, *, label: str = ""
+    ) -> None:
+        """Pin/clear a dashed reference polar curve (AFB-01 compare overlay)."""
+        if angles_deg is None or values_db is None or len(values_db) == 0:
+            self._compare_overlay = None
+        else:
+            self._compare_overlay = {
+                "angles": [float(a) for a in angles_deg],
+                "values": [float(v) for v in values_db],
+                "label": str(label),
+            }
+        self.update()
+
     def clear_pins(self) -> None:
         if self._pinned_indices:
             self._pinned_indices.clear()
             self.update()
+            self.pins_changed.emit(0)
 
     @property
     def pinned_indices(self) -> list[int]:
@@ -229,6 +275,7 @@ class PatternPlot(QWidget):
                     self._pinned_indices.pop(0)
                 self._pinned_indices.append(idx)
         self.update()
+        self.pins_changed.emit(len(self._pinned_indices))
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() in (Qt.MouseButton.RightButton,
@@ -261,6 +308,15 @@ class PatternPlot(QWidget):
         idx = self._nearest_sample_index(pos, max_px=34.0)
         if idx != self._hover_idx:
             self._hover_idx = idx
+            if idx is not None and 0 <= idx < len(self._angles) and idx < len(self._gain):
+                self.hover_readout_changed.emit({
+                    "angle_deg": float(self._angles[idx]),
+                    "gain_dbi": float(self._gain[idx]),
+                    "unit": self._unit,
+                    "ar_mode": bool(self._ar_mode),
+                })
+            else:
+                self.hover_readout_changed.emit(None)
             self.update()
         super().mouseMoveEvent(event)
 
@@ -285,6 +341,7 @@ class PatternPlot(QWidget):
     def leaveEvent(self, event) -> None:  # noqa: N802
         if self._hover_idx is not None:
             self._hover_idx = None
+            self.hover_readout_changed.emit(None)
             self.update()
         super().leaveEvent(event)
 
@@ -333,6 +390,7 @@ class PatternPlot(QWidget):
             if 0 <= i < n and math.isfinite(self._gain[i])
         ]
         self.update()
+        self.pins_changed.emit(len(self._pinned_indices))
 
     def clear(self, title: str = "") -> None:
         self._angles = []
@@ -346,6 +404,7 @@ class PatternPlot(QWidget):
         if title:
             self._title = title
         self.update()
+        self.pins_changed.emit(0)
 
     def data(self) -> tuple[list[float], list[float]]:
         """The plotted values (test seam: pin against the engine dataset)."""
@@ -357,7 +416,12 @@ class PatternPlot(QWidget):
         return self._title, self._none_text, self._foot_fmt
 
     def _find_special_indices(self, full_circle: bool) -> tuple[int | None, list[int]]:
-        """Find main peak index and up to 2 distinct secondary sidelobe indices."""
+        """Find main peak index and up to 2 distinct secondary sidelobe indices.
+
+        Uses 1D prominence and co-primary main-lobe exclusion matching the 3D
+        viewport so main-lobe shoulders, omni-circle ripples, and symmetric
+        twin main beams are never labeled as ``SL1`` / ``SL2``.
+        """
         n = len(self._gain)
         finite_idx = [i for i in range(n) if math.isfinite(self._gain[i])]
         if not finite_idx:
@@ -366,7 +430,30 @@ class PatternPlot(QWidget):
         gmax = self._gain[best_i]
         peak_ang = self._angles[best_i]
 
-        # Find local maxima separated by >= 28 deg from peak and each other
+        def _has_1d_prominence(
+            idx: int, accepted: set[int], min_prom_db: float
+        ) -> bool:
+            g0 = self._gain[idx]
+            thresh = g0 - min_prom_db
+            hi_cut = g0 + 0.05
+            for step in (-1, 1):
+                cur = idx
+                steps_taken = 0
+                while steps_taken < n:
+                    nxt = (cur + step) % n if full_circle else cur + step
+                    if nxt < 0 or nxt >= n:
+                        break
+                    steps_taken += 1
+                    if nxt == idx:
+                        return False
+                    gv = self._gain[nxt]
+                    if not math.isfinite(gv) or gv < thresh:
+                        break
+                    if gv > hi_cut or nxt in accepted:
+                        return False
+                    cur = nxt
+            return True
+
         cands: list[tuple[float, int]] = []
         for i in finite_idx:
             g = self._gain[i]
@@ -377,22 +464,42 @@ class PatternPlot(QWidget):
             if prev_i < 0 or next_i >= n:
                 continue
             gp, gn = self._gain[prev_i], self._gain[next_i]
-            if (math.isfinite(gp) and math.isfinite(gn)
-                    and g >= gp - 1e-9 and g >= gn - 1e-9
-                    and (g > gp + 1e-4 or g > gn + 1e-4)):
+            if (
+                math.isfinite(gp)
+                and math.isfinite(gn)
+                and g >= gp - 1e-9
+                and g >= gn - 1e-9
+                and (g > gp + 1e-4 or g > gn + 1e-4)
+            ):
                 cands.append((g, i))
         cands.sort(key=lambda x: x[0], reverse=True)
 
-        accepted_angs = [peak_ang]
+        main_angs = [peak_ang]
+        lobe_angs: list[float] = []
+        accepted_idx: set[int] = {best_i}
         sidelobes: list[int] = []
-        for _g, idx in cands:
+        for g_val, idx in cands:
             a = self._angles[idx]
             if any(
-                min(abs(a - prev), 360.0 - abs(a - prev)) < 28.0
-                for prev in accepted_angs
+                min(abs(a - prev), 360.0 - abs(a - prev)) < 22.0
+                for prev in main_angs
             ):
                 continue
-            accepted_angs.append(a)
+            if any(
+                min(abs(a - prev), 360.0 - abs(a - prev)) < 28.0
+                for prev in lobe_angs
+            ):
+                continue
+            if g_val >= gmax - 0.75:
+                if _has_1d_prominence(idx, accepted_idx, 1.0):
+                    main_angs.append(a)
+                    accepted_idx.add(idx)
+                continue
+            req_prom = 2.0 if g_val >= gmax - 2.0 else 1.0
+            if not _has_1d_prominence(idx, accepted_idx, req_prom):
+                continue
+            accepted_idx.add(idx)
+            lobe_angs.append(a)
             sidelobes.append(idx)
             if len(sidelobes) >= 2:
                 break
@@ -509,27 +616,28 @@ class PatternPlot(QWidget):
         fill_col.setAlpha(44 if pal.get("is_dark", True) else 34)
         pen = QPen(stroke_col, 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
 
-        for run in runs:
-            if len(run) < 2:
-                continue
-            poly = QPolygonF([pt for _, _, _, pt in run])
-            if full_circle:
-                poly.append(run[0][3])
-                p.setPen(Qt.NoPen)
-                p.setBrush(fill_col)
-                p.drawPolygon(poly)
-            else:
-                fill_poly = QPolygonF(poly)
-                fill_poly.append(QPointF(cx, cy))
-                p.setPen(Qt.NoPen)
-                p.setBrush(fill_col)
-                p.drawPolygon(fill_poly)
-            p.setBrush(Qt.NoBrush)
-            p.setPen(pen)
-            p.drawPolyline(poly)
+        if self._trace_vis.get("unmatched", True):
+            for run in runs:
+                if len(run) < 2:
+                    continue
+                poly = QPolygonF([pt for _, _, _, pt in run])
+                if full_circle:
+                    poly.append(run[0][3])
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(fill_col)
+                    p.drawPolygon(poly)
+                else:
+                    fill_poly = QPolygonF(poly)
+                    fill_poly.append(QPointF(cx, cy))
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(fill_col)
+                    p.drawPolygon(fill_poly)
+                p.setBrush(Qt.NoBrush)
+                p.setPen(pen)
+                p.drawPolyline(poly)
 
         # Optional secondary polarization overlay traces (e.g. V / H or LHCP)
-        if self._overlays and not self._ar_mode:
+        if self._overlays and not self._ar_mode and self._trace_vis.get("matched", True):
             for ov in self._overlays:
                 vals = ov.get("values") or []
                 if len(vals) != len(self._angles):
@@ -559,6 +667,41 @@ class PatternPlot(QWidget):
                     if full_circle and len(orun) == len(self._angles):
                         opoly.append(orun[0])
                     p.drawPolyline(opoly)
+
+        # AFB-01 pinned compare revision curve: dashed reference lobe
+        if (self._compare_overlay and not self._ar_mode
+                and self._trace_vis.get("reference", True)):
+            c_angs = self._compare_overlay.get("angles") or []
+            c_vals = self._compare_overlay.get("values") or []
+            if len(c_angs) == len(c_vals) and len(c_vals) >= 2:
+                c_col = QColor(pal.get("smith_target", "#BF5AF2"))
+                p.setPen(QPen(c_col, 1.7, Qt.DashLine, Qt.RoundCap, Qt.RoundJoin))
+                c_runs: list[list[QPointF]] = []
+                c_cur: list[QPointF] = []
+                for ang, v in zip(c_angs, c_vals, strict=True):
+                    vf = float(v)
+                    if not math.isfinite(vf):
+                        if c_cur:
+                            c_runs.append(c_cur)
+                            c_cur = []
+                        continue
+                    x, y = self._point(cx, cy, _val_to_r(vf), ang)
+                    c_cur.append(QPointF(x, y))
+                if c_cur:
+                    c_runs.append(c_cur)
+                c_full = (
+                    len(c_runs) == 1
+                    and len(c_runs[0]) == len(c_angs)
+                    and len(c_runs[0]) >= 3
+                    and (max(c_angs) - min(c_angs)) > 300.0
+                )
+                for crun in c_runs:
+                    if len(crun) < 2:
+                        continue
+                    cpoly = QPolygonF(crun)
+                    if c_full:
+                        cpoly.append(crun[0])
+                    p.drawPolyline(cpoly)
 
         # ---- FilterBench-style Non-Overlapping Description Plates ----
         placer = FreeSpacePlacer(
@@ -762,3 +905,31 @@ class PatternPlot(QWidget):
         # azimuth: 0° up (north), clockwise — MMANA azimuth convention
         a = math.radians(angle_deg)
         return cx + r * math.sin(a), cy - r * math.cos(a)
+
+    def has_data(self) -> bool:
+        """Return True when a 2D polar radiation cut is loaded."""
+        return bool(self._angles and self._gain)
+
+    def save_png(self, path: str) -> bool:
+        """Render the 2D polar pattern widget to a crisp PNG file."""
+        if not self.has_data():
+            return False
+        pm = self.grab()
+        if pm.isNull():
+            return False
+        return bool(pm.save(str(path), "PNG"))
+
+    def save_cut_csv(self, path: str) -> bool:
+        """Export the active 2D polar cut angles and gain/AR values to CSV."""
+        if not self.has_data():
+            return False
+        from ..io.exports import write_pattern_cut_csv
+
+        write_pattern_cut_csv(
+            self._angles,
+            self._gain,
+            path,
+            unit=self._unit,
+            title=self._title,
+        )
+        return True

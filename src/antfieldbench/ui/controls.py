@@ -43,16 +43,23 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QDial,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListView,
     QMenu,
+    QMenuBar,
     QSizePolicy,
     QSlider,
+    QSplitter,
+    QSplitterHandle,
     QStyle,
     QStyledItemDelegate,
+    QStyleOptionComboBox,
     QStyleOptionViewItem,
+    QStylePainter,
     QWidget,
 )
 
@@ -189,52 +196,235 @@ def polish_combo_popup(combo: QComboBox,
         view.setMinimumWidth(min_width)
     popup = view.window()
     if popup is not None and popup is not combo.window():
-        popup.setObjectName("ComboPopupContainer")
+        _polish_combo_container(popup)
+
+
+def _polish_combo_container(popup: QWidget) -> None:
+    """Strip opaque square macOS frame from a QComboBox popup container."""
+    popup.setObjectName("ComboPopupContainer")
+    if not getattr(popup, "_afb_popup_polished", False):
+        popup._afb_popup_polished = True
         popup.setWindowFlags(
             popup.windowFlags()
-            | Qt.FramelessWindowHint
-            | Qt.NoDropShadowWindowHint
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint
         )
-        popup.setAttribute(Qt.WA_TranslucentBackground, True)
-        popup.setStyleSheet(
-            "QFrame#ComboPopupContainer {"
-            "  background: transparent; border: none;"
-            "}"
-        )
+        popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        popup.setAutoFillBackground(False)
+    popup.setStyleSheet(
+        "QFrame#ComboPopupContainer {"
+        "  background: transparent; border: none;"
+        "}"
+    )
 
 
 def polish_menu_popup(menu: QMenu) -> QMenu:
     """Remove opaque square corners behind rounded QMenu popups."""
-    menu.setWindowFlags(
-        menu.windowFlags()
-        | Qt.FramelessWindowHint
-        | Qt.NoDropShadowWindowHint
-    )
-    menu.setAttribute(Qt.WA_TranslucentBackground, True)
+    if not getattr(menu, "_afb_popup_polished", False):
+        menu._afb_popup_polished = True
+        menu.setWindowFlags(
+            menu.windowFlags()
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint
+        )
+        menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        menu.setAutoFillBackground(False)
     return menu
+
+
+def polish_tooltip_widget(tip: QWidget) -> None:
+    """Remove macOS outer black frame and bloated default margin on QTipLabel."""
+    if not getattr(tip, "_afb_popup_polished", False):
+        tip._afb_popup_polished = True
+        if not tip.isVisible():
+            tip.setWindowFlags(
+                Qt.WindowType.ToolTip
+                | Qt.WindowType.FramelessWindowHint
+                | Qt.WindowType.NoDropShadowWindowHint
+                | Qt.WindowType.BypassGraphicsProxyWidget
+            )
+        tip.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        tip.setAutoFillBackground(False)
+    if hasattr(tip, "margin") and hasattr(tip, "setMargin") and tip.margin() != 0:
+        tip.setMargin(0)
+    if not tip.mask().isEmpty():
+        tip.clearMask()
+
+
+class GlobalPopupPolishFilter(QObject):
+    """App-wide event filter eliminating macOS opaque corner/frame artifacts
+    on ``QToolTip`` (``QTipLabel``), ``QMenu``, and ``QComboBox`` popups."""
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._polishing: set[int] = set()
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        etype = event.type()
+        if etype not in (
+            QEvent.Type.Polish,
+            QEvent.Type.Show,
+            QEvent.Type.Resize,
+            QEvent.Type.LayoutRequest,
+        ):
+            return False
+        if not isinstance(obj, QWidget):
+            return False
+        oid = id(obj)
+        if oid in self._polishing:
+            return False
+        cls_name = obj.metaObject().className()
+        if cls_name == "QTipLabel":
+            self._polishing.add(oid)
+            try:
+                was_margin = (
+                    obj.margin() if hasattr(obj, "margin") else 0
+                )
+                polish_tooltip_widget(obj)
+                if etype in (
+                    QEvent.Type.Show,
+                    QEvent.Type.Resize,
+                    QEvent.Type.LayoutRequest,
+                ):
+                    hint = obj.sizeHint()
+                    if (
+                        hint.isValid()
+                        and (
+                            was_margin != 0
+                            or obj.width() != hint.width()
+                            or obj.height() != hint.height()
+                        )
+                    ):
+                        obj.resize(hint)
+                        if not obj.mask().isEmpty():
+                            obj.clearMask()
+            finally:
+                self._polishing.discard(oid)
+            return False
+        if etype == QEvent.Type.Polish:
+            if isinstance(obj, QMenu):
+                if not isinstance(obj.parent(), QMenuBar):
+                    self._polishing.add(oid)
+                    try:
+                        polish_menu_popup(obj)
+                    finally:
+                        self._polishing.discard(oid)
+            elif cls_name == "QComboBoxPrivateContainer":
+                self._polishing.add(oid)
+                try:
+                    _polish_combo_container(obj)
+                finally:
+                    self._polishing.discard(oid)
+        return False
+
+
+def install_global_popup_polish(
+    app: QApplication | None = None,
+) -> GlobalPopupPolishFilter | None:
+    """Install the idempotent app-wide popup polish filter on ``QApplication``."""
+    target_app = app or QApplication.instance()
+    if target_app is None:
+        return None
+    existing = getattr(target_app, "_global_popup_polish_filter", None)
+    if isinstance(existing, GlobalPopupPolishFilter):
+        return existing
+    flt = GlobalPopupPolishFilter(target_app)
+    target_app.installEventFilter(flt)
+    target_app._global_popup_polish_filter = flt
+    return flt
+
+
+_NO_WHEEL_WIDGET_TYPES = (QAbstractSpinBox, QComboBox, QSlider, QDial)
+
+
+def _is_no_wheel_target(obj: QObject) -> bool:
+    """Return True if ``obj`` is an input field (or its inner line-edit)."""
+    if getattr(obj, "_allow_wheel_scrub", False):
+        return False
+    if isinstance(obj, _NO_WHEEL_WIDGET_TYPES):
+        return True
+    if isinstance(obj, QLineEdit):
+        parent = obj.parent()
+        if isinstance(parent, (QAbstractSpinBox, QComboBox)):
+            return True
+    return False
 
 
 class NoWheelEventFilter(QObject):
     """Ignore wheel/trackpad scroll on input fields so panels scroll."""
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
-        if event.type() == QEvent.Wheel:
+        if event.type() == QEvent.Type.Wheel:
             event.ignore()
             return True
         return False
 
 
+class GlobalNoWheelEventFilter(QObject):
+    """App-wide wheel guard blocking scroll-to-change on ALL input fields.
+
+    Blocks ``QEvent.Type.Wheel`` on every ``QAbstractSpinBox`` (``QSpinBox``,
+    ``QDoubleSpinBox``, ``QDateTimeEdit``), ``QComboBox``, ``QSlider``,
+    ``QDial``, and their internal ``QLineEdit`` — whether hovered, focused, or
+    dynamically created — while forwarding the wheel event to ancestor
+    containers so enclosing scroll areas still scroll smoothly.
+    """
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._forwarding = False
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        if (
+            not self._forwarding
+            and event.type() == QEvent.Type.Wheel
+            and isinstance(obj, QWidget)
+            and _is_no_wheel_target(obj)
+        ):
+            event.ignore()
+            self._forwarding = True
+            try:
+                parent = obj.parentWidget()
+                while parent is not None and not event.isAccepted():
+                    if not _is_no_wheel_target(parent):
+                        QApplication.sendEvent(parent, event)
+                        if event.isAccepted():
+                            break
+                    parent = parent.parentWidget()
+            finally:
+                self._forwarding = False
+            return True
+        return False
+
+
+def install_global_no_wheel_guard(
+    app: QApplication | None = None,
+) -> GlobalNoWheelEventFilter | None:
+    """Install the idempotent app-wide wheel guard on ``QApplication``."""
+    target_app = app or QApplication.instance()
+    if target_app is None:
+        return None
+    existing = getattr(target_app, "_global_no_wheel_filter", None)
+    if isinstance(existing, GlobalNoWheelEventFilter):
+        return existing
+    flt = GlobalNoWheelEventFilter(target_app)
+    target_app.installEventFilter(flt)
+    target_app._global_no_wheel_filter = flt
+    return flt
+
+
 def disable_wheel_scroll(root: QWidget) -> None:
     """Prevent accidental wheel changes on spinboxes, combos, and sliders."""
+    install_global_no_wheel_guard()
     flt = getattr(root, "_no_wheel_filter", None)
     if flt is None:
         flt = NoWheelEventFilter(root)
         root._no_wheel_filter = flt
 
     targets: list[QWidget] = []
-    if isinstance(root, (QAbstractSpinBox, QComboBox, QSlider)):
+    if isinstance(root, _NO_WHEEL_WIDGET_TYPES):
         targets.append(root)
-    for cls in (QAbstractSpinBox, QComboBox, QSlider):
+    for cls in _NO_WHEEL_WIDGET_TYPES:
         targets.extend(root.findChildren(cls))
 
     seen: set[int] = set()
@@ -246,6 +436,10 @@ def disable_wheel_scroll(root: QWidget) -> None:
         w.setFocusPolicy(Qt.StrongFocus)
         w.installEventFilter(flt)
         w._no_wheel_installed = True
+        le = w.lineEdit() if hasattr(w, "lineEdit") else None
+        if le is not None and not getattr(le, "_no_wheel_installed", False):
+            le.installEventFilter(flt)
+            le._no_wheel_installed = True
 
 
 class _CleanComboDelegate(QStyledItemDelegate):
@@ -454,10 +648,16 @@ class _PopupHoverSyncFilter(QObject):
 class CleanComboBox(QComboBox):
     """QComboBox with clean macOS rounded popup and no wheel-scroll hijack."""
 
-    def __init__(self, parent: QWidget | None = None, *,
-                 min_popup_width: int | None = None):
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        min_popup_width: int | None = None,
+        align_right: bool = False,
+    ):
         super().__init__(parent)
         self._min_popup_width = min_popup_width
+        self._align_right = bool(align_right)
         self.setFocusPolicy(Qt.StrongFocus)
         lv = QListView(self)
         lv.setObjectName("ComboPopupList")
@@ -468,6 +668,69 @@ class CleanComboBox(QComboBox):
         self.setView(lv)
         self._hover_sync_filter = _PopupHoverSyncFilter(self)
         lv.viewport().installEventFilter(self._hover_sync_filter)
+
+    def set_align_right(self, align_right: bool) -> None:
+        self._align_right = bool(align_right)
+        self.updateGeometry()
+        self.update()
+
+    def _align_right_min_width(self) -> int:
+        fm = self.fontMetrics()
+        max_w = 0
+        for i in range(self.count()):
+            txt = self.itemText(i)
+            if txt:
+                max_w = max(max_w, fm.horizontalAdvance(txt))
+        # Account for SettingsCombo/QComboBox left+right padding, drop-down
+        # chevron subcontrol width, borders, and medium-weight font metrics.
+        return max_w + 64 if max_w > 0 else 0
+
+    def sizeHint(self):  # noqa: N802
+        sz = super().sizeHint()
+        if self._align_right and not self.isEditable():
+            sz.setWidth(max(sz.width(), self._align_right_min_width()))
+        return sz
+
+    def minimumSizeHint(self):  # noqa: N802
+        sz = super().minimumSizeHint()
+        if (
+            self._align_right
+            and not self.isEditable()
+            and self.sizeAdjustPolicy()
+            == QComboBox.SizeAdjustPolicy.AdjustToContents
+        ):
+            sz.setWidth(max(sz.width(), self._align_right_min_width()))
+        return sz
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if not self._align_right or self.isEditable():
+            super().paintEvent(event)
+            return
+        painter = QStylePainter(self)
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        text = opt.currentText
+        opt.currentText = ""
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, opt)
+        edit_rect = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox,
+            opt,
+            QStyle.SubControl.SC_ComboBoxEditField,
+            self,
+        )
+        text_rect = edit_rect.adjusted(0, 0, -2, 0)
+        fm = painter.fontMetrics()
+        elided = fm.elidedText(
+            text, Qt.TextElideMode.ElideRight, max(0, text_rect.width())
+        )
+        painter.drawItemText(
+            text_rect,
+            int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+            opt.palette,
+            self.isEnabled(),
+            elided,
+            QPalette.ColorRole.ButtonText,
+        )
 
     def wheelEvent(self, event) -> None:  # noqa: N802
         event.ignore()
@@ -1346,6 +1609,155 @@ def make_sidebar_icon(side: str, color: str, size: int = 16) -> QIcon:
     return QIcon(pm)
 
 
+def make_maximize_icon(
+    color: str, size: int = 16, *, restore: bool = False
+) -> QIcon:
+    """Render a crisp 4-corner expand / restore vector icon (2x HiDPI)."""
+    dpr = 2.0
+    px = int(size * dpr)
+    pm = QPixmap(px, px)
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    pen = QPen(QColor(color), 1.45, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+
+    lo = 2.3
+    hi = size - 2.3
+    arm = 3.8
+    if not restore:
+        # Four outward corner brackets (fill screen)
+        for cx, cy, sx, sy in (
+            (lo, lo, 1.0, 1.0),
+            (hi, lo, -1.0, 1.0),
+            (lo, hi, 1.0, -1.0),
+            (hi, hi, -1.0, -1.0),
+        ):
+            p.drawLine(QPointF(cx, cy), QPointF(cx + sx * arm, cy))
+            p.drawLine(QPointF(cx, cy), QPointF(cx, cy + sy * arm))
+    else:
+        # Four inward corner brackets (restore size)
+        ins = 5.4
+        in_arm = 3.1
+        for cx, cy, sx, sy in (
+            (ins, ins, -1.0, -1.0),
+            (size - ins, ins, 1.0, -1.0),
+            (ins, size - ins, -1.0, 1.0),
+            (size - ins, size - ins, 1.0, 1.0),
+        ):
+            p.drawLine(QPointF(cx, cy), QPointF(cx + sx * in_arm, cy))
+            p.drawLine(QPointF(cx, cy), QPointF(cx, cy + sy * in_arm))
+
+    p.end()
+    return QIcon(pm)
+
+
+def attach_dialog_fullscreen_button(
+    dlg: QWidget,
+    *,
+    parent: QWidget | None = None,
+    target_w: int = 1440,
+    target_h: int = 960,
+    color: str = "#F5F5F7",
+    ru: bool = False,
+):
+    """Enable native Maximize/Minimize hints, clamp initial dialog size to fit
+    the active monitor, and build a checkable Fill-Screen toggle button (+ F11).
+
+    Returns ``(fullscreen_btn, toggle_fn)``.
+    """
+    from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
+    from PySide6.QtWidgets import QPushButton
+
+    # Enable native Maximize & Minimize buttons on QDialog windows
+    dlg.setWindowFlags(
+        dlg.windowFlags()
+        | Qt.WindowType.WindowMaximizeButtonHint
+        | Qt.WindowType.WindowMinimizeButtonHint
+        | Qt.WindowType.WindowSystemMenuHint
+        | Qt.WindowType.WindowCloseButtonHint
+    )
+
+    def _avail_rect():
+        scr = None
+        if parent is not None and hasattr(parent, "screen"):
+            scr = parent.screen()
+        if scr is None and hasattr(dlg, "screen"):
+            scr = dlg.screen()
+        if scr is None:
+            scr = QGuiApplication.primaryScreen()
+        return scr.availableGeometry() if scr is not None else None
+
+    avail0 = _avail_rect()
+    if (
+        QGuiApplication.platformName() != "offscreen"
+        and avail0 is not None
+        and avail0.width() > 300
+        and avail0.height() > 240
+    ):
+        fit_w = min(int(target_w), max(760, avail0.width() - 32))
+        fit_h = min(int(target_h), max(540, avail0.height() - 48))
+        dlg.resize(fit_w, fit_h)
+        cx = avail0.x() + max(0, (avail0.width() - fit_w) // 2)
+        cy = avail0.y() + max(0, (avail0.height() - fit_h) // 2)
+        dlg.move(cx, cy)
+    else:
+        dlg.resize(int(target_w), int(target_h))
+
+    tip_expand = "На весь экран (F11)" if ru else "Fill screen (F11)"
+    tip_restore = (
+        "Восстановить размер окна (F11)" if ru else "Restore window size (F11)"
+    )
+
+    btn = QPushButton("", dlg)
+    btn.setObjectName("ToolButton")
+    btn.setCheckable(True)
+    btn.setFixedSize(28, 26)
+    btn.setIcon(make_maximize_icon(color, 14, restore=False))
+    btn.setIconSize(QSize(14, 14))
+    btn.setToolTip(tip_expand)
+
+    fs_state: dict[str, Any] = {"expanded": False, "saved_geom": None}
+
+    def toggle_fill_screen(expanded: bool | None = None) -> bool:
+        want = (not fs_state["expanded"]) if expanded is None else bool(expanded)
+        if want == fs_state["expanded"]:
+            btn.blockSignals(True)
+            btn.setChecked(want)
+            btn.blockSignals(False)
+            return want
+        if want:
+            fs_state["saved_geom"] = dlg.geometry()
+            avail = _avail_rect()
+            dlg.showMaximized()
+            if avail is not None and avail.isValid():
+                dlg.setGeometry(avail)
+            fs_state["expanded"] = True
+            btn.setIcon(make_maximize_icon(color, 14, restore=True))
+            btn.setToolTip(tip_restore)
+        else:
+            dlg.showNormal()
+            sg = fs_state.get("saved_geom")
+            if sg is not None and sg.isValid():
+                dlg.setGeometry(sg)
+            fs_state["expanded"] = False
+            btn.setIcon(make_maximize_icon(color, 14, restore=False))
+            btn.setToolTip(tip_expand)
+        btn.blockSignals(True)
+        btn.setChecked(fs_state["expanded"])
+        btn.blockSignals(False)
+        return fs_state["expanded"]
+
+    btn.clicked.connect(lambda checked=False: toggle_fill_screen(bool(checked)))
+    QShortcut(QKeySequence("F11"), dlg).activated.connect(
+        lambda: toggle_fill_screen(None)
+    )
+    return btn, toggle_fill_screen
+
+
 class ToastNotification(QFrame):
     """Floating transient confirmation pill that auto-hides."""
 
@@ -1529,3 +1941,170 @@ def make_disclosure_icon(
     icon = QIcon(pm)
     _DISCLOSURE_ICON_CACHE[key] = icon
     return icon
+
+
+def polish_data_table(
+    table: Any,
+    *,
+    row_height: int = 26,
+    alternating: bool = True,
+    show_vertical_header: bool | None = None,
+    header_align: Qt.AlignmentFlag | None = None,
+    show_grid: bool = True,
+) -> None:
+    """Apply unified AntFieldBench table chrome, row cadence, and headers."""
+    table.setAlternatingRowColors(bool(alternating))
+    table.setShowGrid(bool(show_grid))
+    table.setFrameShape(QFrame.Shape.StyledPanel)
+    table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    hh = table.horizontalHeader()
+    hh.setHighlightSections(False)
+    hh.setDefaultAlignment(
+        header_align
+        if header_align is not None
+        else (Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    )
+    vh = table.verticalHeader()
+    vh.setHighlightSections(False)
+    vh.setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
+    vh.setMinimumSectionSize(min(int(row_height), 24))
+    vh.setDefaultSectionSize(int(row_height))
+    if show_vertical_header is not None:
+        vh.setVisible(bool(show_vertical_header))
+
+
+def polish_data_tree(
+    tree: Any,
+    *,
+    alternating: bool = True,
+    indentation: int = 16,
+) -> None:
+    """Apply unified AntFieldBench tree-table chrome and headers."""
+    tree.setAlternatingRowColors(bool(alternating))
+    tree.setUniformRowHeights(True)
+    tree.setAllColumnsShowFocus(True)
+    tree.setIndentation(int(indentation))
+    tree.setFrameShape(QFrame.Shape.StyledPanel)
+    tree.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    tree.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    hdr = tree.header()
+    hdr.setHighlightSections(False)
+    hdr.setDefaultAlignment(
+        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+    )
+
+
+class HairlineSplitterHandle(QSplitterHandle):
+    """6 px hit-target splitter handle painting a crisp 1 px hairline + grip."""
+
+    def __init__(self, orientation: Qt.Orientation, parent: QSplitter) -> None:
+        super().__init__(orientation, parent)
+        self._hovered = False
+        self._pressed = False
+        self.setMouseTracking(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.setCursor(
+            Qt.CursorShape.SplitHCursor
+            if orientation == Qt.Orientation.Horizontal
+            else Qt.CursorShape.SplitVCursor
+        )
+
+    def _palette(self) -> dict[str, Any]:
+        sp = self.splitter()
+        pal = getattr(sp, "_palette", None)
+        return pal if isinstance(pal, dict) else DARK_PALETTE
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._pressed = True
+            self.update()
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self._pressed:
+            self._pressed = False
+            self.update()
+        super().mouseReleaseEvent(event)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        pal = self._palette()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w = float(self.width())
+        h = float(self.height())
+        horiz = self.orientation() == Qt.Orientation.Horizontal
+        active = self._hovered or self._pressed
+
+        line_col = QColor(
+            pal.get("accent", "#2E8BFF")
+            if active
+            else pal.get("hairline", "#23252E")
+        )
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(line_col)
+        thickness = 2.0 if active else 1.0
+        if horiz:
+            p.drawRect(QRectF((w - thickness) * 0.5, 0.0, thickness, h))
+        else:
+            p.drawRect(QRectF(0.0, (h - thickness) * 0.5, w, thickness))
+
+        # Subtle centered grip pill so side-panel resize edges are discoverable
+        grip_col = QColor(
+            pal.get("accent", "#2E8BFF")
+            if active
+            else pal.get("border", "#30333F")
+        )
+        p.setBrush(grip_col)
+        if horiz and h >= 48.0:
+            gw = 3.0 if active else 2.0
+            gh = 30.0 if active else 22.0
+            p.drawRoundedRect(
+                QRectF((w - gw) * 0.5, (h - gh) * 0.5, gw, gh), 1.2, 1.2
+            )
+        elif not horiz and w >= 48.0:
+            gw = 30.0 if active else 22.0
+            gh = 3.0 if active else 2.0
+            p.drawRoundedRect(
+                QRectF((w - gw) * 0.5, (h - gh) * 0.5, gw, gh), 1.2, 1.2
+            )
+        p.end()
+
+
+class HairlineSplitter(QSplitter):
+    """QSplitter with an effortless 6 px grab zone and razor-clean 1 px line."""
+
+    def __init__(
+        self,
+        orientation: Qt.Orientation = Qt.Orientation.Horizontal,
+        parent: QWidget | None = None,
+        *,
+        palette: dict[str, Any] | None = None,
+        handle_width: int = 6,
+    ) -> None:
+        super().__init__(orientation, parent)
+        self._palette: dict[str, Any] = dict(palette or DARK_PALETTE)
+        self.setObjectName("HairlineSplitter")
+        self.setHandleWidth(int(handle_width))
+        self.setChildrenCollapsible(False)
+
+    def createHandle(self) -> QSplitterHandle:  # noqa: N802
+        return HairlineSplitterHandle(self.orientation(), self)
+
+    def set_palette(self, palette: dict[str, Any]) -> None:
+        self._palette = dict(palette or DARK_PALETTE)
+        for idx in range(self.count()):
+            h = self.handle(idx)
+            if h is not None:
+                h.update()
+        self.update()

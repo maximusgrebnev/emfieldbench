@@ -4,6 +4,218 @@ Format: milestone-level entries (commit-level detail lives in `git log`;
 benchmark-card and numerical-conventions changes are governed by the
 immutability rules in PLAN/AGENTS and not rewritten here).
 
+## Unreleased (`v0.2.0` Track Complete 10/10 + `v0.3.0` `AFB-11` Core)
+
+- **AFB-11 (Headless Core & CLI — in progress for `v0.3.0`):**
+  - Added pure headless ASCII/binary `.stl` and `.obj` CAD mesh importer (`io/cad_mesh.py`) with spatial vertex welding, 4-gate `validate_rwg_mesh` (`MeshValidationError`), `imported_mesh` `SurfaceSpec`, and CLI `antfieldbench import-mesh`.
+  - Consolidated Taylor/Chebyshev/cosine-on-pedestal array amplitude tapers in headless `analysis/array_taper.py`, unlocked arbitrary-ring `custom_aesa` (`1..12` rings across `hex`/`rect`/`circular_rings` lattices, `superposed_single`/`multiport_per_element`), and added CLI `antfieldbench build aesa-custom` + bilingual CLI docs.
+- **AFB-10 — Built-In AI Copilot Sidebar & Local MCP Server (`antfieldbench mcp`):**
+  - Added unified headless AI tool layer (`ai/tools.py`, `ai/tools_core.py`, `ai/tools_extended.py`, `ai/web_tools.py`, `ai/permissions.py`) exposing **19 unified EM tools** (11 core + 8 extended) plus **5 permission-gated interactive tools** (`af_web_search`, `af_web_fetch`, `af_list_folder`, `af_read_text_file`, `af_open_project`) and structured `af_ask_user` cards; added **Layer 1 universal RF methodology guides** (`ai/guides.py`: 3 live MCP resources `antfieldbench://guides/{methodology,templates,workflows}` and 7 parameterized RF workflow prompts).
+  - Added stdio MCP server (`mcp_server.py`, `antfieldbench mcp [--core-only]`, `antfieldbench-mcp`) with far-field & polarization metrics (`sense`, `ar_db`, `g_rhcp_dbic`, `g_lhcp_dbic`, `xpd_cp_db`), mesh convergence telemetry, `bw_1p5_hz` sweep bandwidth, shorthand `af_set_limits` aliases, and smooth continuous `patch_ground` `feed_offset_frac` meshing.
+  - Added OpenCode-compatible built-in **AI Copilot** (`ui/copilot_panel.py`, `ui/copilot_popovers.py`, `ai/config.py`, `ai/client.py`, `ai/context.py`, `ai/commands.py`) with **16 `/` slash commands** (`/new`, `/compact`, `/fork`, `/undo`, `/clear`, `/export`, `/cd`, `/model`, `/tune-match`, `/sweep-bw`, `/wideband`, `/make-cp`, `/scale-band`, `/array-2x2`, `/design`, `/help`), read-only live context usage pill with progress ring, **80% auto-compaction**, per-thread persistent artifact folders (`AI_Projects`), granular workspace/external/LAN/Internet permissions, and saved-file adoption.
+  - Set factory default side panels to **Left = Context Help** and **Right = AI Copilot** (`settings.py`, `settings_dialog.py`, `main_window.py`) with automatic side swap, honest `Custom / Manual` preset sync, and clean wire-table selection/batch reset on project loads.
+  - Added hardware-aware configurable RWG dense edge cap (`max_surface_rwg_edges`: `6,000–20,000`, default `6,500`, `ANTFIELDBENCH_MAX_RWG_EDGES` override, RAM estimator, linear slider + caution banner in Settings, live mtime-cached sync to running MCP servers).
+- **AFB-09 — NanoVNA `.s1p` Live Overlay, Trace Math & Vector Beam Alignment:**
+  - Added strict headless Touchstone 1.0 `.s1p` reader (`io/touchstone.py:read_s1p` supporting `S`/`Z` in `RI`/`MA`/`DB`, renormalization, and passivity guards), vector beam phasing (`analysis/alignment.py`), and trace difference math (`analysis/trace_math.py`).
+  - Added CLI `antfieldbench vna-import` & `antfieldbench align` plus live Sweep/Smith `.s1p` measurement overlay (`ui/vna_overlay.py`) and interactive vector alignment dialog (`ui/alignment_dialog.py`).
+- **Airborne & Radar AESA Presets (90 → 96 built-ins, 17 → 20 3D RWG templates) & 3D Surface Workbench Upgrades:**
+  - Added 6 airborne/maritime/radar AESA presets & 3 new 3D RWG templates (`formulation/rwg_airborne.py`: `conformal_cyl_patch`, `vivaldi_eggcrate`, `adaptive_null_array`) plus multi-port surface feed ports (`surf_ports_table`) and surface conductor support.
+  - Added interactive **3D Surface Editor** (`ui/surface_viewport.py`, `formulation/surface_layers.py`) with layer visibility toggles, explode slider, 3D surface current phase animation (`tests/test_surface_current_animation.py`), multi-core/GPU PyVista 3D Pattern Waterfall with surface / solid-body fill (`ui/waterfall_view.py`), unified chart export dropdown, and full-screen editors.
+- **AFB-08 — REW-Inspired Interactive Chart UI (Legend Strip, Band Ribbon, Load Cards, Pattern Waterfall & Morlet CWT Spectrogram):**
+  - Added pure headless `analysis/band_strip.py` (frozen 12-band amateur & ISM
+    table `160m..ISM 5.8G`, inclusive `overlaps()` with 4% label-suppression
+    threshold, and un-clamped linear crosshair interpolation) and
+    `analysis/waterfall.py` (`compute_pattern_waterfall` across `az`/`E`/`H`
+    cuts for both wire and 3D RWG surfaces + pure-NumPy Morlet CWT
+    `cwt_spectrogram` with `ω₀ = 6`, zero `pywt` dependency).
+  - Added CLI command `antfieldbench pattern-waterfall` (`--range`, `--cut`,
+    `--step`, `--backend`, `--out`, `--force`, `--json`).
+  - Upgraded `ui/sweep_plot.py` & `ui/pattern_view.py` with live 2-row
+    `ChartLegendStrip` trace visibility toggles & crosshair readouts, coloured
+    X/Y axis coordinate pills, and top amateur/ISM band ribbon on Sweep.
+  - Added collapsible `LoadCardsStrip` (`ui/load_cards.py`) in the Elements tab
+    with solver-matched `X(f)` mini sparklines, undo-snapped `−/+` steppers,
+    pending-edit bypass toggle, read-only Laplace cards, and automatic hiding on
+    3D solid surfaces.
+  - Added `PatternWaterfallWidget` (`Sweep ▸ Pattern Waterfall`, off-thread
+    `ComputeWorker` + cache + 3D `Axes3D` surface + CSV/PNG export) and
+    `TDR ▸ Wavelet / Waterfall` Morlet CWT ringing spectrogram, plus
+    `tests/test_rew_ui_features.py` and EN/RU docs.
+- **AFB-06 — Tolerance Sensitivity (Tornado) & Monte Carlo Yield:**
+  - Added pure headless `analysis/tolerance.py` (zero PySide6/PyVista/VTK/Matplotlib
+    imports) implementing OAT sensitivity tornado analysis (worst-case SWR swing
+    + 3-point parabolic resonant-frequency shift `Δf₀`) and deterministic seeded
+    Monte Carlo yield simulation (`np.random.default_rng(seed)`, uniform &
+    normal `3σ` draws, multi-core CPU parallelism via `core.parallel.parallel_map`,
+    cooperative `ComputeCancelled`).
+  - Delegated 100% of trial pass/fail evaluation to `analysis/limits.py:evaluate_limits`
+    (honest `n_refused` accounting for physically invalid perturbations such as
+    wires below ground, honest refusal on 3D solid surfaces, strict explicit
+    `--backend gpu_dense` refusal without CUDA, and provenance-recorded auto fallback).
+  - Added CLI command `antfieldbench tolerance` (`--spec`, `--trials`,
+    `--max-trials`, `--seed`, `--backend`, `--target-swr`, `--range`, `--json`),
+    modal read-only GUI dialog `ui/tolerance_dialog.py` (`Tools ▸ Tolerance &
+    Monte Carlo…`, surface-gated, draggable table headers, Tornado + SWR histogram
+    / P05–P95 band envelope plots, EN/RU + 4 themes), `tests/test_tolerance.py`,
+    and synced CLI/Help documentation.
+- **Full-GPU 3D RWG Assembly, Fused PWS & 3D Far-Field Acceleration (Apple Metal & NVIDIA CUDA FP64):**
+  - **Apple Silicon Metal (`solver/gpu_metal/metal_bridge.py`, `backend.py`):**
+    added unified-memory 3-kernel full-GPU 3D RWG impedance assembly
+    (`rwg_far_and_near` → `rwg_near_wilton` → `rwg_accumulate_z`) with
+    centroid-shifted local moments, compact `near_slot` buffers (~4× less GPU
+    RAM), direct 7-pt Dunavant quadrature for well-separated source triangles,
+    cancellation-free `-2 sin²(kR/2)` smooth Green's evaluation, safe `atan2`
+    guards, and IEEE strict `fastMathEnabled = NO` (`rel |ΔZin| ≤ 5.0e-5`
+    across all 18 3D surface presets); fixed coalescing in `pws_far_z2` and
+    `rwg_far_s0`, tuned `_MIXED_MIN_DOFS = 512`, and added GPU 3D far-field
+    kernels (`metal_rwg_far_field_nvec`, `metal_wire_far_field_nvec`).
+    Measured on Apple M5: **27.1×–43.6× vs 1T CPU** (**7.6×–11.1× vs 10T CPU**),
+    e.g. `spacecraft_leo_dra_37el` (`M=3,250`) `7.614 s → 0.281 s` and 1° 3D
+    far-field `1.608 s → 0.037 s`.
+  - **NVIDIA CUDA FP64 (`solver/gpu_dense/kernels.py`, `assembly.py`, `backend.py`):**
+    added native IEEE `double` CUDA C++ `RawKernel`s for fused PWS far-field
+    (`afb_cuda_pws_far_z2`), full on-device 3D RWG assembly
+    (`afb_cuda_rwg_far_and_near`, `afb_cuda_rwg_near_wilton`,
+    `afb_cuda_rwg_accumulate_z`, plus sparse sheet loss and on-device
+    symmetrization directly into cuSOLVER with zero `(M, M)` host round-trips),
+    and FP64 GPU 3D far-field evaluation. Verified live on Windows 11 + NVIDIA
+    GeForce RTX 4090 (CuPy 14.3.0 / CUDA 12.9): **55.9×–89.2× vs 1T CPU**
+    (**11.5×–32.6× vs 32T desktop CPU**), `rel |ΔZin| ~ 1.8e-14`, e.g.
+    `spacecraft_leo_dra_37el` `16.295 s → 0.183 s` and 11-pt RWG sweep
+    `11.213 s → 0.344 s`.
+  - Added backend-isolated GPU far-field routing in `fields/farfield.py` &
+    `formulation/rwg.py` (never perturbs CPU-backend bit-exactness) and
+    `tests/test_gpu_acceleration.py`.
+- **Multi-Core CPU Parallelization (`core/parallel.py` + Settings CPU Threads):**
+  - Added pure-stdlib headless `core/parallel.py` (persistent reentrancy-safe
+    `ThreadPoolExecutor`, deterministic ordering, fail-fast errors, cooperative
+    `ComputeCancelled`, `AFB_CPU_THREADS` env override, and Windows OpenBLAS
+    16-worker Auto cap).
+  - Parallelized RWG/PWS/Galerkin/Sommerfeld matrix assembly (including tiled
+    row-stripe `_accumulate_rwg_from_moments` cutting peak RAM ~10×), wire &
+    surface 3D far-field, 400×720 radiation power, near-field grids, wire
+    frequency sweeps, multi-port S-parameter sweeps, and parametric scrub
+    (`3.6×–4.1×` on 10-core Apple Silicon with `0.000e+00` bit-exact parity).
+  - Added **CPU Parallel Threads / Потоки CPU** control in `AppSettings` and
+    `SettingsDialog` (EN/RU) + `tests/test_cpu_parallel.py`.
+- **Driven Arrays & Microstrip/Patch Presets (82 → 90 built-ins, 12 → 17 3D RWG templates):**
+  - Added 4 Driven Arrays (`phased_verticals_2el_40m`, `four_square_20m`,
+    `collinear_4el_uhf`, `vivaldi_tsa_4el_uwb`) and 4 Microstrip & Patch
+    presets (`patch_eshaped_5800`, `patch_truncated_cp_915`,
+    `patch_seq_rot_2x2_5800`, `radar_series_patch_1x8_77g`) with 5 new 3D RWG
+    surface templates, strict engineering category taxonomy (10 groups),
+    context-aware disabled UI controls for non-applicable surface/wire actions,
+    and `tests/test_driven_arrays_and_patch_presets.py` +
+    `tests/test_ui_capability_states.py`.
+- **AFB-01 — In-file Git-like Revisions, History Tree & Compare Overlays:**
+  - Added headless `core/revisions.py` (`commit_revision`, `create_branch`,
+    `checkout_revision`, `diff_revisions`, `list_revisions`, `is_dirty`) with
+    additive optional `head`, `branches`, `revisions` keys in `.afb.json`.
+  - Added CLI subcommand group `antfieldbench rev <log|commit|branch|checkout|diff>`.
+  - Added **History / История** left-pane tab (`ui/history_tab.py`) with
+    branch-grouped DAG chains, diff card, and dashed Compare Overlays on
+    Pattern, Smith, and Sweep charts.
+- **AFB-02 — Pass/Fail Specification Limit Masks (`setup.limits`):**
+  - Added headless `analysis/limits.py` (`LimitRule`, `RuleResult`, `LimitReport`,
+    `parse_limits`, `evaluate_limits`) with `setup.limits` excluded from
+    `document_model_hash()` and omitted when empty.
+  - Added CLI `antfieldbench check-limits <path> [--range F1 F2 N] [--json]`.
+  - Added **Limit Masks** editor dialog (`ui/limits_dialog.py`), Sweep chart
+    threshold/violation shading, and live header **PASS/FAIL** status pill.
+- **AFB-03 — Post-Processing Trio (Feedline/Balun, 3D Phase Animation, I/Q Hotspots):**
+  - Added headless `analysis/feedline.py` (6 catalogue cable presets + custom,
+    ideal `1:1`/`4:1`/`9:1`/`1:4` balun, skin-effect `sqrt(f)` attenuation law,
+    pole-free overflow-safe ABCD power-delivery cascade) and `analysis/hotspots.py`
+    (per-wire finite-volume continuity `|q|` and top inductive/capacitive hotspots).
+  - Added CLI `antfieldbench feedline <path> --cable … --length … --balun … [--json]`.
+  - Added mirrored **Reference Plane** bars (`ui/feedline_bar.py`) on Smith and
+    Sweep tabs (zero mutation of raw `Solution.zin`), 3D Currents phase animation
+    (`Re(I·e^{jφ})`, symmetric `coolwarm` range, zero solver calls), Charge `|Q|`
+    scalar mode, and inductive/capacitive hotspot callout pins (honestly disabled
+    on 3D solid surfaces).
+- **AFB-05 — Multi-Port S-Parameters, Isolation & MIMO ECC (M10 part 1):**
+  - Added headless `analysis/multiport.py` using the frozen short-circuit
+    admittance convention (`Y_port → Z_port = inv(Y_port) → S`), single-solve
+    multi-RHS extraction on native wire backends (`unit_currents_per_source`),
+    `Z0`-terminated embedded patterns for IEEE MIMO ECC / diversity gain / TARC,
+    reciprocity/passivity/power-balance checks, and column-major Touchstone `.sNp`
+    writer (`format_touchstone_snp`, `write_touchstone_snp`).
+  - Added CLI `antfieldbench s-params <path> [--range F1 F2 N] [--mimo] [--weights …] [--out FILE.sNp] [--json]`.
+  - Added **Multi-Port / MIMO** output tab (`ui/multiport_tab.py`) with interactive
+    zero-solve excitation weight steppers, N×N S/ECC tables, S11/S21 sweep chart,
+    and honest refusal on single-source or 3D surface models.
+- **AFB-07 — Time-Domain Reflectometry (TDR) Impedance Profile:**
+  - Added headless numpy-only `analysis/tdr.py` (`compute_tdr_profile`,
+    `detect_tdr_peaks`, `write_tdr_csv`) using low-pass Hermitian IFFT,
+    DC-normalized half-Hann / Kaiser / rectangular windowing, phase-continuous
+    sub-`f_0` DC extrapolation with explicit warnings, passive `|Γ| ≤ 1 + 1e-9`
+    & uniform-grid guards, and honest resolution reporting (`Δx = c·vf / (2·BW)`).
+  - Added CLI `antfieldbench tdr <path> --range F1 F2 N [--vf 1.0] [--window hann] [--out FILE.csv] [--json]`.
+  - Added **Sweep ▸ TDR Profile** sub-view (`ui/tdr_view.py`) with dual `Z(x)` /
+    `ρ(x)` axes, Log Z toggle, velocity-factor presets, discontinuity peak callouts,
+    click-to-pin + `Clear Pins`, and zero extra solver calls.
+- **AFB-04 — Dynamic Parameter Scrub (Precomputed Grid + Mouse-Wheel Tuning):**
+  - Moved `ComputeCancelled` into headless `model/errors.py` and added headless
+    `analysis/param_scrub.py` (`ParamTarget`, `ScrubFrame`, `ParametricCache`,
+    `parse_param_target`, `build_parametric_cache`, `apply_scrub_frame`).
+  - Added CLI `antfieldbench param-sweep <path> --target SPEC --min V1 --max V2 [--steps N] [--include-3d] [--json]`.
+  - Added collapsible **Dynamic Parameter Scrub** bar (`ui/param_scrub_bar.py`,
+    `Tools ▸ Dynamic Parameter Scrub…`, plus right-click `"Scrub this parameter…"`
+    on Geometry/Elements tables) with `WheelScrubSlider`, `Alt+Wheel` over Smith
+    and 3D Viewport, zero-solve sub-millisecond multi-view scrubbing, Smith locus
+    overlay, distinct refused-frame banners, undoable Apply + automatic AFB-01
+    revision commit, and lossless Cancel.
+- **Satellite User Terminals & Spacecraft Onboard Antenna Presets (73 → 82 built-ins, 5 → 12 3D RWG templates):**
+  - Added multi-port conjugate-safe `rwg_port_impedance()` across `rwg_surface`,
+    `gpu_metal`, and `gpu_dense` plus `DEFAULT_MAX_SURFACE_RWG_EDGES = 4500`.
+  - Added headless `formulation/rwg_satcom.py` with 7 watertight full-wave 3D RWG
+    templates (`hex_patch_aesa`, `stacked_patch_array`, `sotm_phased_array` with
+    Balanis Taylor n̄=4 taper, `isoflux_ttc`, `cubesat_turnstile`,
+    `offset_reflector_horn`, `gnss_choke_patch`).
+  - Added 9 RHCP satellite/spacecraft presets (`leo_ku_hex_aesa_19el`,
+    `stacked_satcom_patch_4x4`, `ka_sotm_array_tapered` with pre-configured
+    AFB-02 Ka-band compliance limits, `spacecraft_leo_dra_37el`,
+    `spacecraft_sband_isoflux_ttc`, `cubesat_3u_uhf_turnstile`,
+    `spacecraft_sband_qfh_2250`, `spacecraft_x_offset_dish_horn`,
+    `spacecraft_gnss_choke_ring`) with EN/RU labels, reference specs, and
+    physics tests (`tests/test_satcom_spacecraft_presets.py`).
+  - Right-aligned Settings dropdown values beside the `↕` chevron (`CleanComboBox(align_right=True)`).
+- **Multi-source GPU & Smith Matching fixes:**
+  - Fixed `gpu_dense` `ValueError` on Fortran-ordered 2D cuSOLVER outputs for
+    multi-source arrays (`tcda_wideband_6el`, phased arrays).
+  - Upgraded multi-source Smith **Resonate** and **Pad** to exact Schur-complement
+    port-admittance solving (`diagnostics["y_port"]`), converging in 2 EM solves
+    across all 18 multi-source presets.
+
+## [0.1.1] — 2026-12-24
+
+- **NVIDIA CUDA FP64 solver upgrade (`gpu_dense`):**
+  - Upgraded `gpu_dense` from legacy `AFB-EFIE-PULSE-1.0` to full FP64
+    `AFB-EFIE-PWS-3.0` (wires) and `AFB-EFIE-RWG-3D-1.0` (3D solid surfaces)
+    via CuPy + cuSOLVER; verified live on Windows 11 + NVIDIA GeForce RTX 4090
+    (`rel |Zin| ~ 9.5e-15` vs CPU `galerkin_pws`).
+  - Promoted `gpu_dense` to a primary Internal Solver alongside `gpu_metal`
+    (macOS) across Settings, Solve/Sweep, and Compare Solvers.
+  - Added startup NVIDIA GPU / CUDA 12 detection (`CudaSetupDialog`,
+    `AppSettings.suppress_cuda_prompt`, Settings CUDA status row) and compact
+    Windows portable `-HostCuda` build mode (`packaging/cuda_runtime_hook.py`,
+    `packaging/build_windows_portable.ps1`).
+- **Solver UX, labeling & bilingual help:**
+  - Standardized canonical English `[CPU]` / `[GPU]` solver labels in both EN
+    and RU; enforced single Settings default solver on startup, New Project,
+    Preset load, `.maa` import, and unsolved project open.
+  - Fixed Settings and Compare Solvers dialog clipping and platform-aware
+    Compare Solvers subtitle (`Metal` on macOS, `CUDA` on Windows/Linux).
+  - Added solver complexity (`O(N²)`, `O(N³)`, `O(N log N)`, `O(N)` RAM) and
+    problem-size selection guide to `docs_dialog.py` and `context_help.py`
+    (EN/RU).
+- **Documentation & roadmap:**
+  - Added audited `v0.2.0` agent implementation plan (`docs/plans/v0.2.0/`,
+    `AFB-01`…`AFB-10`), cross-project documentation parity bundle
+    (`SECURITY.md`, `CODE_SIGNING_POLICY.md`, `docs/README.md`,
+    `docs/MODULES_REFERENCE.md`, `docs/BATCH_AND_PRODUCTION.md`), and
+    interactive `docs/PROGRESS_DASHBOARD.html`.
+
 ## Unreleased (M9 in progress)
 
 - Major feature wave:

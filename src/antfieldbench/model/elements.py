@@ -2127,7 +2127,15 @@ def scale_surface_params(
     if template not in SURFACE_PARAM_SPECS:
         raise ValueError(f"unknown surface template: {template!r}")
 
-    out: dict[str, float] = {k: float(v) for k, v in params.items()}
+    out: dict[str, Any] = {}
+    for k, v in params.items():
+        if isinstance(v, str):
+            try:
+                out[k] = float(v)
+            except ValueError:
+                out[k] = v
+        else:
+            out[k] = float(v)
 
     if param_key is None:
         for key, _lbl, unit_kind, _lo, _hi, dec, _step, _fn in SURFACE_PARAM_SPECS[template]:

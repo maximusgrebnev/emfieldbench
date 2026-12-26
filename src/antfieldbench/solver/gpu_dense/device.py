@@ -8,10 +8,21 @@ backend exists to make).
 """
 from __future__ import annotations
 
+import contextlib
+import ctypes
 import importlib
+import importlib.util
+import os
+import shutil
+import subprocess
 import sys
+import webbrowser
+from pathlib import Path
 from types import ModuleType
 from typing import Any
+
+CUDA_DOWNLOAD_URL = "https://developer.nvidia.com/cuda-downloads"
+WINGET_CUDA_ID = "Nvidia.CUDA"
 
 _MODULE = "cupy"
 _STATUS_CACHE: dict[tuple[str, int], dict[str, Any]] = {}
@@ -157,3 +168,196 @@ def cuda_status() -> dict[str, Any]:
 def is_cuda_available() -> bool:
     """Return ``True`` iff an operational NVIDIA CUDA GPU + CuPy stack exists."""
     return bool(cuda_status()["available"])
+
+
+def detect_nvidia_gpu() -> dict[str, Any]:
+    """Best-effort detection of NVIDIA GPU hardware/driver without requiring CuPy.
+
+    Always returns ``has_nvidia_gpu=False`` on macOS. Never raises.
+    """
+    if sys.platform == "darwin":
+        return {"has_nvidia_gpu": False, "gpu_name": None}
+
+    has_driver = False
+    if sys.platform == "win32":
+        with contextlib.suppress(OSError, AttributeError):
+            ctypes.WinDLL("nvcuda.dll")
+            has_driver = True
+
+    gpu_name: str | None = None
+    smi = shutil.which("nvidia-smi")
+    if smi is None and sys.platform == "win32":
+        sys_root = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
+        cand = sys_root / "System32" / "nvidia-smi.exe"
+        if cand.is_file():
+            smi = str(cand)
+    if smi:
+        kwargs: dict[str, Any] = {
+            "capture_output": True,
+            "text": True,
+            "timeout": 2.5,
+        }
+        if sys.platform == "win32":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            proc = subprocess.run(
+                [smi, "--query-gpu=name", "--format=csv,noheader"],
+                **kwargs,
+            )
+            if proc.returncode == 0:
+                lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+                if lines:
+                    has_driver = True
+                    gpu_name = lines[0]
+
+    return {"has_nvidia_gpu": bool(has_driver), "gpu_name": gpu_name}
+
+
+def _has_cuda_12_runtime(root: Path) -> bool:
+    """Return True if ``root`` looks like an installed CUDA 12.x toolkit."""
+    if not root.is_dir():
+        return False
+    if sys.platform == "win32":
+        bin_dir = root / "bin"
+        if not bin_dir.is_dir():
+            return False
+        return any(
+            (bin_dir / dll).is_file()
+            for dll in ("cudart64_12.dll", "nvrtc64_120_0.dll")
+        )
+    for lib_sub in ("lib64", "lib"):
+        lib_dir = root / lib_sub
+        if lib_dir.is_dir() and any(lib_dir.glob("libcudart.so.12*")):
+            return True
+    return False
+
+
+def _cuda_version_sort_key(path: Path) -> tuple[int, int, str]:
+    name = path.name.lower().lstrip("v")
+    if name.startswith("cuda-"):
+        name = name[5:]
+    parts = name.split(".")
+    try:
+        major = int(parts[0])
+        minor = int(parts[1]) if len(parts) > 1 else 0
+    except ValueError:
+        return (0, 0, path.name)
+    return (major, minor, path.name)
+
+
+def find_host_cuda_12() -> str | None:
+    """Locate an installed host NVIDIA CUDA 12.x toolkit directory, if any."""
+    if sys.platform == "darwin":
+        return None
+    candidates: list[Path] = []
+    for env_key in ("CUDA_PATH", "CUDA_HOME"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            candidates.append(Path(val))
+    if sys.platform == "win32":
+        prog_files = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+        cuda_base = prog_files / "NVIDIA GPU Computing Toolkit" / "CUDA"
+        if cuda_base.is_dir():
+            v12 = sorted(
+                (p for p in cuda_base.glob("v12.*") if p.is_dir()),
+                key=_cuda_version_sort_key,
+                reverse=True,
+            )
+            candidates.extend(v12)
+    else:
+        usr_local = Path("/usr/local")
+        if usr_local.is_dir():
+            v12 = sorted(
+                (p for p in usr_local.glob("cuda-12*") if p.is_dir()),
+                key=_cuda_version_sort_key,
+                reverse=True,
+            )
+            candidates.extend(v12)
+            candidates.append(usr_local / "cuda")
+
+    seen: set[str] = set()
+    for cand in candidates:
+        key = str(cand).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        if _has_cuda_12_runtime(cand):
+            return str(cand)
+    return None
+
+
+def cuda_setup_diagnosis() -> dict[str, Any]:
+    """Return structured diagnosis for the startup CUDA prompt & Settings."""
+    is_darwin = sys.platform == "darwin"
+    if is_darwin:
+        return {
+            "is_darwin": True,
+            "cuda_available": False,
+            "has_nvidia_gpu": False,
+            "gpu_name": None,
+            "cupy_installed": False,
+            "host_cuda_path": None,
+            "winget_available": False,
+            "needs_cuda_toolkit": False,
+            "should_prompt_startup": False,
+        }
+
+    st = cuda_status()
+    cuda_ok = bool(st["available"])
+    if cuda_ok:
+        return {
+            "is_darwin": False,
+            "cuda_available": True,
+            "has_nvidia_gpu": True,
+            "gpu_name": st.get("device"),
+            "cupy_installed": True,
+            "host_cuda_path": find_host_cuda_12(),
+            "winget_available": bool(
+                sys.platform == "win32" and shutil.which("winget")
+            ),
+            "needs_cuda_toolkit": False,
+            "should_prompt_startup": False,
+        }
+
+    hw = detect_nvidia_gpu()
+    has_gpu = bool(hw["has_nvidia_gpu"])
+    gpu_name = hw["gpu_name"]
+    cupy_ok = bool(importlib.util.find_spec(_MODULE) is not None)
+    host_cuda = find_host_cuda_12()
+    winget_ok = bool(sys.platform == "win32" and shutil.which("winget"))
+    needs_toolkit = bool(has_gpu and not host_cuda)
+    return {
+        "is_darwin": False,
+        "cuda_available": False,
+        "has_nvidia_gpu": has_gpu,
+        "gpu_name": gpu_name,
+        "cupy_installed": cupy_ok,
+        "host_cuda_path": host_cuda,
+        "winget_available": winget_ok,
+        "needs_cuda_toolkit": needs_toolkit,
+        "should_prompt_startup": bool(has_gpu and not cuda_ok),
+    }
+
+
+def trigger_cuda_install(*, launch_winget: bool = True) -> tuple[str, str]:
+    """Launch CUDA Toolkit installation (Windows ``winget``) or open NVIDIA's
+    official CUDA Toolkit download page in the default web browser.
+
+    Returns ``(action, detail)`` where ``action`` is ``"winget"`` or ``"browser"``.
+    """
+    if launch_winget and sys.platform == "win32":
+        winget = shutil.which("winget")
+        if winget:
+            cmd = (
+                f'winget install --id {WINGET_CUDA_ID} '
+                "--accept-source-agreements"
+            )
+            ps = shutil.which("powershell") or "powershell"
+            with contextlib.suppress(OSError):
+                subprocess.Popen(
+                    [ps, "-NoExit", "-Command", cmd],
+                    creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+                )
+                return ("winget", cmd)
+    webbrowser.open(CUDA_DOWNLOAD_URL)
+    return ("browser", CUDA_DOWNLOAD_URL)

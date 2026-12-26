@@ -49,6 +49,7 @@ from ..settings import (
     EXPERIMENTAL_BACKENDS,
     VALID_BACKENDS,
     AppSettings,
+    effective_default_backend,
     is_experimental_backend,
     load_settings,
     save_settings,
@@ -161,6 +162,7 @@ def _make_workbench_class():
         QPushButton,
         QScrollArea,
         QSizePolicy,
+        QSlider,
         QSpinBox,
         QSplitter,
         QStackedWidget,
@@ -191,18 +193,22 @@ def _make_workbench_class():
         PRESET_ROLE_LABEL,
         BackendComboBox,
         CleanComboBox,
+        HairlineSplitter,
         PresetComboBox,
         ToastNotification,
         disable_wheel_scroll,
+        install_global_popup_polish,
         make_cmap_swatch_icon,
         make_docs_icon,
         make_gear_icon,
         make_sidebar_icon,
         make_undo_icon,
+        polish_data_table,
+        polish_menu_popup,
     )
     from .smith_view import SmithPlot, smith_gamma, smith_z_from_gamma
     from .sweep_plot import SweepPlotCanvas
-    from .viewport_qt import CMAP_GROUPS
+    from .viewport_qt import CMAP_GROUPS, SIGNED_CMAP_GROUPS
 
     class _DetachedChartWindow(QWidget):
         """Independent top-level Results window for multi-monitor workflows.
@@ -275,7 +281,11 @@ def _make_workbench_class():
             m = lay.contentsMargins()
             fw = max(self.frameWidth() * 2, 2)
             inner_w = max(80, width - m.left() - m.right() - fw)
-            lh_q = self._label.heightForWidth(inner_w)
+            lh_q = (
+                self._label.heightForWidth(inner_w)
+                if self._label.minimumHeight() == 0
+                else 0
+            )
             br = self._label.fontMetrics().boundingRect(
                 0,
                 0,
@@ -297,9 +307,10 @@ def _make_workbench_class():
 
         def sync_height(self) -> None:
             w = self.width() if self.width() > 80 else 480
+            if self._label.minimumHeight() != 0:
+                self._label.setMinimumHeight(0)
             lh, h = self._measure_label_height(w)
-            if self._label.minimumHeight() != lh:
-                self._label.setMinimumHeight(lh)
+            self._label.setMinimumHeight(lh)
             if self.minimumHeight() != h or self.maximumHeight() != h:
                 self.setFixedHeight(h)
             lay = self.layout()
@@ -354,8 +365,12 @@ def _make_workbench_class():
                 self._settings.theme = theme
             self._settings.language = lang
             if settings is not None or persist_settings:
+                from ..core.parallel import set_cpu_threads
+                from ..settings import set_max_surface_rwg_edges
                 from ..solver.nec2c import configure_tool_paths
 
+                set_cpu_threads(self._settings.cpu_threads)
+                set_max_surface_rwg_edges(self._settings.max_surface_rwg_edges)
                 configure_tool_paths(
                     nec2c_path=self._settings.nec2c_path,
                     brew_path=self._settings.brew_path,
@@ -384,6 +399,8 @@ def _make_workbench_class():
             self._progress_pct: int = 0
             self._progress_stage: str = ""
             self._pending_analyze_kw: dict[str, Any] | None = None
+            self._pending_waterfall_req: dict[str, Any] | None = None
+            self._waterfall_running: bool = False
             self.project_path: str | None = None
             self._project_name: str = "Untitled Project"
             self._project_dirty: bool = False
@@ -394,11 +411,16 @@ def _make_workbench_class():
             self._banner_error_detail = ""
             self._populating_tables = False
             self._last_applied_preset_key: str | None = None
+            self._preset_sig_cache: dict[
+                str, tuple[bool, str, str, float, str]
+            ] = {}
+            self._preset_hash_index: dict[str, str] | None = None
             self._alt_unit: str = "m"
             self._refreshing_ground_bar: bool = False
             self._resetting_transform: bool = False
             self._ground_bar_snapshot: tuple[str, str, str, str, str] | None = None
             self._log_entries: int = 0
+            self._history_tab_idx: int = -1
             self._log_tab_idx: int = -1
             self._chart_detached: bool = False
             self._chart_fullscreen: bool = False
@@ -439,6 +461,27 @@ def _make_workbench_class():
             self._settings_dlg = None
             self._docs_dlg = None
             self._smith_dlg = None
+            self._limits_dlg = None
+            self._pinned_rev_id: str | None = None
+            self._compare_overlay_cache: dict[str, dict[str, Any]] = {}
+            self._last_limit_report = None
+            self._last_s_params = None
+            self._last_mimo = None
+            self._last_s_sweep: list = []
+            # AFB-04 Dynamic Parameter Scrub runtime cache (in-memory only)
+            self._scrub_cache = None
+            self._scrub_params: tuple | None = None
+            self._scrub_last_valid_idx: int | None = None
+            self._scrub_locus_gammas: list = []
+            self._v3d_anim_timer = QTimer(self)
+            self._v3d_anim_timer.setInterval(33)
+            self._v3d_anim_timer.timeout.connect(self._on_v3d_anim_tick)
+            self._v3d_anim_phase_deg: float = 0.0
+            self._autosave_timer = QTimer(self)
+            self._autosave_timer.setSingleShot(True)
+            self._autosave_timer.setInterval(1500)
+            self._autosave_timer.timeout.connect(self._run_auto_save)
+            self._saved_once: bool = False
             self._help_widgets: dict[QWidget, str] = {}
             self._context_topic: str = "geometry"
             self._quick_topic_btns: list[tuple[QPushButton, str, str, str]] = []
@@ -455,11 +498,13 @@ def _make_workbench_class():
             self._build_ground_tab()
             self._build_solve_tab()
             self._build_presets_tab()
+            self._build_history_tab()
             self._build_logs_tab()
             self._build_pattern_tab()
             self._build_view3d_tab()
             self._build_smith_tab()
             self._build_sweep_chart_tab()
+            self._build_multiport_tab()
 
             self._toast = ToastNotification(self, palette=self._pal)
             self._install_shortcuts()
@@ -468,15 +513,24 @@ def _make_workbench_class():
             self.set_transcript_visible(
                 self._settings.show_transcript, persist=False)
             self._wire_context_help_hooks()
+            self.set_side_panels(
+                self._settings.left_panel_mode,
+                self._settings.right_panel_mode,
+                persist=False,
+            )
+            self.set_left_sidebar_visible(
+                self._settings.show_left_sidebar, persist=False)
             self.set_context_help_visible(
                 self._settings.show_context_help, persist=False)
             self.show_context_help("geometry")
             self._sync_backend_default()
             self._update_undo_redo_ui()
+            self._sync_doc_capability_states()
             self._update_status()
             self._sync_banner()
             self._sync_activity_pill()
             disable_wheel_scroll(self)
+            install_global_popup_polish()
 
             self.resize(1420, 880)
             if project_path:
@@ -502,6 +556,22 @@ def _make_workbench_class():
                 fn()
             if hasattr(self, "sweep_plot"):
                 self.sweep_plot.set_lang(code)
+            if hasattr(self, "tdr_plot"):
+                self.tdr_plot.set_lang(code)
+            if hasattr(self, "waterfall_view"):
+                self.waterfall_view.set_lang(code)
+            if hasattr(self, "vna_bar"):
+                self.vna_bar.set_lang(code)
+                self._refresh_vna_delta()
+                self._refresh_trace_math()
+            if hasattr(self, "sweep_legend_strip"):
+                self.sweep_legend_strip.retranslate_ui(code)
+            if hasattr(self, "pattern_legend_strip"):
+                self.pattern_legend_strip.retranslate_ui(code)
+            if hasattr(self, "load_cards_strip"):
+                self.load_cards_strip.retranslate_ui(code)
+            if hasattr(self, "param_scrub_bar"):
+                self.param_scrub_bar.set_lang(code)
             if hasattr(self, "smith_plot"):
                 self._refresh_embedded_smith()
             if hasattr(self, "v3d_hud_lbl"):
@@ -519,6 +589,21 @@ def _make_workbench_class():
             if hasattr(self, "circuit_widget"):
                 self.circuit_widget.set_language(code)
                 self._refresh_elements_tables()
+            if hasattr(self, "history_tab"):
+                self.history_tab.set_language(code)
+            if hasattr(self, "limit_pill_lbl"):
+                self._refresh_limits_ui()
+            if hasattr(self, "feedline_bar"):
+                self.feedline_bar.retranslate_ui(code)
+            self._sync_plane_chips()
+            if hasattr(self, "multiport_tab"):
+                self.multiport_tab.retranslate_ui(code)
+                self._refresh_multiport_tab()
+            if hasattr(self, "v3d_scalar_combo"):
+                self._retranslate_v3d_cur_controls()
+            if hasattr(self, "copilot_panel"):
+                self.copilot_panel.set_lang(code)
+                self._sync_copilot_context()
             if self._settings_dlg is not None:
                 self._settings_dlg.retranslate_ui(code)
             if self._docs_dlg is not None:
@@ -527,6 +612,7 @@ def _make_workbench_class():
                 self._compare_dlg.retranslate_ui(code)
             if hasattr(self, "eff_lbl") and self._last_2d_raw is not None:
                 self._refresh_efficiency_label(self._last_2d_raw["ds"])
+            self._sync_doc_capability_states()
             self._update_window_title()
             self._update_status()
             self._sync_banner()
@@ -553,10 +639,32 @@ def _make_workbench_class():
                 self.smith_plot.set_palette(pal)
             if hasattr(self, "sweep_plot"):
                 self.sweep_plot.set_palette(pal)
+            if hasattr(self, "tdr_plot"):
+                self.tdr_plot.set_palette(pal)
+            if hasattr(self, "waterfall_view"):
+                self.waterfall_view.set_palette(pal)
+            if hasattr(self, "vna_bar"):
+                self.vna_bar.set_palette(pal)
+            if hasattr(self, "sweep_legend_strip"):
+                self.sweep_legend_strip.apply_palette(pal)
+            if hasattr(self, "pattern_legend_strip"):
+                self.pattern_legend_strip.apply_palette(pal)
+            if hasattr(self, "load_cards_strip"):
+                self.load_cards_strip.apply_palette(pal)
+            if hasattr(self, "param_scrub_bar"):
+                self.param_scrub_bar.set_palette(pal)
             if getattr(self, "viewport", None) is not None:
                 self.viewport.set_palette(pal)
             if hasattr(self, "circuit_widget"):
                 self.circuit_widget.set_palette(pal)
+            if hasattr(self, "history_tab"):
+                self.history_tab.set_palette(pal)
+            if hasattr(self, "limit_pill_lbl"):
+                self._refresh_limits_ui()
+            if hasattr(self, "feedline_bar"):
+                self.feedline_bar.apply_palette(pal)
+            if hasattr(self, "multiport_tab"):
+                self.multiport_tab.apply_palette(pal)
             if hasattr(self, "_el_sections"):
                 for _k in list(self._el_sections):
                     self._refresh_el_section_title(_k)
@@ -565,6 +673,14 @@ def _make_workbench_class():
             if hasattr(self, "top_preset_combo"):
                 self.top_preset_combo.set_palette(pal)
                 self._refresh_presets(keep=self._last_applied_preset_key)
+            if hasattr(self, "copilot_panel"):
+                self.copilot_panel.set_palette(pal)
+            if hasattr(self, "main_splitter") and hasattr(
+                self.main_splitter, "set_palette"
+            ):
+                self.main_splitter.set_palette(pal)
+            if hasattr(self, "panes") and hasattr(self.panes, "set_palette"):
+                self.panes.set_palette(pal)
             if hasattr(self, "backend_combo"):
                 self.backend_combo.set_palette(pal)
             opt = getattr(self, "_opt_dlg", None)
@@ -572,6 +688,8 @@ def _make_workbench_class():
                 opt.backend_combo.set_palette(pal)
             if hasattr(self, "v3d_cmap_combo"):
                 self._populate_v3d_cmap_combo()
+            if hasattr(self, "_v3d_surf_layer_checks"):
+                self._refresh_v3d_surf_layer_labels()
             if self._smith_dlg is not None:
                 sp = self._smith_dlg.findChild(SmithPlot)
                 if sp is not None:
@@ -605,6 +723,15 @@ def _make_workbench_class():
                 self.hdr_redo_btn.setIcon(
                     make_undo_icon(ic_col, 15, redo=True))
                 self.hdr_docs_btn.setIcon(make_docs_icon(ic_col, 15))
+                if hasattr(self, "hdr_left_sidebar_btn"):
+                    l_col = (
+                        self._pal.get("accent_fg", "#FFFFFF")
+                        if self.hdr_left_sidebar_btn.isChecked()
+                        else ic_col
+                    )
+                    self.hdr_left_sidebar_btn.setIcon(
+                        make_sidebar_icon("left", l_col, 16)
+                    )
                 if hasattr(self, "hdr_help_btn"):
                     h_col = (
                         self._pal.get("accent_fg", "#FFFFFF")
@@ -630,7 +757,7 @@ def _make_workbench_class():
                 self.pane_left.setVisible(True)
                 self.pane_right.setVisible(True)
                 self.panes.setOrientation(Qt.Orientation.Horizontal)
-                self.panes.setSizes([580, 680])
+                self.panes.setSizes([620, 540])
             elif norm == "stacked":
                 self.pane_left.setVisible(True)
                 self.pane_right.setVisible(True)
@@ -820,6 +947,10 @@ def _make_workbench_class():
                                 hasattr(self, "pane_help")
                                 and self.pane_help.isVisible()
                             ),
+                            "left_sidebar_visible": bool(
+                                hasattr(self, "pane_left_sidebar")
+                                and self.pane_left_sidebar.isVisible()
+                            ),
                         }
                         self._chart_fullscreen = True
                         if not self.menuBar().isNativeMenuBar():
@@ -830,6 +961,8 @@ def _make_workbench_class():
                         self._body_lay.setContentsMargins(0, 0, 0, 0)
                         self.pane_left.setVisible(False)
                         self.pane_right.setVisible(True)
+                        if hasattr(self, "pane_left_sidebar"):
+                            self.pane_left_sidebar.setVisible(False)
                         if hasattr(self, "pane_help"):
                             self.pane_help.setVisible(False)
                         self.showFullScreen()
@@ -842,7 +975,7 @@ def _make_workbench_class():
                             self.menuBar().setVisible(True)
                         self.statusBar().setVisible(True)
                         self.hdr_bar.setVisible(True)
-                        self._body_lay.setContentsMargins(8, 8, 8, 6)
+                        self._body_lay.setContentsMargins(0, 0, 0, 0)
                         if not st.get("was_fullscreen", False):
                             if st.get("was_maximized", False):
                                 self.showMaximized()
@@ -854,6 +987,10 @@ def _make_workbench_class():
                             self.set_layout_mode(
                                 st.get("layout", self._settings.default_layout),
                                 persist=False,
+                            )
+                        if hasattr(self, "pane_left_sidebar") and "left_sidebar_visible" in st:
+                            self.set_left_sidebar_visible(
+                                bool(st["left_sidebar_visible"]), persist=False
                             )
                         if hasattr(self, "pane_help") and "help_visible" in st:
                             self.set_context_help_visible(
@@ -924,20 +1061,32 @@ def _make_workbench_class():
             return None
 
         def _sync_backend_default(self) -> None:
-            target = self._settings.default_backend
-            if (
-                not self._settings.show_experimental_solvers
-                and target in EXPERIMENTAL_BACKENDS
-            ):
-                target = BEST_DEFAULT_BACKEND
+            from ..solver.gpu_dense import is_cuda_available
+            from ..solver.gpu_metal import is_metal_available
+
+            if self._is_surface_doc():
+                self._sync_backend_for_doc()
+                return
+            if not self._persist_settings and self._settings.default_backend == "auto":
+                target = "auto"
+            else:
+                target = effective_default_backend(
+                    self._settings,
+                    cuda_available=bool(is_cuda_available()),
+                    metal_available=bool(is_metal_available()),
+                )
             if not self.backend_combo.is_backend_enabled(target):
                 for fb in (BEST_DEFAULT_BACKEND, "auto"):
                     if self.backend_combo.is_backend_enabled(fb):
                         target = fb
                         break
+            prev_wire = self._last_wire_backend
+            self._last_wire_backend = None
+            if prev_wire and self.backend_combo.is_backend_enabled(prev_wire):
+                target = prev_wire
+            self.backend_combo.blockSignals(True)
             self.backend_combo.set_backend(target)
-            if self._is_surface_doc():
-                self._sync_backend_for_doc()
+            self.backend_combo.blockSignals(False)
 
         def _save_settings_if_enabled(self) -> None:
             if self._persist_settings:
@@ -945,9 +1094,13 @@ def _make_workbench_class():
                     save_settings(self._settings)
 
         def _apply_settings_object(self, s: AppSettings) -> None:
+            from ..core.parallel import set_cpu_threads
+            from ..settings import set_max_surface_rwg_edges
             from ..solver.nec2c import configure_tool_paths
 
             s = s.normalized()
+            set_cpu_threads(s.cpu_threads)
+            set_max_surface_rwg_edges(s.max_surface_rwg_edges)
             if (
                 not s.show_experimental_solvers
                 and s.default_backend in EXPERIMENTAL_BACKENDS
@@ -973,8 +1126,30 @@ def _make_workbench_class():
             if s.theme != self._pal["name"]:
                 self.apply_theme(s.theme, persist=False)
             self.set_layout_mode(s.default_layout, persist=False)
+            self.set_side_panels(
+                s.left_panel_mode, s.right_panel_mode, persist=False
+            )
+            self.set_left_sidebar_visible(s.show_left_sidebar, persist=False)
+            self.set_context_help_visible(s.show_context_help, persist=False)
             self.set_transcript_visible(s.show_transcript, persist=False)
+            if hasattr(self, "copilot_panel"):
+                eff_ws = s.ai_workspace_dir or (
+                    ""
+                    if self._persist_settings
+                    else str(self._copilot_scratch_dir / "projects")
+                )
+                self.copilot_panel.set_workspace_dir(eff_ws)
+                self.copilot_panel.set_permissions(s.ai_permissions)
+                self.copilot_panel.apply_config(
+                    s.ai_opencode_config,
+                    active_model=s.ai_active_model,
+                    max_steps=s.ai_max_steps,
+                )
             self._auto_compute = bool(s.auto_compute_on_preset)
+            if not s.auto_save_project:
+                self._cancel_auto_save()
+            elif self._project_dirty and self.project_path:
+                self._schedule_auto_save()
             if s.default_backend != old_default:
                 self._rebuild_backend_combos()
                 self._sync_backend_default()
@@ -1020,13 +1195,39 @@ def _make_workbench_class():
                 self._settings_dlg.refresh_engine_status()
             return self._settings_dlg
 
+        def maybe_prompt_cuda_setup(self, *, force: bool = False):
+            """Check on Windows/Linux startup whether an NVIDIA GPU is present
+            without an operational CUDA runtime, and offer guided installation."""
+            from ..solver.gpu_dense import cuda_setup_diagnosis
+            from .cuda_setup_dialog import CudaSetupDialog
+
+            if not force and self._settings.suppress_cuda_prompt:
+                return None
+            diag = cuda_setup_diagnosis()
+            if not force and not diag.get("should_prompt_startup"):
+                return None
+            dlg = CudaSetupDialog(
+                diag,
+                palette=self._pal,
+                lang=self.lang,
+                parent=self,
+                show_dont_ask=not force,
+            )
+            dlg.exec()
+            if not force and dlg.dont_show_again:
+                self._settings.suppress_cuda_prompt = True
+                self._save_settings_if_enabled()
+            return dlg
+
         def open_docs(self):
             from .docs_dialog import DocsDialog
 
             if self._docs_dlg is None:
                 dlg = DocsDialog(palette=self._pal, parent=self,
                                  lang=self.lang)
-                dlg.preset_requested.connect(self._load_preset_by_key)
+                dlg.preset_requested.connect(
+                    lambda k: self._load_preset_by_key(k, confirm_unsaved=True)
+                )
                 self._docs_dlg = dlg
             else:
                 self._docs_dlg.apply_palette(self._pal)
@@ -1042,6 +1243,7 @@ def _make_workbench_class():
 
         # -- Menus & Unified Header Shell -------------------------------
         def _build_menus(self) -> None:
+            self._menu_actions: dict[str, QAction] = {}
             mb = self.menuBar()
             m_file = mb.addMenu("")
             self._reg(lambda: m_file.setTitle(self.T("menu_file")))
@@ -1059,6 +1261,7 @@ def _make_workbench_class():
                 if sc:
                     act.setShortcut(sc)
                 act.triggered.connect(lambda _=False, f=fn: f())
+                self._menu_actions[key] = act
             m_file.addSeparator()
             m_exp = m_file.addMenu("")
             self._reg(lambda: m_exp.setTitle(self.T("m_export")))
@@ -1074,6 +1277,7 @@ def _make_workbench_class():
                 act = m_exp.addAction("")
                 self._reg(lambda k=key, a=act: a.setText(self.T(k)))
                 act.triggered.connect(lambda _=False, f=fn: f())
+                self._menu_actions[key] = act
 
             m_edit = mb.addMenu("")
             self._reg(lambda: m_edit.setTitle(self.T("menu_edit")))
@@ -1085,6 +1289,7 @@ def _make_workbench_class():
                 self._reg(lambda k=key, a=act: a.setText(self.T(k)))
                 act.setShortcut(sc)
                 act.triggered.connect(lambda _=False, f=fn: f())
+                self._menu_actions[key] = act
 
             m_view = mb.addMenu("")
             self._reg(lambda: m_view.setTitle(self.T("menu_view")))
@@ -1153,6 +1358,7 @@ def _make_workbench_class():
             self._act_transcript.triggered.connect(
                 lambda checked=True: self.set_transcript_visible(checked))
             m_view.addAction(self._act_transcript)
+
             self._act_context_help = QAction("", self, checkable=True)
             self._reg(lambda: self._act_context_help.setText(
                 self.T("m_view_context_help")))
@@ -1169,11 +1375,17 @@ def _make_workbench_class():
                 ("m_ladder", lambda: self._present_dialog(self.open_ladder_dialog())),
                 ("m_pad", lambda: self._present_dialog(self.open_pad_dialog())),
                 ("m_optimizer", lambda: self._present_dialog(self.open_optimizer())),
+                ("m_param_scrub", self.open_param_scrub_ui),
+                ("m_tolerance", self.open_tolerance_dialog),
+                ("m_vna_import", self.import_vna_s1p_dialog),
+                ("m_alignment", self.open_alignment_dialog),
+                ("m_limits", self.open_limits_dialog),
                 ("m_compare", lambda: self._present_dialog(self.open_compare_dialog())),
             ):
                 act = m_tools.addAction("")
                 self._reg(lambda k=key, a=act: a.setText(self.T(k)))
                 act.triggered.connect(lambda _=False, f=slot: f())
+                self._menu_actions[key] = act
 
             m_settings = mb.addMenu("")
             self._reg(lambda: m_settings.setTitle(self.T("menu_settings")))
@@ -1265,9 +1477,16 @@ def _make_workbench_class():
             self.top_preset_combo = PresetComboBox(hdr, palette=self._pal)
             self.top_preset_combo.setObjectName("PresetCombo")
             self.top_preset_combo.setFixedHeight(28)
-            self.top_preset_combo.setMinimumWidth(190)
-            # Allow long array names and frequencies to fit without eliding.
+            self.top_preset_combo.setSizeAdjustPolicy(
+                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+            )
+            self.top_preset_combo.setMinimumContentsLength(8)
+            self.top_preset_combo.setMinimumWidth(130)
+            # Expand to fit long array names on wide screens while shrinking cleanly on laptops.
             self.top_preset_combo.setMaximumWidth(420)
+            self.top_preset_combo.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+            )
             self.top_preset_combo.activated.connect(
                 self._on_top_preset_activated)
             self.top_preset_combo.currentIndexChanged.connect(
@@ -1278,7 +1497,7 @@ def _make_workbench_class():
                 self._settings.collapsed_preset_groups, notify=False)
             self._reg(lambda: self.top_preset_combo.setToolTip(
                 self.T("hdr_preset_tip")))
-            hlay.addWidget(self.top_preset_combo)
+            hlay.addWidget(self.top_preset_combo, 40)
             # Single preset selector (aliased for compatibility)
             self.preset_combo = self.top_preset_combo
 
@@ -1301,16 +1520,49 @@ def _make_workbench_class():
 
             hlay.addStretch(1)
 
-            # Center ActivityPill
+            # Center ActivityPill (shrinkable minimumSizeHint prevents long status text
+            # from expanding HeaderBar past 1280px in EN/RU).
+            class _ElideActivityLabel(QLabel):
+                def minimumSizeHint(self):  # noqa: N802
+                    sh = super().minimumSizeHint()
+                    return QSize(min(sh.width(), 72), sh.height())
+
+                def paintEvent(self, event):  # noqa: N802
+                    from PySide6.QtGui import QPainter
+
+                    txt = self.text()
+                    fm = self.fontMetrics()
+                    if not txt or fm.horizontalAdvance(txt) <= self.width():
+                        super().paintEvent(event)
+                        return
+                    p = QPainter(self)
+                    p.setPen(self.palette().color(self.foregroundRole()))
+                    p.setFont(self.font())
+                    el = fm.elidedText(
+                        txt, Qt.TextElideMode.ElideRight, max(0, self.width())
+                    )
+                    p.drawText(
+                        self.rect(),
+                        int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                        el,
+                    )
+                    p.end()
+
             self.activity_pill = QFrame(hdr)
             self.activity_pill.setObjectName("ActivityPill")
             self.activity_pill.setFixedHeight(30)
+            self.activity_pill.setSizePolicy(
+                QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed
+            )
             play = QHBoxLayout(self.activity_pill)
             play.setContentsMargins(10, 0, 10, 0)
-            self.activity_lbl = QLabel("", self.activity_pill)
+            self.activity_lbl = _ElideActivityLabel("", self.activity_pill)
             self.activity_lbl.setObjectName("ActivityText")
+            self.activity_lbl.setSizePolicy(
+                QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
+            )
             play.addWidget(self.activity_lbl)
-            hlay.addWidget(self.activity_pill)
+            hlay.addWidget(self.activity_pill, 10)
 
             hlay.addStretch(1)
 
@@ -1348,6 +1600,23 @@ def _make_workbench_class():
             self.hdr_docs_btn.setFixedHeight(28)
             self.hdr_docs_btn.setIconSize(QSize(14, 14))
             hlay.addWidget(self.hdr_docs_btn)
+
+            self.hdr_left_sidebar_btn = QPushButton("", hdr)
+            self.hdr_left_sidebar_btn.setObjectName("ToolButton")
+            self.hdr_left_sidebar_btn.setCheckable(True)
+            self.hdr_left_sidebar_btn.setChecked(
+                bool(self._settings.show_left_sidebar)
+            )
+            self.hdr_left_sidebar_btn.setFixedSize(30, 28)
+            self.hdr_left_sidebar_btn.setIconSize(QSize(16, 16))
+            self.hdr_left_sidebar_btn.toggled.connect(
+                lambda checked: self.set_left_sidebar_visible(
+                    checked, persist=True
+                )
+            )
+            self._reg(lambda: self.hdr_left_sidebar_btn.setToolTip(
+                self.T("hdr_left_sidebar_tip")))
+            hlay.addWidget(self.hdr_left_sidebar_btn)
 
             self.hdr_help_btn = QPushButton("", hdr)
             self.hdr_help_btn.setObjectName("ToolButton")
@@ -1397,6 +1666,10 @@ def _make_workbench_class():
             self.banner_meta_lbl = QLabel("", self.pending_banner)
             self.banner_meta_lbl.setObjectName("BannerMeta")
             blay.addWidget(self.banner_meta_lbl)
+            self.limit_pill_lbl = QLabel("", self.pending_banner)
+            self.limit_pill_lbl.setObjectName("LimitPill")
+            self.limit_pill_lbl.setVisible(False)
+            blay.addWidget(self.limit_pill_lbl)
             self.banner_stop_btn = QPushButton("", self.pending_banner)
             self.banner_stop_btn.setObjectName("BannerStopButton")
             self.banner_stop_btn.setFixedHeight(20)
@@ -1411,12 +1684,39 @@ def _make_workbench_class():
             body = QWidget(root)
             body_lay = QVBoxLayout(body)
             self._body_lay = body_lay
-            body_lay.setContentsMargins(8, 8, 8, 6)
-            body_lay.setSpacing(6)
+            body_lay.setContentsMargins(0, 0, 0, 0)
+            body_lay.setSpacing(0)
 
             self.tabs = QTabWidget()
+            self.tabs.setSizePolicy(
+                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding
+            )
             self.tabs_out = QTabWidget()
+            self.tabs_out.setSizePolicy(
+                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding
+            )
             self.tabs_out.currentChanged.connect(self._on_result_tab_changed)
+
+            self.plane_status_chip = QPushButton("")
+            self.plane_status_chip.setObjectName("PaneActionButton")
+            self.plane_status_chip.setFixedHeight(22)
+            self.plane_status_chip.setVisible(False)
+            self.plane_status_chip.clicked.connect(self._focus_solve_feedline)
+
+            self.results_export_btn = QPushButton("")
+            self.results_export_btn.setObjectName("PaneActionButton")
+            self.results_export_btn.setFixedHeight(22)
+            self.results_export_menu = polish_menu_popup(
+                QMenu(self.results_export_btn)
+            )
+            self.results_export_btn.setMenu(self.results_export_menu)
+            self.results_export_btn.setVisible(False)
+            self.results_export_btn.setEnabled(False)
+            # Legacy aliases kept for Waterfall tests & helpers
+            self.wf_export_btn = self.results_export_btn
+            self.wf_export_menu = self.results_export_menu
+            self.wf_export_csv_act = None
+            self.wf_export_png_act = None
 
             self.chart_detach_btn = QPushButton("")
             self.chart_detach_btn.setObjectName("PaneActionButton")
@@ -1431,38 +1731,88 @@ def _make_workbench_class():
             self.chart_fullscreen_btn.clicked.connect(
                 lambda _=False: self.toggle_chart_fullscreen())
             self._reg(self._sync_chart_window_ui)
+            self._reg(self._retranslate_results_export_menu)
 
             self.pane_left = self._pane("panel_left", self.tabs)
+            self.pane_left.setMinimumWidth(360)
             self.pane_right = self._pane(
                 "panel_right",
                 self.tabs_out,
-                extra_header=[self.chart_detach_btn, self.chart_fullscreen_btn],
+                extra_header=[
+                    self.plane_status_chip,
+                    self.results_export_btn,
+                    self.chart_detach_btn,
+                    self.chart_fullscreen_btn,
+                ],
             )
-            self.panes = QSplitter(Qt.Orientation.Horizontal)
-            # A vertical splitter's minimum size hint sums both panes' minimum
-            # heights. Let it shrink to the available workspace instead of
-            # growing the top-level window when switching to Stacked mode.
+            self.pane_right.setMinimumWidth(360)
+            self.panes = HairlineSplitter(
+                Qt.Orientation.Horizontal, palette=self._pal, handle_width=6
+            )
+            # Let the workspace splitter shrink cleanly when both sidebars are
+            # open (or in Stacked mode) instead of expanding the window off-screen.
             self.panes.setSizePolicy(
-                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored
+                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored
             )
+            self.panes.setMinimumWidth(420)
             self.panes.addWidget(self.pane_left)
             self.panes.addWidget(self.pane_right)
-            self.panes.setSizes([560, 592])
+            self.panes.setSizes([580, 520])
 
-            # ---- Right Context Help Sidebar (FilterBench pattern) ----
+            # ---- Dual Sidebars: Left & Right hosts for Context Help / AI Copilot ----
+            self._sidebar_park = QWidget(body)
+            self._sidebar_park.hide()
+
+            # Left Sidebar Pane (SidebarPane keeps WorkPane count == 3 for tests)
+            self.pane_left_sidebar = QFrame(body)
+            self.pane_left_sidebar.setObjectName("SidebarPane")
+            self.pane_left_sidebar.setMinimumWidth(224)
+            self.pane_left_sidebar.setMaximumWidth(560)
+            lp_lay = QVBoxLayout(self.pane_left_sidebar)
+            lp_lay.setContentsMargins(12, 10, 12, 10)
+            lp_lay.setSpacing(6)
+
+            lp_head = QHBoxLayout()
+            lp_head.setSpacing(6)
+            self.lbl_left_sidebar_title = QLabel("", self.pane_left_sidebar)
+            self.lbl_left_sidebar_title.setObjectName("PaneCaption")
+            self.lbl_left_sidebar_title.setWordWrap(True)
+            lp_head.addWidget(self.lbl_left_sidebar_title, 1)
+            self.btn_left_sidebar_hide = QPushButton("×", self.pane_left_sidebar)
+            self.btn_left_sidebar_hide.setObjectName("ToolButton")
+            self.btn_left_sidebar_hide.setFixedSize(24, 24)
+            self.btn_left_sidebar_hide.setStyleSheet(
+                "QPushButton#ToolButton { padding: 0px; font-size: 13px; }"
+            )
+            self._reg(lambda: self.btn_left_sidebar_hide.setToolTip(
+                self.T("left_btn_hide_tip")))
+            self.btn_left_sidebar_hide.clicked.connect(
+                lambda _c=False: self.set_left_sidebar_visible(False)
+            )
+            lp_head.addWidget(self.btn_left_sidebar_hide)
+            lp_lay.addLayout(lp_head)
+
+            self._left_sidebar_slot = QVBoxLayout()
+            self._left_sidebar_slot.setContentsMargins(0, 0, 0, 0)
+            self._left_sidebar_slot.setSpacing(0)
+            lp_lay.addLayout(self._left_sidebar_slot, 1)
+
+            # Right Sidebar Pane (keeps attribute name & WorkPane for compatibility)
             self.pane_help = QFrame(body)
             self.pane_help.setObjectName("WorkPane")
-            self.pane_help.setMinimumWidth(248)
-            self.pane_help.setMaximumWidth(380)
+            self.pane_help.setProperty("sidebar", True)
+            self.pane_help.setMinimumWidth(224)
+            self.pane_help.setMaximumWidth(560)
             hp_lay = QVBoxLayout(self.pane_help)
-            hp_lay.setContentsMargins(8, 8, 8, 8)
-            hp_lay.setSpacing(8)
+            hp_lay.setContentsMargins(12, 10, 12, 10)
+            hp_lay.setSpacing(6)
 
             hp_head = QHBoxLayout()
             hp_head.setSpacing(6)
-            hp_title = self._lbl("panel_help")
-            hp_title.setObjectName("PaneTitle")
-            hp_head.addWidget(hp_title, 1)
+            self.lbl_right_sidebar_title = QLabel("", self.pane_help)
+            self.lbl_right_sidebar_title.setObjectName("PaneCaption")
+            self.lbl_right_sidebar_title.setWordWrap(True)
+            hp_head.addWidget(self.lbl_right_sidebar_title, 1)
             self.btn_help_hide = QPushButton("×", self.pane_help)
             self.btn_help_hide.setObjectName("ToolButton")
             self.btn_help_hide.setFixedSize(24, 24)
@@ -1477,21 +1827,29 @@ def _make_workbench_class():
             hp_head.addWidget(self.btn_help_hide)
             hp_lay.addLayout(hp_head)
 
-            self.context_help_card = QFrame(self.pane_help)
-            self.context_help_card.setObjectName("ContextHelpCard")
-            ch_lay = QVBoxLayout(self.context_help_card)
-            ch_lay.setContentsMargins(10, 10, 10, 10)
-            ch_lay.setSpacing(8)
+            self._right_sidebar_slot = QVBoxLayout()
+            self._right_sidebar_slot.setContentsMargins(0, 0, 0, 0)
+            self._right_sidebar_slot.setSpacing(0)
+            hp_lay.addLayout(self._right_sidebar_slot, 1)
 
-            self.lbl_ctx_title = QLabel("", self.context_help_card)
-            self.lbl_ctx_title.setObjectName("PaneTitle")
-            self.lbl_ctx_title.setWordWrap(True)
-            ch_lay.addWidget(self.lbl_ctx_title)
+            # Single-instance Context Help content widget (movable Left <-> Right)
+            self._ctx_title_fallback = QLabel("", self._sidebar_park)
+            self._help_page = QWidget(self._sidebar_park)
+            self._help_page.setObjectName("SidebarInner")
+            help_page = self._help_page
+            help_page_lay = QVBoxLayout(help_page)
+            help_page_lay.setContentsMargins(0, 2, 0, 0)
+            help_page_lay.setSpacing(8)
 
-            ctx_scroll = QScrollArea(self.context_help_card)
+            ctx_scroll = QScrollArea(help_page)
             ctx_scroll.setWidgetResizable(True)
             ctx_scroll.setFrameShape(QFrame.Shape.NoFrame)
-            self.lbl_context_help = QLabel("", self.context_help_card)
+            ctx_scroll.setStyleSheet(
+                "QScrollArea { background: transparent; border: none; }"
+            )
+            ctx_scroll.viewport().setStyleSheet("background: transparent;")
+            self.lbl_context_help = QLabel("", ctx_scroll)
+            self.lbl_context_help.setStyleSheet("background: transparent;")
             self.lbl_context_help.setWordWrap(True)
             self.lbl_context_help.setTextFormat(Qt.TextFormat.RichText)
             self.lbl_context_help.setTextInteractionFlags(
@@ -1501,56 +1859,141 @@ def _make_workbench_class():
                 Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
             )
             ctx_scroll.setWidget(self.lbl_context_help)
-            ch_lay.addWidget(ctx_scroll, 1)
+            help_page_lay.addWidget(ctx_scroll, 1)
 
             self.btn_ctx_docs = self._btn(
                 "ctx_btn_open_docs", self._open_context_in_docs
             )
             self.btn_ctx_docs.setObjectName("ToolButton")
             self.btn_ctx_docs.setFixedHeight(26)
-            ch_lay.addWidget(self.btn_ctx_docs)
-            hp_lay.addWidget(self.context_help_card, 1)
+            help_page_lay.addWidget(self.btn_ctx_docs)
 
-            self.ctx_topics_box = QGroupBox("", self.pane_help)
+            self.ctx_topics_box = QGroupBox("", help_page)
             self._reg(lambda: self.ctx_topics_box.setTitle(
                 self.T("ctx_quick_topics")))
             tgrid = QGridLayout(self.ctx_topics_box)
-            tgrid.setContentsMargins(6, 6, 6, 6)
+            tgrid.setContentsMargins(2, 6, 2, 4)
             tgrid.setSpacing(5)
             for idx, (tkey, en_lbl, ru_lbl) in enumerate(QUICK_TOPICS):
                 tb = QPushButton(en_lbl.replace("&", "&&"), self.ctx_topics_box)
                 tb.setObjectName("ToolButton")
-                tb.setFixedHeight(25)
+                tb.setFixedHeight(28)
                 tb.setStyleSheet(
                     "QPushButton#ToolButton {"
-                    " padding: 2px 4px; font-size: 10px; }"
+                    " padding: 3px 6px; font-size: 11.5px; }"
                 )
                 tb.clicked.connect(
                     lambda _c=False, k=tkey: self.show_context_help(k)
                 )
                 tgrid.addWidget(tb, idx // 2, idx % 2)
                 self._quick_topic_btns.append((tb, tkey, en_lbl, ru_lbl))
-            hp_lay.addWidget(self.ctx_topics_box)
+            help_page_lay.addWidget(self.ctx_topics_box)
 
-            tip_box = QFrame(self.pane_help)
+            tip_box = QFrame(help_page)
             tip_box.setObjectName("HelpTipBox")
             tip_lay = QVBoxLayout(tip_box)
-            tip_lay.setContentsMargins(8, 7, 8, 7)
+            tip_lay.setContentsMargins(0, 8, 0, 2)
             self.lbl_help_tip = QLabel("", tip_box)
             self.lbl_help_tip.setObjectName("MutedLabel")
             self.lbl_help_tip.setWordWrap(True)
             self.lbl_help_tip.setTextFormat(Qt.TextFormat.RichText)
             tip_lay.addWidget(self.lbl_help_tip)
-            hp_lay.addWidget(tip_box)
+            help_page_lay.addWidget(tip_box)
 
-            self.main_splitter = QSplitter(Qt.Orientation.Horizontal)
+            # Single-instance AI Copilot content widget (movable Left <-> Right)
+            import tempfile
+
+            from ..ai.config import ThreadStore
+            from .copilot_panel import CopilotPanelWidget
+
+            self._copilot_scratch_dir = Path(
+                tempfile.mkdtemp(prefix="afb_copilot_")
+            )
+            thread_store = (
+                ThreadStore()
+                if self._persist_settings
+                else ThreadStore(self._copilot_scratch_dir / "threads")
+            )
+            eff_ws_dir = self._settings.ai_workspace_dir or (
+                ""
+                if self._persist_settings
+                else str(self._copilot_scratch_dir / "projects")
+            )
+            self.copilot_panel = CopilotPanelWidget(
+                self._sidebar_park,
+                palette=self._pal,
+                lang=self.lang,
+                thread_store=thread_store,
+                opencode_json=self._settings.ai_opencode_config,
+                active_model=self._settings.ai_active_model,
+                max_steps=self._settings.ai_max_steps,
+                workspace_dir=eff_ws_dir,
+                permissions=self._settings.ai_permissions,
+                project_provider=self._copilot_project_provider,
+            )
+            self.copilot_panel.document_mutated.connect(
+                self._on_copilot_document_mutated
+            )
+            self.copilot_panel.turn_completed.connect(
+                self._on_copilot_turn_completed
+            )
+            self.copilot_panel.open_settings_requested.connect(
+                self._open_ai_settings
+            )
+            self.copilot_panel.active_model_changed.connect(
+                self._on_copilot_model_changed
+            )
+            self.copilot_panel.workspace_dir_changed.connect(
+                self._on_copilot_workspace_dir_changed
+            )
+            self.copilot_panel.permissions_changed.connect(
+                self._on_copilot_permissions_changed
+            )
+            self._retranslators.append(self._refresh_sidebar_titles)
+
+            from .param_scrub_bar import ParamScrubBarWidget
+
+            self.param_scrub_bar = ParamScrubBarWidget(
+                body, lang=self.lang, pal=self._pal
+            )
+            self.param_scrub_bar.setVisible(False)
+            self.param_scrub_bar.precompute_requested.connect(
+                self.run_param_scrub_ui
+            )
+            self.param_scrub_bar.cancel_requested.connect(
+                self.cancel_param_scrub_ui
+            )
+            self.param_scrub_bar.frame_selected.connect(
+                self._on_scrub_frame_selected
+            )
+            self.param_scrub_bar.apply_requested.connect(
+                self.apply_param_scrub_frame_ui
+            )
+            self.param_scrub_bar.close_requested.connect(
+                self.close_param_scrub_ui
+            )
+            body_lay.addWidget(self.param_scrub_bar, 0)
+
+            self._sidebar_widths: dict[tuple[str, str], int] = {}
+            self.main_splitter = HairlineSplitter(
+                Qt.Orientation.Horizontal, palette=self._pal, handle_width=6
+            )
+            self.main_splitter.setSizePolicy(
+                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored
+            )
+            self.main_splitter.addWidget(self.pane_left_sidebar)
             self.main_splitter.addWidget(self.panes)
             self.main_splitter.addWidget(self.pane_help)
-            self.main_splitter.setStretchFactor(0, 1)
-            self.main_splitter.setStretchFactor(1, 0)
-            self.main_splitter.setSizes([1152, 268])
+            self.main_splitter.setStretchFactor(0, 0)
+            self.main_splitter.setStretchFactor(1, 1)
+            self.main_splitter.setStretchFactor(2, 0)
+            self.main_splitter.setSizes([248, 860, 380])
+            self.main_splitter.splitterMoved.connect(
+                self._on_main_splitter_moved
+            )
             body_lay.addWidget(self.main_splitter, 1)
             self._retranslators.append(self._retranslate_context_help)
+            self._retranslate_context_help()
             rlay.addWidget(body, 1)
             self.setCentralWidget(root)
 
@@ -1562,14 +2005,15 @@ def _make_workbench_class():
             sc_fs.activated.connect(self.toggle_chart_fullscreen)
             sc_ctx = QShortcut(QKeySequence("Shift+F1"), self)
             sc_ctx.activated.connect(self.toggle_context_help)
+            sc_hist = QShortcut(QKeySequence("Ctrl+Shift+H"), self)
+            sc_hist.activated.connect(self.focus_history_tab)
             self._sc_esc_main = QShortcut(QKeySequence("Escape"), self)
             self._sc_esc_main.setEnabled(False)
             self._sc_esc_main.activated.connect(
                 lambda: self.set_chart_fullscreen(False))
 
-        def _ask_save_before_close(self):
-            """FilterBench-style Save / Discard / Cancel prompt on close."""
-            proj_label = (
+        def _current_project_label(self) -> str:
+            return (
                 Path(self.project_path).name
                 if self.project_path
                 else (
@@ -1578,6 +2022,10 @@ def _make_workbench_class():
                     else self._project_name
                 )
             )
+
+        def _ask_save_before_close(self):
+            """FilterBench-style Save / Discard / Cancel prompt on close."""
+            proj_label = self._current_project_label()
             box = QMessageBox(self)
             box.setWindowTitle(self.T("close_unsaved_title"))
             box.setIcon(QMessageBox.Icon.Question)
@@ -1593,7 +2041,61 @@ def _make_workbench_class():
             box.setDefaultButton(QMessageBox.StandardButton.Save)
             return QMessageBox.StandardButton(box.exec())
 
+        def _ask_save_before_preset(self, preset_title: str):
+            """Save / New Branch / Discard / Cancel prompt before loading a preset."""
+            proj_label = self._current_project_label()
+            box = QMessageBox(self)
+            box.setWindowTitle(self.T("preset_unsaved_title"))
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setText(
+                self.T("preset_unsaved_text").format(
+                    name=proj_label, preset=preset_title
+                )
+            )
+            box.setInformativeText(self.T("preset_unsaved_info"))
+            btn_branch = box.addButton(
+                self.T("preset_btn_new_branch"),
+                QMessageBox.ButtonRole.ActionRole,
+            )
+            box.setStandardButtons(
+                QMessageBox.StandardButton.Save
+                | QMessageBox.StandardButton.Discard
+                | QMessageBox.StandardButton.Cancel
+            )
+            box.setDefaultButton(QMessageBox.StandardButton.Save)
+            rc = box.exec()
+            if box.clickedButton() is btn_branch:
+                return "new_branch"
+            return QMessageBox.StandardButton(rc)
+
+        def _confirm_overwrite_for_preset(self, preset_title: str) -> str | bool:
+            """Prompt before loading a new preset over unsaved changes.
+
+            Returns True to replace project, ``"new_branch"`` to apply the preset
+            on a new branch inside the current project, or False to cancel.
+            """
+            if not (
+                self._project_dirty
+                and self._prompt_on_close
+                and self.doc is not None
+            ):
+                return True
+            choice = self._ask_save_before_preset(preset_title)
+            if choice == "new_branch":
+                return "new_branch"
+            if choice == QMessageBox.StandardButton.Save:
+                return bool(self._action_save())
+            return choice == QMessageBox.StandardButton.Discard
+
         def closeEvent(self, event) -> None:  # noqa: N802
+            if (
+                self._project_dirty
+                and self.project_path
+                and self._settings.auto_save_project
+                and (self._prompt_on_close or self._saved_once)
+                and self.doc is not None
+            ):
+                self._run_auto_save()
             if (
                 self._project_dirty
                 and self._prompt_on_close
@@ -1608,6 +2110,7 @@ def _make_workbench_class():
                     event.ignore()
                     return
             self._closing = True
+            self._cancel_auto_save()
             self._pending_analyze_kw = None
             self._stop_btn_timer.stop()
             if self._chart_window is not None:
@@ -1739,6 +2242,11 @@ def _make_workbench_class():
                         bar.setValue(self._progress_pct)
                     else:
                         bar.setValue(0)
+            wf_view = getattr(self, "waterfall_view", None)
+            wf_bar = getattr(wf_view, "progress_bar", None)
+            if wf_bar is not None:
+                wf_bar.setVisible(active)
+                wf_bar.setValue(self._progress_pct if active else 0)
 
         def _sync_stop_button_ui(self) -> None:
             if not hasattr(self, "banner_stop_btn"):
@@ -1770,6 +2278,7 @@ def _make_workbench_class():
                 return False
             self._stop_requested = True
             self._pending_analyze_kw = None
+            self._pending_waterfall_req = None
             w.request_cancel()
             self._sync_stop_button_ui()
             if hasattr(self, "pending_lbl"):
@@ -1878,17 +2387,24 @@ def _make_workbench_class():
                     f"{f_mhz:g} MHz · Zin {z.real:.1f}"
                     f"{z.imag:+.1f}j Ω · SWR {swr:.2f}")
             else:
-                name = (
+                raw_name = (
                     Path(self.project_path).name
                     if self.project_path
                     else (
                         f"{self.T('proj_untitled')}*"
                         if self._project_dirty
-                        else (self.doc.meta.name or self.T("proj_unsaved"))
+                        else (
+                            self._project_name
+                            or self.doc.meta.name
+                            or self.T("proj_unsaved")
+                        )
                     )
                 )
+                if raw_name.startswith("builder-surface-"):
+                    raw_name = raw_name.removeprefix("builder-surface-").replace("_", " ")
+                geom_tag = "3D RWG" if self._is_surface_doc() else f"{n_w} W"
                 self.activity_lbl.setText(
-                    f"{name} · {f_mhz:g} MHz · {n_w} W · "
+                    f"{raw_name} · {f_mhz:g} MHz · {geom_tag} · "
                     f"{self.doc.ground.mode}")
 
         def _update_undo_redo_ui(self) -> None:
@@ -1897,14 +2413,20 @@ def _make_workbench_class():
             if hasattr(self, "hdr_undo_btn"):
                 self.hdr_undo_btn.setEnabled(can_u)
                 self.hdr_redo_btn.setEnabled(can_r)
+            actions = getattr(self, "_menu_actions", None)
+            if actions:
+                if "m_undo" in actions:
+                    actions["m_undo"].setEnabled(can_u)
+                if "m_redo" in actions:
+                    actions["m_redo"].setEnabled(can_r)
 
         # -- Pane & Widget Helpers --------------------------------------
         def _pane(self, key: str, inner, extra_header: list | None = None):
             f = QFrame()
             f.setObjectName("WorkPane")
             lay = QVBoxLayout(f)
-            lay.setContentsMargins(8, 6, 8, 8)
-            lay.setSpacing(6)
+            lay.setContentsMargins(12, 8, 12, 10)
+            lay.setSpacing(4)
             hrow = QHBoxLayout()
             hrow.setContentsMargins(2, 0, 2, 0)
             cap = QLabel("")
@@ -1922,6 +2444,9 @@ def _make_workbench_class():
         def _add_tab(self, widget, key: str, out: bool = False) -> None:
             tabs = self.tabs_out if out else self.tabs
             i = tabs.addTab(widget, "")
+            if not hasattr(self, "_tab_indices"):
+                self._tab_indices: dict[str, tuple[Any, int]] = {}
+            self._tab_indices[key] = (tabs, i)
             self._reg(lambda i=i, k=key, t=tabs: t.setTabText(i, self.T(k)))
 
         def _table_headers(self, table, keys: list[str]) -> None:
@@ -1942,12 +2467,17 @@ def _make_workbench_class():
         # -- Left Tabs: Geometry, Elements, Solve/Sweep, Presets --------
         def _build_geometry_tab(self) -> None:
             self.wire_table = QTableWidget(0, 11)
+            polish_data_table(self.wire_table, row_height=26, alternating=True)
             self._table_headers(self.wire_table, [
                 "hdr_id", "hdr_x1", "hdr_y1", "hdr_z1", "hdr_x2",
                 "hdr_y2", "hdr_z2", "hdr_r", "hdr_seg",
                 "hdr_len_m", "hdr_diam_mm"])
-            self.wire_table.horizontalHeader().setSectionResizeMode(
-                QHeaderView.Stretch)
+            w_hdr = self.wire_table.horizontalHeader()
+            w_hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+            w_hdr.setStretchLastSection(True)
+            w_hdr.setMinimumSectionSize(34)
+            for ci, cw in enumerate((36, 54, 54, 54, 54, 54, 54, 48, 44, 58, 56)):
+                self.wire_table.setColumnWidth(ci, cw)
             self.wire_table.setSelectionMode(
                 QAbstractItemView.SelectionMode.ExtendedSelection)
             self.wire_table.setSelectionBehavior(
@@ -2299,7 +2829,8 @@ def _make_workbench_class():
             self.gnd_kind_combo.setSizePolicy(
                 QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             self.gnd_kind_combo.setSizeAdjustPolicy(
-                QComboBox.SizeAdjustPolicy.AdjustToContents)
+                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            self.gnd_kind_combo.setMinimumContentsLength(8)
             self.gnd_kind_combo.view().setMinimumWidth(215)
             self._reg_ground_items()
             self.gnd_kind_combo.currentIndexChanged.connect(
@@ -2333,7 +2864,7 @@ def _make_workbench_class():
             self.geom_orient_combo = CleanComboBox()
             self.geom_orient_combo.setObjectName("CompactCombo")
             self.geom_orient_combo.setMinimumWidth(112)
-            self.geom_orient_combo.setMaximumWidth(184)
+            self.geom_orient_combo.setMaximumWidth(210)
             self.geom_orient_combo.setSizePolicy(
                 QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             self.geom_orient_combo.setSizeAdjustPolicy(
@@ -2765,6 +3296,143 @@ def _make_workbench_class():
                 and d.has_surface
                 and not any(a.wires for a in d.antennas)
             )
+
+        def _cached_surface_ports(self) -> list[Any]:
+            """Return integral 3D RWG feed ports for the active surface document
+            (geometry cached by model hash; live Zin/SWR overlaid when solved)."""
+            if self.doc is None or not self._is_surface_doc():
+                return []
+            spec = self.doc.primary_surface
+            if spec is None:
+                return []
+            from ..formulation.rwg import extract_surface_ports
+            from ..formulation.rwg_meshes import build_surface_mesh_from_spec
+            from ..model.hashing import document_model_hash
+
+            doc_hash = document_model_hash(self.doc)
+            cache_key = (doc_hash, float(self.doc.meta.freq_hz))
+            cache = getattr(self, "_surf_ports_cache", None)
+            if cache is None or cache[0] != cache_key:
+                try:
+                    verts, tris, edges, feeds, meta = build_surface_mesh_from_spec(
+                        spec, float(self.doc.meta.freq_hz)
+                    )
+                    base_ports = (verts, tris, edges, feeds, meta)
+                except Exception:
+                    return []
+                self._surf_ports_cache = (cache_key, base_ports)
+            verts, tris, edges, feeds, meta = self._surf_ports_cache[1]
+
+            zin_list: list[complex] | None = None
+            sp = getattr(self, "_last_solve_payload", None)
+            if isinstance(sp, dict):
+                sp_hash = str(sp.get("model_hash", ""))
+                if sp_hash in (doc_hash, f"sha256:{doc_hash}"):
+                    raw_zs = sp.get("zin_per_source")
+                    if isinstance(raw_zs, list) and raw_zs:
+                        zin_list = [complex(z) for z in raw_zs]
+            zref = float(self.doc.setup.zref_ohm) if self.doc is not None else 50.0
+            return extract_surface_ports(
+                verts,
+                tris,
+                edges,
+                feeds,
+                meta=meta,
+                zin_per_source=zin_list,
+                zref_ohm=zref,
+            )
+
+        def _sync_doc_capability_states(self) -> None:
+            """Disable and grey out tabs, menus, and controls that do not apply
+            to the active geometry / preset type (3D surface vs wire, single-
+            source vs multi-port, free-space vs ground, pre-sweep vs swept)."""
+            has_doc = self.doc is not None
+            is_surf = self._is_surface_doc()
+            n_src = (
+                sum(len(a.sources) for a in self.doc.antennas)
+                if (has_doc and not is_surf)
+                else 0
+            )
+            n_surf_ports = len(self._cached_surface_ports()) if (has_doc and is_surf) else 0
+            n_ports = n_surf_ports if is_surf else n_src
+            can_elements = has_doc
+            can_multiport = has_doc and n_ports >= 2
+            has_sweep = has_doc and self._last_sweep is not None
+
+            # 1. Document & Results tabs (greyed out when inapplicable)
+            tab_map = getattr(self, "_tab_indices", {})
+            if "tab_elements" in tab_map:
+                tabs_w, idx_el = tab_map["tab_elements"]
+                tabs_w.setTabEnabled(idx_el, can_elements)
+                tabs_w.setTabToolTip(idx_el, "")
+            if "tab_multiport" in tab_map:
+                tabs_w, idx_mp = tab_map["tab_multiport"]
+                tabs_w.setTabEnabled(idx_mp, can_multiport)
+                mp_tip = (
+                    ""
+                    if can_multiport
+                    else self.T(
+                        "mp_refusal_surface"
+                        if is_surf
+                        else "mp_refusal_default"
+                    )
+                )
+                tabs_w.setTabToolTip(idx_mp, mp_tip)
+                if not can_multiport and tabs_w.currentIndex() == idx_mp:
+                    tabs_w.setCurrentIndex(0)
+
+            # 2. File / Export / Tools menu actions
+            actions = getattr(self, "_menu_actions", None)
+            if actions:
+                wire_only_tip = self.T("cap_wire_only_tip")
+                sweep_req_tip = self.T("cap_sweep_required_tip")
+                for key in (
+                    "m_match",
+                    "m_ladder",
+                    "m_pad",
+                    "m_optimizer",
+                    "m_param_scrub",
+                    "m_tolerance",
+                    "m_import_wires",
+                    "m_export_maa",
+                    "m_export_wires",
+                    "m_export_currents",
+                ):
+                    act = actions.get(key)
+                    if act is not None:
+                        ok = has_doc and not is_surf
+                        act.setEnabled(ok)
+                        act.setToolTip("" if ok else wire_only_tip)
+                        act.setStatusTip("" if ok else wire_only_tip)
+                for key in ("m_export_s1p", "m_export_sweep"):
+                    act = actions.get(key)
+                    if act is not None:
+                        act.setEnabled(has_sweep)
+                        act.setToolTip("" if has_sweep else sweep_req_tip)
+                        act.setStatusTip("" if has_sweep else sweep_req_tip)
+                for key in (
+                    "m_save",
+                    "m_save_as",
+                    "m_save_preset",
+                    "m_export_pdf",
+                    "m_export_farfield",
+                    "m_limits",
+                    "m_compare",
+                    "m_vna_import",
+                ):
+                    act = actions.get(key)
+                    if act is not None:
+                        act.setEnabled(has_doc)
+                act_align = actions.get("m_alignment")
+                if act_align is not None:
+                    can_align = bool(has_doc and (not is_surf) and n_src >= 2)
+                    act_align.setEnabled(can_align)
+                    align_tip = (
+                        "" if can_align else self.T("cap_alignment_wire_multi_tip")
+                    )
+                    act_align.setToolTip(align_tip)
+                    act_align.setStatusTip(align_tip)
+            self._sync_results_export_btn()
 
         def _reg_surface_param_retranslator(self) -> None:
             def fill() -> None:
@@ -3748,16 +4416,27 @@ def _make_workbench_class():
                     if tip_key in CATALOG[self.lang]
                     else self.T("gnd_soil_hint_custom")
                 )
-            if hasattr(self, "tr_center_z_btn"):
-                can_cz = not has_gnd and not self._is_surface_doc()
-                self.tr_center_z_btn.setEnabled(can_cz)
-                self.tr_center_z_btn.setToolTip(
+            is_surf = self._is_surface_doc()
+            if hasattr(self, "tr_center_xy_btn"):
+                can_cxy = not is_surf
+                self.tr_center_xy_btn.setEnabled(can_cxy)
+                self.tr_center_xy_btn.setToolTip(
                     self.T(
-                        "tr_btn_center_z_tip"
-                        if not has_gnd
-                        else "tr_btn_center_z_ground_tip"
+                        "tr_btn_center_xy_surface_tip"
+                        if is_surf
+                        else "tr_btn_center_xy_tip"
                     )
                 )
+            if hasattr(self, "tr_center_z_btn"):
+                can_cz = not has_gnd and not is_surf
+                self.tr_center_z_btn.setEnabled(can_cz)
+                if is_surf:
+                    cz_tip_k = "tr_btn_center_z_surface_tip"
+                elif has_gnd:
+                    cz_tip_k = "tr_btn_center_z_ground_tip"
+                else:
+                    cz_tip_k = "tr_btn_center_z_tip"
+                self.tr_center_z_btn.setToolTip(self.T(cz_tip_k))
             self._refresh_ground_summary()
 
         def _refresh_ground_bar(self) -> None:
@@ -4014,15 +4693,16 @@ def _make_workbench_class():
             from ..solver.nec2c import is_engine_installed
 
             metal_ok = bool(is_metal_available())
+            cuda_ok = bool(is_cuda_available())
             if self._is_surface_doc():
                 return {
                     code: (
                         code == "rwg_surface"
                         or (code == "gpu_metal" and metal_ok)
+                        or (code == "gpu_dense" and cuda_ok)
                     )
                     for code in VALID_BACKENDS
                 }
-            cuda_ok = bool(is_cuda_available())
             nec_ok = bool(is_engine_installed())
             return {
                 code: (
@@ -4062,6 +4742,8 @@ def _make_workbench_class():
                         continue
                     if code == "gpu_metal" and is_metal_available():
                         continue
+                    if code == "gpu_dense" and is_cuda_available():
+                        continue
                     if code == "nec2c" and not is_engine_installed():
                         continue
                     if code == "gpu_dense" and not is_cuda_available():
@@ -4074,16 +4756,19 @@ def _make_workbench_class():
 
         def _sync_backend_for_doc(self) -> None:
             """Auto-select ``rwg_surface`` and disable wire-only methods for
-            solid 3D surface documents (keeping ``gpu_metal`` enabled when
-            supported); restore the prior wire solver when returning."""
+            solid 3D surface documents (keeping ``gpu_metal`` / ``gpu_dense``
+            enabled when supported); restore the prior wire solver when returning."""
             if not hasattr(self, "backend_combo"):
                 return
             if self._is_surface_doc():
                 cur = self.backend_combo.current_backend()
-                if cur and cur not in ("rwg_surface", "gpu_metal"):
+                if cur and cur not in ("rwg_surface", "gpu_metal", "gpu_dense"):
                     self._last_wire_backend = cur
                 self._refresh_backend_availability()
-                if cur != "gpu_metal" or not self.backend_combo.is_backend_enabled("gpu_metal"):
+                if (
+                    cur not in ("gpu_metal", "gpu_dense")
+                    or not self.backend_combo.is_backend_enabled(cur)
+                ):
                     self.backend_combo.blockSignals(True)
                     self.backend_combo.set_backend("rwg_surface")
                     self.backend_combo.blockSignals(False)
@@ -4205,6 +4890,7 @@ def _make_workbench_class():
             row = QHBoxLayout()
             row.setSpacing(6)
             self.freq_edit = QLineEdit()
+            self.freq_edit.setMinimumWidth(58)
             self.freq_edit.setMaximumWidth(84)
             self.freq_edit.textEdited.connect(
                 lambda _t: (self._mark_pending(), self._mark_project_dirty()))
@@ -4213,11 +4899,12 @@ def _make_workbench_class():
                 if self._alt_unit == "lambda" and self.doc is not None else None
             )
             self.zref_edit = QLineEdit()
+            self.zref_edit.setMinimumWidth(46)
             self.zref_edit.setMaximumWidth(64)
             self.zref_edit.textEdited.connect(
                 lambda _t: (self._mark_pending(), self._mark_project_dirty()))
             self.backend_combo = BackendComboBox(min_popup_width=360)
-            self.backend_combo.setMinimumWidth(200)
+            self.backend_combo.setMinimumWidth(130)
             self._reg_backend_items(self.backend_combo)
             self.backend_combo.activated.connect(self._on_backend_activated)
             self.btn_compare_solvers = self._btn(
@@ -4268,6 +4955,18 @@ def _make_workbench_class():
             group.setLayout(form)
             lay.addWidget(group)
 
+            from .feedline_bar import FeedlineBarWidget
+
+            self.feedline_bar = FeedlineBarWidget(
+                lang=self.lang, pal=self._pal, parent=box
+            )
+            self.feedline_bar.state_changed.connect(
+                lambda: self._on_feedline_bar_changed(self.feedline_bar)
+            )
+            self.smith_feedline_bar = self.feedline_bar
+            self.sweep_feedline_bar = self.feedline_bar
+            lay.addWidget(self.feedline_bar)
+
             srow = QHBoxLayout()
             srow.setSpacing(6)
             self.sw_start = QLineEdit()
@@ -4285,20 +4984,32 @@ def _make_workbench_class():
             self.sweep_btn = self._btn("btn_sweep", self._on_sweep)
             self.sweep_btn.setObjectName("ToolButton")
             self.sweep_btn.setFixedHeight(28)
+            self.btn_solve_limits = self._btn(
+                "btn_limits", self.open_limits_dialog)
+            self.btn_solve_limits.setObjectName("ToolButton")
+            self.btn_solve_limits.setFixedHeight(28)
+            self._reg(lambda: self.btn_solve_limits.setToolTip(
+                self.T("btn_limits_tip")))
             for k, w in (("lbl_sw_start", self.sw_start),
                          ("lbl_sw_stop", self.sw_stop),
                          ("lbl_sw_points", self.sw_points)):
                 srow.addWidget(self._lbl(k))
                 srow.addWidget(w)
             srow.addWidget(self.sweep_btn)
+            srow.addWidget(self.btn_solve_limits)
             srow.addStretch(1)
             lay.addLayout(srow)
 
             self.sweep_table = QTableWidget(0, 5)
+            polish_data_table(self.sweep_table, row_height=26, alternating=True)
             self._table_headers(self.sweep_table, [
                 "hdr_f", "hdr_r_ohm", "hdr_jx", "hdr_absz", "hdr_swr"])
-            self.sweep_table.horizontalHeader().setSectionResizeMode(
-                QHeaderView.Stretch)
+            sw_hdr = self.sweep_table.horizontalHeader()
+            sw_hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+            sw_hdr.setStretchLastSection(True)
+            sw_hdr.setMinimumSectionSize(52)
+            for ci, cw in enumerate((124, 108, 108, 108, 86)):
+                self.sweep_table.setColumnWidth(ci, cw)
             self.sweep_table.setEditTriggers(
                 QAbstractItemView.EditTrigger.NoEditTriggers)
             self.sweep_table.setSelectionBehavior(
@@ -4313,6 +5024,10 @@ def _make_workbench_class():
             topics = ("pattern_2d", "view_3d", "smith", "sweep")
             if 0 <= idx < len(topics):
                 self.show_context_help(topics[idx])
+            self._sync_plane_chips()
+            self._sync_waterfall_export_btn()
+            if idx == 3 and self._is_waterfall_visible():
+                self._ensure_waterfall_computed()
 
         # -- Right Context Help Sidebar (FilterBench pattern) -----------
         def _register_help(self, widget: QWidget | None, topic: str) -> None:
@@ -4321,20 +5036,35 @@ def _make_workbench_class():
             self._help_widgets[widget] = topic
             widget.installEventFilter(self)
 
-        def _wire_context_help_hooks(self) -> None:
+        def _clear_solve_tab_field_focus(self) -> None:
+            fw = QApplication.focusWidget()
+            if fw in (
+                getattr(self, "freq_edit", None),
+                getattr(self, "zref_edit", None),
+                getattr(self, "sw_start", None),
+                getattr(self, "sw_stop", None),
+                getattr(self, "sw_points", None),
+            ):
+                fw.clearFocus()
+
+        def _on_left_tab_changed(self, idx: int) -> None:
             left_topics = (
                 "geometry",
                 "elements",
                 "ground",
                 "solvers",
                 "presets",
+                "history",
                 "logs",
             )
-            self.tabs.currentChanged.connect(
-                lambda i: self.show_context_help(left_topics[i])
-                if 0 <= i < len(left_topics)
-                else None
-            )
+            if 0 <= idx < len(left_topics):
+                self.show_context_help(left_topics[idx])
+            if idx == 3:
+                self._clear_solve_tab_field_focus()
+                QTimer.singleShot(0, self._clear_solve_tab_field_focus)
+
+        def _wire_context_help_hooks(self) -> None:
+            self.tabs.currentChanged.connect(self._on_left_tab_changed)
             for attr, topic in (
                 ("wire_table", "geometry"),
                 ("_geom_edit_btn", "wire_editor"),
@@ -4359,19 +5089,36 @@ def _make_workbench_class():
             ):
                 self._register_help(getattr(self, attr, None), topic)
 
+        @property
+        def lbl_ctx_title(self) -> QLabel:
+            if self._settings.left_panel_mode == "help" and hasattr(
+                self, "lbl_left_sidebar_title"
+            ):
+                return self.lbl_left_sidebar_title
+            if self._settings.right_panel_mode == "help" and hasattr(
+                self, "lbl_right_sidebar_title"
+            ):
+                return self.lbl_right_sidebar_title
+            return self._ctx_title_fallback
+
+        def _context_help_heading(self) -> str:
+            key = getattr(self, "_context_topic", "geometry")
+            if self.lang == "ru":
+                title = HELP_TITLES_RU.get(key, HELP_TITLES.get(key, key))
+            else:
+                title = HELP_TITLES.get(key, key)
+            prefix = self.T("panel_help")
+            return f"{prefix} · {title}" if title else prefix
+
         def show_context_help(self, key: str) -> None:
             if key not in HELP or not hasattr(self, "lbl_context_help"):
                 return
             self._context_topic = key
-            if self.lang == "ru":
-                title = HELP_TITLES_RU.get(key, HELP_TITLES.get(key, key))
-                body = HELP_RU.get(key, HELP[key])
-            else:
-                title = HELP_TITLES.get(key, key)
-                body = HELP[key]
-            prefix = self.T("panel_help")
-            self.lbl_ctx_title.setText(f"{prefix} · {title}")
+            body = (
+                HELP_RU.get(key, HELP[key]) if self.lang == "ru" else HELP[key]
+            )
             self.lbl_context_help.setText(body)
+            self._refresh_sidebar_titles()
 
         def _retranslate_context_help(self) -> None:
             for btn, _k, en_lbl, ru_lbl in self._quick_topic_btns:
@@ -4383,25 +5130,371 @@ def _make_workbench_class():
                 )
             self.show_context_help(self._context_topic)
 
+        def _refresh_sidebar_titles(self) -> None:
+            lmode = self._settings.left_panel_mode
+            rmode = self._settings.right_panel_mode
+            help_heading = self._context_help_heading()
+            if hasattr(self, "_ctx_title_fallback"):
+                self._ctx_title_fallback.setText(help_heading)
+            if hasattr(self, "lbl_left_sidebar_title"):
+                self.lbl_left_sidebar_title.setText(
+                    self.T("panel_copilot")
+                    if lmode == "copilot"
+                    else help_heading
+                )
+            if hasattr(self, "lbl_right_sidebar_title"):
+                self.lbl_right_sidebar_title.setText(
+                    self.T("panel_copilot")
+                    if rmode == "copilot"
+                    else help_heading
+                )
+
+        def _on_main_splitter_moved(self, _pos: int, _index: int) -> None:
+            if not hasattr(self, "main_splitter"):
+                return
+            sizes = self.main_splitter.sizes()
+            if len(sizes) != 3:
+                return
+            lm = self._settings.left_panel_mode
+            rm = self._settings.right_panel_mode
+            if lm != "none" and not self.pane_left_sidebar.isHidden() and sizes[0] >= 180:
+                self._sidebar_widths[("left", lm)] = int(sizes[0])
+            if rm != "none" and not self.pane_help.isHidden() and sizes[2] >= 180:
+                self._sidebar_widths[("right", rm)] = int(sizes[2])
+
+        def _rebalance_main_splitter(self) -> None:
+            if not hasattr(self, "main_splitter"):
+                return
+            total = max(self.main_splitter.width(), self.width() - 16, 1120)
+            lm = self._settings.left_panel_mode
+            rm = self._settings.right_panel_mode
+            left_on = bool(
+                hasattr(self, "pane_left_sidebar")
+                and not self.pane_left_sidebar.isHidden()
+                and lm != "none"
+            )
+            right_on = bool(
+                hasattr(self, "pane_help")
+                and not self.pane_help.isHidden()
+                and rm != "none"
+            )
+            def_lw = (
+                min(348, max(280, int(total * 0.25))) if lm == "copilot" else 248
+            )
+            def_rw = (
+                min(348, max(280, int(total * 0.25))) if rm == "copilot" else 248
+            )
+            lw = (
+                self._sidebar_widths.get(("left", lm), def_lw)
+                if left_on
+                else 0
+            )
+            rw = (
+                self._sidebar_widths.get(("right", rm), def_rw)
+                if right_on
+                else 0
+            )
+            mid = max(total - lw - rw, 480)
+            self.main_splitter.setSizes([lw, mid, rw])
+
+        def _attach_sidebar_widget(self, slot: QVBoxLayout, mode: str) -> None:
+            while slot.count():
+                item = slot.takeAt(0)
+                w = item.widget()
+                if w is not None:
+                    w.setParent(self._sidebar_park)
+                    w.hide()
+            target = (
+                self.copilot_panel
+                if mode == "copilot"
+                else (self._help_page if mode == "help" else None)
+            )
+            if target is not None:
+                target.setParent(slot.parentWidget())
+                slot.addWidget(target, 1)
+                target.show()
+
+        def set_side_panels(
+            self,
+            left_mode: str,
+            right_mode: str,
+            *,
+            persist: bool = True,
+        ) -> None:
+            valid = ("none", "help", "copilot")
+            lm = str(left_mode or "none").strip().lower()
+            lm = lm if lm in valid else "none"
+            rm = str(right_mode or "copilot").strip().lower()
+            rm = rm if rm in valid else "none"
+            if lm != "none" and lm == rm:
+                lm = "none"
+            self._settings.left_panel_mode = lm
+            self._settings.right_panel_mode = rm
+
+            # Park both widgets cleanly first so neither gets double-parented
+            for slot in (self._left_sidebar_slot, self._right_sidebar_slot):
+                while slot.count():
+                    item = slot.takeAt(0)
+                    w = item.widget()
+                    if w is not None:
+                        w.setParent(self._sidebar_park)
+                        w.hide()
+            self._attach_sidebar_widget(self._left_sidebar_slot, lm)
+            self._attach_sidebar_widget(self._right_sidebar_slot, rm)
+
+            self.pane_left_sidebar.setMinimumWidth(
+                260 if lm == "copilot" else 220
+            )
+            self.pane_left_sidebar.setMaximumWidth(
+                760 if lm == "copilot" else 520
+            )
+            self.pane_help.setMinimumWidth(260 if rm == "copilot" else 220)
+            self.pane_help.setMaximumWidth(760 if rm == "copilot" else 520)
+
+            has_left = lm != "none"
+            has_right = rm != "none"
+            if hasattr(self, "hdr_left_sidebar_btn"):
+                self.hdr_left_sidebar_btn.setVisible(has_left)
+                self.hdr_left_sidebar_btn.blockSignals(True)
+                self.hdr_left_sidebar_btn.setChecked(
+                    has_left and bool(self._settings.show_left_sidebar)
+                )
+                self.hdr_left_sidebar_btn.blockSignals(False)
+            if hasattr(self, "hdr_help_btn"):
+                self.hdr_help_btn.setVisible(has_right)
+                self.hdr_help_btn.blockSignals(True)
+                self.hdr_help_btn.setChecked(
+                    has_right and bool(self._settings.show_context_help)
+                )
+                self.hdr_help_btn.blockSignals(False)
+
+            self.pane_left_sidebar.setVisible(
+                has_left and bool(self._settings.show_left_sidebar)
+            )
+            self.pane_help.setVisible(
+                has_right and bool(self._settings.show_context_help)
+            )
+            self._refresh_sidebar_titles()
+            self._rebalance_main_splitter()
+            self._refresh_header_icons()
+            if "copilot" in (lm, rm):
+                self._sync_copilot_context()
+            if persist:
+                self._save_settings_if_enabled()
+
+        def set_left_panel_mode(
+            self, mode: str, *, persist: bool = True
+        ) -> None:
+            valid = ("none", "help", "copilot")
+            lm = str(mode or "none").strip().lower()
+            lm = lm if lm in valid else "none"
+            prev_l = self._settings.left_panel_mode
+            rm = self._settings.right_panel_mode
+            if lm != "none" and lm == rm:
+                rm = prev_l if prev_l != lm else "none"
+            if lm != "none":
+                self._settings.show_left_sidebar = True
+            self.set_side_panels(lm, rm, persist=persist)
+
+        def set_right_panel_mode(
+            self, mode: str, *, persist: bool = True
+        ) -> None:
+            valid = ("none", "help", "copilot")
+            rm = str(mode or "copilot").strip().lower()
+            rm = rm if rm in valid else "copilot"
+            prev_r = self._settings.right_panel_mode
+            lm = self._settings.left_panel_mode
+            if rm != "none" and rm == lm:
+                lm = prev_r if prev_r != rm else "none"
+            if rm != "none":
+                self._settings.show_context_help = True
+            self.set_side_panels(lm, rm, persist=persist)
+
+        def set_left_sidebar_visible(
+            self, visible: bool, *, persist: bool = True
+        ) -> None:
+            vis = bool(visible)
+            self._settings.show_left_sidebar = vis
+            eff = vis and self._settings.left_panel_mode != "none"
+            if hasattr(self, "pane_left_sidebar"):
+                self.pane_left_sidebar.setVisible(eff)
+            if hasattr(self, "hdr_left_sidebar_btn"):
+                self.hdr_left_sidebar_btn.blockSignals(True)
+                self.hdr_left_sidebar_btn.setChecked(eff)
+                self.hdr_left_sidebar_btn.blockSignals(False)
+            self._rebalance_main_splitter()
+            self._refresh_header_icons()
+            if persist:
+                self._save_settings_if_enabled()
+
+        def _build_copilot_context_summary(self) -> str:
+            if self.doc is None:
+                return ""
+            name = self.doc.meta.name or "Untitled"
+            freq_mhz = self.doc.meta.freq_hz / 1e6
+            if self.doc.has_surface and self.doc.primary_surface is not None:
+                geom = f"3D {self.doc.primary_surface.template}"
+            else:
+                nw = sum(len(a.wires) for a in self.doc.antennas)
+                geom = f"{nw} wires"
+            return f"{name} · {freq_mhz:g} MHz · {geom}"
+
+        def _sync_copilot_context(self) -> None:
+            if hasattr(self, "copilot_panel"):
+                self.copilot_panel.set_active_context(
+                    self._build_copilot_context_summary()
+                )
+
+        def _copilot_project_provider(self) -> tuple[str | None, str]:
+            summary = self._build_copilot_context_summary()
+            if (
+                self.doc is not None
+                and self.project_path
+                and not self._project_dirty
+                and Path(self.project_path).exists()
+            ):
+                return str(self.project_path), summary
+            if hasattr(self, "copilot_panel"):
+                target_dir = self.copilot_panel.current_thread_artifacts_dir(
+                    create=True
+                )
+            else:
+                target_dir = self._copilot_scratch_dir
+            active_file = target_dir / "active_project.afb.json"
+            if self.doc is None:
+                return str(active_file), summary
+            save_project(self.doc, active_file)
+            return str(active_file), summary
+
+        def _copilot_saved_project_path(self, path: str) -> Path | None:
+            """Return ``Path(path)`` if Copilot saved a real persistent project file."""
+            if not path:
+                return None
+            p = Path(path).expanduser()
+            if not p.is_file():
+                return None
+            if p.name == "active_project.afb.json":
+                return None
+            scratch = getattr(self, "_copilot_scratch_dir", None)
+            if scratch is not None:
+                with contextlib.suppress(OSError, ValueError):
+                    if p.resolve().is_relative_to(Path(scratch).resolve()):
+                        return None
+            return p
+
+        def _on_copilot_document_mutated(self, path: str, desc: str) -> None:
+            try:
+                new_doc = load_project(path)
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"copilot sync error: {exc}")
+                return
+            saved_p = self._copilot_saved_project_path(path)
+            same_as_open = False
+            if self.project_path and path:
+                with contextlib.suppress(OSError, ValueError):
+                    same_as_open = (
+                        Path(path).expanduser().resolve()
+                        == Path(self.project_path).expanduser().resolve()
+                    )
+            if self.doc is None:
+                self._adopt(
+                    new_doc,
+                    str(saved_p) if saved_p is not None else self.project_path,
+                    None,
+                    will_auto_solve=False,
+                    reset_backend=True,
+                )
+            else:
+                self.apply_candidate(new_doc.to_dict(), desc)
+            if saved_p is not None:
+                self.project_path = str(saved_p)
+                self._project_name = saved_p.name
+                self._project_dirty = False
+                self._saved_once = True
+                self._cancel_auto_save()
+                self._update_window_title()
+                self._update_status()
+                self._sync_activity_pill()
+            elif same_as_open:
+                self._project_dirty = False
+                self._saved_once = True
+                self._cancel_auto_save()
+                self._update_window_title()
+                self._update_status()
+                self._sync_activity_pill()
+            self.freq_edit.setText(f"{new_doc.meta.freq_hz / 1e6:g}")
+            self.zref_edit.setText(f"{new_doc.setup.zref_ohm:g}")
+            self.sw_start.setText(f"{new_doc.meta.freq_hz / 1e6 * 0.98:g}")
+            self.sw_stop.setText(f"{new_doc.meta.freq_hz / 1e6 * 1.02:g}")
+            self._sync_preset_selection_for_doc(
+                new_doc, from_external_load=True
+            )
+            self._reset_wire_table_selection_and_batch()
+            self._sync_copilot_context()
+
+        def _on_copilot_turn_completed(self, had_mutations: bool) -> None:
+            self._sync_copilot_context()
+            if had_mutations and self._auto_compute and self.doc is not None:
+                self.analyze_all()
+
+        def _open_ai_settings(self) -> None:
+            dlg = self.open_settings()
+            self._present_dialog(dlg)
+            if hasattr(dlg, "scroll_to_ai_section"):
+                dlg.scroll_to_ai_section()
+
+        def _on_copilot_model_changed(self, model_key: str) -> None:
+            self._settings.ai_active_model = str(model_key or "").strip()
+            self._save_settings_if_enabled()
+
+        def _on_copilot_workspace_dir_changed(self, path: str) -> None:
+            cleaned = str(path or "").strip()
+            if cleaned == self._settings.ai_workspace_dir:
+                return
+            self._settings.ai_workspace_dir = cleaned
+            self._save_settings_if_enabled()
+            if self._settings_dlg is not None:
+                self._settings_dlg.load_from_settings(self._settings)
+
+        def _on_copilot_permissions_changed(self, perms: dict) -> None:
+            from ..ai.permissions import normalize_ai_permissions
+
+            norm = normalize_ai_permissions(perms)
+            if norm == self._settings.ai_permissions:
+                return
+            self._settings.ai_permissions = norm
+            self._save_settings_if_enabled()
+            if self._settings_dlg is not None:
+                self._settings_dlg.load_from_settings(self._settings)
+
         def set_context_help_visible(
             self, visible: bool, *, persist: bool = True
         ) -> None:
             vis = bool(visible)
             self._settings.show_context_help = vis
+            eff = vis and self._settings.right_panel_mode != "none"
             if hasattr(self, "pane_help"):
-                self.pane_help.setVisible(vis)
+                self.pane_help.setVisible(eff)
             if hasattr(self, "hdr_help_btn"):
                 self.hdr_help_btn.blockSignals(True)
-                self.hdr_help_btn.setChecked(vis)
+                self.hdr_help_btn.setChecked(eff)
                 self.hdr_help_btn.blockSignals(False)
             if hasattr(self, "_act_context_help"):
-                self._act_context_help.setChecked(vis)
+                self._act_context_help.setChecked(eff)
+            self._rebalance_main_splitter()
             self._refresh_header_icons()
             if persist:
                 self._save_settings_if_enabled()
 
         def toggle_context_help(self) -> None:
             self.set_context_help_visible(not self._settings.show_context_help)
+
+        def focus_history_tab(self) -> None:
+            """Switch the Model & Solve tab bar to the History / Revisions tab."""
+            if self._settings.default_layout == "chart":
+                self.set_layout_mode("side_by_side", persist=False)
+            if self._history_tab_idx >= 0:
+                self.tabs.setCurrentIndex(self._history_tab_idx)
 
         def _open_context_in_docs(self) -> None:
             tab_key = HELP_DOCS_TAB.get(self._context_topic, "overview")
@@ -4419,6 +5512,8 @@ def _make_workbench_class():
             row = QHBoxLayout()
             row.setSpacing(6)
             self.cut_combo = CleanComboBox()
+            self.cut_combo.setObjectName("CompactCombo")
+            self.cut_combo.setFixedHeight(26)
             self.cut_combo.setMinimumWidth(175)
             self.cut_combo.setMaximumWidth(220)
             self._reg_cut_items()
@@ -4428,6 +5523,7 @@ def _make_workbench_class():
             row.addWidget(self._lbl("lbl_pol"))
             self.pat_pol_combo = CleanComboBox()
             self.pat_pol_combo.setObjectName("CompactCombo")
+            self.pat_pol_combo.setFixedHeight(26)
             self.pat_pol_combo.setMinimumWidth(92)
             self._reg_pol_items(self.pat_pol_combo)
             self.pat_pol_combo.currentIndexChanged.connect(
@@ -4444,12 +5540,54 @@ def _make_workbench_class():
             row.addWidget(self.pat_overlay_chk)
 
             row.addStretch(1)
+            self.pat_clear_pins_btn = self._btn(
+                "mp_btn_clear_pins", lambda: self.pattern_plot.clear_pins()
+            )
+            self.pat_clear_pins_btn.setObjectName("ToolButton")
+            self.pat_clear_pins_btn.setFixedHeight(26)
+            self.pat_clear_pins_btn.setEnabled(False)
+            row.addWidget(self.pat_clear_pins_btn)
             lay.addLayout(row)
             self.pattern_plot = PatternPlot(palette=self._pal)
+            self.pattern_plot.pins_changed.connect(
+                lambda count: self.pat_clear_pins_btn.setEnabled(count > 0)
+            )
             self._reg(lambda: self.pattern_plot.set_texts(
                 self.T("pat_none"), self.T("pat_foot")))
             lay.addWidget(self.pattern_plot, 1)
+
+            from .chart_legend_strip import ChartLegendStrip
+
+            self.pattern_legend_strip = ChartLegendStrip(
+                lang=self.lang,
+                palette=self._pal,
+                show_band_toggle=False,
+                parent=box,
+            )
+            self.pattern_legend_strip.visibility_changed.connect(
+                self.pattern_plot.set_trace_visibility
+            )
+            self.pattern_plot.hover_readout_changed.connect(
+                self._on_pattern_hover_readout
+            )
+            lay.addWidget(self.pattern_legend_strip)
             self._add_tab(box, "tab_pattern", out=True)
+
+        def _on_pattern_hover_readout(self, ro: dict | None) -> None:
+            strip = getattr(self, "pattern_legend_strip", None)
+            if strip is None:
+                return
+            if not ro:
+                strip.set_crosshair_readout(None)
+                return
+            ang = float(ro["angle_deg"])
+            val = float(ro["gain_dbi"])
+            unit = str(ro.get("unit", "dBi"))
+            lbl = "AR" if ro.get("ar_mode") else "Ga"
+            strip.set_crosshair_readout(
+                f"{ang:.1f}° | {lbl}: {val:+.2f} {unit}",
+                pill_text=f"{ang:.0f}°",
+            )
 
         def _reg_pol_items(self, combo: CleanComboBox) -> None:
             def fill() -> None:
@@ -4497,6 +5635,23 @@ def _make_workbench_class():
                 if self._v3d_mode == "pattern":
                     self.viewport.show_scene(sc, reset_camera=False)
                     self._refresh_v3d_hud()
+                if hasattr(self, "gain_lbl"):
+                    mg3 = sc.get("gmax_dbi")
+                    fb3 = sc.get("fb_db")
+                    if mg3 is not None and np.isfinite(mg3):
+                        g_u = (
+                            "dBic"
+                            if self._pol_mode in ("rhcp", "lhcp")
+                            else "dBi"
+                        )
+                        fb_txt = (
+                            f"{float(fb3):.2f} dB"
+                            if (fb3 is not None and np.isfinite(fb3))
+                            else "n/a"
+                        )
+                        self.gain_lbl.setText(
+                            f"{float(mg3):.3f} {g_u} · F/B {fb_txt}"
+                        )
 
         def _render_2d_pattern_from_cache(self) -> None:
             """Re-plot the 2D polar cut in the active polarization mode & overlay
@@ -4615,6 +5770,18 @@ def _make_workbench_class():
                 unit=unit, overlays=overlays, ar_mode=ar_mode,
                 pol_badge=badge,
             )
+            if hasattr(self, "pattern_legend_strip"):
+                self.pattern_legend_strip.set_design_readout(
+                    self.pattern_plot.design_readout_text()
+                )
+                self.pattern_legend_strip.set_trace_available(
+                    "matched", bool(overlays)
+                )
+                self.pattern_legend_strip.set_trace_available(
+                    "reference",
+                    getattr(self.pattern_plot, "_compare_overlay", None) is not None,
+                )
+                self.pattern_legend_strip.set_trace_available("mask", False)
 
         def _on_cut_switched(self, _idx: int) -> None:
             if self.doc is None:
@@ -4717,7 +5884,8 @@ def _make_workbench_class():
             row1.addWidget(self.v3d_peak_btn)
             lay.addLayout(row1)
 
-            # Contextual Panel A: Pattern / Currents display options
+            # Contextual Panel A (Row 2): Pattern controls OR Currents controls
+            # swapped in place on the left + shared Palette selector on the right
             self._v3d_pat_opts_box = QWidget(box)
             self._v3d_pat_opts_box.setObjectName("RowWrap")
             polay = QVBoxLayout(self._v3d_pat_opts_box)
@@ -4726,68 +5894,169 @@ def _make_workbench_class():
 
             row2 = QHBoxLayout()
             row2.setSpacing(5)
+
+            self._v3d_pat_left_box = QWidget(self._v3d_pat_opts_box)
+            pat_left_lay = QHBoxLayout(self._v3d_pat_left_box)
+            pat_left_lay.setContentsMargins(0, 0, 0, 0)
+            pat_left_lay.setSpacing(5)
+
             self._v3d_style_lbl = self._lbl("v3d_lbl_style")
-            row2.addWidget(self._v3d_style_lbl)
+            pat_left_lay.addWidget(self._v3d_style_lbl)
             self.v3d_style_combo = CleanComboBox()
             self.v3d_style_combo.setObjectName("CompactCombo")
+            self.v3d_style_combo.setFixedHeight(26)
             self._reg_v3d_style_items()
             self.v3d_style_combo.setCurrentIndex(1)  # default: Net (Grid)
             self.v3d_style_combo.currentIndexChanged.connect(
                 self._sync_3d_display_options)
-            row2.addWidget(self.v3d_style_combo)
-
-            row2.addWidget(self._lbl("v3d_lbl_cmap"))
-            self.v3d_cmap_combo = CleanComboBox()
-            self.v3d_cmap_combo.setObjectName("CompactCombo")
-            self.v3d_cmap_combo.setIconSize(QSize(34, 12))
-            self.v3d_cmap_combo.setMinimumWidth(128)
-            self.v3d_cmap_combo.view().setMinimumWidth(205)
-            self._reg_v3d_cmap_items()
-            self.v3d_cmap_combo.currentIndexChanged.connect(
-                self._sync_3d_display_options)
-            row2.addWidget(self.v3d_cmap_combo)
+            pat_left_lay.addWidget(self.v3d_style_combo)
 
             self._v3d_floor_lbl = self._lbl("v3d_lbl_floor")
-            row2.addWidget(self._v3d_floor_lbl)
+            pat_left_lay.addWidget(self._v3d_floor_lbl)
             self.v3d_floor_combo = CleanComboBox()
             self.v3d_floor_combo.setObjectName("CompactCombo")
+            self.v3d_floor_combo.setFixedHeight(26)
             for fl in (10.0, 15.0, 20.0, 30.0, 40.0, 50.0, 60.0):
                 self.v3d_floor_combo.addItem(f"{fl:.0f} dB", fl)
             self.v3d_floor_combo.setCurrentIndex(3)  # default: 30 dB
             self.v3d_floor_combo.currentIndexChanged.connect(
                 self._on_v3d_floor_changed)
-            row2.addWidget(self.v3d_floor_combo)
+            pat_left_lay.addWidget(self.v3d_floor_combo)
 
             self._v3d_step_lbl = self._lbl("v3d_lbl_step")
-            row2.addWidget(self._v3d_step_lbl)
+            pat_left_lay.addWidget(self._v3d_step_lbl)
             self.v3d_step_combo = CleanComboBox()
             self.v3d_step_combo.setObjectName("CompactCombo")
+            self.v3d_step_combo.setFixedHeight(26)
             for st in (1.0, 3.0, 5.0, 10.0):
                 self.v3d_step_combo.addItem(f"{st:.0f}°", st)
             self.v3d_step_combo.setCurrentIndex(2)  # default: 5° (1° & 3° ready!)
             self.v3d_step_combo.activated.connect(
                 lambda _i: self._on_v3d_step_changed())
-            row2.addWidget(self.v3d_step_combo)
+            pat_left_lay.addWidget(self.v3d_step_combo)
 
             self._v3d_pol_lbl = self._lbl("lbl_pol")
-            row2.addWidget(self._v3d_pol_lbl)
+            pat_left_lay.addWidget(self._v3d_pol_lbl)
             self.v3d_pol_combo = CleanComboBox()
             self.v3d_pol_combo.setObjectName("CompactCombo")
+            self.v3d_pol_combo.setFixedHeight(26)
             self.v3d_pol_combo.setMinimumWidth(88)
             self._reg_pol_items(self.v3d_pol_combo)
             self.v3d_pol_combo.currentIndexChanged.connect(
                 lambda _i: self.set_polarization_mode(
                     str(self.v3d_pol_combo.currentData() or "total")))
-            row2.addWidget(self.v3d_pol_combo)
+            pat_left_lay.addWidget(self.v3d_pol_combo)
+            row2.addWidget(self._v3d_pat_left_box)
+
+            # Currents-mode Scalar (|I|/|Q|) & Phase Animation (swaps in place)
+            self._v3d_cur_opts_box = QWidget(self._v3d_pat_opts_box)
+            cur_lay = QHBoxLayout(self._v3d_cur_opts_box)
+            cur_lay.setContentsMargins(0, 0, 0, 0)
+            cur_lay.setSpacing(5)
+            self._v3d_scalar_lbl = self._lbl("v3d_scalar_lbl")
+            cur_lay.addWidget(self._v3d_scalar_lbl)
+            self.v3d_scalar_combo = CleanComboBox()
+            self.v3d_scalar_combo.setObjectName("CompactCombo")
+            self.v3d_scalar_combo.setFixedHeight(26)
+            self.v3d_scalar_combo.addItem("", "current")
+            self.v3d_scalar_combo.addItem("", "charge")
+            self.v3d_scalar_combo.setMinimumWidth(96)
+            self.v3d_scalar_combo.currentIndexChanged.connect(
+                self._on_v3d_scalar_changed)
+            cur_lay.addWidget(self.v3d_scalar_combo)
+
+            self.v3d_anim_btn = QPushButton("")
+            self.v3d_anim_btn.setObjectName("ToolButton")
+            self.v3d_anim_btn.setFixedHeight(26)
+            self.v3d_anim_btn.setCheckable(True)
+            self.v3d_anim_btn.setMinimumWidth(84)
+            self.v3d_anim_btn.toggled.connect(self._on_v3d_anim_toggled)
+            cur_lay.addWidget(self.v3d_anim_btn)
+
+            self.v3d_anim_speed_combo = CleanComboBox()
+            self.v3d_anim_speed_combo.setObjectName("CompactCombo")
+            self.v3d_anim_speed_combo.setFixedHeight(26)
+            for lbl_s, spd in (("0.5×", 0.5), ("1×", 1.0), ("2×", 2.0)):
+                self.v3d_anim_speed_combo.addItem(lbl_s, spd)
+            self.v3d_anim_speed_combo.setCurrentIndex(1)
+            self.v3d_anim_speed_combo.setMinimumWidth(56)
+            cur_lay.addWidget(self.v3d_anim_speed_combo)
+
+            self._v3d_phase_lbl = self._lbl("v3d_phase_lbl")
+            cur_lay.addWidget(self._v3d_phase_lbl)
+            self.v3d_phase_slider = QSlider(Qt.Orientation.Horizontal)
+            self.v3d_phase_slider.setRange(0, 360)
+            self.v3d_phase_slider.setValue(0)
+            self.v3d_phase_slider.setMinimumWidth(72)
+            self.v3d_phase_slider.setMaximumWidth(116)
+            self.v3d_phase_slider.valueChanged.connect(
+                self._on_v3d_phase_slider_changed)
+            cur_lay.addWidget(self.v3d_phase_slider)
+            self.v3d_phase_val_lbl = QLabel("0°")
+            self.v3d_phase_val_lbl.setMinimumWidth(30)
+            cur_lay.addWidget(self.v3d_phase_val_lbl)
+            self._v3d_cur_opts_box.setVisible(False)
+            row2.addWidget(self._v3d_cur_opts_box)
 
             row2.addStretch(1)
+            row2.addWidget(self._lbl("v3d_lbl_cmap"))
+            self._v3d_seq_cmap: str = "inferno"
+            self._v3d_phase_cmap: str = "bwr"
+            self._v3d_cmap_mode: str = "seq"
+            self.v3d_cmap_combo = CleanComboBox()
+            self.v3d_cmap_combo.setObjectName("CompactCombo")
+            self.v3d_cmap_combo.setFixedHeight(26)
+            self.v3d_cmap_combo.setIconSize(QSize(28, 11))
+            self.v3d_cmap_combo.setMinimumWidth(110)
+            self.v3d_cmap_combo.view().setMinimumWidth(205)
+            self._reg_v3d_cmap_items()
+            self.v3d_cmap_combo.currentIndexChanged.connect(
+                self._on_v3d_cmap_changed)
+            row2.addWidget(self.v3d_cmap_combo)
             polay.addLayout(row2)
             lay.addWidget(self._v3d_pat_opts_box)
+
+            self._v3d_surf_layer_checks: dict[str, QCheckBox] = {}
+            self._v3d_surf_hidden_layers: set[str] = set()
+            self._v3d_surf_layer_infos: list[dict[str, Any]] = []
+            self._v3d_surf_opts_box = QWidget(box)
+            self._v3d_surf_opts_box.setObjectName("RowWrap")
+            surf_lay = QHBoxLayout(self._v3d_surf_opts_box)
+            surf_lay.setContentsMargins(0, 0, 0, 0)
+            surf_lay.setSpacing(8)
+            self._v3d_surf_layers_wrap = QWidget(self._v3d_surf_opts_box)
+            self._v3d_surf_layers_wrap.setObjectName("RowWrap")
+            self._v3d_surf_layers_lay = QHBoxLayout(self._v3d_surf_layers_wrap)
+            self._v3d_surf_layers_lay.setContentsMargins(0, 0, 0, 0)
+            self._v3d_surf_layers_lay.setSpacing(8)
+            surf_lay.addWidget(self._v3d_surf_layers_wrap)
+            surf_lay.addStretch(1)
+            self._v3d_explode_lbl = self._lbl("v3d_surf_explode")
+            surf_lay.addWidget(self._v3d_explode_lbl)
+            self.v3d_explode_slider = QSlider(Qt.Orientation.Horizontal)
+            self.v3d_explode_slider.setRange(0, 100)
+            self.v3d_explode_slider.setValue(0)
+            self.v3d_explode_slider.setMinimumWidth(68)
+            self.v3d_explode_slider.setMaximumWidth(104)
+            self._reg(
+                lambda: self.v3d_explode_slider.setToolTip(
+                    self.T("v3d_surf_explode_tip")
+                )
+            )
+            self.v3d_explode_slider.valueChanged.connect(
+                self._on_v3d_explode_changed
+            )
+            surf_lay.addWidget(self.v3d_explode_slider)
+            self.v3d_explode_val_lbl = QLabel("0%")
+            self.v3d_explode_val_lbl.setMinimumWidth(30)
+            surf_lay.addWidget(self.v3d_explode_val_lbl)
+            self._v3d_surf_opts_box.setVisible(False)
+            lay.addWidget(self._v3d_surf_opts_box)
 
             # Row 3: Shared 3D display toggles (Axes+Net and Ground stay
             # visible on Pattern 3D, Currents, AND Wires)
             row3 = QHBoxLayout()
-            row3.setSpacing(12)
+            row3.setSpacing(10)
             self.v3d_chk_axes = QCheckBox("")
             self.v3d_chk_axes.setChecked(True)
             self._reg(lambda: self.v3d_chk_axes.setText(
@@ -4800,6 +6069,23 @@ def _make_workbench_class():
             self.v3d_chk_antenna.setChecked(True)
             self._reg(lambda: self.v3d_chk_antenna.setText(
                 self.T("v3d_chk_antenna")))
+            self.v3d_chk_surf_color = QCheckBox("")
+            self.v3d_chk_surf_color.setChecked(True)
+            self._reg(lambda: self.v3d_chk_surf_color.setText(
+                self.T("v3d_surf_by_layer")))
+            self._reg(lambda: self.v3d_chk_surf_color.setToolTip(
+                self.T("v3d_surf_by_layer_tip")))
+            self.v3d_chk_surf_color.setVisible(False)
+            self.v3d_chk_surf_edges = QCheckBox("")
+            self.v3d_chk_surf_edges.setChecked(True)
+            self._reg(lambda: self.v3d_chk_surf_edges.setText(
+                self.T("v3d_surf_edges")))
+            self.v3d_chk_surf_edges.setVisible(False)
+            self.v3d_chk_surf_ports = QCheckBox("")
+            self.v3d_chk_surf_ports.setChecked(True)
+            self._reg(lambda: self.v3d_chk_surf_ports.setText(
+                self.T("v3d_surf_ports")))
+            self.v3d_chk_surf_ports.setVisible(False)
             self.v3d_chk_trans = QCheckBox("")
             self.v3d_chk_trans.setChecked(False)
             self._reg(lambda: self.v3d_chk_trans.setText(
@@ -4822,6 +6108,9 @@ def _make_workbench_class():
             self._reg(lambda: self.v3d_chk_sources.setToolTip(
                 self.T("v3d_chk_sources_tip")))
             self.v3d_chk_sources.setVisible(False)
+            self.v3d_hotspots_chk = QCheckBox("")
+            self.v3d_hotspots_chk.setChecked(False)
+            self.v3d_hotspots_chk.setVisible(False)
             self.v3d_chk_ortho = QCheckBox("")
             self.v3d_chk_ortho.setChecked(False)
             self._reg(lambda: self.v3d_chk_ortho.setText(
@@ -4829,14 +6118,19 @@ def _make_workbench_class():
             self._reg(lambda: self.v3d_chk_ortho.setToolTip(
                 self.T("v3d_chk_ortho_tip")))
             for chk in (self.v3d_chk_axes, self.v3d_chk_peaks,
-                        self.v3d_chk_antenna, self.v3d_chk_trans,
+                        self.v3d_chk_antenna, self.v3d_chk_surf_color,
+                        self.v3d_chk_surf_edges, self.v3d_chk_surf_ports,
+                        self.v3d_chk_trans,
                         self.v3d_chk_ground, self.v3d_chk_focus,
-                        self.v3d_chk_sources, self.v3d_chk_ortho):
+                        self.v3d_chk_sources, self.v3d_hotspots_chk,
+                        self.v3d_chk_ortho):
                 chk.toggled.connect(self._sync_3d_display_options)
                 row3.addWidget(chk)
             row3.addStretch(1)
             lay.addLayout(row3)
+            self._reg(self._refresh_v3d_surf_layer_labels)
             self._refresh_v3d_ground_controls()
+            self._retranslate_v3d_cur_controls()
 
             # Slim linear progress indicator above the 3D viewport (visible
             # only while 3D / heavy / 1° / 3° calculations are in flight)
@@ -4860,6 +6154,9 @@ def _make_workbench_class():
                 lay.addWidget(self.viewport, 1)
                 self.viewport.set_edit_target(self)
                 self.viewport._on_nav_mode_changed = self._sync_3d_nav_buttons
+                self.viewport.installEventFilter(self)
+                if getattr(self.viewport, "_interactor", None) is not None:
+                    self.viewport._interactor.installEventFilter(self)
 
             # Quantitative 3D Metrics HUD bar (always visible — GL & offscreen)
             hud = QFrame(box)
@@ -4884,7 +6181,14 @@ def _make_workbench_class():
             self.wires3d_btn.setChecked(mode == "wires")
             is_wire = (mode == "wires")
             is_pat = (mode == "pattern")
+            is_cur = (mode == "currents")
+            is_surf = self._is_surface_doc()
+            is_surf_mesh = bool(is_wire and is_surf)
             self._v3d_pat_opts_box.setVisible(not is_wire)
+            if hasattr(self, "_v3d_surf_opts_box"):
+                self._v3d_surf_opts_box.setVisible(is_surf_mesh)
+            if hasattr(self, "_v3d_pat_left_box"):
+                self._v3d_pat_left_box.setVisible(is_pat)
             for w in (
                 getattr(self, "_v3d_style_lbl", None),
                 getattr(self, "v3d_style_combo", None),
@@ -4897,13 +6201,214 @@ def _make_workbench_class():
             ):
                 if w is not None:
                     w.setEnabled(is_pat)
-            for chk in (self.v3d_chk_peaks, self.v3d_chk_antenna,
-                        self.v3d_chk_trans):
+            for chk in (self.v3d_chk_peaks, self.v3d_chk_antenna):
                 chk.setVisible(is_pat)
+            self.v3d_chk_trans.setVisible(is_pat or is_surf_mesh)
+            for chk_attr in (
+                "v3d_chk_surf_color",
+                "v3d_chk_surf_edges",
+                "v3d_chk_surf_ports",
+            ):
+                if hasattr(self, chk_attr):
+                    getattr(self, chk_attr).setVisible(is_surf_mesh)
             if hasattr(self, "v3d_chk_focus"):
                 self.v3d_chk_focus.setVisible(mode in ("currents", "wires"))
             if hasattr(self, "v3d_chk_sources"):
-                self.v3d_chk_sources.setVisible(mode in ("currents", "wires"))
+                self.v3d_chk_sources.setVisible(
+                    mode in ("currents", "wires") and not is_surf_mesh
+                )
+            if hasattr(self, "v3d_hotspots_chk"):
+                self.v3d_hotspots_chk.setVisible(is_cur)
+            if hasattr(self, "_v3d_cur_opts_box"):
+                if not is_cur:
+                    self._stop_v3d_animation(reset_phase=True)
+                self._v3d_cur_opts_box.setVisible(is_cur)
+                self._sync_v3d_cur_surface_guard()
+            self._sync_results_export_btn()
+
+        def _retranslate_v3d_cur_controls(self) -> None:
+            if not hasattr(self, "v3d_scalar_combo"):
+                return
+            self.v3d_scalar_combo.blockSignals(True)
+            self.v3d_scalar_combo.setItemText(0, self.T("v3d_scalar_current"))
+            self.v3d_scalar_combo.setItemText(1, self.T("v3d_scalar_charge"))
+            self.v3d_scalar_combo.blockSignals(False)
+            self.v3d_hotspots_chk.setText(self.T("v3d_hotspots"))
+            playing = bool(self.v3d_anim_btn.isChecked())
+            self.v3d_anim_btn.setText(
+                self.T("v3d_anim_stop") if playing else self.T("v3d_anim_play")
+            )
+            self._sync_v3d_cur_surface_guard()
+
+        def _sync_v3d_cur_surface_guard(self) -> None:
+            if not hasattr(self, "v3d_anim_btn"):
+                return
+            is_surf = self._is_surface_doc()
+            for w in (
+                self.v3d_scalar_combo,
+                self.v3d_hotspots_chk,
+                self.v3d_anim_btn,
+                self.v3d_anim_speed_combo,
+                self.v3d_phase_slider,
+            ):
+                w.setEnabled(True)
+            self.v3d_anim_btn.setToolTip(self.T("v3d_anim_tip"))
+            self.v3d_phase_slider.setToolTip(self.T("v3d_anim_tip"))
+            self.v3d_hotspots_chk.setToolTip(self.T("v3d_hotspots_tip"))
+            if hasattr(self, "v3d_chk_sources"):
+                self.v3d_chk_sources.setEnabled(not is_surf)
+                self.v3d_chk_sources.setToolTip(
+                    self.T(
+                        "v3d_chk_sources_surface_tip"
+                        if is_surf
+                        else "v3d_chk_sources_tip"
+                    )
+                )
+
+        def _stop_v3d_animation(self, *, reset_phase: bool = True) -> None:
+            if hasattr(self, "_v3d_anim_timer") and self._v3d_anim_timer.isActive():
+                self._v3d_anim_timer.stop()
+            if hasattr(self, "v3d_anim_btn"):
+                self.v3d_anim_btn.blockSignals(True)
+                self.v3d_anim_btn.setChecked(False)
+                self.v3d_anim_btn.setText(self.T("v3d_anim_play"))
+                self.v3d_anim_btn.blockSignals(False)
+            if reset_phase:
+                self._v3d_anim_phase_deg = 0.0
+                if hasattr(self, "v3d_phase_slider"):
+                    self.v3d_phase_slider.blockSignals(True)
+                    self.v3d_phase_slider.setValue(0)
+                    self.v3d_phase_slider.blockSignals(False)
+                if hasattr(self, "v3d_phase_val_lbl"):
+                    self.v3d_phase_val_lbl.setText("0°")
+                self._sync_3d_display_options()
+
+        def _on_v3d_scalar_changed(self) -> None:
+            self._sync_3d_display_options()
+
+        def _on_v3d_anim_toggled(self, checked: bool) -> None:
+            if checked:
+                self.v3d_anim_btn.setText(self.T("v3d_anim_stop"))
+                if not self._v3d_anim_timer.isActive():
+                    self._v3d_anim_timer.start()
+                self._sync_3d_display_options()
+            else:
+                self._stop_v3d_animation(reset_phase=True)
+
+        def _on_v3d_anim_tick(self) -> None:
+            """Advance instantaneous current/charge phase φ by 6° * speed — zero solver calls."""
+            if self._v3d_mode != "currents":
+                self._stop_v3d_animation(reset_phase=True)
+                return
+            spd = float(
+                self.v3d_anim_speed_combo.currentData()
+                if hasattr(self, "v3d_anim_speed_combo")
+                else 1.0
+            )
+            self._v3d_anim_phase_deg = (self._v3d_anim_phase_deg + 6.0 * spd) % 360.0
+            deg_i = int(round(self._v3d_anim_phase_deg)) % 360
+            self.v3d_phase_slider.blockSignals(True)
+            self.v3d_phase_slider.setValue(deg_i)
+            self.v3d_phase_slider.blockSignals(False)
+            self.v3d_phase_val_lbl.setText(f"{deg_i}°")
+            self._sync_3d_display_options()
+
+        def _make_layer_swatch_icon(self, hex_color: str) -> Any:
+            from PySide6.QtCore import QRectF
+            from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+
+            dpr = 2.0
+            pm = QPixmap(int(10 * dpr), int(10 * dpr))
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(hex_color))
+            p.drawRoundedRect(QRectF(1.0, 1.0, 8.0, 8.0), 2.5, 2.5)
+            p.end()
+            return QIcon(pm)
+
+        def _populate_v3d_surf_layers(
+            self, layer_infos: list[dict[str, Any]] | None
+        ) -> None:
+            if not hasattr(self, "_v3d_surf_layers_lay"):
+                return
+            infos = list(layer_infos or ())
+            new_keys = [str(x["key"]) for x in infos]
+            old_keys = [str(x["key"]) for x in self._v3d_surf_layer_infos]
+            self._v3d_surf_layer_infos = infos
+            if new_keys != old_keys:
+                self._v3d_surf_hidden_layers &= set(new_keys)
+                while self._v3d_surf_layers_lay.count():
+                    item = self._v3d_surf_layers_lay.takeAt(0)
+                    w = item.widget() if item is not None else None
+                    if w is not None:
+                        w.deleteLater()
+                self._v3d_surf_layer_checks.clear()
+                for info in infos:
+                    key = str(info["key"])
+                    chk = QCheckBox(self._v3d_surf_layers_wrap)
+                    chk.setChecked(key not in self._v3d_surf_hidden_layers)
+                    chk.setIconSize(QSize(10, 10))
+                    chk.toggled.connect(
+                        lambda checked, k=key: self._on_v3d_surf_layer_toggled(
+                            k, checked
+                        )
+                    )
+                    self._v3d_surf_layer_checks[key] = chk
+                    self._v3d_surf_layers_lay.addWidget(chk)
+            multi = len(infos) > 1
+            if hasattr(self, "v3d_explode_slider"):
+                self.v3d_explode_slider.setEnabled(multi)
+                if not multi and self.v3d_explode_slider.value() != 0:
+                    self.v3d_explode_slider.blockSignals(True)
+                    self.v3d_explode_slider.setValue(0)
+                    self.v3d_explode_slider.blockSignals(False)
+                    self.v3d_explode_val_lbl.setText("0%")
+            self._refresh_v3d_surf_layer_labels()
+
+        def _refresh_v3d_surf_layer_labels(self) -> None:
+            is_dark = bool(self._pal.get("is_dark", True))
+            ru = self.lang == "ru"
+            for info in getattr(self, "_v3d_surf_layer_infos", ()):
+                key = str(info["key"])
+                chk = self._v3d_surf_layer_checks.get(key)
+                if chk is None:
+                    continue
+                short_lbl = self.T(f"v3d_lyr_{key}")
+                if short_lbl == f"v3d_lyr_{key}":
+                    short_lbl = str(
+                        info["label_ru"] if ru else info["label_en"]
+                    )
+                chk.setText(short_lbl)
+                col_hex = str(
+                    info["color_dark"] if is_dark else info["color_light"]
+                )
+                chk.setIcon(self._make_layer_swatch_icon(col_hex))
+                full_lbl = str(info["label_ru"] if ru else info["label_en"])
+                nt = int(info.get("tri_count", 0))
+                zm = float(info.get("z_mean_m", 0.0)) * 1e3
+                chk.setToolTip(
+                    f"{full_lbl} · {nt} Δ · z = {zm:.1f} {'мм' if ru else 'mm'}"
+                )
+
+        def _on_v3d_surf_layer_toggled(self, key: str, checked: bool) -> None:
+            if checked:
+                self._v3d_surf_hidden_layers.discard(key)
+            else:
+                self._v3d_surf_hidden_layers.add(key)
+            self._sync_3d_display_options()
+
+        def _on_v3d_explode_changed(self, value: int) -> None:
+            if hasattr(self, "v3d_explode_val_lbl"):
+                self.v3d_explode_val_lbl.setText(f"{int(value)}%")
+            self._sync_3d_display_options()
+
+        def _on_v3d_phase_slider_changed(self, value: int) -> None:
+            self._v3d_anim_phase_deg = float(value % 360)
+            self.v3d_phase_val_lbl.setText(f"{int(value) % 360}°")
+            self._sync_3d_display_options()
 
         def _set_3d_step_combo(self, step_deg: float) -> None:
             if not hasattr(self, "v3d_step_combo"):
@@ -4982,6 +6487,32 @@ def _make_workbench_class():
             self._retranslators.append(fill)
             fill()
 
+        def _is_v3d_signed_phase_active(self) -> bool:
+            """True when 3D Currents displays a bipolar signed phase field
+            (``Re(I·e^jφ)`` on wires or ``Re(ρs·e^jφ)`` on 3D surfaces)."""
+            if getattr(self, "_v3d_mode", "") != "currents":
+                return False
+            phase_on = bool(
+                hasattr(self, "v3d_anim_btn")
+                and (
+                    self.v3d_anim_btn.isChecked()
+                    or (
+                        hasattr(self, "v3d_phase_slider")
+                        and self.v3d_phase_slider.value() != 0
+                    )
+                )
+            )
+            if not phase_on:
+                return False
+            if self._is_surface_doc():
+                base = (
+                    str(self.v3d_scalar_combo.currentData() or "current")
+                    if hasattr(self, "v3d_scalar_combo")
+                    else "current"
+                )
+                return base == "charge"
+            return True
+
         def _populate_v3d_cmap_combo(self) -> None:
             from PySide6.QtGui import (
                 QColor,
@@ -4990,14 +6521,17 @@ def _make_workbench_class():
                 QStandardItemModel,
             )
 
-            cur_cm = (self.v3d_cmap_combo.currentData() or "inferno")
+            signed = self._is_v3d_signed_phase_active()
+            self._v3d_cmap_mode = "signed" if signed else "seq"
+            groups = SIGNED_CMAP_GROUPS if signed else CMAP_GROUPS
+            cur_cm = self._v3d_phase_cmap if signed else self._v3d_seq_cmap
             self.v3d_cmap_combo.blockSignals(True)
             try:
                 model = QStandardItemModel(self.v3d_cmap_combo)
                 hdr_font = QFont()
                 hdr_font.setBold(True)
                 hdr_color = QColor(self._pal.get("accent", "#0A84FF"))
-                for grp_key, cmaps in CMAP_GROUPS:
+                for grp_key, cmaps in groups:
                     head = QStandardItem(f"── {self.T(grp_key)} ──")
                     head.setFlags(Qt.NoItemFlags)
                     head.setFont(hdr_font)
@@ -5013,6 +6547,15 @@ def _make_workbench_class():
                 self.v3d_cmap_combo.setCurrentIndex(idx if idx >= 0 else 1)
             finally:
                 self.v3d_cmap_combo.blockSignals(False)
+
+        def _on_v3d_cmap_changed(self) -> None:
+            cm = self.v3d_cmap_combo.currentData()
+            if cm:
+                if self._v3d_cmap_mode == "signed":
+                    self._v3d_phase_cmap = str(cm)
+                else:
+                    self._v3d_seq_cmap = str(cm)
+            self._sync_3d_display_options()
 
         def _reg_v3d_cmap_items(self) -> None:
             self._retranslators.append(self._populate_v3d_cmap_combo)
@@ -5035,9 +6578,16 @@ def _make_workbench_class():
         def _sync_3d_display_options(self) -> None:
             if getattr(self, "viewport", None) is None:
                 return
+            want_mode = "signed" if self._is_v3d_signed_phase_active() else "seq"
+            if (
+                hasattr(self, "v3d_cmap_combo")
+                and want_mode != getattr(self, "_v3d_cmap_mode", "seq")
+            ):
+                self._populate_v3d_cmap_combo()
             self.viewport.set_display_options(
                 mesh_style=(self.v3d_style_combo.currentData() or "net"),
-                cmap=(self.v3d_cmap_combo.currentData() or "inferno"),
+                cmap=getattr(self, "_v3d_seq_cmap", "inferno"),
+                phase_cmap=getattr(self, "_v3d_phase_cmap", "bwr"),
                 show_axes_net=bool(self.v3d_chk_axes.isChecked()),
                 show_peaks=bool(self.v3d_chk_peaks.isChecked()),
                 show_antenna=bool(self.v3d_chk_antenna.isChecked()),
@@ -5054,6 +6604,54 @@ def _make_workbench_class():
                 parallel_projection=bool(
                     hasattr(self, "v3d_chk_ortho")
                     and self.v3d_chk_ortho.isChecked()
+                ),
+                scalar_mode=(
+                    "phase"
+                    if (
+                        hasattr(self, "v3d_anim_btn")
+                        and (
+                            self.v3d_anim_btn.isChecked()
+                            or (
+                                hasattr(self, "v3d_phase_slider")
+                                and self.v3d_phase_slider.value() != 0
+                            )
+                        )
+                    )
+                    else (
+                        str(self.v3d_scalar_combo.currentData() or "current")
+                        if hasattr(self, "v3d_scalar_combo")
+                        else "current"
+                    )
+                ),
+                phase_base=(
+                    str(self.v3d_scalar_combo.currentData() or "current")
+                    if hasattr(self, "v3d_scalar_combo")
+                    else "current"
+                ),
+                phase_deg=float(getattr(self, "_v3d_anim_phase_deg", 0.0)),
+                show_hotspots=bool(
+                    hasattr(self, "v3d_hotspots_chk")
+                    and self.v3d_hotspots_chk.isChecked()
+                ),
+                surface_color_by_layer=bool(
+                    not hasattr(self, "v3d_chk_surf_color")
+                    or self.v3d_chk_surf_color.isChecked()
+                ),
+                surface_hidden_layers=tuple(
+                    sorted(getattr(self, "_v3d_surf_hidden_layers", ()))
+                ),
+                surface_show_edges=bool(
+                    not hasattr(self, "v3d_chk_surf_edges")
+                    or self.v3d_chk_surf_edges.isChecked()
+                ),
+                surface_show_ports=bool(
+                    not hasattr(self, "v3d_chk_surf_ports")
+                    or self.v3d_chk_surf_ports.isChecked()
+                ),
+                surface_explode=(
+                    float(self.v3d_explode_slider.value()) / 100.0
+                    if hasattr(self, "v3d_explode_slider")
+                    else 0.0
                 ),
             )
 
@@ -5121,6 +6719,7 @@ def _make_workbench_class():
                 self.viewport.scene["orient_angle_deg"] = ori["angle_deg"]
             self.v3d_hud_lbl.setText(
                 self.viewport.scene_summary_text(self.lang))
+            self._sync_results_export_btn()
 
         def _build_smith_tab(self) -> None:
             """Interactive on-chart Smith workstation: click/drag target,
@@ -5161,9 +6760,20 @@ def _make_workbench_class():
                       self.smith_clear_btn):
                 row.addWidget(b)
             row.addStretch(1)
+            self.smith_clear_pins_btn = self._btn(
+                "mp_btn_clear_pins", lambda: self.smith_plot.clear_pins()
+            )
+            self.smith_clear_pins_btn.setObjectName("ToolButton")
+            self.smith_clear_pins_btn.setFixedHeight(26)
+            self.smith_clear_pins_btn.setEnabled(False)
+            row.addWidget(self.smith_clear_pins_btn)
             lay.addLayout(row)
 
             self.smith_plot = SmithPlot(palette=self._pal)
+            self.smith_plot._on_alt_wheel = self._on_alt_wheel_scrub
+            self.smith_plot.pins_changed.connect(
+                lambda count: self.smith_clear_pins_btn.setEnabled(count > 0)
+            )
             self.smith_plot.enable_scrub(
                 self._emb_smith_press,
                 self._emb_smith_propose,
@@ -5263,6 +6873,19 @@ def _make_workbench_class():
                 f"{tr['smith_unverified']}")
             self.smith_apply_btn.setEnabled(False)
 
+        def _clear_pending_smith_match(self) -> None:
+            """Clear any uncommitted Smith match candidate, Apply button, and
+            preview trace/target so a subsequent refusal never leaves stale UI."""
+            st = self._emb_smith_state
+            st["dd"] = None
+            st["h"] = None
+            st["action"] = ""
+            if hasattr(self, "smith_apply_btn"):
+                self.smith_apply_btn.setEnabled(False)
+            if hasattr(self, "smith_plot"):
+                self.smith_plot.set_target(None)
+                self.smith_plot.set_match_trace([], -1)
+
         def _emb_smith_commit(self, gamma: complex) -> None:
             from ..analysis.matching import series_to_target
             from ..model.hashing import document_model_hash
@@ -5270,6 +6893,7 @@ def _make_workbench_class():
             tr = CATALOG[self.lang]
             st = self._emb_smith_state
             if self.doc is None:
+                self._clear_pending_smith_match()
                 self.smith_hud_lbl.setText(
                     tr["we_err_refused"].format(reason="no project"))
                 return
@@ -5277,6 +6901,7 @@ def _make_workbench_class():
             try:
                 z_t = smith_z_from_gamma(gamma, zref)
             except ZeroDivisionError:
+                self._clear_pending_smith_match()
                 self.smith_hud_lbl.setText(
                     tr["we_err_refused"].format(reason="G = 1 (open circuit)"))
                 return
@@ -5287,8 +6912,7 @@ def _make_workbench_class():
                     multi_source="symmetric",
                     replace_source_loads=True)
             except ValueError as exc:
-                st["dd"] = st["h"] = None
-                self.smith_apply_btn.setEnabled(False)
+                self._clear_pending_smith_match()
                 self.smith_hud_lbl.setText(
                     tr["we_err_refused"].format(reason=str(exc)))
                 return
@@ -5318,18 +6942,17 @@ def _make_workbench_class():
                 backend=self._matching_backend(prefer_active=True),
                 multi_source="symmetric",
                 replace_source_loads=True):
+                self._clear_pending_smith_match()
+                reason = getattr(self, "_last_match_error", "") or "see log"
                 self.smith_hud_lbl.setText(
-                    tr["we_err_refused"].format(reason="see log"))
+                    tr["we_err_refused"].format(reason=reason))
                 return
             rep = self._match_report
             b, a, el = rep["zin_before"], rep["zin_after"], rep["element"]
             st = self._emb_smith_state
             is_noop = str(el.get("kind", "")).startswith("none")
             if is_noop:
-                st["dd"] = st["h"] = None
-                self.smith_plot.set_target(None)
-                self.smith_plot.set_match_trace([], -1)
-                self.smith_apply_btn.setEnabled(False)
+                self._clear_pending_smith_match()
                 self.smith_hud_lbl.setText(
                     f"{tr['match_noop']}  ·  "
                     f"{b['r_ohm']:.3g}{b['x_ohm']:+.3g}j Ω  ·  "
@@ -5362,7 +6985,9 @@ def _make_workbench_class():
 
             tr = CATALOG[self.lang]
             if self.doc is None:
-                self.log("error: no project loaded")
+                self._clear_pending_smith_match()
+                self.smith_hud_lbl.setText(
+                    tr["we_err_refused"].format(reason="no project"))
                 return
             zref = float(self.doc.setup.zref_ohm)
             try:
@@ -5372,6 +6997,8 @@ def _make_workbench_class():
                     multi_source="symmetric",
                     replace_source_loads=True)
             except ValueError as exc:
+                self._clear_pending_smith_match()
+                self.log(f"pad: refused — {exc}")
                 self.smith_hud_lbl.setText(
                     tr["we_err_refused"].format(reason=str(exc)))
                 return
@@ -5441,35 +7068,1806 @@ def _make_workbench_class():
             self.smith_hud_lbl.setText(self.T("smith_ready_hint"))
 
         def _build_sweep_chart_tab(self) -> None:
+            from .chart_legend_strip import ChartLegendStrip
+            from .tdr_view import TdrPlotWidget
+            from .waterfall_view import PatternWaterfallWidget
+
             box = QWidget()
             box.setObjectName("TabPage")
             lay = QVBoxLayout(box)
             lay.setContentsMargins(8, 8, 8, 8)
             lay.setSpacing(6)
+            bar = QHBoxLayout()
+            bar.setSpacing(6)
+            sw_track = QFrame(box)
+            sw_track.setObjectName("SegTrack")
+            sw_track.setFixedHeight(28)
+            sw_tlay = QHBoxLayout(sw_track)
+            sw_tlay.setContentsMargins(3, 2, 3, 2)
+            sw_tlay.setSpacing(2)
+            self.btn_sweep_mode_imp = self._btn(
+                "sweep_mode_imp", lambda: self.set_sweep_subview("impedance")
+            )
+            self.btn_sweep_mode_imp.setObjectName("SegButton")
+            self.btn_sweep_mode_imp.setCheckable(True)
+            self.btn_sweep_mode_imp.setChecked(True)
+            sw_tlay.addWidget(self.btn_sweep_mode_imp)
+
+            self.btn_sweep_mode_tdr = self._btn(
+                "sweep_mode_tdr", lambda: self.set_sweep_subview("tdr")
+            )
+            self.btn_sweep_mode_tdr.setObjectName("SegButton")
+            self.btn_sweep_mode_tdr.setCheckable(True)
+            self.btn_sweep_mode_tdr.setChecked(False)
+            sw_tlay.addWidget(self.btn_sweep_mode_tdr)
+
+            self.btn_sweep_mode_wf = self._btn(
+                "sweep_mode_wf", lambda: self.set_sweep_subview("waterfall")
+            )
+            self.btn_sweep_mode_wf.setObjectName("SegButton")
+            self.btn_sweep_mode_wf.setCheckable(True)
+            self.btn_sweep_mode_wf.setChecked(False)
+            sw_tlay.addWidget(self.btn_sweep_mode_wf)
+            bar.addWidget(sw_track)
+            bar.addStretch(1)
+
+            self.btn_vna_math = self._btn(
+                "btn_vna_math", self._toggle_vna_bar
+            )
+            self.btn_vna_math.setObjectName("ToolButton")
+            self.btn_vna_math.setCheckable(True)
+            self.btn_vna_math.setChecked(False)
+            self.btn_vna_math.setFixedHeight(26)
+            self._reg(
+                lambda: self.btn_vna_math.setToolTip(self.T("btn_vna_math_tip"))
+            )
+            bar.addWidget(self.btn_vna_math)
+
+            self.sweep_clear_pins_btn = self._btn(
+                "mp_btn_clear_pins", lambda: self.sweep_plot.clear_pins()
+            )
+            self.sweep_clear_pins_btn.setObjectName("ToolButton")
+            self.sweep_clear_pins_btn.setFixedHeight(26)
+            self.sweep_clear_pins_btn.setEnabled(False)
+            bar.addWidget(self.sweep_clear_pins_btn)
+            lay.addLayout(bar)
+
+            self.sweep_view_stack = QStackedWidget(box)
+
+            imp_page = QWidget(box)
+            imp_lay = QVBoxLayout(imp_page)
+            imp_lay.setContentsMargins(0, 0, 0, 0)
+            imp_lay.setSpacing(4)
+            from .vna_overlay import VnaOverlayBarWidget
+
+            self.vna_bar = VnaOverlayBarWidget(
+                palette=self._pal, lang=self.lang, parent=imp_page
+            )
+            self.vna_bar.setVisible(False)
+            self.vna_bar.vna_data_changed.connect(self._on_vna_data_changed)
+            self.vna_bar.trace_math_changed.connect(
+                lambda _st: self._refresh_trace_math()
+            )
+            self.vna_bar.error_occurred.connect(
+                lambda msg: self.log(f"vna: error: {msg}")
+            )
+            imp_lay.addWidget(self.vna_bar)
             self.sweep_plot = SweepPlotCanvas(
                 palette=self._pal, lang=self.lang)
-            lay.addWidget(self.sweep_plot, 1)
+            self.sweep_plot.pins_changed.connect(
+                lambda count: self.sweep_clear_pins_btn.setEnabled(count > 0)
+            )
+            self.sweep_legend_strip = ChartLegendStrip(
+                lang=self.lang,
+                palette=self._pal,
+                show_band_toggle=True,
+                parent=imp_page,
+            )
+            self.sweep_legend_strip.visibility_changed.connect(
+                self.sweep_plot.set_trace_visibility
+            )
+            self.sweep_legend_strip.band_strip_toggled.connect(
+                self.sweep_plot.set_band_strip_visible
+            )
+            self.sweep_plot.hover_readout_changed.connect(
+                self._on_sweep_hover_readout
+            )
+            imp_lay.addWidget(self.sweep_plot, 1)
+            imp_lay.addWidget(self.sweep_legend_strip)
+
+            self.tdr_plot = TdrPlotWidget(
+                palette=self._pal, lang=self.lang)
+            self.tdr_plot.view_mode_changed.connect(
+                lambda _m: self._sync_results_export_btn()
+            )
+            self.tdr_hdr_bar = self.tdr_plot.take_header_controls()
+            self.tdr_hdr_bar.setVisible(False)
+            bar.addWidget(self.tdr_hdr_bar)
+            self.waterfall_view = PatternWaterfallWidget(
+                palette=self._pal, lang=self.lang)
+            self.waterfall_view.set_external_runner(True)
+            self.waterfall_view.compute_requested.connect(self._on_run_waterfall)
+            self.waterfall_view.result_available_changed.connect(
+                lambda _ok: self._sync_results_export_btn()
+            )
+            self.waterfall_view.cli_command_logged.connect(self.log)
+            self.wf_cam_bar = self.waterfall_view.take_camera_bar()
+            self.wf_cam_bar.setVisible(False)
+            bar.addWidget(self.wf_cam_bar)
+
+            self.sweep_view_stack.addWidget(imp_page)
+            self.sweep_view_stack.addWidget(self.tdr_plot)
+            self.sweep_view_stack.addWidget(self.waterfall_view)
+            lay.addWidget(self.sweep_view_stack, 1)
             self._add_tab(box, "tab_sweep_chart", out=True)
 
-        def _refresh_embedded_smith(self) -> None:
+        def _on_sweep_hover_readout(self, ro: dict | None) -> None:
+            strip = getattr(self, "sweep_legend_strip", None)
+            if strip is None:
+                return
+            if not ro:
+                strip.set_crosshair_readout(None)
+                return
+            txt = (
+                f"{ro['freq_mhz']:.3f} MHz | SWR: {ro['swr']:.2f} | "
+                f"R: {ro['r_ohm']:.1f} Ω | X: {ro['x_ohm']:+.1f} Ω"
+            )
+            if "gain_dbi" in ro:
+                txt += f" | Ga: {ro['gain_dbi']:.2f} dBi"
+            strip.set_crosshair_readout(txt, pill_text=f"{ro['freq_mhz']:.3f} MHz")
+
+        def _retranslate_results_export_menu(self) -> None:
+            if hasattr(self, "results_export_btn"):
+                self.results_export_btn.setText(self.T("res_btn_export"))
+            self._sync_results_export_btn()
+
+        def _retranslate_wf_export_menu(self) -> None:
+            self._retranslate_results_export_menu()
+
+        def _sync_results_export_btn(self) -> None:
+            """Update the RESULTS header Export ▾ dropdown for the active chart.
+
+            Shows only export formats genuinely applicable to the current chart
+            tab, sub-mode, and geometry type; hides the button when a view has
+            no applicable export (e.g. Multi-Port refusal on 1-port antennas).
+            """
+            btn = getattr(self, "results_export_btn", None)
+            menu = getattr(self, "results_export_menu", None)
+            if btn is None or menu is None:
+                return
+            btn.setText(self.T("res_btn_export"))
+            tabs_out = getattr(self, "tabs_out", None)
+            tab_idx = tabs_out.currentIndex() if tabs_out is not None else -1
+            is_surf = self._is_surface_doc()
+            has_doc = self.doc is not None
+
+            # List of (i18n_key, callback, enabled, tag)
+            items: list[tuple[str, Any, bool, str]] = []
+            visible = True
+
+            if tab_idx == 0:
+                # 2D Radiation Pattern
+                pat = getattr(self, "pattern_plot", None)
+                has_pat = bool(pat is not None and pat.has_data())
+                items = [
+                    ("res_exp_png", self._dialog_export_pattern_png, has_pat, "png"),
+                    (
+                        "res_exp_pat_cut_csv",
+                        self._dialog_export_pattern_cut_csv,
+                        has_pat,
+                        "cut_csv",
+                    ),
+                    (
+                        "res_exp_farfield_csv",
+                        self._dialog_export_farfield,
+                        bool(has_doc and has_pat),
+                        "ff_csv",
+                    ),
+                ]
+            elif tab_idx == 1:
+                # 3D View (Pattern 3D / Currents / Wires or Mesh)
+                vp = getattr(self, "viewport", None)
+                sc = vp.scene if vp is not None else None
+                mode = getattr(self, "_v3d_mode", "pattern")
+                if mode == "pattern":
+                    has_sc = bool(sc is not None and sc.get("kind") == "pattern")
+                    items = [
+                        ("res_exp_png", self._dialog_export_3d_png, has_sc, "png"),
+                        (
+                            "res_exp_farfield_csv",
+                            self._dialog_export_farfield,
+                            bool(has_doc and has_sc),
+                            "ff_csv",
+                        ),
+                    ]
+                elif mode == "currents":
+                    if is_surf:
+                        has_sc = bool(
+                            sc is not None
+                            and sc.get("kind") == "surface"
+                            and sc.get("j_mag") is not None
+                        )
+                        items = [
+                            ("res_exp_png", self._dialog_export_3d_png, has_sc, "png"),
+                            (
+                                "res_exp_surf_currents_csv",
+                                self._dialog_export_surface_currents_csv,
+                                has_sc,
+                                "surf_curr_csv",
+                            ),
+                        ]
+                    else:
+                        has_sc = bool(
+                            sc is not None
+                            and sc.get("kind") == "wires"
+                            and sc.get("max_current_a") is not None
+                        )
+                        items = [
+                            ("res_exp_png", self._dialog_export_3d_png, has_sc, "png"),
+                            (
+                                "res_exp_currents_csv",
+                                self._dialog_export_currents,
+                                bool(has_doc and has_sc),
+                                "curr_csv",
+                            ),
+                        ]
+                else:
+                    # Geometry mode: Wires or 3D Surface Mesh
+                    if is_surf:
+                        has_sc = bool(sc is not None and sc.get("kind") == "surface")
+                        items = [
+                            ("res_exp_png", self._dialog_export_3d_png, has_sc, "png"),
+                            (
+                                "res_exp_mesh_stl",
+                                self._dialog_export_surface_mesh_stl,
+                                has_sc,
+                                "mesh_stl",
+                            ),
+                        ]
+                    else:
+                        has_sc = bool(sc is not None and sc.get("kind") == "wires")
+                        items = [
+                            ("res_exp_png", self._dialog_export_3d_png, has_sc, "png"),
+                            (
+                                "res_exp_wires_table",
+                                self.export_wires_table_dialog,
+                                bool(has_doc and has_sc),
+                                "wires_tbl",
+                            ),
+                        ]
+            elif tab_idx == 2:
+                # Smith Chart
+                sm = getattr(self, "smith_plot", None)
+                has_sm = bool(sm is not None and sm.has_data())
+                has_sw = self._last_sweep is not None
+                items = [
+                    ("res_exp_png", self._dialog_export_smith_png, has_sm, "png"),
+                ]
+                if has_sw:
+                    items.extend(
+                        [
+                            ("res_exp_s1p", self._dialog_export_s1p, True, "s1p"),
+                            (
+                                "res_exp_sweep_csv",
+                                self._dialog_export_sweep,
+                                True,
+                                "sweep_csv",
+                            ),
+                        ]
+                    )
+            elif tab_idx == 3:
+                # Sweep tab (0: Impedance/SWR, 1: TDR Profile / Wavelet, 2: Waterfall)
+                stack = getattr(self, "sweep_view_stack", None)
+                sub = stack.currentIndex() if stack is not None else 0
+                if sub == 0:
+                    has_sw = self._last_sweep is not None
+                    items = [
+                        ("res_exp_png", self._dialog_export_sweep_png, has_sw, "png"),
+                        (
+                            "res_exp_sweep_csv",
+                            self._dialog_export_sweep,
+                            has_sw,
+                            "sweep_csv",
+                        ),
+                        ("res_exp_s1p", self._dialog_export_s1p, has_sw, "s1p"),
+                    ]
+                elif sub == 1:
+                    tdr = getattr(self, "tdr_plot", None)
+                    has_tdr = bool(tdr is not None and tdr.has_data())
+                    is_spec = bool(
+                        tdr is not None
+                        and getattr(tdr, "_view_mode", "profile") == "spectrogram"
+                    )
+                    csv_key = (
+                        "res_exp_wavelet_csv" if is_spec else "res_exp_tdr_csv"
+                    )
+                    items = [
+                        ("res_exp_png", self._dialog_export_tdr_png, has_tdr, "png"),
+                        (csv_key, self._dialog_export_tdr_csv, has_tdr, "tdr_csv"),
+                    ]
+                else:
+                    wf = getattr(self, "waterfall_view", None)
+                    has_wf = bool(wf is not None and wf.result is not None)
+                    items = [
+                        (
+                            "wf_btn_export_csv",
+                            wf.export_csv if wf is not None else (lambda: None),
+                            has_wf,
+                            "wf_csv",
+                        ),
+                        (
+                            "wf_btn_export_png",
+                            wf.export_png if wf is not None else (lambda: None),
+                            has_wf,
+                            "wf_png",
+                        ),
+                    ]
+            elif tab_idx == 4:
+                # Multi-Port / MIMO (only applicable when >= 2 ports)
+                n_ports = (
+                    len(self._cached_surface_ports())
+                    if (has_doc and is_surf)
+                    else (
+                        sum(len(a.sources) for a in self.doc.antennas)
+                        if has_doc
+                        else 0
+                    )
+                )
+                if not has_doc or n_ports < 2:
+                    visible = False
+                else:
+                    has_mp = self._last_s_params is not None
+                    mp_tab = getattr(self, "multiport_tab", None)
+                    has_sp_chart = bool(
+                        has_mp
+                        and mp_tab is not None
+                        and mp_tab.sweep_plot.has_data()
+                    )
+                    items = [
+                        (
+                            "res_exp_snp",
+                            self.export_touchstone_snp_ui,
+                            has_mp,
+                            "snp",
+                        ),
+                        (
+                            "res_exp_mimo_csv",
+                            self._dialog_export_multiport_csv,
+                            has_mp,
+                            "mimo_csv",
+                        ),
+                    ]
+                    if has_sp_chart:
+                        items.append(
+                            (
+                                "res_exp_sparam_png",
+                                self._dialog_export_multiport_sparam_png,
+                                True,
+                                "sparam_png",
+                            )
+                        )
+            else:
+                visible = False
+
+            menu.clear()
+            self.wf_export_csv_act = None
+            self.wf_export_png_act = None
+            any_enabled = False
+            for key, cb, enabled, tag in items:
+                act = menu.addAction(self.T(key))
+                act.setEnabled(bool(enabled))
+                act.triggered.connect(cb)
+                if enabled:
+                    any_enabled = True
+                if tag == "wf_csv":
+                    self.wf_export_csv_act = act
+                elif tag == "wf_png":
+                    self.wf_export_png_act = act
+
+            show_btn = bool(visible and items)
+            btn.setVisible(show_btn)
+            btn.setEnabled(bool(show_btn and any_enabled))
+            btn.setToolTip(
+                self.T("res_exp_tip_ready" if any_enabled else "res_exp_tip_nodata")
+            )
+
+        def _sync_waterfall_export_btn(self) -> None:
+            self._sync_results_export_btn()
+
+        def _resolve_waterfall_context(
+            self,
+        ) -> tuple[float, float, int, str]:
+            f0 = (
+                self._active_freq_hz()
+                if self.doc is not None
+                else 14.15e6
+            )
+            f1 = f0 * 0.98
+            f2 = f0 * 1.02
+            if hasattr(self, "sw_start") and hasattr(self, "sw_stop"):
+                try:
+                    s1 = float(self.sw_start.text()) * 1e6
+                    s2 = float(self.sw_stop.text()) * 1e6
+                    if s1 > 0.0 and s2 > s1:
+                        f1, f2 = s1, s2
+                except ValueError:
+                    pass
+            n_pts = 11
+            if hasattr(self, "sw_points"):
+                try:
+                    n_raw = int(float(self.sw_points.text()))
+                    if n_raw >= 2:
+                        n_pts = min(n_raw, 51)
+                except ValueError:
+                    pass
+            raw_b = (
+                self.backend_combo.current_backend()
+                if hasattr(self, "backend_combo")
+                else "galerkin_pws"
+            )
+            is_surf = bool(
+                self.doc is not None
+                and self.doc.has_surface
+                and not any(a.wires for a in self.doc.antennas)
+            )
+            eff_b = (
+                raw_b
+                if (is_surf and raw_b in ("gpu_metal", "gpu_dense"))
+                else ("rwg_surface" if is_surf else raw_b)
+            )
+            return f1, f2, n_pts, eff_b
+
+        def _sync_waterfall_context(self) -> None:
+            wf = getattr(self, "waterfall_view", None)
+            if wf is None:
+                return
+            f1, f2, n_pts, eff_b = self._resolve_waterfall_context()
+            wf.set_context(
+                self.doc,
+                f_start_hz=f1,
+                f_stop_hz=f2,
+                n_pts=n_pts,
+                backend_name=eff_b,
+            )
+
+        def _is_waterfall_visible(self) -> bool:
+            return bool(
+                hasattr(self, "tabs_out")
+                and hasattr(self, "sweep_view_stack")
+                and self.tabs_out.currentIndex() == 3
+                and self.sweep_view_stack.currentIndex() == 2
+            )
+
+        def _ensure_waterfall_computed(self) -> None:
+            wf = getattr(self, "waterfall_view", None)
+            if wf is None or self.doc is None:
+                return
+            self._sync_waterfall_context()
+            self._on_run_waterfall(wf.current_request())
+
+        def _on_run_waterfall(self, req: dict[str, Any]) -> None:
+            from ..model.hashing import document_model_hash
+
+            wf = getattr(self, "waterfall_view", None)
+            if wf is None or self.doc is None:
+                return
+            self._sync_waterfall_context()
+            f1, f2, n_pts, eff_b = self._resolve_waterfall_context()
+            cut = str(req.get("cut") or wf.cut_combo.currentData() or "az")
+            step_deg = float(req.get("step_deg") or wf.step_combo.currentData() or 5.0)
+            doc = self.doc
+            expected_hash = document_model_hash(doc)
+            key = wf.cache_key_for(
+                doc,
+                cut=cut,
+                step_deg=step_deg,
+                f_start_hz=f1,
+                f_stop_hz=f2,
+                n_pts=n_pts,
+                backend_name=eff_b,
+            )
+            cached = wf.lookup_cache(key)
+            if cached is not None:
+                wf.set_result(cached)
+                wf.result_ready.emit(cached)
+                return
+            if self._worker is not None:
+                self._pending_waterfall_req = {
+                    "cut": cut,
+                    "step_deg": step_deg,
+                    "n_pts": n_pts,
+                }
+                if self._waterfall_running:
+                    self._worker.request_cancel()
+                return
+            lbl_wf = self.T("wf_running")
+            b_flag = f" --backend {eff_b}" if eff_b else ""
+            self._log_action(
+                f"antfieldbench pattern-waterfall {self.project_path or '<project>'} "
+                f"--range {f1:g} {f2:g} {n_pts} --cut {cut} --step {step_deg:g}{b_flag}"
+            )
+
+            def run(report_progress):
+                from ..analysis.waterfall import compute_pattern_waterfall
+
+                worker_ref = self._worker
+                cancel_ev = (
+                    worker_ref._cancel_event if worker_ref is not None else None
+                )
+                report_progress(2, lbl_wf)
+                res = compute_pattern_waterfall(
+                    doc,
+                    np.linspace(f1, f2, n_pts),
+                    cut=cut,
+                    step_deg=step_deg,
+                    backend_name=eff_b,
+                    progress_cb=lambda frac: report_progress(
+                        2 + int(96 * frac), lbl_wf
+                    ),
+                    cancel_event=cancel_ev,
+                )
+                report_progress(100, lbl_wf)
+                return res
+
+            def show(res) -> None:
+                self._waterfall_running = False
+                wf.set_busy(False)
+                if self.doc is None or document_model_hash(self.doc) != expected_hash:
+                    return
+                wf.store_cache(key, res)
+                wf.set_result(res)
+                wf.result_ready.emit(res)
+                gmax = (
+                    float(np.nanmax(res.gain_dbi))
+                    if res.gain_dbi.size
+                    else float("nan")
+                )
+                nf, na = len(res.freqs_hz), len(res.angles_deg)
+                self.log(
+                    f"waterfall: {res.cut} {res.step_deg:g}° ({nf}×{na}) "
+                    f"backend {res.backend}, Gmax {gmax:+.2f} dBi"
+                )
+                self._log_blank_line()
+                self._set_banner("synced")
+
+            def on_fail(msg: str) -> None:
+                self._waterfall_running = False
+                wf.set_busy(False)
+                self._on_failed(msg)
+
+            def on_cancel() -> None:
+                self._waterfall_running = False
+                wf.set_busy(False)
+                if self._pending_waterfall_req is None:
+                    self._on_cancelled()
+
+            self._waterfall_running = True
+            wf.set_busy(True)
+            if not self._start(
+                run,
+                show,
+                on_fail=on_fail,
+                on_cancel=on_cancel,
+                pass_progress=True,
+            ):
+                self._waterfall_running = False
+                wf.set_busy(False)
+
+        def set_sweep_subview(
+            self, mode: str, *, auto_run: bool = True
+        ) -> None:
+            """Toggle Sweep output tab between Impedance/SWR, TDR, and Pattern Waterfall."""
+            m = str(mode).lower()
+            idx = 1 if m == "tdr" else (2 if m == "waterfall" else 0)
+            if hasattr(self, "sweep_view_stack"):
+                self.sweep_view_stack.setCurrentIndex(idx)
+            if hasattr(self, "btn_sweep_mode_imp"):
+                self.btn_sweep_mode_imp.setChecked(idx == 0)
+            if hasattr(self, "btn_sweep_mode_tdr"):
+                self.btn_sweep_mode_tdr.setChecked(idx == 1)
+            if hasattr(self, "btn_sweep_mode_wf"):
+                self.btn_sweep_mode_wf.setChecked(idx == 2)
+            if hasattr(self, "sweep_clear_pins_btn"):
+                self.sweep_clear_pins_btn.setVisible(idx == 0)
+            if hasattr(self, "btn_vna_math"):
+                self.btn_vna_math.setVisible(idx == 0)
+            if hasattr(self, "tdr_hdr_bar"):
+                self.tdr_hdr_bar.setVisible(idx == 1)
+            if hasattr(self, "wf_cam_bar"):
+                self.wf_cam_bar.setVisible(idx == 2)
+            self._sync_plane_chips()
+            self._sync_waterfall_export_btn()
+            if idx == 2:
+                self._sync_waterfall_context()
+                if auto_run and self.doc is not None:
+                    self._ensure_waterfall_computed()
+
+        def _focus_solve_feedline(self) -> None:
+            """Jump to Left Solve / Sweep panel to adjust the Reference Plane / Feedline."""
+            if self._settings.default_layout == "chart":
+                self.set_layout_mode("side_by_side", persist=False)
+            if hasattr(self, "tabs") and self.tabs.count() > 3:
+                self.tabs.setCurrentIndex(3)
+
+        def _sync_plane_chips(self) -> None:
+            chip = getattr(self, "plane_status_chip", None)
+            if chip is None:
+                return
+            bar = getattr(self, "feedline_bar", None)
+            txt = bar.short_chip_text() if bar is not None else ""
+            if not txt:
+                chip.setVisible(False)
+                return
+            tab_idx = self.tabs_out.currentIndex() if hasattr(self, "tabs_out") else -1
+            on_smith = tab_idx == 2
+            on_sweep_fl = (
+                tab_idx == 3
+                and hasattr(self, "sweep_view_stack")
+                and self.sweep_view_stack.currentIndex() in (0, 1)
+            )
+            chip.setText(txt)
+            chip.setVisible(bool(on_smith or on_sweep_fl))
+
+        # -- AFB-03: Reference Plane bar sync (zero solver calls, never mutates Solution.zin)
+        def _on_feedline_bar_changed(self, source_bar) -> None:
+            from ..analysis.feedline import CABLE_PRESETS
+
+            shack = source_bar.is_shack_plane()
+            spec = source_bar.current_spec(
+                zref_ohm=(
+                    float(self.doc.setup.zref_ohm)
+                    if self.doc is not None
+                    else 50.0
+                )
+            )
+            source_bar.apply_palette(self._pal)
+            if shack and hasattr(self, "tdr_plot"):
+                preset = CABLE_PRESETS.get(spec.cable)
+                if preset is not None:
+                    self.tdr_plot.set_vf_value(preset.vf)
+            self._sync_plane_chips()
+            self._refresh_feedline_views()
+
+        def _refresh_feedline_views(self) -> None:
+            """Redraw Smith + Sweep displayed traces for the active Reference Plane
+            without ever mutating ``_last_sweep`` or ``Solution.zin``."""
+            from dataclasses import replace
+
+            from ..analysis.feedline import sweep_transform, transform
+
+            bar = getattr(self, "smith_feedline_bar", None)
+            shack = bool(bar is not None and bar.is_shack_plane())
+            zref = (
+                float(self.doc.setup.zref_ohm)
+                if self.doc is not None
+                else 50.0
+            )
+            ds = self._last_sweep
+            badge_res = None
+            disp_ds = ds
+            if shack and bar is not None and self.doc is not None:
+                spec = bar.current_spec(zref_ohm=zref)
+                f_des = self._active_freq_hz()
+                z_des = None
+                if self._last_solve_payload is not None:
+                    z_des = complex(self._last_solve_payload["zin"])
+                elif ds is not None and ds.points:
+                    pt0 = min(ds.points, key=lambda p: abs(p.freq_hz - f_des))
+                    z_des = complex(pt0.zin_ohm)
+                    f_des = float(pt0.freq_hz)
+                if z_des is not None:
+                    with contextlib.suppress(ValueError):
+                        badge_res = transform(z_des, f_des, spec)
+                if ds is not None and ds.points:
+                    try:
+                        fl_pts = sweep_transform(ds.points, spec)
+                        new_points = tuple(
+                            replace(
+                                pt,
+                                zin_ohm=r.z_shack,
+                                swr=r.swr_shack,
+                            )
+                            for pt, r in zip(ds.points, fl_pts, strict=True)
+                        )
+                        disp_ds = replace(ds, points=new_points)
+                    except ValueError:
+                        disp_ds = ds
+
+            bar = getattr(self, "feedline_bar", None)
+            if bar is not None:
+                bar.set_result_badge(badge_res)
+            self._sync_plane_chips()
+
+            self._refresh_embedded_smith(display_ds=disp_ds)
+            if hasattr(self, "sweep_plot"):
+                self.sweep_plot.set_baseline_sweep(ds if shack else None)
+                if disp_ds is not None:
+                    self.sweep_plot.set_sweep(disp_ds)
+                else:
+                    self.sweep_plot.clear()
+            if hasattr(self, "sweep_legend_strip"):
+                self.sweep_legend_strip.set_design_readout(
+                    self.sweep_plot.design_readout_text()
+                )
+                self.sweep_legend_strip.set_trace_available("matched", shack)
+                self.sweep_legend_strip.set_trace_available(
+                    "mask", bool(getattr(self.sweep_plot, "_limit_rules", None))
+                )
+                self.sweep_legend_strip.set_trace_available(
+                    "reference",
+                    getattr(self.sweep_plot, "_compare_ds", None) is not None,
+                )
+            self._sync_waterfall_context()
+            if hasattr(self, "tdr_plot"):
+                if disp_ds is not None and len(disp_ds.points) >= 8:
+                    from ..analysis.derived import reflection_coefficient
+
+                    freqs_hz = [float(pt.freq_hz) for pt in disp_ds.points]
+                    gammas = [
+                        reflection_coefficient(pt.zin_ohm, zref)
+                        for pt in disp_ds.points
+                    ]
+                    self.tdr_plot.set_sweep_data(freqs_hz, gammas, z0_ohm=zref)
+                else:
+                    self.tdr_plot.clear()
+            self._refresh_vna_delta()
+            self._refresh_trace_math()
+            self._sync_results_export_btn()
+
+        # -- AFB-09: NanoVNA .s1p Live Overlay, Trace Math & Alignment -----
+        def _toggle_vna_bar(self) -> None:
+            if not hasattr(self, "vna_bar"):
+                return
+            vis = (
+                bool(self.btn_vna_math.isChecked())
+                if hasattr(self, "btn_vna_math")
+                else (not self.vna_bar.isVisible())
+            )
+            self.vna_bar.setVisible(vis)
+
+        def import_vna_s1p(self, path: str) -> bool:
+            if not hasattr(self, "vna_bar"):
+                return False
+            zref = (
+                self._active_zref_ohm()
+                if hasattr(self, "_active_zref_ohm")
+                else 50.0
+            )
+            ok = self.vna_bar.load_file(path, zref_ohm=zref)
+            if hasattr(self, "btn_vna_math"):
+                self.btn_vna_math.setChecked(True)
+            self.vna_bar.setVisible(True)
+            if ok:
+                self._log_action(
+                    f"antfieldbench vna-import {path} --zref {zref:g}"
+                )
+            return ok
+
+        def import_vna_s1p_dialog(self) -> bool:
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                self.T("dlg_import_s1p"),
+                str(self._start_dir() or "."),
+                "Touchstone 1-port (*.s1p);;All files (*)",
+            )
+            if not path:
+                return False
+            self._remember_dir(path)
+            if hasattr(self, "tabs_out") and self.tabs_out.count() > 3:
+                self.tabs_out.setCurrentIndex(3)
+                self.set_sweep_subview("impedance", auto_run=False)
+            return self.import_vna_s1p(path)
+
+        def _on_vna_data_changed(self, ts: Any) -> None:
+            if hasattr(self, "sweep_plot"):
+                self.sweep_plot.set_vna_overlay(ts)
+            if hasattr(self, "smith_plot"):
+                self.smith_plot.set_vna_trace(
+                    ts.gamma if ts is not None else None
+                )
+            self._refresh_vna_delta()
+            self._refresh_trace_math()
+
+        def _refresh_vna_delta(self) -> None:
+            bar = getattr(self, "vna_bar", None)
+            if bar is None:
+                return
+            ts = bar.vna_data
+            ds = self._last_sweep
+            if ts is None or ds is None or len(ds.points) < 2:
+                bar.set_delta_summary(None)
+                return
+            from ..analysis.trace_math import compute_vna_delta
+
+            sim_f = np.array([float(p.freq_hz) for p in ds.points], dtype=float)
+            sim_z = np.array([complex(p.zin_ohm) for p in ds.points], dtype=complex)
+            try:
+                delta = compute_vna_delta(
+                    sim_f,
+                    sim_z,
+                    ts.freqs_hz,
+                    ts.gamma,
+                    zref_ohm=float(ds.zref_ohm),
+                    design_freq_hz=self._active_freq_hz(),
+                )
+            except ValueError:
+                bar.set_delta_summary(None)
+                return
+            bar.set_delta_summary(delta)
+
+        def _trace_series_for_key(
+            self, key: str
+        ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+            """Return ``(freqs_hz, zin_ohm, swr)`` for Trace Math picker key."""
+            if key == "sim":
+                ds = self._last_sweep
+                if ds is None or len(ds.points) < 2:
+                    return None
+                return (
+                    np.array([float(p.freq_hz) for p in ds.points], dtype=float),
+                    np.array([complex(p.zin_ohm) for p in ds.points], dtype=complex),
+                    np.array([float(p.swr) for p in ds.points], dtype=float),
+                )
+            if key == "vna":
+                ts = getattr(getattr(self, "vna_bar", None), "vna_data", None)
+                if ts is None or len(ts.freqs_hz) < 2:
+                    return None
+                return (
+                    np.asarray(ts.freqs_hz, dtype=float),
+                    np.asarray(ts.z_ohm, dtype=complex),
+                    np.asarray(ts.swr, dtype=float),
+                )
+            if key == "matched":
+                ds = getattr(self.sweep_plot, "_ds", None)
+                if ds is None or len(ds.points) < 2:
+                    return None
+                return (
+                    np.array([float(p.freq_hz) for p in ds.points], dtype=float),
+                    np.array([complex(p.zin_ohm) for p in ds.points], dtype=complex),
+                    np.array([float(p.swr) for p in ds.points], dtype=float),
+                )
+            if key == "ref":
+                cds = getattr(self.sweep_plot, "_compare_ds", None)
+                if cds is None or len(cds.points) < 2:
+                    return None
+                return (
+                    np.array([float(p.freq_hz) for p in cds.points], dtype=float),
+                    np.array([complex(p.zin_ohm) for p in cds.points], dtype=complex),
+                    np.array([float(p.swr) for p in cds.points], dtype=float),
+                )
+            return None
+
+        def _refresh_trace_math(self) -> None:
+            bar = getattr(self, "vna_bar", None)
+            if bar is None or not hasattr(self, "sweep_plot"):
+                return
+            st = bar.trace_math_state()
+            op = st.get("op", "off")
+            if op == "off":
+                self.sweep_plot.set_trace_math_curve(None, None)
+                return
+            from ..analysis.trace_math import (
+                impedance_error,
+                interpolate_trace,
+                trace_diff,
+                xpd,
+            )
+
+            if op == "xpd":
+                self.sweep_plot.set_trace_math_curve(None, None)
+                raw2d = getattr(self, "_last_2d_raw", None)
+                if raw2d is not None and hasattr(self, "pattern_plot"):
+                    from ..analysis.derived import component_gain_dbi
+
+                    ds2 = raw2d["ds"]
+                    p_ref = float(ds2.extras.get("p_acc_w", 0.0) or 0.0)
+                    if p_ref > 0.0:
+                        gv = component_gain_dbi(ds2.e_theta, p_ref)
+                        gh = component_gain_dbi(ds2.e_phi, p_ref)
+                        fin = np.isfinite(gv) & np.isfinite(gh)
+                        if np.any(fin):
+                            gv_c = np.where(fin, gv, -120.0)
+                            gh_c = np.where(fin, gh, -120.0)
+                            co = np.maximum(gv_c, gh_c)
+                            cr = np.minimum(gv_c, gh_c)
+                            xpd_arr = xpd(co, cr)
+                            self.log(
+                                f"trace math XPD: max={float(np.max(xpd_arr[fin])):.2f} dB, "
+                                f"median={float(np.median(xpd_arr[fin])):.2f} dB"
+                            )
+                return
+
+            sa = self._trace_series_for_key(st.get("a", "sim"))
+            sb = self._trace_series_for_key(st.get("b", "vna"))
+            if sa is None or sb is None:
+                self.sweep_plot.set_trace_math_curve(None, None)
+                return
+            fa, za, swra = sa
+            fb, zb, swrb = sb
+            lo = max(float(fa[0]), float(fb[0]))
+            hi = min(float(fa[-1]), float(fb[-1]))
+            mask = (fa >= lo) & (fa <= hi)
+            if int(np.sum(mask)) < 2:
+                self.sweep_plot.set_trace_math_curve(None, None)
+                return
+            f_ov = fa[mask]
+            if op == "z_err":
+                zb_i = interpolate_trace(fb, zb, f_ov)
+                fin = np.isfinite(za[mask].real) & np.isfinite(zb_i.real)
+                if int(np.sum(fin)) < 2:
+                    self.sweep_plot.set_trace_math_curve(None, None)
+                    return
+                vals = impedance_error(za[mask][fin], zb_i[fin])
+                self.sweep_plot.set_trace_math_curve(
+                    f_ov[fin] / 1e6, vals, label="|Z_A − Z_B|", unit="Ω"
+                )
+            elif op == "diff":
+                swrb_i = interpolate_trace(fb, swrb, f_ov)
+                fin = np.isfinite(swra[mask]) & np.isfinite(swrb_i)
+                if int(np.sum(fin)) < 2:
+                    self.sweep_plot.set_trace_math_curve(None, None)
+                    return
+                vals = trace_diff(swra[mask][fin], swrb_i[fin])
+                self.sweep_plot.set_trace_math_curve(
+                    f_ov[fin] / 1e6, vals, label="ΔSWR (A − B)", unit=""
+                )
+
+        def open_alignment_dialog(
+            self, *, exec_dialog: bool = True, basis: Any = None
+        ):
+            """Open AFB-09 Vector Phasing / Beam Alignment dialog (wire multi-source)."""
+            from ..model.errors import ModelGuardError
+            from .alignment_dialog import AlignmentDialog
+
+            if self.doc is None:
+                self.log("error: align: no project loaded")
+                return None
+            if self._is_surface_doc():
+                self.log(
+                    "error: align: vector phasing applies to multi-source wire arrays only"
+                )
+                return None
+            n_src = sum(len(a.sources) for a in self.doc.antennas)
+            if n_src < 2:
+                self.log(
+                    "error: align: vector phasing requires at least two wire sources"
+                )
+                return None
+            freq_hz = self._active_freq_hz()
+            backend = self.backend_combo.current_backend()
+            try:
+                dlg = AlignmentDialog(
+                    self.doc,
+                    freq_hz,
+                    basis=basis,
+                    backend_name=backend,
+                    palette=self._pal,
+                    lang=self.lang,
+                    parent=self,
+                )
+            except (ModelGuardError, ValueError) as exc:
+                self.log(f"error: align: {exc}")
+                return None
+
+            def _on_apply(new_doc, summary: str) -> None:
+                weights_txt = ",".join(
+                    f"{src.voltage_v:g}@{src.phase_deg:g}deg"
+                    for a in new_doc.antennas
+                    for src in a.sources
+                )
+                cli_tgt = (
+                    str(self.project_path) if self.project_path else "<project>"
+                )
+                self._log_action(
+                    f'antfieldbench align {cli_tgt} --weights "{weights_txt}" '
+                    f"--freq {freq_hz:g}"
+                )
+                self.apply_candidate(new_doc.to_dict(), summary)
+
+            dlg.apply_requested.connect(_on_apply)
+            if exec_dialog:
+                self._present_dialog(dlg)
+            return dlg
+
+        # -- AFB-05: Multi-Port / MIMO output tab -------------------------
+        def _build_multiport_tab(self) -> None:
+            from .multiport_tab import MultiPortTabWidget
+
+            self.multiport_tab = MultiPortTabWidget(
+                lang=self.lang, pal=self._pal)
+            self.multiport_tab.compute_requested.connect(
+                self.compute_multiport_ui)
+            self.multiport_tab.export_touchstone_requested.connect(
+                self.export_touchstone_snp_ui)
+            self._add_tab(self.multiport_tab, "tab_multiport", out=True)
+            self._refresh_multiport_tab()
+
+        def _refresh_multiport_tab(self) -> None:
+            if not hasattr(self, "multiport_tab"):
+                return
+            if self.doc is None:
+                self.multiport_tab.set_refusal(self.T("mp_refusal_default"))
+                return
+            is_surf = self._is_surface_doc()
+            if is_surf:
+                n_ports = len(self._cached_surface_ports())
+                if n_ports < 2:
+                    self.multiport_tab.set_refusal(self.T("mp_refusal_surface"))
+                    return
+            else:
+                n_ports = sum(len(a.sources) for a in self.doc.antennas)
+                if n_ports < 2:
+                    self.multiport_tab.set_refusal(self.T("mp_refusal_default"))
+                    return
+            if self._last_s_params is not None:
+                self.multiport_tab.set_results(
+                    self._last_s_params,
+                    mimo_report=self._last_mimo,
+                    sweep_results=self._last_s_sweep,
+                )
+            else:
+                tag = " (3D RWG)" if is_surf else ""
+                self.multiport_tab.show_ready(
+                    f"{n_ports}-port{tag} · {self._active_freq_hz() / 1e6:.2f} MHz"
+                )
+            self._sync_results_export_btn()
+
+        def compute_multiport_ui(self, *, include_sweep: bool = False) -> bool:
+            """Compute N-port S-parameters + MIMO ECC for the active project (AFB-05)."""
+            from ..analysis.multiport import (
+                compute_mimo_from_doc,
+                sweep_s_params,
+            )
+
+            if self.doc is None:
+                return False
+            is_surf = self._is_surface_doc()
+            if is_surf:
+                ports = self._cached_surface_ports()
+                n_src = len(ports)
+                if n_src < 2:
+                    self.multiport_tab.set_refusal(self.T("mp_refusal_surface"))
+                    return False
+                source_weights = [complex(p.nominal_weight) for p in ports]
+            else:
+                all_sources = [s for a in self.doc.antennas for s in a.sources]
+                n_src = len(all_sources)
+                if n_src < 2:
+                    self.multiport_tab.set_refusal(self.T("mp_refusal_default"))
+                    return False
+                source_weights = [
+                    complex(
+                        float(s.voltage_v) * math.cos(math.radians(float(s.phase_deg))),
+                        float(s.voltage_v) * math.sin(math.radians(float(s.phase_deg))),
+                    )
+                    for s in all_sources
+                ]
+            if not any(abs(w) > 0.0 for w in source_weights):
+                source_weights = [1.0 + 0j] * n_src
+
+            doc_snap = self.doc
+            freq_hz = self._active_freq_hz()
+            backend = (
+                self.backend_combo.current_backend()
+                if hasattr(self, "backend_combo")
+                else "galerkin_pws"
+            )
+            if is_surf:
+                if backend not in ("rwg_surface", "gpu_metal", "gpu_dense"):
+                    backend = "rwg_surface"
+            elif not backend or backend == "auto":
+                backend = "galerkin_pws"
+
+            if (
+                self._last_s_params is not None
+                and self._last_s_params.n_ports == n_src
+                and any(abs(w) > 0.0 for w in self.multiport_tab.current_weights())
+            ):
+                weights = self.multiport_tab.current_weights()
+            else:
+                weights = list(source_weights)
+
+            sweep_wanted = bool(
+                include_sweep
+                or (
+                    hasattr(self, "multiport_tab")
+                    and self.multiport_tab.include_sweep_chk.isChecked()
+                )
+            )
+            if sweep_wanted:
+                if self._last_sweep is not None and len(self._last_sweep.freqs_hz) >= 2:
+                    sweep_freqs = list(self._last_sweep.freqs_hz)
+                else:
+                    try:
+                        f0 = float(self.f0_edit.text()) * 1e6
+                        f1 = float(self.f1_edit.text()) * 1e6
+                        n_pts = max(5, min(11, int(self.fpts_spin.value())))
+                        if f0 > 0 and f1 > f0:
+                            step = (f1 - f0) / (n_pts - 1)
+                            sweep_freqs = [f0 + i * step for i in range(n_pts)]
+                        else:
+                            sweep_freqs = []
+                    except (ValueError, AttributeError):
+                        sweep_freqs = []
+            else:
+                sweep_freqs = []
+            prev_banner = getattr(self, "_banner_state", "pending")
+            cli_tgt = str(self.project_path) if self.project_path else "<project>"
+            self._log_action(
+                f"antfieldbench s-params {cli_tgt} "
+                f"--freq {freq_hz:g} --backend {backend} --mimo"
+            )
+
+            def run():
+                s_res, mimo = compute_mimo_from_doc(
+                    doc_snap,
+                    freq_hz,
+                    backend_name=backend,
+                    weights=weights,
+                    zenith_step_deg=5.0,
+                    azimuth_step_deg=5.0,
+                )
+                sw_res = (
+                    sweep_s_params(
+                        doc_snap,
+                        sweep_freqs,
+                        backend_name=backend,
+                        weights=weights,
+                    )
+                    if len(sweep_freqs) >= 2
+                    else []
+                )
+                return s_res, mimo, sw_res
+
+            def show(res) -> None:
+                s_res, mimo, sw_res = res
+                self._last_s_params = s_res
+                self._last_mimo = mimo
+                self._last_s_sweep = sw_res
+                self.multiport_tab.set_results(
+                    s_res,
+                    mimo_report=mimo,
+                    sweep_results=sw_res,
+                    source_weights=source_weights,
+                )
+                iso01 = s_res.isolation_db(0, 1)
+                self.log(
+                    f"s-params: {s_res.n_ports}×{s_res.n_ports}, "
+                    f"S11={s_res.s_db()[0, 0]:.2f} dB, "
+                    f"Iso(1,2)={iso01:.2f} dB, "
+                    f"ECC(1,2)={mimo.ecc[0, 1]:.4f}, "
+                    f"TARC={mimo.tarc:.4f}"
+                )
+                restored = (
+                    prev_banner
+                    if prev_banner not in ("computing", "error")
+                    else ("synced_all" if self._last_solve_payload is not None else "pending")
+                )
+                self._set_banner(restored)
+                self._sync_activity_pill()
+                self._sync_results_export_btn()
+
+            return bool(self._start(run, show))
+
+        def export_touchstone_snp_ui(self) -> None:
+            from ..analysis.multiport import write_touchstone_snp
+
+            if self._last_s_params is None:
+                return
+            n = self._last_s_params.n_ports
+            ext = f"s{n}p"
+            path_str, _ = QFileDialog.getSaveFileName(
+                self,
+                self.T("mp_export_snp"),
+                f"antenna.{ext}",
+                f"Touchstone (*.{ext});;All files (*)",
+            )
+            if not path_str:
+                return
+            results = (
+                self._last_s_sweep
+                if len(self._last_s_sweep) >= 2
+                else [self._last_s_params]
+            )
+            write_touchstone_snp(results, Path(path_str), force=True)
+            cli_tgt = str(self.project_path) if self.project_path else "<project>"
+            self._log_action(
+                f"antfieldbench s-params {cli_tgt} --out {path_str}"
+            )
+            self.log(f"exported Touchstone .{ext} -> {path_str}")
+
+        # -- AFB-01: History / Git Revisions Tab & Compare Overlay ---------
+        def _build_history_tab(self) -> None:
+            from .history_tab import HistoryTabWidget
+
+            self.history_tab = HistoryTabWidget(
+                palette=self._pal, lang=self.lang)
+            self.history_tab.commit_requested.connect(self.commit_revision_ui)
+            self.history_tab.branch_requested.connect(self.create_branch_ui)
+            self.history_tab.preset_branch_requested.connect(
+                self.open_preset_branch_dialog
+            )
+            self.history_tab.checkout_requested.connect(
+                self.checkout_revision_ui)
+            self.history_tab.pin_overlay_requested.connect(
+                self._on_pin_compare_overlay)
+            self._history_tab_idx = self.tabs.count()
+            self._add_tab(self.history_tab, "tab_history")
+
+        def _refresh_history_tab(self) -> None:
+            if hasattr(self, "history_tab"):
+                self.history_tab.set_document(
+                    self.doc, pinned_rev_id=self._pinned_rev_id)
+
+        def _clear_compare_overlay(self) -> None:
+            self._pinned_rev_id = None
+            if hasattr(self, "sweep_plot"):
+                self.sweep_plot.set_compare_sweep(None)
+            if hasattr(self, "smith_plot"):
+                self.smith_plot.set_compare_trace([])
+            if hasattr(self, "pattern_plot"):
+                self.pattern_plot.set_compare_curve(None, None)
+
+        def _current_metrics_summary(self) -> dict[str, Any] | None:
+            """Return synced metrics summary from the latest solve, or None."""
+            from ..model.hashing import document_model_hash
+
+            if self.doc is None or not self._last_solve_payload:
+                return None
+            cur_h = f"sha256:{document_model_hash(self.doc)}"
+            if self._last_solve_payload.get("model_hash") != cur_h:
+                return None
+            zin = self._last_solve_payload.get("zin")
+            out: dict[str, Any] = {
+                "freq_hz": float(self.doc.meta.freq_hz),
+                "swr": float(self._last_solve_payload["swr"]),
+            }
+            if zin is not None:
+                z = complex(zin)
+                out["zin_ohm"] = {"r_ohm": z.real, "x_ohm": z.imag}
+            if self._last_2d_raw and isinstance(self._last_2d_raw.get("ds"), object):
+                ex = getattr(self._last_2d_raw["ds"], "extras", None) or {}
+                if ex.get("max_gain_dbi") is not None:
+                    out["max_gain_dbi"] = float(ex["max_gain_dbi"])
+                if ex.get("fb_db") is not None:
+                    out["fb_db"] = float(ex["fb_db"])
+            return out
+
+        def commit_revision_ui(self, message: str) -> str | None:
+            from ..core.revisions import commit_revision
+
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return None
+            try:
+                rev_id = commit_revision(
+                    self.doc, message, metrics=self._current_metrics_summary())
+            except ValueError as exc:
+                self.log(f"error: rev commit: {exc}")
+                return None
+            self._log_action(
+                f'antfieldbench rev commit {self.project_path or "<project>"} '
+                f'-m "{message}"')
+            self._mark_project_dirty()
+            self._refresh_history_tab()
+            return rev_id
+
+        def create_branch_ui(
+            self, branch_name: str, from_rev_id: str | None = None
+        ) -> str | None:
+            from ..core.revisions import create_branch
+
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return None
+            try:
+                name = create_branch(
+                    self.doc, branch_name, from_rev_id=from_rev_id)
+            except ValueError as exc:
+                self.log(f"error: rev branch: {exc}")
+                return None
+            flag = f" --from {from_rev_id}" if from_rev_id else ""
+            self._log_action(
+                f"antfieldbench rev branch {self.project_path or '<project>'} "
+                f"{name}{flag}")
+            self._mark_project_dirty()
+            self._refresh_history_tab()
+            return name
+
+        def _sync_freq_zref_fields_from_doc(
+            self, doc: AntennaDocument, *, default_pol: str | None = None
+        ) -> None:
+            """Sync Solve/Sweep frequency, Zref, and optional polarization fields."""
+            self.freq_edit.setText(f"{doc.meta.freq_hz / 1e6:g}")
+            self.zref_edit.setText(f"{doc.setup.zref_ohm:g}")
+            self.sw_start.setText(f"{doc.meta.freq_hz / 1e6 * 0.98:g}")
+            self.sw_stop.setText(f"{doc.meta.freq_hz / 1e6 * 1.02:g}")
+            if default_pol is not None:
+                self.set_polarization_mode(default_pol)
+
+        def checkout_revision_ui(self, target: str) -> bool:
+            from ..core.revisions import checkout_revision
+
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return False
+            self._push_history()
+            try:
+                checkout_revision(self.doc, target)
+            except ValueError as exc:
+                if self._undo_stack:
+                    self._undo_stack.pop()
+                self.log(f"error: rev checkout: {exc}")
+                return False
+            self._clear_compare_overlay()
+            self._sync_freq_zref_fields_from_doc(self.doc)
+            self._log_action(
+                f"antfieldbench rev checkout {self.project_path or '<project>'} "
+                f"{target}")
+            self._commit_doc(self.doc, f"checked out {target}")
+            self._sync_preset_selection_for_doc(
+                self.doc, from_external_load=True
+            )
+            self._reset_wire_table_selection_and_batch()
+            return True
+
+        def apply_preset_on_new_branch_ui(
+            self,
+            key: str,
+            branch_name: str | None = None,
+            *,
+            force_auto: bool = False,
+        ) -> str | None:
+            """Apply preset ``key`` inside the current project on a new branch.
+
+            Preserves ``self.project_path``, all existing branches/revisions,
+            and snapshots any uncommitted changes on the current branch first.
+            """
+            from .. import presets as P
+            from ..core.revisions import (
+                apply_model_on_new_branch,
+                unique_branch_name,
+            )
+
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return None
+            entry = P.find_preset(key)
+            if entry is None:
+                self.log(f"error: preset {key!r} not found")
+                return None
+            try:
+                pdoc = P.preset_document(entry)
+            except (ValueError, TypeError) as exc:
+                self.log(f"error: preset {key}: {exc}")
+                return None
+            pdoc.meta.antfieldbench_version = __version__
+            target_branch = (
+                str(branch_name).strip()
+                if branch_name and str(branch_name).strip()
+                else unique_branch_name(self.doc, f"preset/{key}")
+            )
+            self._push_history()
+            try:
+                res = apply_model_on_new_branch(
+                    self.doc,
+                    pdoc,
+                    target_branch,
+                    message=f"Apply preset: {entry['title']} ({key})",
+                    current_metrics=self._current_metrics_summary(),
+                )
+            except ValueError as exc:
+                if self._undo_stack:
+                    self._undo_stack.pop()
+                self.log(f"error: preset branch: {exc}")
+                return None
+
+            if self._pinned_experimental_backend is not None:
+                self._pinned_experimental_backend = None
+                self._rebuild_backend_combos()
+            self._clear_compare_overlay()
+            self._sync_freq_zref_fields_from_doc(
+                self.doc,
+                default_pol=str(entry.get("default_pol") or "total"),
+            )
+            self._log_action(
+                f"antfieldbench rev branch {self.project_path or '<project>'} "
+                f"{res['branch']} --preset {key}"
+            )
+            self._commit_doc(
+                self.doc,
+                f"preset {key} applied on branch {res['branch']}",
+            )
+            self._reset_wire_table_selection_and_batch()
+            self._set_last_applied_preset(key)
+            self._update_window_title()
+            if hasattr(self, "_toast"):
+                self._toast.show_message(
+                    self.T("toast_preset_branched").format(
+                        preset=entry["title"], branch=res["branch"]
+                    ),
+                    kind="ok",
+                )
+            if force_auto or self._auto_compute:
+                self.analyze_all(preserve_view=False)
+            return str(res["branch"])
+
+        def _build_preset_branch_dialog(
+            self,
+            preset_key: str | None = None,
+            *,
+            allow_replace: bool = False,
+        ) -> tuple[QDialog, PresetComboBox, QLineEdit, dict[str, str | None]]:
+            """Construct the grouped New-Branch-from-Preset modal dialog."""
+            from PySide6.QtWidgets import QFormLayout
+
+            from .. import presets as P
+            from ..core.revisions import unique_branch_name
+
+            grouped = P.grouped_presets()
+            dlg = QDialog(self)
+            dlg.setWindowTitle(self.T("hist_preset_dlg_title"))
+            dlg.setMinimumWidth(460)
+            vlay = QVBoxLayout(dlg)
+            form = QFormLayout()
+            combo = PresetComboBox(dlg, palette=self._pal)
+            combo.setMinimumWidth(320)
+            combo.set_on_collapsed_changed(self._on_preset_groups_changed)
+            self._populate_preset_combo(combo, grouped)
+
+            init_key = preset_key or self._preset_key() or "dipole_20m"
+            self._select_combo_key(combo, init_key)
+            combo.set_last_applied_key(self._last_applied_preset_key)
+
+            branch_edit = QLineEdit(dlg)
+            cur_k = str(combo.currentData() or init_key)
+            branch_edit.setText(unique_branch_name(self.doc, f"preset/{cur_k}"))
+
+            state: dict[str, str | None] = {"action": None, "last_key": cur_k}
+
+            def _sync_default_branch() -> None:
+                k = combo.currentData()
+                if k:
+                    state["last_key"] = str(k)
+                    branch_edit.setText(
+                        unique_branch_name(self.doc, f"preset/{k}")
+                    )
+                elif state["last_key"]:
+                    self._select_combo_key(combo, state["last_key"])
+
+            combo.currentIndexChanged.connect(lambda _i: _sync_default_branch())
+            form.addRow(self.T("hist_preset_dlg_preset"), combo)
+            form.addRow(self.T("hist_preset_dlg_branch"), branch_edit)
+            vlay.addLayout(form)
+
+            btn_row = QHBoxLayout()
+            btn_row.setSpacing(8)
+            if allow_replace:
+                btn_replace = QPushButton(self.T("hist_preset_btn_replace"), dlg)
+                btn_replace.setObjectName("ToolButton")
+                btn_replace.setFixedHeight(28)
+
+                def _choose_replace() -> None:
+                    state["action"] = "replace"
+                    dlg.accept()
+
+                btn_replace.clicked.connect(_choose_replace)
+                btn_row.addWidget(btn_replace)
+            btn_row.addStretch(1)
+
+            btn_cancel = QPushButton(self.T("tol_btn_cancel"), dlg)
+            btn_cancel.setObjectName("ToolButton")
+            btn_cancel.setFixedHeight(28)
+            btn_cancel.clicked.connect(dlg.reject)
+
+            btn_apply = QPushButton(self.T("hist_preset_btn_apply"), dlg)
+            btn_apply.setObjectName("PrimaryButton")
+            btn_apply.setDefault(True)
+            btn_apply.setFixedHeight(28)
+
+            def _choose_branch() -> None:
+                state["action"] = "branch"
+                dlg.accept()
+
+            btn_apply.clicked.connect(_choose_branch)
+            btn_row.addWidget(btn_cancel)
+            btn_row.addWidget(btn_apply)
+            vlay.addLayout(btn_row)
+            return dlg, combo, branch_edit, state
+
+        def _prompt_preset_branch_dialog(
+            self,
+            preset_key: str | None = None,
+            *,
+            allow_replace: bool = False,
+        ) -> tuple[str, str, str] | None:
+            """Execute the grouped preset-branch dialog.
+
+            Returns ``("branch", key, branch_name)``, ``("replace", key, "")``,
+            or ``None`` if cancelled.
+            """
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return None
+            dlg, combo, branch_edit, state = self._build_preset_branch_dialog(
+                preset_key=preset_key, allow_replace=allow_replace
+            )
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return None
+            chosen_key = str(combo.currentData() or state.get("last_key") or "")
+            if not chosen_key:
+                return None
+            if state.get("action") == "replace":
+                return ("replace", chosen_key, "")
+            chosen_branch = branch_edit.text().strip()
+            if not chosen_branch:
+                return None
+            return ("branch", chosen_key, chosen_branch)
+
+        def open_preset_branch_dialog(
+            self,
+            preset_key: str | None = None,
+            *,
+            allow_replace: bool = False,
+            force_auto: bool = True,
+        ) -> str | None:
+            """Modal dialog to pick a grouped preset + branch name inside the current project."""
+            res = self._prompt_preset_branch_dialog(
+                preset_key=preset_key, allow_replace=allow_replace
+            )
+            if res is None:
+                return None
+            action, chosen_key, chosen_branch = res
+            if action == "replace":
+                self._select_combo_key(self.top_preset_combo, chosen_key)
+                self._on_preset_pick()
+                self._on_preset_load(force_auto=force_auto)
+                return None
+            return self.apply_preset_on_new_branch_ui(
+                chosen_key, chosen_branch, force_auto=force_auto
+            )
+
+        def _on_pin_compare_overlay(self, rev_id: str | None) -> None:
+            import copy as _copy
+
+            if not rev_id or self.doc is None or rev_id not in self.doc.revisions:
+                self._clear_compare_overlay()
+                return
+            self._pinned_rev_id = rev_id
+            rec = self.doc.revisions[rev_id]
+            mhash = rec["model_hash"]
+            cached = self._compare_overlay_cache.get(mhash)
+            if cached is not None:
+                self._apply_compare_overlay_data(cached)
+                return
+            if self._last_sweep is None:
+                if hasattr(self, "history_tab"):
+                    self.history_tab.pinned_lbl.setText(
+                        self.T("hist_pinned_badge").format(rev=rev_id)
+                        + " — " + self.T("hist_solve_to_preview")
+                    )
+                return
+            from ..analysis.sweep import sweep_frequencies
+            from ..model.document import SCHEMA_ID
+
+            snap = _copy.deepcopy(rec["model_snapshot"])
+            try:
+                clone_doc = AntennaDocument.from_dict(
+                    {"schema": SCHEMA_ID, **snap,
+                     "results": [], "optimizer_history": []})
+            except ValueError as exc:
+                self.log(f"error: compare overlay: {exc}")
+                return
+            freqs = [p.freq_hz for p in self._last_sweep.points]
+            backend = self._last_sweep.backend
+            zref = float(self.doc.setup.zref_ohm)
+
+            def run():
+                ds = sweep_frequencies(
+                    clone_doc, freqs, backend_name=backend, far_field=False)
+                return {"sweep": ds, "zref": zref, "model_hash": mhash}
+
+            def show(payload: dict) -> None:
+                self._compare_overlay_cache[payload["model_hash"]] = payload
+                if self._pinned_rev_id == rev_id:
+                    self._apply_compare_overlay_data(payload)
+
+            self._start(run, show)
+
+        def _apply_compare_overlay_data(self, payload: dict) -> None:
+            ds = payload.get("sweep")
+            if ds is not None and hasattr(self, "sweep_plot"):
+                self.sweep_plot.set_compare_sweep(ds)
+            if ds is not None and hasattr(self, "smith_plot"):
+                zref = float(payload.get("zref", 50.0))
+                self.smith_plot.set_compare_trace(
+                    [smith_gamma(p.zin_ohm, zref) for p in ds.points])
+
+        # -- AFB-02: Limit Masks Editor & Live Status Pill ---------------
+        def open_tolerance_dialog(self, *, exec_dialog: bool = True):
+            from .tolerance_dialog import ToleranceDialog
+
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return None
+            if self.doc.has_surface:
+                self.log("error: wire tolerance/Monte Carlo requires a wire model")
+                return None
+            dlg = ToleranceDialog(
+                self.doc,
+                parent=self,
+                palette=self._pal,
+                lang=self.lang,
+            )
+            self._tolerance_dlg = dlg
+            if exec_dialog:
+                dlg.exec()
+            return dlg
+
+        def open_limits_dialog(self) -> bool:
+            from .limits_dialog import LimitsDialog
+
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return False
+            dlg = LimitsDialog(
+                list(self.doc.setup.limits),
+                parent=self,
+                palette=self._pal,
+                lang=self.lang,
+            )
+            self._limits_dlg = dlg
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return False
+            new_rules = dlg.rules()
+            self._push_history()
+            self.doc.setup.limits = new_rules
+            self._mark_project_dirty()
+            self._log_action(
+                f"antfieldbench check-limits {self.project_path or '<project>'} "
+                f"({len(new_rules)} rule(s))")
+            self._refresh_limits_ui()
+            self._refresh_history_tab()
+            return True
+
+        def _refresh_limits_ui(self, *, clear_result: bool = False) -> None:
+            from ..analysis.limits import evaluate_limits, parse_limits
+
+            if clear_result:
+                self._last_limit_report = None
+            rules_raw = (
+                list(self.doc.setup.limits) if self.doc is not None else []
+            )
+            if hasattr(self, "sweep_plot"):
+                self.sweep_plot.set_limits(rules_raw)
+            if not hasattr(self, "limit_pill_lbl"):
+                return
+            if not rules_raw:
+                self._last_limit_report = None
+                self.limit_pill_lbl.setVisible(False)
+                self.limit_pill_lbl.setText("")
+                return
+            sc3_pat = self._last_3d_scenes.get("pattern") or {}
+            ex2 = (
+                (getattr(self._last_2d_raw["ds"], "extras", None) or {})
+                if self._last_2d_raw
+                else {}
+            )
+            ff_gain = sc3_pat.get("gmax_dbi")
+            if ff_gain is None or not np.isfinite(ff_gain):
+                ff_gain = ex2.get("max_gain_dbi")
+            ff_fb = sc3_pat.get("fb_db")
+            if ff_fb is None or not np.isfinite(ff_fb):
+                ff_fb = ex2.get("fb_db")
+
+            pts: list[dict[str, Any]] = []
+            if self._last_sweep is not None and self._last_sweep.points:
+                for p in self._last_sweep.points:
+                    pts.append({
+                        "freq_hz": p.freq_hz,
+                        "zin_ohm": p.zin_ohm,
+                        "swr": p.swr,
+                        "gain_dbi": p.max_gain_dbi,
+                        "fb_db": p.fb_db,
+                    })
+            elif self._last_solve_payload and self.doc is not None:
+                pts.append({
+                    "freq_hz": float(self.doc.meta.freq_hz),
+                    "zin_ohm": self._last_solve_payload["zin"],
+                    "swr": self._last_solve_payload["swr"],
+                    "gain_dbi": ff_gain,
+                    "fb_db": ff_fb,
+                })
+            if not pts:
+                self._last_limit_report = None
+                self.limit_pill_lbl.setText(self.T("lim_pill_none"))
+                self.limit_pill_lbl.setStyleSheet(
+                    f"padding: 1px 8px; border-radius: 9px; font-weight: 600; "
+                    f"color: {self._pal['muted']}; "
+                    f"background: {self._pal['pill_bg']};"
+                )
+                self.limit_pill_lbl.setVisible(True)
+                return
+            try:
+                rules = parse_limits(rules_raw)
+                rep = evaluate_limits(rules, pts)
+            except ValueError as exc:
+                self._last_limit_report = None
+                self.limit_pill_lbl.setText(f"FAIL ({exc})")
+                self.limit_pill_lbl.setStyleSheet(
+                    f"padding: 1px 8px; border-radius: 9px; font-weight: 600; "
+                    f"color: {self._pal['err_color']}; "
+                    f"background: {self._pal['warn_bg']};"
+                )
+                self.limit_pill_lbl.setVisible(True)
+                return
+            self._last_limit_report = rep
+            if rep.passed:
+                worst = min(rep.rules, key=lambda r: r.worst_margin)
+                margin_s = f"{worst.worst_margin:+.2f}"
+                self.limit_pill_lbl.setText(
+                    self.T("lim_pill_pass").format(margin=margin_s))
+                self.limit_pill_lbl.setStyleSheet(
+                    f"padding: 1px 8px; border-radius: 9px; font-weight: 600; "
+                    f"color: {self._pal['sync_fg']}; "
+                    f"background: {self._pal['sync_bg']};"
+                )
+            else:
+                n_viol = sum(1 for r in rep.rules if r.evaluable and not r.passed)
+                n_unmeas = sum(1 for r in rep.rules if not r.evaluable)
+                if n_viol == 0 and n_unmeas > 0:
+                    self.limit_pill_lbl.setText(
+                        f"Limits: sweep needed ({n_unmeas})"
+                        if self.lang != "ru"
+                        else f"Допуски: нужен прогон ({n_unmeas})"
+                    )
+                    self.limit_pill_lbl.setStyleSheet(
+                        f"padding: 1px 8px; border-radius: 9px; font-weight: 600; "
+                        f"color: {self._pal['muted']}; "
+                        f"background: {self._pal['pill_bg']};"
+                    )
+                else:
+                    n_fail = sum(1 for r in rep.rules if not r.passed)
+                    self.limit_pill_lbl.setText(
+                        self.T("lim_pill_fail").format(n=n_fail))
+                    self.limit_pill_lbl.setStyleSheet(
+                        f"padding: 1px 8px; border-radius: 9px; font-weight: 600; "
+                        f"color: {self._pal['err_color']}; "
+                        f"background: {self._pal['warn_bg']};"
+                    )
+            self.limit_pill_lbl.setVisible(True)
+
+        def _refresh_embedded_smith(self, *, display_ds=None) -> None:
             tr = CATALOG[self.lang]
             is_surf = self._is_surface_doc()
+            wire_tip = tr["cap_wire_only_tip"] if is_surf else ""
             if is_surf:
                 if hasattr(self, "smith_apply_btn"):
                     self.smith_apply_btn.setEnabled(False)
+                    self.smith_apply_btn.setToolTip(wire_tip)
                 self.smith_plot.set_match_trace([], -1)
+            elif hasattr(self, "smith_apply_btn"):
+                self.smith_apply_btn.setToolTip("")
             for btn_name in ("smith_resonate_btn", "smith_pad_btn",
-                             "smith_ladder_btn"):
+                             "smith_ladder_btn", "smith_clear_btn"):
                 btn = getattr(self, btn_name, None)
                 if btn is not None:
                     btn.setEnabled(not is_surf)
+                    btn.setToolTip(wire_tip)
+            self.smith_plot.set_scrub_enabled(not is_surf)
             zref = (float(self.doc.setup.zref_ohm)
                     if self.doc is not None else 50.0)
+            bar = getattr(self, "smith_feedline_bar", None)
+            is_shack = bool(bar is not None and bar.is_shack_plane())
             title = tr["smith_title"].format(zref=zref)
+            if is_shack:
+                title = f"{title} · {self.T('fl_plane_shack')}"
             if hasattr(self, "smith_hud_lbl") and (
                     not getattr(self, "_emb_smith_state", {}).get("dd")):
-                self.smith_hud_lbl.setText(tr["smith_ready_hint"])
-            ds = self._last_sweep
+                self.smith_hud_lbl.setText(
+                    tr["smith_surface_hint"] if is_surf else tr["smith_ready_hint"]
+                )
+            ds = display_ds if display_ds is not None else self._last_sweep
             if ds is None or self.doc is None:
                 self.smith_plot.set_points([], zref, title,
                                            tr["smith_none"], "")
@@ -5519,6 +8917,40 @@ def _make_workbench_class():
                 f"AntFieldBench {__version__} — {label}{star} — workbench"
             )
 
+        def _cancel_auto_save(self) -> None:
+            if hasattr(self, "_autosave_timer") and self._autosave_timer.isActive():
+                self._autosave_timer.stop()
+
+        def _schedule_auto_save(self) -> None:
+            """Schedule a debounced silent save when the project already has a path."""
+            if (
+                not self._settings.auto_save_project
+                or not self.project_path
+                or not (self._prompt_on_close or self._saved_once)
+                or self.doc is None
+                or not self._project_dirty
+                or self._in_init
+                or self._closing
+            ):
+                return
+            if hasattr(self, "_autosave_timer"):
+                self._autosave_timer.start()
+
+        def _run_auto_save(self) -> bool:
+            """Flush pending auto-save for a previously saved project."""
+            self._cancel_auto_save()
+            if (
+                not self._settings.auto_save_project
+                or not self.project_path
+                or not (self._prompt_on_close or self._saved_once)
+                or self.doc is None
+                or not self._project_dirty
+                or self._in_init
+                or self._closing
+            ):
+                return False
+            return self.save_project(quiet=True)
+
         def _mark_project_dirty(self) -> None:
             if self.doc is None or self._populating_tables:
                 return
@@ -5527,9 +8959,11 @@ def _make_workbench_class():
             # while keeping top_preset_combo displaying the last selected preset.
             if self.project_path is None:
                 self._project_name = "Untitled Project"
+            self._sync_doc_capability_states()
             self._update_window_title()
             self._update_status()
             self._sync_activity_pill()
+            self._schedule_auto_save()
 
         def _sync_live_freq_zref_into_doc(self, doc: AntennaDocument) -> AntennaDocument:
             """Sync valid edited frequency / Zref fields into ``doc`` before saving."""
@@ -5567,6 +9001,7 @@ def _make_workbench_class():
                 return doc
 
         def new_project(self) -> bool:
+            self._cancel_auto_save()
             doc = new_default_project(
                 name="Untitled Project",
                 freq_hz=14.05e6,
@@ -5575,9 +9010,13 @@ def _make_workbench_class():
             doc.meta.antfieldbench_version = __version__
             self._project_name = "Untitled Project"
             self._project_dirty = False
+            if self._pinned_experimental_backend is not None:
+                self._pinned_experimental_backend = None
+                self._rebuild_backend_combos()
             will_auto = bool(self._auto_compute and not self._in_init)
             self._adopt(doc, None, "antfieldbench build dipole <new> "
-                        "--freq 14.05e6", will_auto_solve=will_auto)
+                        "--freq 14.05e6", will_auto_solve=will_auto,
+                        reset_backend=True)
             self._set_last_applied_preset(None)
             self._update_window_title()
             if will_auto:
@@ -5585,6 +9024,7 @@ def _make_workbench_class():
             return True
 
         def open_project(self, path: str) -> bool:
+            self._cancel_auto_save()
             if str(path).lower().endswith((".maa", ".mma")):
                 return self.import_maa(path)
             try:
@@ -5623,7 +9063,8 @@ def _make_workbench_class():
             self._rebuild_backend_combos(preferred=proj_backend)
             will_auto = bool(self._auto_compute and not self._in_init)
             self._adopt(doc, str(path), f"antfieldbench info {path}",
-                        will_auto_solve=will_auto)
+                        will_auto_solve=will_auto,
+                        reset_backend=(proj_backend is None))
             self._set_last_applied_preset(None)
             self._update_window_title()
             if hasattr(self, "_toast") and not self._in_init:
@@ -5652,9 +9093,13 @@ def _make_workbench_class():
                 self.log(f"ignored: {s}")
             self._project_name = Path(path).stem or "Untitled Project"
             self._project_dirty = True
-            self._adopt(doc, None, cli=None)  # CLI already logged
+            if self._pinned_experimental_backend is not None:
+                self._pinned_experimental_backend = None
+                self._rebuild_backend_combos()
+            self._adopt(doc, None, cli=None, reset_backend=True)  # CLI already logged
             self._set_last_applied_preset(None)
             self._project_dirty = True
+            self._sync_doc_capability_states()
             self._update_window_title()
             self._update_status()
             return True
@@ -5690,7 +9135,10 @@ def _make_workbench_class():
             self._dialog_save_as()
             return self.project_path is not None
 
-        def save_project(self, path: str | None = None) -> bool:
+        def save_project(
+            self, path: str | None = None, *, quiet: bool = False
+        ) -> bool:
+            self._cancel_auto_save()
             if self.doc is None:
                 self.log("error: no project loaded")
                 return False
@@ -5707,13 +9155,16 @@ def _make_workbench_class():
                 return False
             p_obj = Path(target)
             self.project_path = target
+            self._saved_once = True
             self._project_name = p_obj.name
             self._project_dirty = False
-            self._log_action(f"antfieldbench export/save -> {target}")
+            if not quiet:
+                self._log_action(f"antfieldbench export/save -> {target}")
+            self._sync_doc_capability_states()
             self._update_window_title()
             self._update_status()
             self._sync_activity_pill()
-            if hasattr(self, "_toast"):
+            if not quiet and hasattr(self, "_toast"):
                 self._toast.show_message(
                     self.T("toast_saved_project").format(name=p_obj.name))
             return True
@@ -5747,16 +9198,23 @@ def _make_workbench_class():
             self.pattern_plot.clear()
             self._refresh_embedded_smith()
             self.sweep_plot.clear()
+            if hasattr(self, "tdr_plot"):
+                self.tdr_plot.clear()
             self._refresh_v3d_hud()
+            self._sync_doc_capability_states()
 
         def _adopt(self, doc: AntennaDocument, path: str | None,
                    cli: str | None, *,
                    will_auto_solve: bool = False,
-                   default_pol: str = "total") -> None:
+                   default_pol: str = "total",
+                   reset_backend: bool = False) -> None:
+            if hasattr(self, "param_scrub_bar"):
+                self.close_param_scrub_ui()
             if cli:
                 self._log_action(cli)
             self.doc = doc
             self.project_path = path
+            self._saved_once = False
             self._invalidate_cached_dialogs()
             self._clear_results_ui()
             # Brand-new project/preset resets chart zoom/pan/camera states
@@ -5801,11 +9259,41 @@ def _make_workbench_class():
                 self.pat_overlay_chk.setChecked(False)
                 self.pat_overlay_chk.setEnabled(pol_init != "ar")
                 self.pat_overlay_chk.blockSignals(False)
-            self._sync_backend_for_doc()
+            if reset_backend:
+                if self._is_surface_doc():
+                    self._sync_backend_for_doc()
+                else:
+                    self._refresh_backend_availability()
+                    self._sync_backend_default()
+            else:
+                self._sync_backend_for_doc()
+            self._reset_wire_table_selection_and_batch()
             self._refresh_geometry_table()
             self._refresh_elements_tables()
             self._refresh_ground_bar()
             self._refresh_embedded_smith()
+            self._clear_compare_overlay()
+            self._refresh_history_tab()
+            self._refresh_limits_ui(clear_result=True)
+            self._last_s_params = None
+            self._last_mimo = None
+            self._last_s_sweep = []
+            self._stop_v3d_animation(reset_phase=True)
+            if hasattr(self, "_v3d_surf_hidden_layers"):
+                self._v3d_surf_hidden_layers.clear()
+            self._sync_copilot_context()
+            if hasattr(self, "v3d_explode_slider"):
+                self.v3d_explode_slider.blockSignals(True)
+                self.v3d_explode_slider.setValue(0)
+                self.v3d_explode_slider.blockSignals(False)
+                if hasattr(self, "v3d_explode_val_lbl"):
+                    self.v3d_explode_val_lbl.setText("0%")
+            self._sync_v3d_cur_surface_guard()
+            self._set_3d_mode_ui(self._v3d_mode)
+            self._sync_3d_display_options()
+            self._refresh_feedline_views()
+            self._refresh_multiport_tab()
+            self._sync_doc_capability_states()
             self._update_status()
             self._update_undo_redo_ui()
             self._set_banner("pending")
@@ -5857,14 +9345,19 @@ def _make_workbench_class():
             if is_surf:
                 self._populating_tables = True
                 try:
+                    self.wire_table.clearSelection()
+                    self.wire_table.setCurrentCell(-1, -1)
                     self.wire_table.setRowCount(0)
                 finally:
                     self._populating_tables = False
                 self._populate_surface_panel()
                 self._refresh_geom_summary()
+                self._update_wire_selection_bar()
                 return
             wires = [w for a in (self.doc.antennas if self.doc else [])
                      for w in a.wires]
+            if hasattr(self, "_geom_del_btn"):
+                self._geom_del_btn.setEnabled(len(wires) > 1)
             umode = str(self.doc.meta.unit_mode) if self.doc else "m"
             freq_hz = float(self.doc.meta.freq_hz) if self.doc else 14.05e6
             self._populating_tables = True
@@ -6028,8 +9521,11 @@ def _make_workbench_class():
             ))
             lay.addWidget(self._el_sum_card)
 
-            # Quick-add toolbar above the collapsible sections
-            qbar = QHBoxLayout()
+            # Quick-add toolbar above the collapsible sections (wires only)
+            self._el_wire_qbar_widget = QWidget()
+            self._el_wire_qbar_widget.setObjectName("TabPage")
+            qbar = QHBoxLayout(self._el_wire_qbar_widget)
+            qbar.setContentsMargins(0, 0, 0, 0)
             qbar.setSpacing(4)
             self.el_quick_btns: dict[str, QPushButton] = {}
             for pkind, _tkey in (
@@ -6048,13 +9544,66 @@ def _make_workbench_class():
                 self.el_quick_btns[pkind] = qb
                 qbar.addWidget(qb)
             qbar.addStretch(1)
-            lay.addLayout(qbar)
+            lay.addWidget(self._el_wire_qbar_widget)
+
+            # Read-only Integral 3D RWG Feed Ports panel (shown for 3D surfaces)
+            self._el_surf_ports_box = QWidget()
+            self._el_surf_ports_box.setObjectName("TabPage")
+            sp_lay = QVBoxLayout(self._el_surf_ports_box)
+            sp_lay.setContentsMargins(0, 2, 0, 0)
+            sp_lay.setSpacing(4)
+            self._el_surf_ports_lbl = QLabel("")
+            self._el_surf_ports_lbl.setObjectName("SectionHeader")
+            self._reg(
+                lambda: self._el_surf_ports_lbl.setText(
+                    self.T("el_sec_surface_ports")
+                )
+            )
+            sp_lay.addWidget(self._el_surf_ports_lbl)
+            self.surf_ports_table = QTableWidget(0, 7)
+            polish_data_table(
+                self.surf_ports_table,
+                row_height=26,
+                alternating=True,
+                show_vertical_header=False,
+            )
+            self._table_headers(
+                self.surf_ports_table,
+                [
+                    "el_hdr_port",
+                    "el_hdr_edge",
+                    "el_hdr_pos",
+                    "el_hdr_v",
+                    "el_hdr_phase",
+                    "el_hdr_active_zin",
+                    "el_hdr_swr",
+                ],
+            )
+            self.surf_ports_table.setEditTriggers(
+                QAbstractItemView.EditTrigger.NoEditTriggers
+            )
+            self.surf_ports_table.setSelectionBehavior(
+                QAbstractItemView.SelectionBehavior.SelectRows
+            )
+            self.surf_ports_table.setAlternatingRowColors(True)
+            self.surf_ports_table.verticalHeader().setVisible(False)
+            self.surf_ports_table.verticalHeader().setDefaultSectionSize(26)
+            self.surf_ports_table.setWordWrap(False)
+            sp_hdr = self.surf_ports_table.horizontalHeader()
+            sp_hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+            sp_hdr.setStretchLastSection(True)
+            sp_hdr.setMinimumSectionSize(38)
+            for ci, cw in enumerate((46, 86, 176, 52, 68, 118, 54)):
+                self.surf_ports_table.setColumnWidth(ci, cw)
+            sp_lay.addWidget(self.surf_ports_table, 1)
+            self._el_surf_ports_box.setVisible(False)
+            lay.addWidget(self._el_surf_ports_box, 1)
 
             # Vertical splitter with 3 collapsible sections: Schematic / Sources / Loads
             self.el_splitter = QSplitter(Qt.Orientation.Vertical)
             self.el_splitter.setChildrenCollapsible(False)
             self._el_sections: dict[str, dict[str, Any]] = {}
-            _hdr_h = 30
+            _hdr_h = 34
 
             def _make_el_section(
                 key: str,
@@ -6071,10 +9620,13 @@ def _make_workbench_class():
                 slay.setContentsMargins(0, 2, 0, 2)
                 slay.setSpacing(4)
 
-                hrow = QHBoxLayout()
-                hrow.setContentsMargins(0, 0, 0, 0)
+                hdr_bar = QFrame(sec)
+                hdr_bar.setObjectName("SectionHeaderBar")
+                hdr_bar.setFixedHeight(30)
+                hrow = QHBoxLayout(hdr_bar)
+                hrow.setContentsMargins(6, 2, 6, 2)
                 hrow.setSpacing(4)
-                tbtn = QPushButton("")
+                tbtn = QPushButton("", hdr_bar)
                 tbtn.setObjectName("SectionToggle")
                 tbtn.setFlat(True)
                 tbtn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -6089,7 +9641,7 @@ def _make_workbench_class():
                 hrow.addStretch(1)
                 for hw in header_widgets:
                     hrow.addWidget(hw)
-                slay.addLayout(hrow)
+                slay.addWidget(hdr_bar)
                 slay.addWidget(body, 1)
 
                 entry: dict[str, Any] = {
@@ -6202,12 +9754,17 @@ def _make_workbench_class():
                 self.T("el_btn_del_src")))
 
             self.src_table = QTableWidget(0, 4)
+            polish_data_table(self.src_table, row_height=26, alternating=True)
             self._table_headers(self.src_table, ["el_hdr_wire",
                                                  "el_hdr_pulse",
                                                  "el_hdr_v",
                                                  "el_hdr_phase"])
-            self.src_table.horizontalHeader().setSectionResizeMode(
-                QHeaderView.Stretch)
+            s_hdr = self.src_table.horizontalHeader()
+            s_hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+            s_hdr.setStretchLastSection(True)
+            s_hdr.setMinimumSectionSize(48)
+            for ci, cw in enumerate((120, 120, 120, 120)):
+                self.src_table.setColumnWidth(ci, cw)
             self.src_table.setEditTriggers(
                 QAbstractItemView.EditTrigger.EditKeyPressed
                 | QAbstractItemView.EditTrigger.AnyKeyPressed
@@ -6222,6 +9779,10 @@ def _make_workbench_class():
             self.src_table.itemDelegate().closeEditor.connect(
                 lambda ed, hint: self._on_elements_inline_editor_closed(
                     self.src_table, ed, hint))
+            self.src_table.setContextMenuPolicy(
+                Qt.ContextMenuPolicy.CustomContextMenu)
+            self.src_table.customContextMenuRequested.connect(
+                self._show_src_table_context_menu)
             src_sec = _make_el_section(
                 "sources",
                 "el_sec_sources",
@@ -6254,6 +9815,7 @@ def _make_workbench_class():
                 self.T("el_btn_del_load")))
 
             self.ld_table = QTableWidget(0, 9)
+            polish_data_table(self.ld_table, row_height=26, alternating=True)
             self._table_headers(
                 self.ld_table,
                 [
@@ -6269,12 +9831,11 @@ def _make_workbench_class():
                 ],
             )
             ld_hdr = self.ld_table.horizontalHeader()
-            for col_i, col_w in enumerate((68, 58, 64, 54, 54, 62, 62, 34)):
-                ld_hdr.setSectionResizeMode(
-                    col_i, QHeaderView.ResizeMode.Interactive
-                )
+            ld_hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+            ld_hdr.setStretchLastSection(True)
+            ld_hdr.setMinimumSectionSize(34)
+            for col_i, col_w in enumerate((68, 58, 64, 54, 54, 62, 62, 34, 96)):
                 self.ld_table.setColumnWidth(col_i, col_w)
-            ld_hdr.setSectionResizeMode(8, QHeaderView.ResizeMode.Stretch)
             self._reg(
                 lambda: self._refresh_elements_tables()
                 if (
@@ -6298,22 +9859,50 @@ def _make_workbench_class():
             self.ld_table.itemDelegate().closeEditor.connect(
                 lambda ed, hint: self._on_elements_inline_editor_closed(
                     self.ld_table, ed, hint))
+            self.ld_table.setContextMenuPolicy(
+                Qt.ContextMenuPolicy.CustomContextMenu)
+            self.ld_table.customContextMenuRequested.connect(
+                self._show_ld_table_context_menu)
             ld_sec = _make_el_section(
                 "loads",
                 "el_sec_loads",
                 [self.ld_edit_btn, self.ld_add_btn, self.ld_del_btn],
                 self.ld_table,
                 min_h=88,
-                default_h=130,
+                default_h=120,
             )
             ld_sec.setMinimumHeight(88)
             self.el_splitter.addWidget(ld_sec)
 
+            from .load_cards import LoadCardsStrip
+
+            self._bypassed_loads: dict[str, dict[str, Any]] = {}
+            self.load_cards_strip = LoadCardsStrip(
+                lang=self.lang, palette=self._pal
+            )
+            self.load_cards_strip.load_stepped.connect(
+                self._on_load_card_stepped
+            )
+            self.load_cards_strip.load_bypass_toggled.connect(
+                self._on_load_card_bypass_toggled
+            )
+            lc_sec = _make_el_section(
+                "load_cards",
+                "el_sec_load_cards",
+                [],
+                self.load_cards_strip,
+                min_h=178,
+                default_h=195,
+            )
+            lc_sec.setMinimumHeight(178)
+            self.el_splitter.addWidget(lc_sec)
+
             self._el_hdr_h = _hdr_h
-            self.el_splitter.setStretchFactor(0, 4)
-            self.el_splitter.setStretchFactor(1, 3)
+            self.el_splitter.setStretchFactor(0, 3)
+            self.el_splitter.setStretchFactor(1, 2)
             self.el_splitter.setStretchFactor(2, 2)
-            self.el_splitter.setSizes([240, 185, 130])
+            self.el_splitter.setStretchFactor(3, 3)
+            self.el_splitter.setSizes([185, 130, 105, 195])
             lay.addWidget(self.el_splitter, 1)
 
             self._el_tail_stretch = QWidget()
@@ -6331,7 +9920,11 @@ def _make_workbench_class():
                 return
             from .controls import make_disclosure_icon
 
-            icon_col = self._pal.get("muted", "#7A8294")
+            icon_col = (
+                self._pal.get("accent", "#2E8BFF")
+                if entry["expanded"]
+                else self._pal.get("text", "#ECEEF2")
+            )
             tbtn = entry["toggle_btn"]
             tbtn.setIcon(
                 make_disclosure_icon(entry["expanded"], color=icon_col, size=14)
@@ -6348,7 +9941,7 @@ def _make_workbench_class():
             sections = getattr(self, "_el_sections", None)
             if not sections or key not in sections:
                 return
-            keys = ("schematic", "sources", "loads")
+            keys = ("schematic", "sources", "loads", "load_cards")
             cur_sizes = self.el_splitter.sizes()
             for i, k in enumerate(keys):
                 ent = sections[k]
@@ -6358,7 +9951,7 @@ def _make_workbench_class():
             entry = sections[key]
             want = bool(expanded)
             entry["expanded"] = want
-            hdr_h = int(getattr(self, "_el_hdr_h", 30))
+            hdr_h = int(getattr(self, "_el_hdr_h", 34))
             if want:
                 entry["container"].setMinimumHeight(int(entry["min_h"]))
                 entry["container"].setMaximumHeight(16777215)
@@ -6377,7 +9970,7 @@ def _make_workbench_class():
                 self.el_splitter.height(), 500
             )
             if not any_exp:
-                new_sizes = [hdr_h, hdr_h, hdr_h]
+                new_sizes = [hdr_h] * len(keys)
             else:
                 fixed = sum(hdr_h for k in keys if not sections[k]["expanded"])
                 avail = max(total_h - fixed, 120)
@@ -6408,7 +10001,13 @@ def _make_workbench_class():
                 return
             is_surf = self._is_surface_doc()
             if is_surf:
-                self.el_note_lbl.setText(self.T("el_note_surface"))
+                n_ports = len(self._cached_surface_ports())
+                if n_ports <= 1:
+                    self.el_note_lbl.setText(self.T("el_note_surface_single_port"))
+                else:
+                    self.el_note_lbl.setText(
+                        self.T("el_note_surface_ports").format(n=n_ports)
+                    )
             elif self.doc is None:
                 self.el_note_lbl.setText(self.T("el_note"))
             else:
@@ -6466,6 +10065,51 @@ def _make_workbench_class():
                 return False
             lds.pop(int(idx))
             return self.apply_candidate(dd, "load removed")
+
+        def _on_load_card_stepped(self, idx: int, updated_dict: dict) -> bool:
+            """Apply one AFB-08 load card stepper delta via undo snapshot (no auto-solve)."""
+            if self.doc is None:
+                return False
+            dd = self.doc.to_dict()
+            lds = dd["antennas"][0]["loads"]
+            if not (0 <= int(idx) < len(lds)):
+                return False
+            lds[int(idx)] = dict(updated_dict)
+            return self.apply_candidate(dd, "load card stepped")
+
+        def _on_load_card_bypass_toggled(self, slot_key: str, bypassed: bool) -> bool:
+            """Bypass/restore a lumped load through the undoable pending-edit path (AFB-08)."""
+            if self.doc is None:
+                return False
+            if not hasattr(self, "_bypassed_loads"):
+                self._bypassed_loads = {}
+            dd = self.doc.to_dict()
+            lds = dd["antennas"][0]["loads"]
+            if bypassed:
+                match_i = next(
+                    (
+                        i
+                        for i, ld in enumerate(lds)
+                        if f"{ld.get('wire')}:{ld.get('pulse')}:{ld.get('kind')}" == slot_key
+                    ),
+                    None,
+                )
+                if match_i is None:
+                    return False
+                saved = dict(lds.pop(match_i))
+                self._bypassed_loads[slot_key] = saved
+                ok = self.apply_candidate(dd, f"load bypassed ({slot_key})")
+                if not ok:
+                    self._bypassed_loads.pop(slot_key, None)
+                return ok
+            saved = self._bypassed_loads.pop(slot_key, None)
+            if saved is None:
+                return False
+            lds.append(saved)
+            ok = self.apply_candidate(dd, f"load restored ({slot_key})")
+            if not ok:
+                self._bypassed_loads[slot_key] = saved
+            return ok
 
         def _on_el_cell_clicked(
             self, table: QTableWidget, row: int, col: int
@@ -6889,17 +10533,68 @@ def _make_workbench_class():
             self._pending_el_edit = None
             is_surf = self._is_surface_doc()
             self._refresh_elements_summary()
-            for bname in (
-                "src_edit_btn", "src_add_btn", "src_del_btn",
-                "ld_edit_btn", "ld_add_btn", "ld_del_btn",
-                "el_fit_btn", "el_fit_width_btn",
+            surf_tip = self.T("cap_elements_surface_tip") if is_surf else ""
+            n_src = (
+                sum(len(a.sources) for a in self.doc.antennas)
+                if (self.doc is not None and not is_surf)
+                else 0
+            )
+            n_loads = (
+                sum(len(a.loads) for a in self.doc.antennas)
+                if (self.doc is not None and not is_surf)
+                else 0
+            )
+            for bname, ok_flag in (
+                ("src_edit_btn", (not is_surf) and n_src > 0),
+                ("src_add_btn", not is_surf),
+                ("src_del_btn", (not is_surf) and n_src > 1),
+                ("ld_edit_btn", (not is_surf) and n_loads > 0),
+                ("ld_add_btn", not is_surf),
+                ("ld_del_btn", (not is_surf) and n_loads > 0),
+                ("el_fit_btn", not is_surf),
+                ("el_fit_width_btn", not is_surf),
             ):
                 b = getattr(self, bname, None)
                 if b is not None:
-                    b.setEnabled(not is_surf)
+                    b.setEnabled(ok_flag)
+                    if is_surf:
+                        b.setToolTip(surf_tip)
+            if not is_surf:
+                for bname, tkey in (
+                    ("src_add_btn", "el_btn_add_src"),
+                    ("src_del_btn", "el_btn_del_src"),
+                    ("ld_add_btn", "el_btn_add_load"),
+                    ("ld_del_btn", "el_btn_del_load"),
+                    ("el_fit_btn", "el_btn_fit_tip"),
+                    ("el_fit_width_btn", "el_btn_fit_width_tip"),
+                ):
+                    b = getattr(self, bname, None)
+                    if b is not None:
+                        b.setToolTip(self.T(tkey))
+                for bname in ("src_edit_btn", "ld_edit_btn"):
+                    b = getattr(self, bname, None)
+                    if b is not None:
+                        b.setToolTip("")
             for qb in (getattr(self, "el_quick_btns", None) or {}).values():
                 qb.setEnabled(not is_surf)
+                qb.setToolTip(surf_tip)
+            for sec in (getattr(self, "_el_sections", None) or {}).values():
+                tbtn = sec.get("toggle_btn")
+                if tbtn is not None:
+                    tbtn.setEnabled(not is_surf)
+                    tbtn.setToolTip(surf_tip)
+            for tbl in (
+                getattr(self, "src_table", None),
+                getattr(self, "ld_table", None),
+            ):
+                if tbl is not None:
+                    tbl.setEnabled(not is_surf)
+                    tbl.setToolTip(surf_tip)
             if hasattr(self, "circuit_widget"):
+                self.circuit_widget.setEnabled(not is_surf)
+                self.circuit_widget.setToolTip(
+                    surf_tip if is_surf else self.T("el_tip_circuit")
+                )
                 self.circuit_widget.set_document(
                     None if is_surf else self.doc,
                     freq_hz=(self._active_freq_hz() if self.doc is not None else None),
@@ -6911,6 +10606,75 @@ def _make_workbench_class():
                     else 0
                 )
                 self.el_wire_filter_combo.setVisible(n_w > 8)
+            if hasattr(self, "_el_surf_ports_box"):
+                self._el_surf_ports_box.setVisible(is_surf)
+            if hasattr(self, "_el_wire_qbar_widget"):
+                self._el_wire_qbar_widget.setVisible(not is_surf)
+            if hasattr(self, "el_splitter"):
+                self.el_splitter.setVisible(not is_surf)
+            if hasattr(self, "_el_tail_stretch"):
+                if is_surf:
+                    self._el_tail_stretch.setVisible(False)
+                else:
+                    secs = getattr(self, "_el_sections", {}) or {}
+                    any_exp = (
+                        any(s.get("expanded", True) for s in secs.values())
+                        if secs
+                        else True
+                    )
+                    self._el_tail_stretch.setVisible(not any_exp)
+            if is_surf and hasattr(self, "surf_ports_table"):
+                ports = self._cached_surface_ports()
+                max_coord = max(
+                    (max(abs(c) for c in p.center_m) for p in ports),
+                    default=0.0,
+                )
+                use_mm = max_coord < 0.5
+                self.surf_ports_table.setRowCount(len(ports))
+                for r_i, pt in enumerate(ports):
+                    if len(pt.edge_indices) == 1:
+                        edge_s = f"#{pt.edge_indices[0]} ({pt.axis_label})"
+                    else:
+                        edge_s = (
+                            f"#{pt.edge_indices[0]}×{len(pt.edge_indices)} "
+                            f"({pt.axis_label})"
+                        )
+                    cx, cy, cz = pt.center_m
+                    if use_mm:
+                        pos_s = f"({cx * 1e3:.1f}, {cy * 1e3:.1f}, {cz * 1e3:.1f}) mm"
+                        pos_tip = f"({cx * 1e3:.3f}, {cy * 1e3:.3f}, {cz * 1e3:.3f}) mm"
+                    else:
+                        pos_s = f"({cx:.3f}, {cy:.3f}, {cz:.3f}) m"
+                        pos_tip = f"({cx:.4f}, {cy:.4f}, {cz:.4f}) m"
+                    v_s = f"{pt.voltage_v:.2f}"
+                    ph_s = f"{pt.phase_deg:+.1f}°" if abs(pt.phase_deg) > 1e-6 else "0.0°"
+                    if pt.zin_ohm is not None:
+                        z_s = f"{pt.zin_ohm.real:.1f}{pt.zin_ohm.imag:+.1f}j"
+                        z_tip = f"{_fmt_c(pt.zin_ohm)} Ω"
+                    else:
+                        z_s = "—"
+                        z_tip = ""
+                    swr_s = (
+                        f"{pt.swr:.2f}"
+                        if (pt.swr is not None and math.isfinite(pt.swr))
+                        else ("∞" if pt.swr is not None else "—")
+                    )
+                    for c_i, txt in enumerate(
+                        (f"#{pt.port_index}", edge_s, pos_s, v_s, ph_s, z_s, swr_s)
+                    ):
+                        it = QTableWidgetItem(txt)
+                        if c_i in (0, 3, 4, 5, 6):
+                            it.setTextAlignment(
+                                Qt.AlignmentFlag.AlignRight
+                                | Qt.AlignmentFlag.AlignVCenter
+                            )
+                        if c_i == 2:
+                            it.setToolTip(pos_tip)
+                        elif c_i == 5 and z_tip:
+                            it.setToolTip(z_tip)
+                        self.surf_ports_table.setItem(r_i, c_i, it)
+            elif hasattr(self, "surf_ports_table"):
+                self.surf_ports_table.setRowCount(0)
             self._populating_tables = True
             try:
                 if self.doc is None:
@@ -6932,6 +10696,13 @@ def _make_workbench_class():
                     self._set_load_row_items(i, ld, freq_hz=freq_hz)
             finally:
                 self._populating_tables = False
+            if hasattr(self, "load_cards_strip"):
+                self.load_cards_strip.set_loads(
+                    loads if (self.doc is not None and not is_surf) else [],
+                    f_center_hz=freq_hz if self.doc is not None else 14.05e6,
+                    bypassed_map=getattr(self, "_bypassed_loads", {}),
+                    is_surface=is_surf,
+                )
 
         def _cell(self, table, row, col, default=""):
             item = table.item(row, col)
@@ -7163,16 +10934,33 @@ def _make_workbench_class():
             if not _math.isfinite(eta) or eta <= 0.0:
                 self.eff_lbl.setText("—")
                 return
-            pct = eta * 100.0
+            raw_pct = eta * 100.0
+            has_lossy_load = False
+            if self.doc is not None:
+                for ant in self.doc.antennas:
+                    for ld in ant.loads:
+                        if float(getattr(ld, "r_ohm", 0.0) or 0.0) > 0.0:
+                            has_lossy_load = True
+                            break
+            sig = (
+                self.doc.setup.wire_conductivity_s_per_m
+                if self.doc is not None
+                else None
+            )
+            is_lossless_pec = (sig is None) and (not has_lossy_load)
+            # A passive lossless PEC antenna has 100.0% physical radiation
+            # efficiency; P_rad/P_acc deviations from 1.0 are numerical mesh
+            # / quadrature residuals and are shown in the tooltip instead of
+            # reporting unphysical >100% efficiency.
+            pct = 100.0 if is_lossless_pec else min(100.0, raw_pct)
             db_u = "дБ" if self.lang == "ru" else "dB"
             loss_part = (
-                f" ({10.0 * _math.log10(max(eta, 1e-12)):+.2f} {db_u})"
+                f" ({10.0 * _math.log10(max(pct / 100.0, 1e-12)):+.2f} {db_u})"
                 if pct < 99.5
                 else ""
             )
             mat_part = ""
             if self.doc is not None:
-                sig = self.doc.setup.wire_conductivity_s_per_m
                 mkey = material_key_for_conductivity(sig)
                 if mkey == "custom" and sig is not None:
                     mat_part = " · " + self.T("mat_custom").format(
@@ -7181,6 +10969,10 @@ def _make_workbench_class():
                 else:
                     mat_part = " · " + self.T(f"mat_{mkey}")
             self.eff_lbl.setText(f"{pct:.1f}%{loss_part}{mat_part}")
+            self.eff_lbl.setToolTip(
+                f"P_rad / P_acc = {raw_pct:.2f}% "
+                f"(Δ = {abs(raw_pct - 100.0):.2f}%)"
+            )
 
         def _commit_doc(self, new_doc: AntennaDocument, action: str) -> None:
             from ..model.hashing import document_model_hash
@@ -7204,11 +10996,31 @@ def _make_workbench_class():
             self._sync_backend_for_doc()
             self._refresh_embedded_smith()
             self.sweep_plot.clear()
+            if hasattr(self, "tdr_plot"):
+                self.tdr_plot.clear()
+            if (
+                hasattr(self, "param_scrub_bar")
+                and self.param_scrub_bar.isVisible()
+                and self._scrub_cache is None
+            ):
+                self.param_scrub_bar.set_document(new_doc)
             self._refresh_geometry_table()
             self._refresh_elements_tables()
             self._refresh_ground_bar()
+            self._refresh_history_tab()
+            self._refresh_limits_ui(clear_result=True)
+            self._last_s_params = None
+            self._last_mimo = None
+            self._last_s_sweep = []
+            self._refresh_multiport_tab()
+            self._sync_v3d_cur_surface_guard()
+            self._sync_doc_capability_states()
+            self._sync_preset_selection_for_doc(
+                new_doc, from_external_load=False
+            )
             # Track edits as an unsaved/unknown project while keeping
-            # top_preset_combo showing the last selected preset.
+            # top_preset_combo on the active preset only when geometry remains
+            # related to it (otherwise switch to Custom / Manual).
             self._mark_project_dirty()
             self._update_undo_redo_ui()
             self._set_banner("pending")
@@ -7218,10 +11030,13 @@ def _make_workbench_class():
                 self.update_view_wires(force_mode=False, reset_camera=False)
             self.log(f"{action}; model hash now "
                      f"{document_model_hash(new_doc)[:18]}…")
+            self._sync_copilot_context()
 
         def _reset_history(self) -> None:
             self._undo_stack.clear()
             self._redo_stack.clear()
+            if hasattr(self, "_bypassed_loads"):
+                self._bypassed_loads.clear()
 
         def apply_candidate(self, dd: dict, action: str) -> bool:
             if self.doc is None:
@@ -7340,6 +11155,23 @@ def _make_workbench_class():
 
         def eventFilter(self, obj, event) -> bool:
             if (
+                event.type() == QEvent.Type.Wheel
+                and (event.modifiers() & Qt.KeyboardModifier.AltModifier)
+                and hasattr(self, "param_scrub_bar")
+                and not self.param_scrub_bar.isHidden()
+                and self._scrub_cache is not None
+                and obj in (
+                    getattr(self, "viewport", None),
+                    getattr(getattr(self, "viewport", None), "_interactor", None),
+                )
+            ):
+                pd = event.pixelDelta().y()
+                ad = event.angleDelta().y()
+                raw = pd if pd != 0 else ad
+                if raw != 0:
+                    self.param_scrub_bar.step_frame(1 if raw > 0 else -1)
+                    return True
+            if (
                 obj in self._help_widgets
                 and event.type() in (QEvent.Type.FocusIn, QEvent.Type.Enter)
             ):
@@ -7434,6 +11266,42 @@ def _make_workbench_class():
             else:
                 suffix = "one" if n == 1 else "many"
             return self.T(f"{prefix}_{suffix}")
+
+        def _reset_wire_table_selection_and_batch(self) -> None:
+            """Clear wire/element table selections and reset batch-edit controls."""
+            if hasattr(self, "wire_table"):
+                self._close_inline_editor(self.wire_table)
+                self.wire_table.blockSignals(True)
+                try:
+                    self.wire_table.clearSelection()
+                    self.wire_table.setCurrentCell(-1, -1)
+                finally:
+                    self.wire_table.blockSignals(False)
+            for attr in ("sources_table", "loads_table"):
+                tbl = getattr(self, attr, None)
+                if tbl is not None:
+                    tbl.blockSignals(True)
+                    try:
+                        tbl.clearSelection()
+                        tbl.setCurrentCell(-1, -1)
+                    finally:
+                        tbl.blockSignals(False)
+            if hasattr(self, "tbl_op_combo"):
+                self.tbl_op_combo.blockSignals(True)
+                idx_pct = self.tbl_op_combo.findData("pct")
+                self.tbl_op_combo.setCurrentIndex(max(0, idx_pct))
+                self.tbl_op_combo.blockSignals(False)
+            if hasattr(self, "tbl_val_edit"):
+                self.tbl_val_edit.blockSignals(True)
+                self.tbl_val_edit.setText("100")
+                self.tbl_val_edit.blockSignals(False)
+            if hasattr(self, "tbl_prop_chk"):
+                self.tbl_prop_chk.blockSignals(True)
+                self.tbl_prop_chk.setChecked(False)
+                self.tbl_prop_chk.blockSignals(False)
+            if hasattr(self, "_sync_tbl_op_hints"):
+                self._sync_tbl_op_hints()
+            self._update_wire_selection_bar()
 
         def _update_wire_selection_bar(self) -> None:
             if not hasattr(self, "tbl_sel_lbl"):
@@ -7628,7 +11496,7 @@ def _make_workbench_class():
             return self.apply_candidate(dd, "table paste")
 
         def _show_wire_table_context_menu(self, pos) -> None:
-            menu = QMenu(self.wire_table)
+            menu = polish_menu_popup(QMenu(self.wire_table))
             menu.addAction(self.T("ctx_copy"),
                           self._copy_wire_table_selection)
             menu.addAction(
@@ -7659,6 +11527,10 @@ def _make_workbench_class():
             menu.addSeparator()
             menu.addAction(self.T("ctx_edit_wire"), self.edit_selected_wire)
             menu.addAction(
+                self.T("ctx_scrub_param"),
+                lambda: self._scrub_from_wire_table(pos),
+            )
+            menu.addAction(
                 self.T("ctx_del_wires"),
                 lambda: self.delete_selected_wire(auto_solve=False),
             )
@@ -7672,6 +11544,328 @@ def _make_workbench_class():
                 lambda: self.export_wires_table_dialog(),
             )
             menu.exec(self.wire_table.viewport().mapToGlobal(pos))
+
+        # -- AFB-04: Dynamic Parameter Scrub -------------------------------
+        def _on_alt_wheel_scrub(self, delta: int) -> None:
+            if (
+                hasattr(self, "param_scrub_bar")
+                and not self.param_scrub_bar.isHidden()
+                and self._scrub_cache is not None
+            ):
+                self.param_scrub_bar.step_frame(delta)
+
+        def _scrub_from_wire_table(self, pos) -> None:
+            from ..analysis.param_scrub import ParamTarget
+
+            if self.doc is None or not self.doc.antennas:
+                return
+            idx = self.wire_table.indexAt(pos)
+            row = idx.row() if idx.isValid() else self.wire_table.currentRow()
+            col = idx.column() if idx.isValid() else self.wire_table.currentColumn()
+            wires = [w for a in self.doc.antennas for w in a.wires]
+            if not (0 <= row < len(wires)):
+                self.open_param_scrub_ui()
+                return
+            wid = int(wires[row].id)
+            col_map = {
+                1: ("p1", "x"),
+                2: ("p1", "y"),
+                3: ("p1", "z"),
+                4: ("p2", "x"),
+                5: ("p2", "y"),
+                6: ("p2", "z"),
+            }
+            if col in col_map:
+                ep, ax = col_map[col]
+                tgt = ParamTarget(
+                    kind="wire_coord", wire_id=wid, endpoint=ep, axis=ax
+                )
+            else:
+                tgt = ParamTarget(
+                    kind="wire_coord", wire_id=wid, endpoint="p1", axis="length"
+                )
+            self.open_param_scrub_ui(target=tgt)
+
+        def _show_src_table_context_menu(self, pos) -> None:
+            from ..analysis.param_scrub import ParamTarget
+
+            menu = polish_menu_popup(QMenu(self.src_table))
+            idx = self.src_table.indexAt(pos)
+            row = idx.row() if idx.isValid() else self.src_table.currentRow()
+            col = idx.column() if idx.isValid() else self.src_table.currentColumn()
+            if (
+                self.doc is not None
+                and self.doc.antennas
+                and 0 <= row < len(self.doc.antennas[0].sources)
+            ):
+                param = "phase_deg" if col == 3 else "voltage_v"
+                tgt = ParamTarget(
+                    kind="source_value", source_index=row, param=param
+                )
+                menu.addAction(
+                    self.T("ctx_scrub_param"),
+                    lambda t=tgt: self.open_param_scrub_ui(target=t),
+                )
+            if menu.actions():
+                menu.exec(self.src_table.viewport().mapToGlobal(pos))
+
+        def _show_ld_table_context_menu(self, pos) -> None:
+            from ..analysis.param_scrub import ParamTarget
+
+            menu = polish_menu_popup(QMenu(self.ld_table))
+            idx = self.ld_table.indexAt(pos)
+            row = idx.row() if idx.isValid() else self.ld_table.currentRow()
+            col = idx.column() if idx.isValid() else self.ld_table.currentColumn()
+            if (
+                self.doc is not None
+                and self.doc.antennas
+                and 0 <= row < len(self.doc.antennas[0].loads)
+            ):
+                ld = self.doc.antennas[0].loads[row]
+                if ld.kind == "rlc":
+                    param = {3: "r_ohm", 5: "l_h", 6: "c_f"}.get(col, "l_h")
+                elif ld.kind == "trap":
+                    param = {5: "l_uh", 6: "c_pf", 7: "q"}.get(col, "l_uh")
+                else:
+                    param = "x_ohm" if col == 4 else "r_ohm"
+                tgt = ParamTarget(kind="load_value", load_index=row, param=param)
+                menu.addAction(
+                    self.T("ctx_scrub_param"),
+                    lambda t=tgt: self.open_param_scrub_ui(target=t),
+                )
+            if menu.actions():
+                menu.exec(self.ld_table.viewport().mapToGlobal(pos))
+
+        def open_param_scrub_ui(self, target=None) -> bool:
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return False
+            if self._is_surface_doc():
+                msg = self.T("scrub_surface_err")
+                self.log(f"error: {msg}")
+                if hasattr(self, "_toast"):
+                    self._toast.show_message(msg, kind="error")
+                return False
+            self.param_scrub_bar.set_document(self.doc)
+            if target is not None:
+                self.param_scrub_bar.select_target(target, self.doc)
+            self.param_scrub_bar.setVisible(True)
+            self.param_scrub_bar.setFocus()
+            return True
+
+        def run_param_scrub_ui(
+            self,
+            target,
+            v_min: float,
+            v_max: float,
+            n_steps: int,
+            *,
+            synchronous: bool = False,
+        ) -> bool:
+            from ..analysis.param_scrub import (
+                build_parametric_cache,
+                format_param_target,
+            )
+
+            if self.doc is None or self._is_surface_doc():
+                return False
+            doc_snap = self.doc
+            backend = (
+                self.backend_combo.current_backend()
+                if hasattr(self, "backend_combo")
+                else "galerkin_pws"
+            )
+            if not backend or backend == "auto":
+                backend = "galerkin_pws"
+            self._scrub_params = (target, float(v_min), float(v_max), int(n_steps), backend)
+            spec = format_param_target(target)
+            cli_tgt = str(self.project_path) if self.project_path else "<project>"
+            self._log_action(
+                f"antfieldbench param-sweep {cli_tgt} --target {spec} "
+                f"--min {v_min:g} --max {v_max:g} --steps {int(n_steps)} "
+                f"--backend {backend}"
+            )
+            self.param_scrub_bar.set_busy(True)
+
+            def on_ok(cache) -> None:
+                self.param_scrub_bar.set_busy(False)
+                self._scrub_cache = cache
+                self._scrub_last_valid_idx = None
+                zref = (
+                    float(self.doc.setup.zref_ohm)
+                    if self.doc is not None
+                    else 50.0
+                )
+                locus: list[complex | None] = []
+                for f in cache.frames:
+                    if f.status == "ok" and f.zin_ohm is not None:
+                        try:
+                            locus.append(smith_gamma(f.zin_ohm, zref))
+                        except ZeroDivisionError:
+                            locus.append(None)
+                    else:
+                        locus.append(None)
+                self._scrub_locus_gammas = locus
+                self.param_scrub_bar.set_cache(cache)
+                init_idx = int(self.param_scrub_bar._current_idx)
+                self.smith_plot.set_scrub_locus(locus, init_idx)
+                self._on_scrub_frame_selected(init_idx)
+                self._set_banner(
+                    "synced_all" if self._last_solve_payload is not None else "pending"
+                )
+                self._sync_activity_pill()
+                self.log(
+                    f"param-sweep {spec}: {len(cache.frames)} frames "
+                    f"(ok={sum(1 for f in cache.frames if f.status == 'ok')}, "
+                    f"refused={sum(1 for f in cache.frames if f.status != 'ok')})"
+                )
+
+            def on_fail(msg: str) -> None:
+                self.param_scrub_bar.set_busy(False)
+                self._on_failed(msg)
+
+            def on_cancel() -> None:
+                self.param_scrub_bar.set_busy(False)
+                self._scrub_cache = None
+                self.param_scrub_bar.clear_cache()
+                self.smith_plot.set_scrub_locus([], -1)
+                self.log(self.T("scrub_cancelled"))
+                if hasattr(self, "_toast"):
+                    self._toast.show_message(self.T("scrub_cancelled"), kind="info")
+                self._on_cancelled()
+
+            if synchronous:
+                try:
+                    cache = build_parametric_cache(
+                        doc_snap,
+                        target,
+                        float(v_min),
+                        float(v_max),
+                        n_steps=int(n_steps),
+                        backend_name=backend,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    on_fail(str(exc))
+                    return False
+                on_ok(cache)
+                return True
+
+            def run(progress, check_cancel):
+                return build_parametric_cache(
+                    doc_snap,
+                    target,
+                    float(v_min),
+                    float(v_max),
+                    n_steps=int(n_steps),
+                    backend_name=backend,
+                    progress_cb=lambda pct, stage: progress(int(pct), stage),
+                    cancel_check=check_cancel,
+                )
+
+            return bool(
+                self._start(
+                    run,
+                    on_ok,
+                    on_fail=on_fail,
+                    on_cancel=on_cancel,
+                    pass_progress=True,
+                )
+            )
+
+        def cancel_param_scrub_ui(self) -> None:
+            if self._worker is not None:
+                self._worker.cancel()
+
+        def _on_scrub_frame_selected(self, idx: int) -> None:
+            """Update Smith marker + 2D pattern + readouts from cache ONLY (0 solves)."""
+            cache = self._scrub_cache
+            if cache is None or not (0 <= int(idx) < len(cache.frames)):
+                return
+            frame = cache.frames[int(idx)]
+            if frame.status != "ok":
+                # Refused frame: retain last valid plots; never display stale numbers as current
+                self.smith_plot.set_scrub_active_index(-1)
+                if hasattr(self, "zin_lbl"):
+                    self.zin_lbl.setText("—")
+                if hasattr(self, "swr_lbl"):
+                    self.swr_lbl.setText("—")
+                if hasattr(self, "gain_lbl"):
+                    self.gain_lbl.setText("—")
+                return
+
+            self._scrub_last_valid_idx = int(idx)
+            self.smith_plot.set_scrub_active_index(int(idx))
+            if hasattr(self, "zin_lbl") and frame.zin_ohm is not None:
+                self.zin_lbl.setText(_fmt_c(frame.zin_ohm))
+            if hasattr(self, "swr_lbl") and frame.swr is not None:
+                self.swr_lbl.setText(f"{frame.swr:.3f}")
+            if (
+                hasattr(self, "gain_lbl")
+                and frame.max_gain_dbi is not None
+                and math.isfinite(frame.max_gain_dbi)
+            ):
+                self.gain_lbl.setText(f"{frame.max_gain_dbi:.2f} dBi")
+            if frame.ff_2d and hasattr(self, "pattern_plot"):
+                cut_idx = self.cut_combo.currentIndex() if hasattr(self, "cut_combo") else 0
+                if cut_idx == 1 and "el_angles_deg" in frame.ff_2d:
+                    angs = frame.ff_2d["el_angles_deg"]
+                    gains = frame.ff_2d["el_gain_dbi"]
+                else:
+                    angs = frame.ff_2d.get("az_angles_deg") or frame.ff_2d["azimuth_deg"]
+                    gains = frame.ff_2d.get("az_gain_dbi") or frame.ff_2d["gain_dbi"]
+                unit = cache.target.unit()
+                gmax = frame.max_gain_dbi if frame.max_gain_dbi is not None else 0.0
+                self.pattern_plot.set_cut(
+                    angs,
+                    gains,
+                    f"scrub {frame.value:g} {unit} · max {gmax:.2f} dBi".strip(),
+                )
+
+        def apply_param_scrub_frame_ui(self, idx: int) -> bool:
+            from ..analysis.param_scrub import format_param_target
+
+            cache = self._scrub_cache
+            if cache is None or not (0 <= int(idx) < len(cache.frames)):
+                return False
+            frame = cache.frames[int(idx)]
+            if frame.status != "ok" or frame.doc_snapshot is None:
+                return False
+            spec = format_param_target(cache.target)
+            if self._scrub_params is not None:
+                _t, v_min, v_max, n_steps, backend = self._scrub_params
+                cli_tgt = str(self.project_path) if self.project_path else "<project>"
+                self._log_action(
+                    f"antfieldbench param-sweep {cli_tgt} --target {spec} "
+                    f"--min {v_min:g} --max {v_max:g} --steps {n_steps} "
+                    f"--backend {backend}  # applied {spec}={frame.value:g}"
+                )
+            ok = self.apply_candidate(
+                copy.deepcopy(frame.doc_snapshot),
+                f"scrub {spec}={frame.value:g}",
+            )
+            if not ok:
+                return False
+            if self.doc is not None and getattr(self.doc, "revisions", None):
+                self.commit_revision_ui(f"Scrub {spec} -> {frame.value:g}")
+            if hasattr(self, "_toast"):
+                self._toast.show_message(
+                    self.T("scrub_applied").format(spec=spec, val=frame.value),
+                    kind="ok",
+                )
+            self.close_param_scrub_ui()
+            return True
+
+        def close_param_scrub_ui(self) -> None:
+            self._scrub_cache = None
+            self._scrub_params = None
+            self._scrub_last_valid_idx = None
+            self._scrub_locus_gammas = []
+            if hasattr(self, "param_scrub_bar"):
+                self.param_scrub_bar.set_busy(False)
+                self.param_scrub_bar.clear_cache()
+                self.param_scrub_bar.setVisible(False)
+            if hasattr(self, "smith_plot"):
+                self.smith_plot.set_scrub_locus([], -1)
 
         def export_wires_table_dialog(self, path: str | None = None) -> bool:
             if self.doc is None:
@@ -8114,6 +12308,11 @@ def _make_workbench_class():
             if kw is not None and self.doc is not None:
                 self._pending_analyze_kw = None
                 self.analyze_all(**kw)
+                return
+            wf_req = self._pending_waterfall_req
+            if wf_req is not None and self.doc is not None:
+                self._pending_waterfall_req = None
+                self._on_run_waterfall(wf_req)
 
         def _on_failed(self, msg: str) -> None:
             if self.zin_lbl.text() in (
@@ -8133,7 +12332,10 @@ def _make_workbench_class():
                 QApplication.processEvents()
                 w = self._worker
                 if w is None:
-                    if self._pending_analyze_kw is None:
+                    if (
+                        self._pending_analyze_kw is None
+                        and self._pending_waterfall_req is None
+                    ):
                         break
                     self._drain_pending_analyze()
                     QApplication.processEvents()
@@ -8150,7 +12352,12 @@ def _make_workbench_class():
                     _time.sleep(0.005)
                     QApplication.processEvents()
             QApplication.processEvents()
-            return ok and self._worker is None and self._pending_analyze_kw is None
+            return (
+                ok
+                and self._worker is None
+                and self._pending_analyze_kw is None
+                and self._pending_waterfall_req is None
+            )
 
         def _read_float(self, edit: QLineEdit, what: str) -> float | None:
             try:
@@ -8197,6 +12404,7 @@ def _make_workbench_class():
             rotation, and pan."""
             from ..model.hashing import document_model_hash
 
+            self._clear_solve_tab_field_focus()
             if self._worker is not None:
                 self._pending_analyze_kw = {
                     "include_sweep": include_sweep,
@@ -8245,7 +12453,11 @@ def _make_workbench_class():
                     compute_far_field,
                     compute_surface_far_field,
                 )
-                from ..formulation.rwg import rwg_triangle_currents
+                from ..formulation.rwg import (
+                    compute_surface_hotspots,
+                    rwg_triangle_charges,
+                    rwg_triangle_currents,
+                )
                 from ..formulation.rwg_meshes import build_surface_mesh_from_spec
                 from ..solver import get_backend
                 from ..solver.protocol import SolveProblem, SolverOptions
@@ -8263,19 +12475,19 @@ def _make_workbench_class():
                 )
                 eff_backend = (
                     backend
-                    if (is_surf and backend == "gpu_metal")
+                    if (is_surf and backend in ("gpu_metal", "gpu_dense"))
                     else ("rwg_surface" if is_surf else backend)
                 )
                 if is_surf:
                     spec = doc.primary_surface
                     assert spec is not None
-                    s_verts, s_tris, s_edges, _s_feeds, _s_meta = (
+                    s_verts, s_tris, s_edges, s_feeds, _s_meta = (
                         build_surface_mesh_from_spec(spec, doc.meta.freq_hz)
                     )
                     model = None
                     n_seg = len(s_edges)
                 else:
-                    s_verts = s_tris = s_edges = None
+                    s_verts = s_tris = s_edges = s_feeds = None
                     model = discretize_document(doc, freq_hz)
                     n_seg = int(model.n_segments)
 
@@ -8287,6 +12499,9 @@ def _make_workbench_class():
                 solve_payload = {
                     "zin": complex(sol.zin),
                     "swr": swr_from_zin(sol.zin, zref),
+                    "zin_per_source": [
+                        complex(z) for z in sol.diagnostics.get("zin_per_source", [])
+                    ],
                     "backend_used": prov.backend if prov else eff_backend,
                     "formulation": prov.formulation if prov else "?",
                     "model_hash": prov.model_hash if prov else doc_hash,
@@ -8305,10 +12520,16 @@ def _make_workbench_class():
                 eff_cur = sol.effective_currents()
                 if is_surf:
                     p_acc_s = float(sol.diagnostics.get("p_acc_w", 0.0))
-                    _c, _a, j_tri = rwg_triangle_currents(
+                    s_cents, _a, s_j_tri = rwg_triangle_currents(
                         s_verts, s_tris, s_edges, eff_cur
                     )
-                    s_j_mag = np.linalg.norm(j_tri, axis=-1)
+                    s_j_mag = np.linalg.norm(s_j_tri, axis=-1)
+                    s_rho_tri = rwg_triangle_charges(
+                        s_verts, s_tris, s_edges, eff_cur, freq_hz
+                    )
+                    s_hotspots = compute_surface_hotspots(
+                        s_cents, s_j_mag, np.abs(s_rho_tri)
+                    )
                     ds2 = compute_surface_far_field(
                         doc, eff_cur, sol.provenance,
                         freq_hz=freq_hz, p_acc_w=p_acc_s,
@@ -8318,7 +12539,7 @@ def _make_workbench_class():
                             14 + int(34 * f), lbl_p2),
                     )
                 else:
-                    s_j_mag = None
+                    s_cents = s_j_tri = s_j_mag = s_rho_tri = s_hotspots = None
                     ds2 = compute_far_field(
                         model, eff_cur, sol.provenance, zin=sol.zin,
                         feed_segment=int(model.feeds[0].segment),
@@ -8376,12 +12597,67 @@ def _make_workbench_class():
                 gain3 = gain_dbi(ds3.e_theta, ds3.e_phi,
                                  float(ds3.extras["p_acc_w"]))
 
+                # On a fresh load (preserve_view=False), if the 3D main beam
+                # points toward zenith/nadir (<= 30° from Z) so the default
+                # horizon azimuth cut (el=0°) sits >= 6 dB down in an edge
+                # null, automatically switch the 2D cut to Elevation (az=0°).
+                eff_azimuth_cut = azimuth_cut
+                if not preserve_view and azimuth_cut:
+                    pk_z3 = ds3.extras.get("max_gain_direction_zenith_deg")
+                    mg3_val = ds3.extras.get("max_gain_dbi")
+                    mg2_val = pat2_payload.get("max_gain")
+                    if (
+                        pk_z3 is not None
+                        and (float(pk_z3) <= 30.0 or float(pk_z3) >= 150.0)
+                        and mg3_val is not None
+                        and mg2_val is not None
+                        and (float(mg3_val) - float(mg2_val)) >= 6.0
+                    ):
+                        zen_el = np.linspace(0.0, 180.0, 73)
+                        az_el = np.zeros(73)
+                        if is_surf:
+                            ds2_el = compute_surface_far_field(
+                                doc, eff_cur, sol.provenance,
+                                freq_hz=freq_hz, p_acc_w=p_acc_s,
+                                zenith_deg=zen_el, azimuth_deg=az_el,
+                                rear_sector_deg=float(doc.setup.fb_rear_sector_deg),
+                                precomputed_p_rad=pre_prad,
+                            )
+                        else:
+                            ds2_el = compute_far_field(
+                                model, eff_cur, sol.provenance, zin=sol.zin,
+                                feed_segment=int(model.feeds[0].segment),
+                                zenith_deg=zen_el, azimuth_deg=az_el,
+                                rear_sector_deg=float(doc.setup.fb_rear_sector_deg),
+                                precomputed_p_rad=pre_prad,
+                            )
+                        g2_el = gain_dbi(
+                            ds2_el.e_theta, ds2_el.e_phi,
+                            float(ds2_el.extras["p_acc_w"]),
+                        )
+                        g2_el = np.where(np.asarray(ds2_el.valid), g2_el, np.nan)
+                        eff_azimuth_cut = False
+                        pat2_payload = {
+                            "ds": ds2_el,
+                            "angles": [float(a) for a in ds2_el.zenith_deg],
+                            "gain": [float(g) for g in g2_el],
+                            "max_gain": ds2_el.extras["max_gain_dbi"],
+                            "fb_db": ds2_el.extras["fb_db"],
+                        }
+
                 sweep_ds = None
                 if do_sweep:
                     report_progress(78, lbl_sw)
                     freqs = np.linspace(sw_start * 1e6, sw_stop * 1e6, sw_n)
+                    need_ff = any(
+                        str(r.get("metric", "")) in ("gain_dbi", "fb_db")
+                        for r in (doc.setup.limits or ())
+                    )
                     sweep_ds = sweep_frequencies(
                         doc, freqs, backend_name=eff_backend,
+                        far_field=need_ff,
+                        zenith_step_deg=10.0,
+                        azimuth_step_deg=15.0,
                         progress_cb=lambda f: report_progress(
                             78 + int(20 * f), lbl_sw),
                     )
@@ -8397,6 +12673,12 @@ def _make_workbench_class():
                         "verts": s_verts,
                         "tris": s_tris,
                         "j_mag": s_j_mag,
+                        "j_tri": s_j_tri,
+                        "rho_tri": s_rho_tri,
+                        "centroids": s_cents,
+                        "hotspots": s_hotspots,
+                        "edges": s_edges,
+                        "feeds": s_feeds,
                         "n_edges": len(s_edges or ()),
                         "ground_mode": doc.ground.mode,
                         "ground_eps_r": g_eps,
@@ -8410,7 +12692,7 @@ def _make_workbench_class():
                     "doc_hash": doc_hash,
                     "freq_hz": freq_hz,
                     "freq_mhz": freq_hz / 1e6,
-                    "azimuth_cut": azimuth_cut,
+                    "azimuth_cut": eff_azimuth_cut,
                     "n_segments": n_seg,
                     "eff_step": eff_step,
                     "db_floor": db_floor,
@@ -8458,6 +12740,12 @@ def _make_workbench_class():
                     scene_currents = surface_scene(
                         sb["verts"], sb["tris"],
                         j_mag=sb["j_mag"],
+                        j_tri=sb.get("j_tri"),
+                        rho_tri=sb.get("rho_tri"),
+                        centroids=sb.get("centroids"),
+                        hotspots=sb.get("hotspots"),
+                        edges=sb.get("edges"),
+                        feeds=sb.get("feeds"),
                         n_edges=sb["n_edges"],
                         ground_mode=sb["ground_mode"],
                         ground_eps_r=sb["ground_eps_r"],
@@ -8468,12 +12756,17 @@ def _make_workbench_class():
                     scene_wires = surface_scene(
                         sb["verts"], sb["tris"],
                         j_mag=None,
+                        edges=sb.get("edges"),
+                        feeds=sb.get("feeds"),
                         n_edges=sb["n_edges"],
                         ground_mode=sb["ground_mode"],
                         ground_eps_r=sb["ground_eps_r"],
                         ground_sigma_s_per_m=sb["ground_sigma_s_per_m"],
                         wavelength_m=sb["wavelength_m"],
                         template=sb["template"],
+                    )
+                    self._populate_v3d_surf_layers(
+                        scene_wires.get("layer_infos")
                     )
                 else:
                     sm_pair = None
@@ -8488,9 +12781,16 @@ def _make_workbench_class():
 
                 # 2D Pattern (cached for instant zero-re-solve polarization switch!)
                 p2 = bundle["pat2"]
+                eff_az_cut = bool(bundle["azimuth_cut"])
+                if hasattr(self, "cut_combo"):
+                    want_idx = 0 if eff_az_cut else 1
+                    if self.cut_combo.currentIndex() != want_idx:
+                        self.cut_combo.blockSignals(True)
+                        self.cut_combo.setCurrentIndex(want_idx)
+                        self.cut_combo.blockSignals(False)
                 self._last_2d_raw = {
                     "ds": p2["ds"],
-                    "azimuth_cut": bundle["azimuth_cut"],
+                    "azimuth_cut": eff_az_cut,
                     "freq_mhz": bundle["freq_mhz"],
                 }
                 self._render_2d_pattern_from_cache()
@@ -8500,11 +12800,14 @@ def _make_workbench_class():
                 disp_mg = mg3 if (mg3 is not None and np.isfinite(mg3)) else mg2
                 disp_fb = fb3 if (fb3 is not None and np.isfinite(fb3)) else p2["fb_db"]
                 if disp_mg is not None and np.isfinite(disp_mg):
+                    g_unit = (
+                        "dBic" if self._pol_mode in ("rhcp", "lhcp") else "dBi"
+                    )
                     fb_txt = (f"{float(disp_fb):.2f} dB"
                               if (disp_fb is not None and np.isfinite(disp_fb))
                               else "n/a")
                     self.gain_lbl.setText(
-                        f"{float(disp_mg):.3f} dBi · F/B {fb_txt}")
+                        f"{float(disp_mg):.3f} {g_unit} · F/B {fb_txt}")
                 else:
                     self.gain_lbl.setText("n/a")
                 self._refresh_efficiency_label(p2["ds"])
@@ -8561,8 +12864,12 @@ def _make_workbench_class():
                             self.sweep_table.setItem(
                                 i, j, QTableWidgetItem(v))
                     self._last_sweep = sw
-                    self._refresh_embedded_smith()
-                    self.sweep_plot.set_sweep(sw)
+                    self._refresh_feedline_views()
+                self._stop_v3d_animation(reset_phase=True)
+                self._sync_v3d_cur_surface_guard()
+                if self._is_surface_doc():
+                    self._refresh_elements_tables()
+                self._sync_doc_capability_states()
 
                 self.log(
                     f"analyze: Zin {_fmt_c(sp['zin'])} Ω, SWR {sp['swr']:.4f}, "
@@ -8572,6 +12879,10 @@ def _make_workbench_class():
                        if sw is not None else ""))
 
                 self._set_banner("synced_all")
+                self._refresh_limits_ui()
+                if self._is_waterfall_visible() and hasattr(self, "waterfall_view"):
+                    self._pending_waterfall_req = self.waterfall_view.current_request()
+                self._refresh_history_tab()
                 self._log_blank_line()
                 self._sync_activity_pill()
 
@@ -8602,6 +12913,9 @@ def _make_workbench_class():
                 return {
                     "zin": complex(sol.zin),
                     "swr": swr_from_zin(sol.zin, zref),
+                    "zin_per_source": [
+                        complex(z) for z in sol.diagnostics.get("zin_per_source", [])
+                    ],
                     "backend_used": prov.backend if prov else backend,
                     "formulation": prov.formulation if prov else "?",
                     "model_hash": prov.model_hash if prov else "?",
@@ -8626,9 +12940,14 @@ def _make_workbench_class():
             self._log_blank_line()
             self._last_solve_ok = True
             self._set_banner("synced")
+            if self._is_surface_doc():
+                self._refresh_elements_tables()
+            self._refresh_limits_ui()
+            self._refresh_history_tab()
             self._sync_activity_pill()
 
         def _on_sweep(self) -> None:
+            self._clear_solve_tab_field_focus()
             if self.doc is None:
                 self.log("error: no project loaded")
                 return
@@ -8655,8 +12974,15 @@ def _make_workbench_class():
 
                 report_progress(5, lbl_sw)
                 freqs = np.linspace(start * 1e6, stop * 1e6, n)
+                need_ff = any(
+                    str(r.get("metric", "")) in ("gain_dbi", "fb_db")
+                    for r in (doc.setup.limits or ())
+                )
                 ds = sweep_frequencies(
                     doc, freqs, backend_name=backend,
+                    far_field=need_ff,
+                    zenith_step_deg=10.0,
+                    azimuth_step_deg=15.0,
                     progress_cb=lambda f: report_progress(
                         5 + int(95 * f), lbl_sw),
                 )
@@ -8673,11 +12999,14 @@ def _make_workbench_class():
                     for j, v in enumerate(vals):
                         self.sweep_table.setItem(i, j, QTableWidgetItem(v))
                 self._last_sweep = ds
-                self._refresh_embedded_smith()
-                self.sweep_plot.set_sweep(ds)
+                self._refresh_feedline_views()
+                self._sync_doc_capability_states()
                 self._set_banner("synced")
+                self._refresh_limits_ui()
                 self.log(f"sweep: {len(ds.points)} points via {ds.backend}")
                 self._log_blank_line()
+                if self._is_waterfall_visible() and hasattr(self, "waterfall_view"):
+                    self._pending_waterfall_req = self.waterfall_view.current_request()
 
             self._start(run, show, pass_progress=True)
 
@@ -8869,7 +13198,7 @@ def _make_workbench_class():
                 )
                 eff_b = (
                     backend
-                    if (is_surf and backend == "gpu_metal")
+                    if (is_surf and backend in ("gpu_metal", "gpu_dense"))
                     else ("rwg_surface" if is_surf else backend)
                 )
                 sol = get_backend(eff_b).solve(
@@ -8928,7 +13257,12 @@ def _make_workbench_class():
                 fmt = dict(freq=freq_mhz, gmax=float(mg))
                 fb_txt = (f"{float(fb):.2f} dB"
                           if (fb is not None and np.isfinite(fb)) else "n/a")
-                self.gain_lbl.setText(f"{float(mg):.3f} dBi · F/B {fb_txt}")
+                g_unit = (
+                    "dBic" if self._pol_mode in ("rhcp", "lhcp") else "dBi"
+                )
+                self.gain_lbl.setText(
+                    f"{float(mg):.3f} {g_unit} · F/B {fb_txt}"
+                )
                 self._refresh_efficiency_label(payload["ds"])
                 en = CATALOG["en"]
                 self.log("pattern: " + en["pat_title"].format(
@@ -8957,7 +13291,7 @@ def _make_workbench_class():
 
                     spec = self.doc.primary_surface
                     assert spec is not None
-                    verts, tris, edges, _feeds, _meta = (
+                    verts, tris, edges, feeds, _meta = (
                         build_surface_mesh_from_spec(
                             spec, self.doc.meta.freq_hz
                         )
@@ -8972,18 +13306,23 @@ def _make_workbench_class():
                     if force_mode:
                         self._set_3d_mode_ui("wires")
                     self.viewport._selected_wire_id = None
+                    sc_surf = surface_scene(
+                        verts,
+                        tris,
+                        j_mag=None,
+                        edges=edges,
+                        feeds=feeds,
+                        n_edges=len(edges),
+                        ground_mode=self.doc.ground.mode,
+                        ground_eps_r=g_eps,
+                        ground_sigma_s_per_m=g_sig,
+                        wavelength_m=float(C0 / self._active_freq_hz()),
+                        template=spec.template,
+                    )
+                    self._populate_v3d_surf_layers(sc_surf.get("layer_infos"))
+                    self._sync_3d_display_options()
                     self.viewport.show_scene(
-                        surface_scene(
-                            verts,
-                            tris,
-                            j_mag=None,
-                            n_edges=len(edges),
-                            ground_mode=self.doc.ground.mode,
-                            ground_eps_r=g_eps,
-                            ground_sigma_s_per_m=g_sig,
-                            wavelength_m=float(C0 / self._active_freq_hz()),
-                            template=spec.template,
-                        ),
+                        sc_surf,
                         reset_camera=reset_camera,
                     )
                     self._refresh_v3d_hud()
@@ -9125,7 +13464,7 @@ def _make_workbench_class():
                 )
                 eff_b = (
                     backend
-                    if (is_surf and backend == "gpu_metal")
+                    if (is_surf and backend in ("gpu_metal", "gpu_dense"))
                     else ("rwg_surface" if is_surf else backend)
                 )
                 report_progress(5, lbl_sol)
@@ -9219,7 +13558,11 @@ def _make_workbench_class():
             def compute(report_progress):
                 from ..constants import C0
                 from ..discretization.segment import discretize_document
-                from ..formulation.rwg import rwg_triangle_currents
+                from ..formulation.rwg import (
+                    compute_surface_hotspots,
+                    rwg_triangle_charges,
+                    rwg_triangle_currents,
+                )
                 from ..formulation.rwg_meshes import build_surface_mesh_from_spec
                 from ..model.hashing import document_model_hash
                 from ..solver import get_backend
@@ -9230,7 +13573,7 @@ def _make_workbench_class():
                 )
                 eff_b = (
                     backend
-                    if (is_surf and backend == "gpu_metal")
+                    if (is_surf and backend in ("gpu_metal", "gpu_dense"))
                     else ("rwg_surface" if is_surf else backend)
                 )
                 report_progress(10, lbl_cur)
@@ -9240,11 +13583,19 @@ def _make_workbench_class():
                 if is_surf:
                     spec = doc.primary_surface
                     assert spec is not None
-                    verts, tris, edges, _feeds, _meta = (
+                    verts, tris, edges, feeds, _meta = (
                         build_surface_mesh_from_spec(spec, doc.meta.freq_hz)
                     )
-                    _c, _a, j_tri = rwg_triangle_currents(
-                        verts, tris, edges, sol.effective_currents()
+                    eff_c = sol.effective_currents()
+                    s_cents, _a, j_tri = rwg_triangle_currents(
+                        verts, tris, edges, eff_c
+                    )
+                    s_j_mag = np.linalg.norm(j_tri, axis=-1)
+                    s_rho_tri = rwg_triangle_charges(
+                        verts, tris, edges, eff_c, freq
+                    )
+                    s_hotspots = compute_surface_hotspots(
+                        s_cents, s_j_mag, np.abs(s_rho_tri)
                     )
                     g_eps = g_sig = None
                     if doc.ground.mode == "real" and doc.ground.layers:
@@ -9255,7 +13606,13 @@ def _make_workbench_class():
                         "surface": {
                             "verts": verts,
                             "tris": tris,
-                            "j_mag": np.linalg.norm(j_tri, axis=-1),
+                            "j_mag": s_j_mag,
+                            "j_tri": j_tri,
+                            "rho_tri": s_rho_tri,
+                            "centroids": s_cents,
+                            "hotspots": s_hotspots,
+                            "edges": edges,
+                            "feeds": feeds,
                             "n_edges": len(edges),
                             "ground_mode": doc.ground.mode,
                             "ground_eps_r": g_eps,
@@ -9281,6 +13638,12 @@ def _make_workbench_class():
                     sc = surface_scene(
                         sb["verts"], sb["tris"],
                         j_mag=sb["j_mag"],
+                        j_tri=sb.get("j_tri"),
+                        rho_tri=sb.get("rho_tri"),
+                        centroids=sb.get("centroids"),
+                        hotspots=sb.get("hotspots"),
+                        edges=sb.get("edges"),
+                        feeds=sb.get("feeds"),
                         n_edges=sb["n_edges"],
                         ground_mode=sb["ground_mode"],
                         ground_eps_r=sb["ground_eps_r"],
@@ -9364,6 +13727,7 @@ def _make_workbench_class():
                         f"--freq {freq:g}"
                         + (f"  # params {param_str}" if params else ""))
             self._set_last_applied_preset(None)
+            self._mark_project_dirty()
             self.log(f"built {template}: model hash now "
                      f"{document_model_hash(doc)[:18]}…")
             return True
@@ -9382,6 +13746,17 @@ def _make_workbench_class():
             note.setWordWrap(True)
             note.setObjectName("MutedLabel")
             hdr_row.addWidget(note, 1)
+            self.btn_preset_new_branch = self._btn(
+                "pre_btn_new_branch", self._on_preset_apply_new_branch_clicked
+            )
+            self.btn_preset_new_branch.setObjectName("ToolButton")
+            self.btn_preset_new_branch.setFixedHeight(26)
+            self._reg(
+                lambda: self.btn_preset_new_branch.setToolTip(
+                    self.T("pre_btn_new_branch_tip")
+                )
+            )
+            hdr_row.addWidget(self.btn_preset_new_branch, 0, Qt.AlignTop)
             b_copy_pre = self._btn("pre_copy_desc", self._copy_preset_desc)
             b_copy_pre.setObjectName("ToolButton")
             b_copy_pre.setFixedHeight(26)
@@ -9499,6 +13874,126 @@ def _make_workbench_class():
                     self.T("hdr_preset_del_tip")
                 )
 
+        def _invalidate_preset_sig_cache(self) -> None:
+            self._preset_sig_cache.clear()
+            self._preset_hash_index = None
+
+        def _preset_signature(
+            self, key: str
+        ) -> tuple[bool, str, str, float, str] | None:
+            """Return cached ``(is_surface, tpl, name, freq_hz, model_hash)``."""
+            if not key:
+                return None
+            cached = self._preset_sig_cache.get(key)
+            if cached is not None:
+                return cached
+            from .. import presets as P
+            from ..model.hashing import document_model_hash
+
+            entry = P.find_preset(key)
+            if entry is None:
+                return None
+            try:
+                pdoc = P.preset_document(entry)
+            except Exception:  # noqa: BLE001
+                return None
+            is_surf = bool(pdoc.has_surface and pdoc.primary_surface is not None)
+            tpl = (
+                str(pdoc.primary_surface.template or "").strip()
+                if is_surf and pdoc.primary_surface is not None
+                else ""
+            )
+            sig = (
+                is_surf,
+                tpl,
+                str(pdoc.meta.name or "").strip(),
+                float(pdoc.meta.freq_hz or 0.0),
+                document_model_hash(pdoc),
+            )
+            self._preset_sig_cache[key] = sig
+            return sig
+
+        def _find_exact_preset_key(self, doc: AntennaDocument) -> str | None:
+            """Return preset key if ``doc`` exactly matches a built-in/user preset."""
+            from .. import presets as P
+            from ..model.hashing import document_model_hash
+
+            target_hash = document_model_hash(doc)
+            if self._preset_hash_index is None:
+                idx_map: dict[str, str] = {}
+                for entry in P.all_presets():
+                    ekey = str(entry.get("key") or "")
+                    sig = self._preset_signature(ekey)
+                    if sig is not None and sig[4] not in idx_map:
+                        idx_map[sig[4]] = ekey
+                self._preset_hash_index = idx_map
+            return self._preset_hash_index.get(target_hash)
+
+        def _is_doc_related_to_preset(
+            self,
+            doc: AntennaDocument,
+            preset_key: str | None,
+            *,
+            strict: bool = False,
+        ) -> bool:
+            """True if ``doc`` still belongs to the same antenna geometry/band as ``preset_key``."""
+            if not preset_key:
+                return False
+            sig = self._preset_signature(preset_key)
+            if sig is None:
+                return False
+            pre_is_surf, pre_tpl, pre_name, pre_freq, pre_hash = sig
+            from ..model.hashing import document_model_hash
+
+            if document_model_hash(doc) == pre_hash:
+                return True
+            doc_is_surf = bool(doc.has_surface and doc.primary_surface is not None)
+            if doc_is_surf != pre_is_surf:
+                return False
+            if doc_is_surf and doc.primary_surface is not None:
+                doc_tpl = str(doc.primary_surface.template or "").strip()
+                if doc_tpl != pre_tpl:
+                    return False
+            doc_freq = float(doc.meta.freq_hz or 0.0)
+            if pre_freq > 0.0 and doc_freq > 0.0:
+                ratio = doc_freq / pre_freq
+                lo, hi = (0.75, 1.35) if strict else (0.65, 1.50)
+                if not (lo <= ratio <= hi):
+                    return False
+            doc_name = str(doc.meta.name or "").strip()
+            return not (
+                doc_name
+                and pre_name
+                and doc_name != pre_name
+                and (strict or doc_name != "Untitled Project")
+            )
+
+        def _sync_preset_selection_for_doc(
+            self,
+            doc: AntennaDocument | None,
+            *,
+            from_external_load: bool = False,
+        ) -> None:
+            """Keep top preset picker honest: show Custom / Manual whenever geometry
+            no longer relates to the displayed preset."""
+            if doc is None:
+                if self._last_applied_preset_key is not None:
+                    self._set_last_applied_preset(None)
+                return
+            if from_external_load:
+                exact_key = self._find_exact_preset_key(doc)
+                if exact_key is not None:
+                    if self._last_applied_preset_key != exact_key:
+                        self._set_last_applied_preset(exact_key)
+                    return
+            cur_key = self._last_applied_preset_key
+            if not cur_key:
+                return
+            if not self._is_doc_related_to_preset(
+                doc, cur_key, strict=from_external_load
+            ):
+                self._set_last_applied_preset(None)
+
         def _set_last_applied_preset(self, key: str | None) -> None:
             """Record the last applied preset and update ✓ marker & selection
             in the top HeaderBar preset combo (FilterBench style)."""
@@ -9550,21 +14045,141 @@ def _make_workbench_class():
                 lines.append("$ " + entry["cli"])
             self.preset_info.setText("\n".join(lines))
 
+        def _is_active_versioned_project(self) -> bool:
+            """True when working inside a saved project file or one with revisions."""
+            if self.doc is None:
+                return False
+            return bool(self.project_path or getattr(self.doc, "revisions", None))
+
+        def _on_preset_apply_new_branch_clicked(self) -> None:
+            self.open_preset_branch_dialog(preset_key=self._preset_key())
+
         def _on_top_preset_activated(self, idx: int) -> None:
+            from .. import presets as P
+
             key = self.top_preset_combo.itemData(idx)
             if not key:
                 self._select_combo_key(
                     self.top_preset_combo, self._last_applied_preset_key)
                 return
+            entry = P.find_preset(key)
+            preset_title = str(entry["title"]) if entry else str(key)
+            if (
+                not self._project_dirty
+                and self._prompt_on_close
+                and self._is_active_versioned_project()
+            ):
+                res = self._prompt_preset_branch_dialog(
+                    preset_key=str(key), allow_replace=True
+                )
+                if res is None:
+                    self._select_combo_key(
+                        self.top_preset_combo, self._last_applied_preset_key
+                    )
+                    self._on_preset_pick()
+                    return
+                action, chosen_key, chosen_branch = res
+                self._select_combo_key(self.top_preset_combo, chosen_key)
+                self._on_preset_pick()
+                if action == "branch":
+                    self.apply_preset_on_new_branch_ui(
+                        chosen_key, chosen_branch, force_auto=True
+                    )
+                else:
+                    self._on_preset_load(force_auto=True)
+                return
+            decision = self._confirm_overwrite_for_preset(preset_title)
+            if not decision:
+                self._select_combo_key(
+                    self.top_preset_combo, self._last_applied_preset_key)
+                self._on_preset_pick()
+                return
+            if decision == "new_branch":
+                res = self._prompt_preset_branch_dialog(
+                    preset_key=str(key), allow_replace=False
+                )
+                if res is None:
+                    self._select_combo_key(
+                        self.top_preset_combo, self._last_applied_preset_key
+                    )
+                    self._on_preset_pick()
+                    return
+                _action, chosen_key, chosen_branch = res
+                self._select_combo_key(self.top_preset_combo, chosen_key)
+                self._on_preset_pick()
+                self.apply_preset_on_new_branch_ui(
+                    chosen_key, chosen_branch, force_auto=True
+                )
+                return
             self._select_combo_key(self.top_preset_combo, key)
             self._on_preset_pick()
             self._on_preset_load(force_auto=True)
 
-        def _load_preset_by_key(self, key: str, *,
-                                force_auto: bool = False) -> None:
+        def _load_preset_by_key(
+            self,
+            key: str,
+            *,
+            force_auto: bool = False,
+            confirm_unsaved: bool = False,
+        ) -> bool:
+            from .. import presets as P
+
+            if confirm_unsaved:
+                entry = P.find_preset(key)
+                preset_title = str(entry["title"]) if entry else str(key)
+                if (
+                    not self._project_dirty
+                    and self._prompt_on_close
+                    and self._is_active_versioned_project()
+                ):
+                    res = self._prompt_preset_branch_dialog(
+                        preset_key=str(key), allow_replace=True
+                    )
+                    if res is None:
+                        self._select_combo_key(
+                            self.top_preset_combo, self._last_applied_preset_key
+                        )
+                        self._on_preset_pick()
+                        return False
+                    action, chosen_key, chosen_branch = res
+                    self._select_combo_key(self.top_preset_combo, chosen_key)
+                    self._on_preset_pick()
+                    if action == "branch":
+                        return bool(
+                            self.apply_preset_on_new_branch_ui(
+                                chosen_key, chosen_branch, force_auto=force_auto
+                            )
+                        )
+                    self._on_preset_load(force_auto=force_auto)
+                    return True
+                decision = self._confirm_overwrite_for_preset(preset_title)
+                if not decision:
+                    self._select_combo_key(
+                        self.top_preset_combo, self._last_applied_preset_key)
+                    self._on_preset_pick()
+                    return False
+                if decision == "new_branch":
+                    res = self._prompt_preset_branch_dialog(
+                        preset_key=str(key), allow_replace=False
+                    )
+                    if res is None:
+                        self._select_combo_key(
+                            self.top_preset_combo, self._last_applied_preset_key
+                        )
+                        self._on_preset_pick()
+                        return False
+                    _action, chosen_key, chosen_branch = res
+                    self._select_combo_key(self.top_preset_combo, chosen_key)
+                    self._on_preset_pick()
+                    return bool(
+                        self.apply_preset_on_new_branch_ui(
+                            chosen_key, chosen_branch, force_auto=force_auto
+                        )
+                    )
             self._select_combo_key(self.top_preset_combo, key)
             self._on_preset_pick()
             self._on_preset_load(force_auto=force_auto)
+            return True
 
         def _on_preset_load(self, _checked: bool = False, *,
                             force_auto: bool = False) -> None:
@@ -9585,13 +14200,15 @@ def _make_workbench_class():
             if self._pinned_experimental_backend is not None:
                 self._pinned_experimental_backend = None
                 self._rebuild_backend_combos()
+            self._cancel_auto_save()
             will_auto = bool(force_auto or self._auto_compute)
             self._project_name = str(entry["title"])
             self._project_dirty = False
             self._adopt(doc, None,
                         f"antfieldbench presets build {key} <memory>",
                         will_auto_solve=will_auto,
-                        default_pol=str(entry.get("default_pol") or "total"))
+                        default_pol=str(entry.get("default_pol") or "total"),
+                        reset_backend=True)
             self._set_last_applied_preset(key)
             self._update_window_title()
             self.log(f"preset {key} loaded: model hash now "
@@ -9618,6 +14235,7 @@ def _make_workbench_class():
             except (ValueError, TypeError) as exc:
                 self.log(f"error: preset save: {exc}")
                 return
+            self._invalidate_preset_sig_cache()
             self._last_applied_preset_key = entry["key"]
             self._refresh_presets(keep=entry["key"])
             self._set_last_applied_preset(entry["key"])
@@ -9668,6 +14286,7 @@ def _make_workbench_class():
             ent = P.find_preset(key)
             title = ent["title"] if ent is not None else str(key)
             if P.delete_user_preset(key):
+                self._invalidate_preset_sig_cache()
                 if self._last_applied_preset_key == key:
                     self._last_applied_preset_key = None
                 self.log(f"preset deleted: {key}")
@@ -9699,12 +14318,14 @@ def _make_workbench_class():
                 return False
             f_hz = self.doc.meta.freq_hz if freq_hz is None else float(freq_hz)
             be = "reference_dense" if backend is None else backend
+            self._last_match_error = ""
             try:
                 new_doc, rep = match_series_reactance(
                     self.doc, f_hz, backend=be,
                     multi_source=multi_source,
                     replace_source_loads=replace_source_loads)
             except ValueError as exc:
+                self._last_match_error = str(exc)
                 self.log(f"error: match: {exc}")
                 return False
             b, a = rep["zin_before"], rep["zin_after"]
@@ -10483,6 +15104,11 @@ def _make_workbench_class():
             if self.doc is None:
                 self.log("error: no project loaded")
                 return False
+            if self._is_surface_doc():
+                self.log(
+                    "error: wire currents CSV export applies to wire models only"
+                )
+                return False
             doc = self.doc
             freq = self._active_freq_hz()
             backend = self.backend_combo.current_backend()
@@ -10536,22 +15162,37 @@ def _make_workbench_class():
 
             def run():
                 from ..discretization.segment import discretize_document
-                from ..fields.farfield import compute_far_field
+                from ..fields.farfield import (
+                    compute_far_field,
+                    compute_surface_far_field,
+                )
                 from ..io.exports import write_farfield_csv
                 from ..solver import get_backend
                 from ..solver.protocol import SolveProblem, SolverOptions
 
+                zen = np.repeat(np.linspace(0.0, 180.0, 37), 72)
+                az = np.tile(np.linspace(0.0, 355.0, 72), 37)
                 sol = get_backend(backend).solve(
                     SolveProblem(document=doc, freq_hz=freq),
                     SolverOptions(backend=backend, precision="fp64"))
-                model = discretize_document(doc, freq)
-                zen = np.repeat(np.linspace(0.0, 180.0, 37), 72)
-                az = np.tile(np.linspace(0.0, 355.0, 72), 37)
-                ds = compute_far_field(
-                    model, sol.effective_currents(), sol.provenance, zin=sol.zin,
-                    feed_segment=int(model.feeds[0].segment),
-                    zenith_deg=zen, azimuth_deg=az,
-                    rear_sector_deg=float(doc.setup.fb_rear_sector_deg))
+                if doc.has_surface and not any(a.wires for a in doc.antennas):
+                    ds = compute_surface_far_field(
+                        doc,
+                        sol.effective_currents(),
+                        sol.provenance,
+                        freq_hz=freq,
+                        p_acc_w=float(sol.diagnostics.get("p_acc_w", 0.0)),
+                        zenith_deg=zen,
+                        azimuth_deg=az,
+                        rear_sector_deg=float(doc.setup.fb_rear_sector_deg),
+                    )
+                else:
+                    model = discretize_document(doc, freq)
+                    ds = compute_far_field(
+                        model, sol.effective_currents(), sol.provenance, zin=sol.zin,
+                        feed_segment=int(model.feeds[0].segment),
+                        zenith_deg=zen, azimuth_deg=az,
+                        rear_sector_deg=float(doc.setup.fb_rear_sector_deg))
                 return write_farfield_csv(ds, path)
 
             def ok(out_p) -> None:
@@ -10573,6 +15214,286 @@ def _make_workbench_class():
                 return
             self._remember_dir(path)
             self.export_farfield_csv(path)
+
+        # -- Context-aware chart export handlers (RESULTS Export ▾) --------
+        def export_pattern_png(self, path: str) -> bool:
+            if not hasattr(self, "pattern_plot") or not self.pattern_plot.has_data():
+                return False
+            ok = bool(self.pattern_plot.save_png(path))
+            if ok:
+                self.log(f"exported pattern PNG: {path}")
+                self._toast.show_message(self.T("toast_exported"))
+            return ok
+
+        def _dialog_export_pattern_png(self) -> None:
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.T("res_exp_png"),
+                str(Path(self._start_dir() or ".") / "pattern_2d.png"),
+                "PNG images (*.png)",
+            )
+            if not path:
+                return
+            self._remember_dir(path)
+            self.export_pattern_png(path)
+
+        def export_pattern_cut_csv(self, path: str) -> bool:
+            if not hasattr(self, "pattern_plot") or not self.pattern_plot.has_data():
+                return False
+            ok = bool(self.pattern_plot.save_cut_csv(path))
+            if ok:
+                self.log(f"exported pattern cut CSV: {path}")
+                self._toast.show_message(self.T("toast_exported"))
+            return ok
+
+        def _dialog_export_pattern_cut_csv(self) -> None:
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.T("res_exp_pat_cut_csv"),
+                str(Path(self._start_dir() or ".") / "pattern_cut.csv"),
+                "CSV files (*.csv)",
+            )
+            if not path:
+                return
+            self._remember_dir(path)
+            self.export_pattern_cut_csv(path)
+
+        def export_3d_png(self, path: str) -> bool:
+            vp = getattr(self, "viewport", None)
+            if vp is None or vp.scene is None:
+                return False
+            ok = bool(vp.save_screenshot(path))
+            if ok:
+                self.log(f"exported 3D view PNG: {path}")
+                self._toast.show_message(self.T("toast_exported"))
+            return ok
+
+        def _dialog_export_3d_png(self) -> None:
+            mode = getattr(self, "_v3d_mode", "pattern")
+            stem = (
+                "pattern_3d"
+                if mode == "pattern"
+                else ("currents_3d" if mode == "currents" else "mesh_3d")
+            )
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.T("res_exp_png"),
+                str(Path(self._start_dir() or ".") / f"{stem}.png"),
+                "PNG images (*.png)",
+            )
+            if not path:
+                return
+            self._remember_dir(path)
+            self.export_3d_png(path)
+
+        def export_surface_currents_csv(self, path: str) -> bool:
+            vp = getattr(self, "viewport", None)
+            sc = vp.scene if vp is not None else None
+            if (
+                sc is None
+                or sc.get("kind") != "surface"
+                or sc.get("j_mag") is None
+            ):
+                return False
+            from ..io.exports import write_surface_currents_csv
+
+            ctrs = sc.get("tri_centroids")
+            if ctrs is None:
+                topo = sc.get("topology")
+                ctrs = (
+                    topo.tri_centroids
+                    if topo is not None
+                    else np.zeros((len(sc["j_mag"]), 3), dtype=float)
+                )
+            write_surface_currents_csv(
+                ctrs, sc["j_mag"], path, rho_mag=sc.get("rho_mag")
+            )
+            self.log(f"exported surface currents CSV: {path}")
+            self._toast.show_message(self.T("toast_exported"))
+            return True
+
+        def _dialog_export_surface_currents_csv(self) -> None:
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.T("res_exp_surf_currents_csv"),
+                str(Path(self._start_dir() or ".") / "surface_currents.csv"),
+                "CSV files (*.csv)",
+            )
+            if not path:
+                return
+            self._remember_dir(path)
+            self.export_surface_currents_csv(path)
+
+        def export_surface_mesh_stl(self, path: str) -> bool:
+            vp = getattr(self, "viewport", None)
+            sc = vp.scene if vp is not None else None
+            topo = sc.get("topology") if sc is not None else None
+            if topo is None or len(topo.tris) == 0:
+                return False
+            from ..io.exports import write_surface_mesh_stl
+
+            write_surface_mesh_stl(
+                topo.verts,
+                topo.tris,
+                path,
+                solid_name=str(sc.get("template") or "antfieldbench_surface"),
+            )
+            self.log(f"exported 3D surface STL: {path}")
+            self._toast.show_message(self.T("toast_exported"))
+            return True
+
+        def _dialog_export_surface_mesh_stl(self) -> None:
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.T("res_exp_mesh_stl"),
+                str(Path(self._start_dir() or ".") / "antenna_mesh.stl"),
+                "STL 3D Mesh (*.stl)",
+            )
+            if not path:
+                return
+            self._remember_dir(path)
+            self.export_surface_mesh_stl(path)
+
+        def export_smith_png(self, path: str) -> bool:
+            if not hasattr(self, "smith_plot") or not self.smith_plot.has_data():
+                return False
+            ok = bool(self.smith_plot.save_png(path))
+            if ok:
+                self.log(f"exported Smith chart PNG: {path}")
+                self._toast.show_message(self.T("toast_exported"))
+            return ok
+
+        def _dialog_export_smith_png(self) -> None:
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.T("res_exp_png"),
+                str(Path(self._start_dir() or ".") / "smith_chart.png"),
+                "PNG images (*.png)",
+            )
+            if not path:
+                return
+            self._remember_dir(path)
+            self.export_smith_png(path)
+
+        def export_sweep_png(self, path: str) -> bool:
+            if not hasattr(self, "sweep_plot") or self._last_sweep is None:
+                return False
+            ok = bool(self.sweep_plot.save_png(path))
+            if ok:
+                self.log(f"exported sweep chart PNG: {path}")
+                self._toast.show_message(self.T("toast_exported"))
+            return ok
+
+        def _dialog_export_sweep_png(self) -> None:
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.T("res_exp_png"),
+                str(Path(self._start_dir() or ".") / "sweep_swr.png"),
+                "PNG images (*.png)",
+            )
+            if not path:
+                return
+            self._remember_dir(path)
+            self.export_sweep_png(path)
+
+        def export_tdr_png(self, path: str) -> bool:
+            if not hasattr(self, "tdr_plot") or not self.tdr_plot.has_data():
+                return False
+            ok = bool(self.tdr_plot.save_png(path))
+            if ok:
+                self.log(f"exported TDR chart PNG: {path}")
+                self._toast.show_message(self.T("toast_exported"))
+            return ok
+
+        def _dialog_export_tdr_png(self) -> None:
+            is_spec = bool(
+                hasattr(self, "tdr_plot")
+                and getattr(self.tdr_plot, "_view_mode", "profile") == "spectrogram"
+            )
+            fname = "tdr_wavelet.png" if is_spec else "tdr_profile.png"
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.T("res_exp_png"),
+                str(Path(self._start_dir() or ".") / fname),
+                "PNG images (*.png)",
+            )
+            if not path:
+                return
+            self._remember_dir(path)
+            self.export_tdr_png(path)
+
+        def export_tdr_csv(self, path: str) -> bool:
+            if not hasattr(self, "tdr_plot") or not self.tdr_plot.has_data():
+                return False
+            ok = bool(self.tdr_plot.save_csv(path))
+            if ok:
+                self.log(f"exported TDR CSV: {path}")
+                self._toast.show_message(self.T("toast_exported"))
+            return ok
+
+        def _dialog_export_tdr_csv(self) -> None:
+            is_spec = bool(
+                hasattr(self, "tdr_plot")
+                and getattr(self.tdr_plot, "_view_mode", "profile") == "spectrogram"
+            )
+            fname = "tdr_wavelet.csv" if is_spec else "tdr_profile.csv"
+            title = self.T("res_exp_wavelet_csv" if is_spec else "res_exp_tdr_csv")
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                title,
+                str(Path(self._start_dir() or ".") / fname),
+                "CSV files (*.csv)",
+            )
+            if not path:
+                return
+            self._remember_dir(path)
+            self.export_tdr_csv(path)
+
+        def export_multiport_csv(self, path: str) -> bool:
+            if self._last_s_params is None:
+                return False
+            from ..io.exports import write_multiport_csv
+
+            write_multiport_csv(
+                self._last_s_params, path, mimo_report=self._last_mimo
+            )
+            self.log(f"exported Multi-Port S-Matrix / MIMO CSV: {path}")
+            self._toast.show_message(self.T("toast_exported"))
+            return True
+
+        def _dialog_export_multiport_csv(self) -> None:
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.T("res_exp_mimo_csv"),
+                str(Path(self._start_dir() or ".") / "multiport_s_mimo.csv"),
+                "CSV files (*.csv)",
+            )
+            if not path:
+                return
+            self._remember_dir(path)
+            self.export_multiport_csv(path)
+
+        def export_multiport_sparam_png(self, path: str) -> bool:
+            mp = getattr(self, "multiport_tab", None)
+            if mp is None or not mp.sweep_plot.has_data():
+                return False
+            ok = bool(mp.sweep_plot.save_png(path))
+            if ok:
+                self.log(f"exported S-parameter chart PNG: {path}")
+                self._toast.show_message(self.T("toast_exported"))
+            return ok
+
+        def _dialog_export_multiport_sparam_png(self) -> None:
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.T("res_exp_sparam_png"),
+                str(Path(self._start_dir() or ".") / "sparam_sweep.png"),
+                "PNG images (*.png)",
+            )
+            if not path:
+                return
+            self._remember_dir(path)
+            self.export_multiport_sparam_png(path)
 
     return WorkbenchWindow
 
@@ -10611,17 +15532,29 @@ def run_gui(project_path: str | None = None, lang: str | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    from ..solver.gpu_dense import is_cuda_available
+    from ..solver.gpu_metal import is_metal_available
+
     saved = load_settings()
-    if (
-        not saved.show_experimental_solvers
-        and saved.default_backend in EXPERIMENTAL_BACKENDS
-    ):
-        saved.default_backend = BEST_DEFAULT_BACKEND
+    safe_default = effective_default_backend(
+        saved,
+        cuda_available=bool(is_cuda_available()),
+        metal_available=bool(is_metal_available()),
+    )
+    if saved.default_backend != safe_default:
+        saved.default_backend = safe_default
         with contextlib.suppress(OSError):
             save_settings(saved)
     active_lang = lang if lang in CATALOG else saved.language
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setStyle("Fusion")
+    from .controls import (
+        install_global_no_wheel_guard,
+        install_global_popup_polish,
+    )
+
+    install_global_no_wheel_guard(app)
+    install_global_popup_polish(app)
     win = build_main_window(
         project_path,
         lang=active_lang,
@@ -10636,4 +15569,8 @@ def run_gui(project_path: str | None = None, lang: str | None = None) -> int:
                                 force_auto=saved.auto_compute_on_preset)
     elif saved.auto_compute_on_preset:
         win.analyze_all()
+    if not saved.suppress_cuda_prompt and sys.platform != "darwin":
+        from PySide6.QtCore import QTimer
+
+        QTimer.singleShot(350, win.maybe_prompt_cuda_setup)
     return int(app.exec())

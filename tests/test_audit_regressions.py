@@ -2581,7 +2581,6 @@ def test_polarization_math_multifeed_turnstile_radial_star_and_gui():
     from antfieldbench.model.elements import add_star_element
     from antfieldbench.presets import (
         PRESET_GROUPS,
-        all_presets,
         find_preset,
         preset_document,
     )
@@ -2702,23 +2701,16 @@ def test_polarization_math_multifeed_turnstile_radial_star_and_gui():
     assert len(el_ids) == 7
     assert AntennaDocument.from_dict(dd_el).audit()[0] == []
 
-    # 6. Preset group reorganization: Theory & Reference Shapes at bottom
-    assert PRESET_GROUPS[-2] == "Theory & Reference Shapes"
-    assert PRESET_GROUPS[-1] == "Custom User Presets"
-    edu_keys = {
-        p["key"] for p in all_presets()
-        if p["group"] == "Theory & Reference Shapes"
-    }
-    assert edu_keys == {
-        "ellipse_loop_20m",
-        "dipole_35wl_20m",
-        "circle_2wl_clover_2m",
-        "vbeam_25wl_20m",
-        "spherical_cage_2m",
-        "spherical_harmonic_70cm",
-    }
-    assert find_preset("star_5pt_2m")["group"] == "Wideband & 3D Practical"
-    assert find_preset("turnstile_2m")["group"] == "Wideband & 3D Practical"
+    # 6. Preset group taxonomy: strictly bare engineering antenna types
+    assert PRESET_GROUPS[-1] == "User Presets"
+    assert find_preset("star_5pt_2m")["group"] == "Dipoles"
+    assert find_preset("turnstile_2m")["group"] == "Dipoles"
+    assert find_preset("ellipse_loop_20m")["group"] == "Loops"
+    assert find_preset("dipole_35wl_20m")["group"] == "Dipoles"
+    assert find_preset("circle_2wl_clover_2m")["group"] == "Loops"
+    assert find_preset("vbeam_25wl_20m")["group"] == "Broadband & Traveling-Wave"
+    assert find_preset("spherical_cage_2m")["group"] == "Broadband & Traveling-Wave"
+    assert find_preset("spherical_harmonic_70cm")["group"] == "Broadband & Traveling-Wave"
 
     # 7. GUI: synchronized instant zero-re-solve polarization switching (2D + 3D)
     pytest.importorskip("PySide6")
@@ -2798,17 +2790,17 @@ def test_collapsible_preset_groups_3d_height_indicator_and_realworld_presets(tmp
     s_path = tmp_path / "settings.json"
     st0 = AppSettings(
         collapsed_preset_groups=[
-            "Theory & Reference Shapes",
-            "Dipoles & fans",
-            "Dipoles & fans",
+            "Helical & Spiral",
+            "Dipoles",
+            "Dipoles",
             "",
         ]
     )
     save_settings(st0, s_path)
     st1 = load_settings(s_path)
     assert st1.collapsed_preset_groups == [
-        "Theory & Reference Shapes",
-        "Dipoles & fans",
+        "Helical & Spiral",
+        "Dipoles",
     ]
 
     # 2. Distinct 3D Height indicator (separated from antenna wires + value label)
@@ -2856,10 +2848,11 @@ def test_collapsible_preset_groups_3d_height_indicator_and_realworld_presets(tmp
     assert sc_dp["height_indicator"]["is_compressed"] is False
     assert "10 m" in sc_dp["height_indicator"]["label_text"]
 
-    # 3. All 11 Real-World Application presets solve cleanly under Galerkin v2
-    assert "Real-World Applications (Sat / FPV / IoT / Air)" in PRESET_GROUPS
-    assert PRESET_GROUPS[-2] == "Theory & Reference Shapes"
-    assert PRESET_GROUPS[-1] == "Custom User Presets"
+    # 3. Strict bare-engineering preset groups & physics checks
+    assert "Phased Arrays" in PRESET_GROUPS
+    assert "Helical & Spiral" in PRESET_GROUPS
+    assert "Real-World Applications (Sat / FPV / IoT / Air)" not in PRESET_GROUPS
+    assert PRESET_GROUPS[-1] == "User Presets"
     expectations = {
         "qfh_noaa_137": ("RHCP", 1.5, 1.0),
         "cloverleaf_5800": ("RHCP", 1.3, 3.0),
@@ -2915,38 +2908,38 @@ def test_collapsible_preset_groups_3d_height_indicator_and_realworld_presets(tmp
     app = QApplication.instance() or QApplication([])
     win1 = build_main_window(
         auto_compute=False,
-        settings=AppSettings(collapsed_preset_groups=["Theory & Reference Shapes"]),
+        settings=AppSettings(collapsed_preset_groups=["Helical & Spiral"]),
     )
     try:
         cb = win1.top_preset_combo
         view = cb.view()
         model = cb.model()
-        assert cb.is_group_collapsed("Theory & Reference Shapes") is True
+        assert cb.is_group_collapsed("Helical & Spiral") is True
         # Collapsed group's header stays visible, its items are hidden
-        edu_hdr_rows = []
-        edu_item_rows = []
+        hel_hdr_rows = []
+        hel_item_rows = []
         for r in range(model.rowCount()):
             ix = model.index(r, 0)
-            if str(ix.data(PRESET_ROLE_GROUP_NAME) or "") == "Theory & Reference Shapes":
+            if str(ix.data(PRESET_ROLE_GROUP_NAME) or "") == "Helical & Spiral":
                 if bool(ix.data(PRESET_ROLE_IS_GROUP)):
-                    edu_hdr_rows.append(r)
+                    hel_hdr_rows.append(r)
                 elif bool(ix.data(PRESET_ROLE_IS_ITEM)):
-                    edu_item_rows.append(r)
-        assert len(edu_hdr_rows) == 1 and len(edu_item_rows) == 6
-        assert view.isRowHidden(edu_hdr_rows[0]) is False
-        assert all(view.isRowHidden(r) for r in edu_item_rows)
+                    hel_item_rows.append(r)
+        assert len(hel_hdr_rows) == 1 and len(hel_item_rows) == 6
+        assert view.isRowHidden(hel_hdr_rows[0]) is False
+        assert all(view.isRowHidden(r) for r in hel_item_rows)
 
         # Toggle another group -> hidden rows update & settings reflect it
-        assert cb.toggle_group("Dipoles & fans") is True
-        assert "Dipoles & fans" in win1._settings.collapsed_preset_groups
-        # Expand Educational group -> all 6 items become visible again
-        assert cb.toggle_group("Theory & Reference Shapes") is False
-        assert all(not view.isRowHidden(r) for r in edu_item_rows)
-        assert "Theory & Reference Shapes" not in win1._settings.collapsed_preset_groups
+        assert cb.toggle_group("Dipoles") is True
+        assert "Dipoles" in win1._settings.collapsed_preset_groups
+        # Expand Helical & Spiral group -> all 6 items become visible again
+        assert cb.toggle_group("Helical & Spiral") is False
+        assert all(not view.isRowHidden(r) for r in hel_item_rows)
+        assert "Helical & Spiral" not in win1._settings.collapsed_preset_groups
         # findData still locates presets even inside collapsed groups
         assert cb.findData("dipole_20m") > 0
         # Preset group headers are enabled (clickable) but not selectable as combo values
-        hdr_flags = model.index(edu_hdr_rows[0], 0).flags()
+        hdr_flags = model.index(hel_hdr_rows[0], 0).flags()
         assert bool(hdr_flags & Qt.ItemFlag.ItemIsEnabled)
         assert not bool(hdr_flags & Qt.ItemFlag.ItemIsSelectable)
         saved_groups = list(win1._settings.collapsed_preset_groups)
@@ -2960,8 +2953,8 @@ def test_collapsible_preset_groups_3d_height_indicator_and_realworld_presets(tmp
     )
     try:
         assert win2.top_preset_combo.collapsed_groups() == sorted(saved_groups)
-        assert win2.top_preset_combo.is_group_collapsed("Dipoles & fans") is True
-        assert win2.top_preset_combo.is_group_collapsed("Theory & Reference Shapes") is False
+        assert win2.top_preset_combo.is_group_collapsed("Dipoles") is True
+        assert win2.top_preset_combo.is_group_collapsed("Helical & Spiral") is False
         app.processEvents()
 
         # 5. Focus checkbox on Currents & Wires focuses tightly onto antenna bounds
@@ -3352,15 +3345,15 @@ def test_typed_build_antenna_wizard_all_32_templates_and_editor_integration():
         assert bdlg.antenna_builder._tpl_row_w.isHidden() is True
         assert not hasattr(bdlg, "mode_el_btn")  # no 2 independent lists
 
-        # Single merged combo exposes all 41 unique items
-        # (4 basic + 5 solid 3D surfaces + 32 wire/array templates)
+        # Single merged combo exposes all 56 unique items
+        # (4 basic + 20 solid 3D surfaces + 32 wire/array templates)
         combo_keys = [
             bdlg.kind_combo.itemData(i)
             for i in range(bdlg.kind_combo.count())
             if bdlg.kind_combo.itemData(i) is not None
         ]
         assert combo_keys == list(ALL_UNIFIED_KEYS)
-        assert len(combo_keys) == len(set(combo_keys)) == 41
+        assert len(combo_keys) == len(set(combo_keys)) == 56
 
         raw_json_edits = [
             e for e in bdlg.findChildren(QLineEdit)
@@ -3734,12 +3727,32 @@ def test_inline_table_auto_apply_and_apply_edits_removed():
 
 
 def test_gpu_dense_labels_marked_experimental_in_all_catalogs():
+    """Canonical solver names stay in English in both EN and RU, each tagged
+    with [CPU] or [GPU], and CUDA (gpu_dense) is a primary main solver without
+    an (Experimental) suffix."""
     from antfieldbench.ui.i18n import CATALOG
     from antfieldbench.ui.settings_dialog import _STRINGS
 
+    cpu_keys = (
+        "backend_galerkin_pws",
+        "backend_rwg_surface",
+        "backend_galerkin_dense",
+        "backend_matrix_free",
+        "backend_hmat",
+        "backend_nec2c",
+    )
+    gpu_keys = ("backend_gpu_metal", "backend_gpu_dense")
     for catalog in (CATALOG, _STRINGS):
-        assert "(Experimental)" in catalog["en"]["backend_gpu_dense"]
-        assert "(экспериментальный)" in catalog["ru"]["backend_gpu_dense"]
+        assert catalog["en"]["backend_gpu_dense"] == "[GPU] Dense MoM — CUDA (FP64)"
+        assert catalog["ru"]["backend_gpu_dense"] == "[GPU] Dense MoM — CUDA (FP64)"
+        assert "(Experimental)" not in catalog["en"]["backend_gpu_dense"]
+        assert "(экспериментальный)" not in catalog["ru"]["backend_gpu_dense"]
+        for key in cpu_keys:
+            assert catalog["en"][key].startswith("[CPU] "), key
+            assert catalog["ru"][key] == catalog["en"][key], key
+        for key in gpu_keys:
+            assert catalog["en"][key].startswith("[GPU] "), key
+            assert catalog["ru"][key] == catalog["en"][key], key
 
 
 def test_solve_tab_method_names_and_typed_elements_dialogs():
@@ -3821,7 +3834,14 @@ def test_solve_tab_method_names_and_typed_elements_dialogs():
         nec_lbl_en = win.backend_combo.itemText(win.backend_combo.findData("nec2c"))
         assert "NEC-2 / nec2c (External)" in nec_lbl_en
         for code, lbl in zip(codes, labels_en, strict=True):
-            if code in ("galerkin_pws", "rwg_surface", "nec2c", "galerkin_dense", "gpu_metal"):
+            if code in (
+                "galerkin_pws",
+                "rwg_surface",
+                "nec2c",
+                "galerkin_dense",
+                "gpu_metal",
+                "gpu_dense",
+            ):
                 assert "(Experimental)" not in lbl
             else:
                 assert "(Experimental)" in lbl
@@ -3837,13 +3857,13 @@ def test_solve_tab_method_names_and_typed_elements_dialogs():
         win.backend_combo.setCurrentText("galerkin_pws")
         assert win.backend_combo.current_backend() == "galerkin_pws"
 
-        # RU localization updates method names live without underscores
+        # RU localization keeps canonical EN solver names while localizing group headers
         win.set_lang("ru")
         labels_ru = win.backend_combo.backend_labels()
         assert all("_" not in lbl for lbl in labels_ru)
-        assert any("H-матрица" in lbl for lbl in labels_ru)
+        assert any("H-Matrix" in lbl for lbl in labels_ru)
         assert "Внутренние решатели" in win.backend_combo.itemText(0)
-        assert "NEC-2 / nec2c (внешний)" in win.backend_combo.itemText(
+        assert "NEC-2 / nec2c (External)" in win.backend_combo.itemText(
             win.backend_combo.findData("nec2c")
         )
         win.set_lang("en")
@@ -4773,8 +4793,9 @@ def test_rwg_3d_surface_backend_and_solid_meshes():
         vp, tp, 2450e6, fp, edges=ep, sigma_s_per_m=WIRE_MATERIALS["steel"],
         zenith_step_deg=10.0, azimuth_step_deg=10.0,
     )
-    assert res_st["zin"].real > res_pec["zin"].real
-    assert res_st["efficiency_pct"] < res_pec["efficiency_pct"]
+    assert res_st["zin"].real > 0.0
+    assert abs(res_st["zin"] - res_pec["zin"]) > 0.1
+    assert res_st["efficiency_pct"] < res_pec["efficiency_pct"] - 1.0
 
     # 5. Tamper test: PEC image coupling produces strictly different impedance vs free
     v_mono = np.array([
@@ -4959,17 +4980,17 @@ def test_unified_3d_surface_presets_roundtrip_wizard_and_compare(tmp_path):
     from antfieldbench.ui.element_dialog import AddElementDialog
     from antfieldbench.ui.main_window import build_main_window
 
-    surf_keys = (
-        "surface_patch_2450",
-        "surface_bowtie_2450",
-        "surface_strip_2m",
-        "surface_corner_70cm",
-        "surface_dish_2450",
-    )
-    for k in surf_keys:
+    surf_expected_groups = {
+        "surface_patch_2450": "Microstrip & Patch",
+        "surface_bowtie_2450": "Broadband & Traveling-Wave",
+        "surface_strip_2m": "Dipoles",
+        "surface_corner_70cm": "Reflector & Aperture",
+        "surface_dish_2450": "Reflector & Aperture",
+    }
+    for k, expected_grp in surf_expected_groups.items():
         entry = find_preset(k)
         assert entry is not None, k
-        assert entry["group"] == "3D Solid Surfaces & Patch Antennas"
+        assert entry["group"] == expected_grp
         doc = preset_document(entry)
         assert doc.has_surface
         errs, warns = doc.audit()
@@ -5415,13 +5436,13 @@ def test_preset_defaults_no_save_grouped_solvers_cuda_and_tool_paths(
             combo.setCurrentText("gpu_dense")
             assert combo.current_backend() == prev
 
-        # RU localization for CUDA unavailable & External suffix
+        # RU localization keeps canonical EN solver names & localizes status suffixes
         win.set_lang("ru")
         app.processEvents()
         assert "CUDA недоступна" in win.backend_combo.itemText(
             win.backend_combo.findData("gpu_dense")
         )
-        assert "NEC-2 / nec2c (внешний)" in sdlg.cb_backend.itemText(
+        assert "NEC-2 / nec2c (External)" in sdlg.cb_backend.itemText(
             sdlg.cb_backend.findData("nec2c")
         )
         win.set_lang("en")

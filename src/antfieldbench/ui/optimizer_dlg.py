@@ -31,7 +31,7 @@ def build_optimizer_dialog(win, parent=None, lang: str = "en"):
     from ..settings import visible_backend_groups
     from ..solver.gpu_dense import is_cuda_available
     from ..solver.gpu_metal import is_metal_available
-    from .controls import BackendComboBox, disable_wheel_scroll
+    from .controls import BackendComboBox, disable_wheel_scroll, polish_data_table
     from .theme import build_qss
 
     tr = CATALOG[lang if lang in CATALOG else "en"]
@@ -46,6 +46,7 @@ def build_optimizer_dialog(win, parent=None, lang: str = "en"):
 
     # -- parameter rows: wire | endpoint | axis | lo | hi -------------
     dlg.param_table = QTableWidget(1, 5)
+    polish_data_table(dlg.param_table, row_height=26, alternating=True)
     dlg.param_table.setHorizontalHeaderLabels(
         [tr["opt_hdr_wire"], tr["opt_hdr_endpoint"], tr["opt_hdr_axis"],
          tr["opt_hdr_lo"], tr["opt_hdr_hi"]])
@@ -166,6 +167,7 @@ def build_optimizer_dialog(win, parent=None, lang: str = "en"):
 
     # -- history (every row = one full gated solve) --------------------
     dlg.hist_table = QTableWidget(0, 4)
+    polish_data_table(dlg.hist_table, row_height=26, alternating=True)
     dlg.hist_table.setHorizontalHeaderLabels(
         [tr["opt_hdr_eval"], tr["opt_hdr_params"], tr["hdr_swr"],
          tr["opt_hdr_zin"]])

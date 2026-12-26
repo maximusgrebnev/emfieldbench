@@ -23,9 +23,11 @@ from typing import Any
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import Qt
+from matplotlib.patches import Rectangle
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
+from ..analysis.band_strip import BANDS, BandOverlap, interpolate_sweep_readout, overlaps
 from .chart_plates import FreeSpacePlacer
 from .theme import DARK_PALETTE
 
@@ -51,6 +53,9 @@ def _linear_crossings(
 class SweepPlotCanvas(QWidget):
     """Embedded dual-panel impedance (R / jX) and SWR vs frequency plot."""
 
+    pins_changed = Signal(int)
+    hover_readout_changed = Signal(object)
+
     def __init__(self, parent: QWidget | None = None, *,
                  palette: dict[str, Any] | None = None,
                  lang: str = "en") -> None:
@@ -58,6 +63,20 @@ class SweepPlotCanvas(QWidget):
         self._pal: dict[str, Any] = palette or DARK_PALETTE
         self._lang = lang
         self._ds = None
+        self._baseline_ds = None
+        self._compare_ds = None
+        self._vna_ts = None
+        self._math_trace: dict[str, Any] | None = None
+        self._limit_rules: list[dict[str, Any]] = []
+        self._show_band_strip = True
+        self._band_overlaps: list[BandOverlap] = []
+        self._trace_vis: dict[str, bool] = {
+            "unmatched": True,
+            "mask": True,
+            "matched": True,
+            "reference": True,
+        }
+        self._ga_dbi = np.empty(0, dtype=float)
         self._fig = Figure(figsize=(5.4, 4.2), dpi=100)
         self._canvas = FigureCanvasQTAgg(self._fig)
         self._ax_z = None
@@ -115,11 +134,91 @@ class SweepPlotCanvas(QWidget):
         self._user_ylim_x = None
         self._user_ylim_s = None
         self._pinned_indices.clear()
+        self.pins_changed.emit(0)
+
+    def set_compare_sweep(self, ds) -> None:
+        """Pin/clear a dashed reference SweepDataset (AFB-01 compare overlay)."""
+        self._compare_ds = ds
+        self._redraw()
+
+    def set_vna_overlay(self, ts) -> None:
+        """Set or clear a measured Touchstone1Port overlay (AFB-09)."""
+        self._vna_ts = ts
+        self._redraw()
+
+    def set_trace_math_curve(
+        self,
+        freqs_mhz: np.ndarray | None,
+        values: np.ndarray | None,
+        *,
+        label: str = "",
+        unit: str = "",
+    ) -> None:
+        """Overlay or clear a Trace Math result curve on the SWR panel (AFB-09)."""
+        if freqs_mhz is None or values is None or len(freqs_mhz) == 0:
+            self._math_trace = None
+        else:
+            self._math_trace = {
+                "f_mhz": np.asarray(freqs_mhz, dtype=float),
+                "values": np.asarray(values, dtype=float),
+                "label": str(label),
+                "unit": str(unit),
+            }
+        self._redraw()
+
+    def set_baseline_sweep(self, ds) -> None:
+        """Set optional unmatched baseline SweepDataset (e.g. when feedline active)."""
+        self._baseline_ds = ds
+        self._redraw()
+
+    def set_band_strip_visible(self, visible: bool) -> None:
+        """Show/hide top amateur/ISM band ribbon on the Sweep X-axis (AFB-08)."""
+        self._show_band_strip = bool(visible)
+        self._redraw()
+
+    def set_trace_visibility(self, vis: dict[str, bool]) -> None:
+        """Update per-trace visibility toggles from the REW legend strip (AFB-08)."""
+        for k in ("unmatched", "mask", "matched", "reference"):
+            if k in vis:
+                self._trace_vis[k] = bool(vis[k])
+        self._redraw()
+
+    def visible_band_overlaps(self) -> list[BandOverlap]:
+        """Return currently rendered overlapping amateur/ISM bands."""
+        return list(self._band_overlaps)
+
+    def design_readout_text(self) -> str:
+        """Format design-frequency summary for the legend strip idle state."""
+        if self._ds is None or self._f_mhz.size == 0:
+            return "—"
+        f_des = float(getattr(self._ds, "design_freq_hz", 0.0)) / 1e6
+        if f_des <= 0.0 or f_des < float(self._f_mhz[0]) or f_des > float(self._f_mhz[-1]):
+            idx = int(self._f_mhz.size // 2)
+            f_des = float(self._f_mhz[idx])
+        ga = self._ga_dbi if self._ga_dbi.size == self._f_mhz.size else None
+        ro = interpolate_sweep_readout(
+            self._f_mhz, self._r_ohm, self._x_ohm, self._swr, f_des, gain_dbi=ga
+        )
+        if ro is None:
+            return "—"
+        txt = (
+            f"{ro['freq_mhz']:.3f} MHz | SWR: {ro['swr']:.2f} | "
+            f"R: {ro['r_ohm']:.1f} Ω | X: {ro['x_ohm']:+.1f} Ω"
+        )
+        if "gain_dbi" in ro:
+            txt += f" | Ga: {ro['gain_dbi']:.2f} dBi"
+        return txt
+
+    def set_limits(self, rules: list[dict[str, Any]] | None) -> None:
+        """Set AFB-02 pass/fail limit rules (shaded violation zones on Sweep)."""
+        self._limit_rules = [dict(r) for r in (rules or [])]
+        self._redraw()
 
     def clear_pins(self) -> None:
         if self._pinned_indices:
             self._pinned_indices.clear()
             self._redraw()
+            self.pins_changed.emit(0)
 
     @property
     def pinned_indices(self) -> list[int]:
@@ -262,20 +361,28 @@ class SweepPlotCanvas(QWidget):
                 changed = True
         if changed:
             self._canvas.draw_idle()
+            self.hover_readout_changed.emit(None)
 
     def _on_leave(self, _event) -> None:
         self._hide_tracker()
 
     def update_tracker_at(self, ax, xdata: float) -> str | None:
-        """Snap synchronized vertical crosshair & dots on R, jX, SWR at ``xdata``."""
+        """Linearly interpolate synchronized vertical crosshair & readout at ``xdata``."""
         tr = self._tracker
         if tr is None or self._f_mhz.size == 0 or not math.isfinite(xdata):
+            self._hide_tracker()
             return None
-        idx = int(np.argmin(np.abs(self._f_mhz - xdata)))
-        fx = float(self._f_mhz[idx])
-        rv = float(self._r_ohm[idx])
-        xv = float(self._x_ohm[idx])
-        sv = float(self._swr[idx])
+        ga = self._ga_dbi if self._ga_dbi.size == self._f_mhz.size else None
+        ro = interpolate_sweep_readout(
+            self._f_mhz, self._r_ohm, self._x_ohm, self._swr, float(xdata), gain_dbi=ga
+        )
+        if ro is None:
+            self._hide_tracker()
+            return None
+        fx = float(ro["freq_mhz"])
+        rv = float(ro["r_ohm"])
+        xv = float(ro["x_ohm"])
+        sv = float(ro["swr"])
         zref = float(self._ds.zref_ohm) if self._ds is not None else 50.0
         g_mag = abs((complex(rv, xv) - zref) / (complex(rv, xv) + zref))
         rl_db = 20.0 * math.log10(max(g_mag, 1e-12))
@@ -296,6 +403,23 @@ class SweepPlotCanvas(QWidget):
         else:
             tr["dot_s"].set_visible(False)
 
+        # Coloured axis coordinate pills (AFB-08 §3.1)
+        x_pill = tr.get("x_pill")
+        if x_pill is not None:
+            x_pill.set_position((fx, 0.0))
+            x_pill.set_text(f"{fx:.3f} MHz")
+            x_pill.set_visible(True)
+        y_pill_z = tr.get("y_pill_z")
+        if y_pill_z is not None:
+            y_pill_z.set_position((0.0, rv))
+            y_pill_z.set_text(f"{rv:.1f} Ω")
+            y_pill_z.set_visible(True)
+        y_pill_s = tr.get("y_pill_s")
+        if y_pill_s is not None and math.isfinite(swr_y):
+            y_pill_s.set_position((0.0, swr_y))
+            y_pill_s.set_text(f"{sv:.2f}")
+            y_pill_s.set_visible(True)
+
         txt = (
             f"f = {fx:.4g} MHz\n"
             f"Z = {rv:.1f}{xv:+.1f}j Ω\n"
@@ -312,8 +436,6 @@ class SweepPlotCanvas(QWidget):
         y0, y1 = target_ax.get_ylim()
         xf = (fx - x0) / max(x1 - x0, 1e-12)
         yf = (anchor_y - y0) / max(y1 - y0, 1e-12)
-        # Pick the quadrant among the 4 corners that stays in-bounds and
-        # avoids colliding with any static/pinned plate in this subplot.
         occ: list[tuple[float, float, float, float]] = []
         for grp in self._plate_groups:
             if grp["ax"] is target_ax:
@@ -351,6 +473,7 @@ class SweepPlotCanvas(QWidget):
         c_show.set_va(va)
         c_show.set_visible(True)
         self._canvas.draw_idle()
+        self.hover_readout_changed.emit(ro)
         return txt
 
     def toggle_pin_index(self, idx: int) -> None:
@@ -364,6 +487,7 @@ class SweepPlotCanvas(QWidget):
                 self._pinned_indices.pop(0)
             self._pinned_indices.append(idx)
         self._redraw()
+        self.pins_changed.emit(len(self._pinned_indices))
 
     def _on_press(self, event) -> None:
         if event.dblclick:
@@ -453,6 +577,7 @@ class SweepPlotCanvas(QWidget):
             n = len(ds.points)
             self._pinned_indices = [i for i in self._pinned_indices if 0 <= i < n]
         self._redraw()
+        self.pins_changed.emit(len(self._pinned_indices))
 
     def clear(self) -> None:
         self.set_sweep(None)
@@ -488,6 +613,93 @@ class SweepPlotCanvas(QWidget):
         ann.set_in_layout(False)
         return ann
 
+    def _draw_limit_overlays(
+        self, ax, f_mhz: np.ndarray, metric: str, pal: dict[str, Any]
+    ) -> None:
+        """Render AFB-02 threshold lines + translucent red violation shading."""
+        if not self._limit_rules or f_mhz.size == 0:
+            return
+        x_lo_all = float(np.min(f_mhz))
+        x_hi_all = float(np.max(f_mhz))
+        if x_lo_all == x_hi_all:
+            x_lo_all -= 0.1
+            x_hi_all += 0.1
+        y_lo, y_hi = ax.get_ylim()
+        err_col = pal.get("err_color", "#FF453A")
+        shade_alpha = 0.16 if pal.get("is_dark", True) else 0.12
+        for rule in self._limit_rules:
+            if rule.get("metric") != metric:
+                continue
+            thr = float(rule["threshold"])
+            op = rule.get("op", "<=")
+            fmin = rule.get("f_min_hz")
+            fmax = rule.get("f_max_hz")
+            x0 = x_lo_all if fmin is None else max(x_lo_all, float(fmin) / 1e6)
+            x1 = x_hi_all if fmax is None else min(x_hi_all, float(fmax) / 1e6)
+            if x1 < x0:
+                continue
+            xs = [x0, x1]
+            ax.plot(xs, [thr, thr], color=err_col, lw=1.4, ls="--", alpha=0.9, zorder=5)
+            if op == "<=":
+                if y_hi > thr:
+                    ax.fill_between(
+                        xs, [thr, thr], [y_hi, y_hi],
+                        color=err_col, alpha=shade_alpha, zorder=1,
+                    )
+            else:
+                if thr > y_lo:
+                    ax.fill_between(
+                        xs, [y_lo, y_lo], [thr, thr],
+                        color=err_col, alpha=shade_alpha, zorder=1,
+                    )
+            # Mark explicit band edges when bounded
+            if fmin is not None and x_lo_all <= float(fmin) / 1e6 <= x_hi_all:
+                ax.axvline(float(fmin) / 1e6, color=err_col, lw=0.8, ls=":", alpha=0.55)
+            if fmax is not None and x_lo_all <= float(fmax) / 1e6 <= x_hi_all:
+                ax.axvline(float(fmax) / 1e6, color=err_col, lw=0.8, ls=":", alpha=0.55)
+
+    def _draw_band_strip(
+        self, ax_z, f_min_mhz: float, f_max_mhz: float, pal: dict[str, Any]
+    ) -> None:
+        """Render colour-coded amateur/ISM band ribbon along top of ax_z (AFB-08 §3.2)."""
+        self._band_overlaps = []
+        if not self._show_band_strip or f_max_mhz <= f_min_mhz:
+            return
+        ovs = overlaps(BANDS, f_min_mhz, f_max_mhz)
+        self._band_overlaps = ovs
+        if not ovs:
+            return
+        trans = ax_z.get_xaxis_transform()
+        for ov in ovs:
+            w = max(ov.f_stop_mhz - ov.f_start_mhz, 0.0)
+            rect = Rectangle(
+                (ov.f_start_mhz, 0.91),
+                w,
+                0.09,
+                transform=trans,
+                facecolor=ov.band.color,
+                edgecolor="none",
+                alpha=0.72 if pal.get("is_dark", True) else 0.78,
+                zorder=6,
+                clip_on=True,
+            )
+            ax_z.add_patch(rect)
+            if ov.show_label:
+                mid = 0.5 * (ov.f_start_mhz + ov.f_stop_mhz)
+                ax_z.text(
+                    mid,
+                    0.955,
+                    ov.band.name,
+                    transform=trans,
+                    color="#FFFFFF",
+                    fontsize=7.2,
+                    fontweight="bold",
+                    ha="center",
+                    va="center",
+                    zorder=7,
+                    clip_on=True,
+                )
+
     def _redraw(self) -> None:
         pal = self._pal
         ru = self._lang == "ru"
@@ -495,12 +707,14 @@ class SweepPlotCanvas(QWidget):
         self._fig.patch.set_facecolor(pal["plot_bg"])
         self._plate_groups = []
         self._tracker = None
+        self._band_overlaps = []
 
         if self._ds is None or not getattr(self._ds, "points", None):
             self._ax_z = self._ax_x = self._ax_s = None
             self._orig_xlim = self._orig_ylim_z = None
             self._orig_ylim_x = self._orig_ylim_s = None
             self._f_mhz = self._r_ohm = self._x_ohm = self._swr = np.empty(0)
+            self._ga_dbi = np.empty(0)
             ax = self._fig.add_subplot(111)
             ax.set_facecolor(pal["plot_bg"])
             ax.axis("off")
@@ -517,6 +731,15 @@ class SweepPlotCanvas(QWidget):
         r_ohm = np.array([p.zin_ohm.real for p in pts], dtype=float)
         x_ohm = np.array([p.zin_ohm.imag for p in pts], dtype=float)
         swr = np.array([p.swr for p in pts], dtype=float)
+        ga_vals = [
+            float(p.max_gain_dbi) if p.max_gain_dbi is not None else float("nan")
+            for p in pts
+        ]
+        self._ga_dbi = (
+            np.array(ga_vals, dtype=float)
+            if any(math.isfinite(v) for v in ga_vals)
+            else np.empty(0, dtype=float)
+        )
         self._f_mhz, self._r_ohm, self._x_ohm, self._swr = (
             f_mhz, r_ohm, x_ohm, swr
         )
@@ -526,7 +749,7 @@ class SweepPlotCanvas(QWidget):
         self._ax_z = ax_z
         self._ax_s = ax_s
         self._fig.subplots_adjust(left=0.13, right=0.87, top=0.90,
-                                  bottom=0.12, hspace=0.22)
+                                  bottom=0.14, hspace=0.22)
 
         for ax in (ax_z, ax_s):
             ax.set_facecolor(pal["axes_bg"])
@@ -535,11 +758,33 @@ class SweepPlotCanvas(QWidget):
             for sp in ax.spines.values():
                 sp.set_color(pal["spine"])
 
+        has_baseline = (
+            self._baseline_ds is not None
+            and getattr(self._baseline_ds, "points", None)
+        )
+        show_primary = (
+            self._trace_vis["matched"]
+            if has_baseline
+            else self._trace_vis["unmatched"]
+        )
+        show_base = has_baseline and self._trace_vis["unmatched"]
+        show_mask = self._trace_vis["mask"]
+        show_ref = self._trace_vis["reference"]
+
         # Top panel: R [ohm] on left, jX [ohm] on right
         r_col = pal.get("r_trace", pal["accent"])
         x_col = pal.get("x_trace", "#FF9F0A")
-        l1 = ax_z.plot(f_mhz, r_ohm, color=r_col, lw=1.9, marker="o",
-                       ms=3.2, label="R [Ω]", zorder=4)
+        l1 = (
+            ax_z.plot(f_mhz, r_ohm, color=r_col, lw=1.9, marker="o",
+                      ms=3.2, label="R [Ω]", zorder=4)
+            if show_primary
+            else []
+        )
+        if show_base:
+            bpts = self._baseline_ds.points
+            bf = np.array([p.freq_hz / 1e6 for p in bpts], dtype=float)
+            br = np.array([p.zin_ohm.real for p in bpts], dtype=float)
+            ax_z.plot(bf, br, color=r_col, lw=1.2, ls=":", alpha=0.55, zorder=2)
         ax_z.set_ylabel("R [Ω]", color=r_col, fontsize=9)
         ax_z.tick_params(axis="y", colors=r_col, labelsize=8.5)
         ax_z.tick_params(axis="x", labelbottom=False)
@@ -547,20 +792,71 @@ class SweepPlotCanvas(QWidget):
         ax_x = ax_z.twinx()
         self._ax_x = ax_x
         ax_x.axhline(0.0, color=pal["muted"], ls="--", lw=0.8, alpha=0.6)
-        l2 = ax_x.plot(f_mhz, x_ohm, color=x_col, lw=1.7, ls="-",
-                       marker="s", ms=2.8, label="jX [Ω]", zorder=3)
+        l2 = (
+            ax_x.plot(f_mhz, x_ohm, color=x_col, lw=1.7, ls="-",
+                      marker="s", ms=2.8, label="jX [Ω]", zorder=3)
+            if show_primary
+            else []
+        )
+        if show_base:
+            bpts = self._baseline_ds.points
+            bf = np.array([p.freq_hz / 1e6 for p in bpts], dtype=float)
+            bx = np.array([p.zin_ohm.imag for p in bpts], dtype=float)
+            ax_x.plot(bf, bx, color=x_col, lw=1.1, ls=":", alpha=0.55, zorder=2)
         ax_x.set_ylabel("jX [Ω]", color=x_col, fontsize=9)
         ax_x.tick_params(axis="y", colors=x_col, labelsize=8.5)
         for sp in ax_x.spines.values():
             sp.set_color(pal["spine"])
 
+        # AFB-01: optional dashed pinned compare overlay on R, jX
+        if (show_ref and self._compare_ds is not None
+                and getattr(self._compare_ds, "points", None)):
+            cpts = self._compare_ds.points
+            cf = np.array([p.freq_hz / 1e6 for p in cpts], dtype=float)
+            cr = np.array([p.zin_ohm.real for p in cpts], dtype=float)
+            cx = np.array([p.zin_ohm.imag for p in cpts], dtype=float)
+            ax_z.plot(cf, cr, color=r_col, lw=1.4, ls="--", alpha=0.62, zorder=2)
+            ax_x.plot(cf, cx, color=x_col, lw=1.3, ls="--", alpha=0.62, zorder=2)
+
+        # AFB-09: measured NanoVNA .s1p overlay on R, jX
+        if self._vna_ts is not None and len(self._vna_ts.freqs_hz) >= 2:
+            vna_col = "#FF375F" if pal.get("is_dark", True) else "#D6336C"
+            vf = np.asarray(self._vna_ts.freqs_hz, dtype=float) / 1e6
+            vz = np.asarray(self._vna_ts.z_ohm, dtype=np.complex128)
+            fin = np.isfinite(vz.real) & np.isfinite(vz.imag)
+            if np.any(fin):
+                ax_z.plot(
+                    vf[fin],
+                    vz.real[fin],
+                    color=vna_col,
+                    lw=1.7,
+                    ls="-.",
+                    alpha=0.90,
+                    label="VNA R",
+                    zorder=5,
+                )
+                ax_x.plot(
+                    vf[fin],
+                    vz.imag[fin],
+                    color=vna_col,
+                    lw=1.3,
+                    ls=":",
+                    alpha=0.82,
+                    label="VNA jX",
+                    zorder=5,
+                )
+
+        # AFB-02: R / X limit mask overlays (horizontal / stepped bands + red shade)
+        if show_mask:
+            self._draw_limit_overlays(ax_z, f_mhz, "r_ohm", pal)
+            self._draw_limit_overlays(ax_x, f_mhz, "x_ohm", pal)
+
+        # AFB-08 §3.2: amateur/ISM band ribbon along top of ax_z
+        if f_mhz.size >= 2:
+            self._draw_band_strip(ax_z, float(f_mhz[0]), float(f_mhz[-1]), pal)
+
         lines = l1 + l2
         labels = [ln.get_label() for ln in lines]
-        leg = ax_z.legend(lines, labels, loc="upper right", frameon=True,
-                          fontsize=8, facecolor=pal["card_bg"],
-                          edgecolor=pal["border"])
-        for t in leg.get_texts():
-            t.set_color(pal["text"])
 
         title = (f"Импеданс и КСВ ({len(pts)} точек, "
                  f"Zref = {self._ds.zref_ohm:g} Ω)"
@@ -580,10 +876,65 @@ class SweepPlotCanvas(QWidget):
         else:
             best_i = -1
         swr_plot = np.where(np.isfinite(swr), np.minimum(swr, cap), np.nan)
-        ax_s.plot(f_mhz, swr_plot, color=swr_col, lw=2.0, marker="o",
-                  ms=3.2, zorder=4)
+        if show_primary:
+            ax_s.plot(f_mhz, swr_plot, color=swr_col, lw=2.0, marker="o",
+                      ms=3.2, zorder=4)
+        if show_base:
+            bpts = self._baseline_ds.points
+            bf = np.array([p.freq_hz / 1e6 for p in bpts], dtype=float)
+            bs = np.array([p.swr for p in bpts], dtype=float)
+            bs_plot = np.where(np.isfinite(bs), np.minimum(bs, cap), np.nan)
+            ax_s.plot(bf, bs_plot, color=swr_col, lw=1.2, ls=":", alpha=0.55, zorder=2)
+        if (show_ref and self._compare_ds is not None
+                and getattr(self._compare_ds, "points", None)):
+            cpts = self._compare_ds.points
+            cf = np.array([p.freq_hz / 1e6 for p in cpts], dtype=float)
+            cs = np.array([p.swr for p in cpts], dtype=float)
+            cs_plot = np.where(np.isfinite(cs), np.minimum(cs, cap), np.nan)
+            ax_s.plot(cf, cs_plot, color=swr_col, lw=1.4, ls="--", alpha=0.62, zorder=2)
+        if self._vna_ts is not None and len(self._vna_ts.freqs_hz) >= 2:
+            vna_col = "#FF375F" if pal.get("is_dark", True) else "#D6336C"
+            vf = np.asarray(self._vna_ts.freqs_hz, dtype=float) / 1e6
+            vs = np.asarray(self._vna_ts.swr, dtype=float)
+            vs_plot = np.where(np.isfinite(vs), np.minimum(vs, cap), np.nan)
+            ax_s.plot(
+                vf,
+                vs_plot,
+                color=vna_col,
+                lw=1.8,
+                ls="-.",
+                alpha=0.92,
+                label="VNA SWR",
+                zorder=5,
+            )
         ax_s.axhline(2.0, color=pal["muted"], ls=":", lw=0.9, alpha=0.8)
         ax_s.set_ylim(1.0, cap)
+        if show_mask:
+            self._draw_limit_overlays(ax_s, f_mhz, "swr", pal)
+        if self._math_trace is not None:
+            mt = self._math_trace
+            mf = mt["f_mhz"]
+            mv = mt["values"]
+            fin_m = np.isfinite(mf) & np.isfinite(mv)
+            if np.any(fin_m):
+                m_col = "#BF5AF2" if pal.get("is_dark", True) else "#9333EA"
+                ax_m = ax_s.twinx()
+                ax_m.plot(
+                    mf[fin_m],
+                    mv[fin_m],
+                    color=m_col,
+                    lw=1.9,
+                    ls="-",
+                    alpha=0.92,
+                    zorder=6,
+                )
+                unit_s = f" [{mt['unit']}]" if mt["unit"] else ""
+                ax_m.set_ylabel(
+                    f"{mt['label']}{unit_s}", color=m_col, fontsize=8.5
+                )
+                ax_m.tick_params(axis="y", colors=m_col, labelsize=8.0)
+                for sp in ax_m.spines.values():
+                    sp.set_color(pal["spine"])
         ax_s.set_ylabel("КСВ" if ru else "SWR", color=swr_col, fontsize=9)
         ax_s.set_xlabel("Частота [МГц]" if ru else "Frequency [MHz]",
                         color=pal["text"], fontsize=9)
@@ -711,6 +1062,63 @@ class SweepPlotCanvas(QWidget):
 
         callout_z = _make_callout(ax_z, f_init, r_init)
         callout_s = _make_callout(ax_s, f_init, s_init)
+        x_pill = ax_s.text(
+            f_init,
+            0.0,
+            "",
+            transform=ax_s.get_xaxis_transform(),
+            fontsize=7.3,
+            fontweight="bold",
+            color="#FFFFFF",
+            ha="center",
+            va="top",
+            visible=False,
+            zorder=25,
+            bbox=dict(
+                boxstyle="round,pad=0.22",
+                facecolor=accent,
+                edgecolor="none",
+                alpha=0.95,
+            ),
+        )
+        y_pill_z = ax_z.text(
+            0.0,
+            r_init,
+            "",
+            transform=ax_z.get_yaxis_transform(),
+            fontsize=7.2,
+            fontweight="bold",
+            color="#FFFFFF",
+            ha="right",
+            va="center",
+            visible=False,
+            zorder=25,
+            bbox=dict(
+                boxstyle="round,pad=0.20",
+                facecolor=r_col,
+                edgecolor="none",
+                alpha=0.95,
+            ),
+        )
+        y_pill_s = ax_s.text(
+            0.0,
+            s_init,
+            "",
+            transform=ax_s.get_yaxis_transform(),
+            fontsize=7.2,
+            fontweight="bold",
+            color="#FFFFFF",
+            ha="right",
+            va="center",
+            visible=False,
+            zorder=25,
+            bbox=dict(
+                boxstyle="round,pad=0.20",
+                facecolor=swr_col,
+                edgecolor="none",
+                alpha=0.95,
+            ),
+        )
         self._tracker = {
             "vline_z": vline_z,
             "vline_s": vline_s,
@@ -719,9 +1127,14 @@ class SweepPlotCanvas(QWidget):
             "dot_s": dot_s,
             "callout_z": callout_z,
             "callout_s": callout_s,
+            "x_pill": x_pill,
+            "y_pill_z": y_pill_z,
+            "y_pill_s": y_pill_s,
             "swr_cap": cap,
-            "artists": (vline_z, vline_s, dot_r, dot_x, dot_s,
-                        callout_z, callout_s),
+            "artists": (
+                vline_z, vline_s, dot_r, dot_x, dot_s,
+                callout_z, callout_s, x_pill, y_pill_z, y_pill_s,
+            ),
         }
 
         self._orig_xlim = ax_z.get_xlim()
@@ -745,3 +1158,15 @@ class SweepPlotCanvas(QWidget):
 
         self._relayout_plates(force=True)
         self._canvas.draw_idle()
+
+    def save_png(self, path: str) -> bool:
+        """Save the Matplotlib R/jX/SWR sweep chart to a high-DPI PNG file."""
+        if self._f_mhz.size == 0:
+            return False
+        self._canvas.draw()
+        self._fig.savefig(
+            str(path),
+            dpi=200,
+            facecolor=self._fig.get_facecolor(),
+        )
+        return True

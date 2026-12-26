@@ -56,5 +56,44 @@ def _configure_bundled_cuda(root: Path) -> None:
                 _HANDLES.append(ctypes.CDLL(str(dll)))
 
 
+def _configure_host_cuda(root: Path) -> Path | None:
+    """Configure a small host-CUDA bundle (CuPy bundled, host CUDA 12 DLLs)."""
+    for libs_dir in sorted(root.glob("*.libs")):
+        _add_dll_directory(libs_dir)
+
+    candidates: list[Path] = []
+    for env_key in ("CUDA_PATH", "CUDA_HOME"):
+        raw = os.environ.get(env_key, "").strip()
+        if raw:
+            candidates.append(Path(raw))
+    prog_files = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+    cuda_base = prog_files / "NVIDIA GPU Computing Toolkit" / "CUDA"
+    if cuda_base.is_dir():
+        def _ver_key(p: Path) -> tuple[int, int, str]:
+            parts = p.name.lower().lstrip("v").split(".")
+            try:
+                return (int(parts[0]), int(parts[1]) if len(parts) > 1 else 0, p.name)
+            except ValueError:
+                return (0, 0, p.name)
+
+        candidates.extend(
+            sorted((p for p in cuda_base.glob("v12.*") if p.is_dir()), key=_ver_key, reverse=True)
+        )
+
+    for cand in candidates:
+        bin_dir = cand / "bin"
+        if not bin_dir.is_dir():
+            continue
+        if any((bin_dir / dll).is_file() for dll in ("cudart64_12.dll", "nvrtc64_120_0.dll")):
+            os.environ["CUDA_PATH"] = str(cand)
+            _add_dll_directory(bin_dir)
+            return cand
+    return None
+
+
 if os.name == "nt" and hasattr(sys, "_MEIPASS"):
-    _configure_bundled_cuda(Path(sys._MEIPASS))
+    _meipass = Path(sys._MEIPASS)
+    if (_meipass / "nvidia").is_dir():
+        _configure_bundled_cuda(_meipass)
+    else:
+        _configure_host_cuda(_meipass)

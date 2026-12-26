@@ -25,11 +25,13 @@ Gate semantics (frozen):
 from __future__ import annotations
 
 import math
+import threading
 from collections.abc import Callable
 
 import numpy as np
 
 from ..constants import ETA0
+from ..core.parallel import parallel_for_ranges
 from .ground import far_field_specular_weights, field_dyad_apply
 
 #: Gauss-Legendre nodes/weights for cos(theta) in [-1, 1] (400 pt)
@@ -91,15 +93,22 @@ def _pattern_vector(
     kl_inv2pi = (k * inv_2pi) * lengths
     scaled_tans = (currents * lengths)[:, None] * tans
     chunk = max(256, min(4096, (1 << 19) // max(n, 1)))
-    for start in range(0, m, chunk):
-        stop = min(start + chunk, m)
+    prog_lock = threading.Lock()
+    done_dirs = 0
+
+    def _run_chunk(start: int, stop: int) -> None:
+        nonlocal done_dirs
         rh_c = rh[start:stop]
         kd = rh_c @ tans.T
         km = (k * rh_c) @ mids.T
         weights = np.exp(1j * km) * np.sinc(kd * kl_inv2pi[None, :])
         nvec[start:stop] = weights @ scaled_tans
         if progress_cb is not None:
-            progress_cb(stop / m)
+            with prog_lock:
+                done_dirs += stop - start
+                progress_cb(done_dirs / m)
+
+    parallel_for_ranges(m, chunk, _run_chunk, min_blocks=2)
     return nvec
 
 

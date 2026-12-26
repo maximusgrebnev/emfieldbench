@@ -227,6 +227,17 @@ class HmatBackend(ReferenceDenseBackend):
             "load_impedances_ohm": [ld.impedance for ld in model.loads],
             "solve_residual_rel": residual,
             "zin_per_source": zin_per_source,
+            **(
+                {
+                    "y_port": [
+                        [complex(currents[fi.segment, sj] / fj.voltage)
+                         for sj, fj in enumerate(model.feeds)]
+                        for fi in model.feeds
+                    ]
+                }
+                if len(model.feeds) > 1
+                else {}
+            ),
             "feed_segments": [f.segment for f in model.feeds],
             "wavelength_m": model.wavelength,
             "warnings": list(model.warnings),
@@ -420,6 +431,17 @@ class HmatBackend(ReferenceDenseBackend):
             "junction_reduced_dofs": reduced_dofs,
             "solve_residual_rel": residual,
             "zin_per_source": zin_per_source,
+            **(
+                {
+                    "y_port": [
+                        [complex(currents[fi.segment, sj] / fj.voltage)
+                         for sj, fj in enumerate(model.feeds)]
+                        for fi in model.feeds
+                    ]
+                }
+                if len(model.feeds) > 1
+                else {}
+            ),
             "feed_segments": [f.segment for f in model.feeds],
             "wavelength_m": model.wavelength,
             "warnings": list(model.warnings),

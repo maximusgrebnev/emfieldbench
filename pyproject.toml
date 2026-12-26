@@ -1,6 +1,6 @@
 [project]
 name = "antfieldbench"
-version = "0.1.0"
+version = "0.1.1"
 description = "Open-source wire-antenna MoM modeling & analysis bench (GUI + CLI / headless core)"
 readme = "README.md"
 license = "Apache-2.0"
@@ -34,9 +34,14 @@ gui = [
 gpu = [
     "cupy-cuda12x>=13.0",
 ]
+# Optional MCP AI connector (AFB-10; stdio server for external harnesses like OpenCode/Cursor/Claude).
+ai = [
+    "mcp>=1.2.0",
+]
 
 [project.scripts]
 antfieldbench = "antfieldbench.cli:main"
+antfieldbench-mcp = "antfieldbench.mcp_server:main"
 
 [project.gui-scripts]
 antfieldbench-gui = "antfieldbench.ui.main_window:run_gui"

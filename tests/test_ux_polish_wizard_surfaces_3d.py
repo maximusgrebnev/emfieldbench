@@ -96,13 +96,28 @@ def test_all_32_templates_valid_across_hf_vhf_uhf_shf(freq_hz):
 
 def test_surface_mesh_subdivision_and_wire_reflector_parametric():
     freq = 2450.0e6
-    # All 5 solid 3D surfaces expose integer mesh density controls and grow strictly
+    # All solid 3D surfaces expose integer mesh density controls and grow strictly
     bumps = {
         "patch_ground": ("nx_patch", "ny_patch"),
         "bowtie": ("n_radial", "n_across"),
         "strip_dipole": ("n_along", "n_across"),
         "corner_reflector": ("n_wall_r", "n_wall_z"),
         "parabolic_dish": ("n_rings", "n_az"),
+        "hex_patch_aesa": ("mesh_subdiv",),
+        "stacked_patch_array": ("mesh_subdiv",),
+        "sotm_phased_array": ("mesh_subdiv",),
+        "isoflux_ttc": ("n_rings", "n_az"),
+        "cubesat_turnstile": ("n_rod_seg", "n_body_z"),
+        "offset_reflector_horn": ("n_rings", "n_az"),
+        "gnss_choke_patch": ("n_az", "n_patch"),
+        "vivaldi_tsa": ("n_axial", "n_fin"),
+        "patch_eshaped": ("mesh_subdiv",),
+        "patch_truncated_cp": ("n_patch",),
+        "patch_seq_rot_array": ("mesh_subdiv",),
+        "radar_series_patch": ("n_elements",),
+        "conformal_cyl_patch": ("n_elements",),
+        "vivaldi_eggcrate": ("n_axial",),
+        "adaptive_null_array": ("n_elements",),
     }
     for tpl in SURFACE_TEMPLATES:
         defs = default_surface_params(tpl, freq)
@@ -394,3 +409,212 @@ def test_clean_combo_delegate_marks_current_solver_and_cmap_swatches():
             painter2.end()
     finally:
         win.close()
+
+
+def test_global_no_wheel_guard_blocks_all_input_fields_and_scrolls_parent():
+    from PySide6.QtWidgets import (
+        QComboBox,
+        QDial,
+        QDoubleSpinBox,
+        QScrollArea,
+        QSlider,
+        QSpinBox,
+        QVBoxLayout,
+        QWidget,
+    )
+
+    from antfieldbench.ui.controls import install_global_no_wheel_guard
+
+    app = QApplication.instance() or QApplication([])
+    install_global_no_wheel_guard(app)
+
+    sa = QScrollArea()
+    sa.setWidgetResizable(True)
+    sa.resize(240, 120)
+    inner = QWidget()
+    lay = QVBoxLayout(inner)
+    sp_d = QDoubleSpinBox()
+    sp_d.setValue(14.15)
+    sp_i = QSpinBox()
+    sp_i.setValue(21)
+    cb = QComboBox()
+    cb.addItems(["A", "B", "C"])
+    sl = QSlider(Qt.Orientation.Horizontal)
+    sl.setValue(45)
+    dl = QDial()
+    dl.setValue(30)
+    pad = QWidget()
+    pad.setFixedHeight(500)
+    for w in (sp_d, sp_i, cb, sl, dl, pad):
+        lay.addWidget(w)
+    sa.setWidget(inner)
+    sa.show()
+    sp_d.setFocus()
+    app.processEvents()
+
+    try:
+        # Wheel on every field (including focused spinbox + its inner lineEdit)
+        # MUST NOT change values, and MUST propagate scroll to the QScrollArea.
+        for target in (sp_d, sp_d.lineEdit(), sp_i, sp_i.lineEdit(), cb, sl, dl):
+            ev = _make_wheel_event(QPointF(5, 5), ang_y=-120)
+            QApplication.sendEvent(target, ev)
+        assert sp_d.value() == pytest.approx(14.15)
+        assert sp_i.value() == 21
+        assert cb.currentIndex() == 0
+        assert sl.value() == 45
+        assert dl.value() == 30
+        assert sa.verticalScrollBar().value() > 0
+    finally:
+        sa.close()
+
+
+def test_preset_switch_prompts_to_save_when_project_dirty(monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+
+    app = QApplication.instance() or QApplication([])
+    win = build_main_window(auto_compute=False)
+    win._prompt_on_close = True
+    try:
+        win._load_preset_by_key("dipole_20m", force_auto=False)
+        app.processEvents()
+        assert win._project_dirty is False
+
+        idx_yagi = win.top_preset_combo.findData("yagi_5el_20m")
+        idx_dip = win.top_preset_combo.findData("dipole_20m")
+        assert idx_yagi >= 0 and idx_dip >= 0
+
+        prompted: list[str] = []
+
+        # 1. Clean project -> no prompt when browsing presets
+        monkeypatch.setattr(
+            win,
+            "_ask_save_before_preset",
+            lambda title: (prompted.append(title), QMessageBox.StandardButton.Cancel)[1],
+        )
+        win._on_top_preset_activated(idx_yagi)
+        while win._worker is not None:
+            app.processEvents()
+        assert prompted == []
+        assert win._last_applied_preset_key == "yagi_5el_20m"
+
+        # 2. Dirty project + Cancel -> keeps current project and reverts combo
+        win._mark_project_dirty()
+        win._on_top_preset_activated(idx_dip)
+        assert len(prompted) == 1
+        assert win._last_applied_preset_key == "yagi_5el_20m"
+        assert win.top_preset_combo.currentData() == "yagi_5el_20m"
+        assert win._project_dirty is True
+
+        # 3. Dirty project + Save (cancelled Save As) -> stays on current project
+        monkeypatch.setattr(
+            win,
+            "_ask_save_before_preset",
+            lambda title: (prompted.append(title), QMessageBox.StandardButton.Save)[1],
+        )
+        monkeypatch.setattr(win, "_action_save", lambda: False)
+        win._on_top_preset_activated(idx_dip)
+        assert win._last_applied_preset_key == "yagi_5el_20m"
+
+        # 4. Dirty project + Save (succeeded) -> saves and loads new preset
+        saved_path = tmp_path / "saved.afb.json"
+        monkeypatch.setattr(
+            win, "_action_save", lambda: win.save_project(str(saved_path))
+        )
+        win._on_top_preset_activated(idx_dip)
+        while win._worker is not None:
+            app.processEvents()
+        assert saved_path.is_file()
+        assert win._last_applied_preset_key == "dipole_20m"
+        assert win._project_dirty is False
+
+        # 5. Dirty project + Discard -> overwrites without saving
+        win._mark_project_dirty()
+        monkeypatch.setattr(
+            win,
+            "_ask_save_before_preset",
+            lambda title: QMessageBox.StandardButton.Discard,
+        )
+        assert win._load_preset_by_key("yagi_5el_20m", confirm_unsaved=True) is True
+        assert win._last_applied_preset_key == "yagi_5el_20m"
+        assert win._project_dirty is False
+    finally:
+        win._prompt_on_close = False
+        win.close()
+
+
+def test_project_autosave_only_when_previously_saved_and_setting_enabled(tmp_path):
+    from antfieldbench.io.project import load_project
+    from antfieldbench.settings import AppSettings, load_settings, save_settings
+
+    # 1. Settings persistence
+    cfg = tmp_path / "settings.json"
+    assert AppSettings().auto_save_project is True
+    save_settings(AppSettings(auto_save_project=False), cfg)
+    assert load_settings(cfg).auto_save_project is False
+
+    app = QApplication.instance() or QApplication([])
+    win = build_main_window(auto_compute=False)
+    try:
+        win._load_preset_by_key("dipole_20m", force_auto=False)
+        app.processEvents()
+
+        # 2. Unsaved project: marking dirty MUST NOT arm auto-save timer
+        win._mark_project_dirty()
+        assert win.project_path is None
+        assert win._autosave_timer.isActive() is False
+        assert win._run_auto_save() is False
+
+        # 3. Once saved to disk: edits arm timer and auto-save writes to disk
+        proj_path = tmp_path / "my_dipole.afb.json"
+        assert win.save_project(str(proj_path)) is True
+        assert win._project_dirty is False
+
+        orig_y = float(win.doc.antennas[0].wires[0].p2.y)
+        win.doc.antennas[0].wires[0].p2.y = orig_y + 0.12
+        win._mark_project_dirty()
+        assert win._project_dirty is True
+        assert win._autosave_timer.isActive() is True
+
+        # Flush auto-save -> disk file reflects updated wire and dirty clears
+        assert win._run_auto_save() is True
+        assert win._project_dirty is False
+        reloaded = load_project(proj_path)
+        assert reloaded.antennas[0].wires[0].p2.y == pytest.approx(orig_y + 0.12)
+
+        # 4. Disabling auto-save in SettingsDialog stops auto-save cleanly
+        dlg = win.open_settings()
+        assert dlg.sw_auto_save.isChecked() is True
+        dlg.sw_auto_save.setChecked(False)
+        app.processEvents()
+        assert win._settings.auto_save_project is False
+        dlg.close()
+
+        win.doc.antennas[0].wires[0].p2.y = orig_y + 0.25
+        win._mark_project_dirty()
+        assert win._autosave_timer.isActive() is False
+        assert win._run_auto_save() is False
+        assert win._project_dirty is True
+        reloaded2 = load_project(proj_path)
+        assert reloaded2.antennas[0].wires[0].p2.y == pytest.approx(orig_y + 0.12)
+    finally:
+        win._cancel_auto_save()
+        win.close()
+
+
+def test_solver_comparison_uses_active_zin_for_multisource_arrays():
+    from antfieldbench.presets import find_preset, preset_document
+    from antfieldbench.ui.compare_dialog import run_solver_comparison
+
+    doc = preset_document(find_preset("pesa_linear_8el"))
+    rows = run_solver_comparison(
+        doc,
+        doc.meta.freq_hz,
+        include_refined=False,
+        include_experimental=False,
+    )
+    by_b = {r["backend"]: r for r in rows if r["status"] == "ok"}
+    assert "galerkin_pws" in by_b
+    # Active scan Zin at V1 is ~73 Ω (not solo short-circuit 1/Y11 ≈ 105 Ω)
+    assert 65.0 < by_b["galerkin_pws"]["zin"].real < 82.0
+    if "nec2c" in by_b:
+        assert abs(by_b["galerkin_pws"]["zin"] - by_b["nec2c"]["zin"]) < 8.0

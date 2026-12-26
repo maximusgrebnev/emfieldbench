@@ -19,6 +19,9 @@ import pytest
 
 from antfieldbench.discretization.segment import discretize_document
 from antfieldbench.formulation.efie import assemble_impedance
+from antfieldbench.formulation.pws import FORMULATION_PWS_ID, assemble_pws_impedance
+from antfieldbench.formulation.rwg import FORMULATION_RWG_ID, assemble_rwg_impedance
+from antfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
 from antfieldbench.model.document import AntennaDocument
 from antfieldbench.model.errors import ModelGuardError
 from antfieldbench.solver import get_backend
@@ -26,6 +29,8 @@ from antfieldbench.solver.gpu_dense import get_cupy
 from antfieldbench.solver.gpu_dense.assembly import (
     TransferAccounting,
     assemble_impedance_device,
+    assemble_pws_far_z2_device,
+    assemble_rwg_far_s0_device,
 )
 from antfieldbench.solver.protocol import SolveProblem, SolverOptions
 
@@ -166,6 +171,61 @@ def test_transfer_accounting_counts_geometry():
     assert acc.h2d_bytes == geom_bytes
 
 
+@pytest.mark.parametrize(
+    "ground,gim,wire",
+    [
+        ("free", "pec", DIP41),
+        ("perfect", "pec", DIP41_H2),
+        ("real", "pec", DIP45_H02),
+    ],
+)
+@pytest.mark.parametrize("tile_rows", [None, 11])
+def test_pws_far_z2_device_matches_cpu_fp64(ground, gim, wire, tile_rows):
+    """Hermetic FP64 check (xp=numpy): GPU PWS-3.0 far-field assembly matches
+    CPU ``assemble_pws_impedance`` to machine precision (full & row-tiled)."""
+    model = _model(_GROUNDS[ground], gim, wire)
+    z_cpu, _, _, _ = assemble_pws_impedance(model)
+    acc = TransferAccounting()
+
+    def _far_fn(*args):
+        return assemble_pws_far_z2_device(
+            *args, xp=np, block_rows=tile_rows, accounting=acc
+        )
+
+    z_dev, _, _, _ = assemble_pws_impedance(model, far_z2_fn=_far_fn)
+    rel = float(np.linalg.norm(z_dev - z_cpu) / np.linalg.norm(z_cpu))
+    assert rel < 1e-13
+    assert acc.h2d_bytes > 0
+    assert acc.d2h_bytes > 0
+
+
+@pytest.mark.parametrize("tile_rows", [None, 17])
+def test_rwg_far_s0_device_matches_cpu_fp64(tile_rows):
+    """Hermetic FP64 check (xp=numpy): GPU RWG-3D far-field assembly matches
+    CPU ``assemble_rwg_impedance`` to machine precision (full & row-tiled)."""
+    from antfieldbench.presets import find_preset, preset_document
+
+    doc = preset_document(find_preset("surface_strip_2m"))
+    verts, tris, edges, _feeds, _meta = build_surface_mesh_from_spec(
+        doc.primary_surface, doc.meta.freq_hz
+    )
+    z_cpu, _ = assemble_rwg_impedance(verts, tris, edges, doc.meta.freq_hz)
+    acc = TransferAccounting()
+
+    def _far_s0(*args):
+        return assemble_rwg_far_s0_device(
+            *args, xp=np, block_rows=tile_rows, accounting=acc
+        )
+
+    z_dev, _ = assemble_rwg_impedance(
+        verts, tris, edges, doc.meta.freq_hz, far_s0_fn=_far_s0
+    )
+    rel = float(np.linalg.norm(z_dev - z_cpu) / np.linalg.norm(z_cpu))
+    assert rel < 1e-13
+    assert acc.h2d_bytes > 0
+    assert acc.d2h_bytes > 0
+
+
 # ---------------------------------------------------------------------------
 # layer 2: honest refusals (no CUDA needed to reach them)
 # ---------------------------------------------------------------------------
@@ -240,17 +300,16 @@ def _solve(backend_name, doc, **extra):
     ],
 )
 def test_live_cpu_gpu_zin_parity(ground, gim, wire):
-    """CPU/GPU FP64 parity (PLAN.md §4 M3 gate): same frozen formulation —
-    cuBLAS/cuSOLVER vs LAPACK differ only at roundoff, so the gate is tight
-    (rel < 1e-9), and currents agree to 1e-10 relative."""
+    """CPU/GPU FP64 parity for AFB-EFIE-PWS-3.0: cuBLAS/cuSOLVER vs LAPACK
+    differ only at FP64 roundoff, so Zin agrees to < 1e-9 and currents to < 1e-10."""
     doc = _doc(_GROUNDS[ground], gim, [wire], [(1, "C0")])
-    ref = _solve("reference_dense", doc)
+    ref = _solve("galerkin_pws", doc)
     gpu = _solve("gpu_dense", doc)
     assert abs(gpu.zin - ref.zin) / abs(ref.zin) < 1e-9
     scale = float(np.max(np.abs(ref.currents)))
     assert float(np.max(np.abs(gpu.currents - ref.currents))) / scale < 1e-10
     assert gpu.diagnostics["solve_residual_rel"] <= 1e-6
-    assert gpu.provenance.formulation == ref.provenance.formulation == "AFB-EFIE-PULSE-1.0"
+    assert gpu.provenance.formulation == ref.provenance.formulation == FORMULATION_PWS_ID
     gpu_stats = gpu.diagnostics["gpu"]
     assert gpu_stats["transfer_bytes_h2d"] > 0
     assert gpu_stats["transfer_bytes_d2h"] >= gpu.currents.nbytes
@@ -263,6 +322,26 @@ def test_live_tiled_vs_full_device_parity():
     tiled = _solve("gpu_dense", doc, assembly="tiled", tile_rows=8)
     assert tiled.diagnostics["gpu"]["assembly_mode"] == "tiled"
     assert abs(tiled.zin - full.zin) / abs(full.zin) < 1e-9
+
+
+@HAS_GPU
+def test_live_yagi_5el_and_surface_fp64_parity():
+    """Live CUDA FP64 parity on 5-el DX Yagi (PWS-3.0) and 2 m Strip Dipole (RWG-3D)."""
+    from antfieldbench.presets import find_preset, preset_document
+
+    yagi = preset_document(find_preset("yagi_5el_20m"))
+    p_yagi = SolveProblem(document=yagi, freq_hz=yagi.meta.freq_hz, outputs=("zin", "currents"))
+    ref_y = get_backend("galerkin_pws").solve(p_yagi, SolverOptions(backend="galerkin_pws"))
+    gpu_y = get_backend("gpu_dense").solve(p_yagi, SolverOptions(backend="gpu_dense"))
+    assert abs(gpu_y.zin - ref_y.zin) / abs(ref_y.zin) < 1e-9
+    assert gpu_y.provenance.formulation == FORMULATION_PWS_ID
+
+    strip = preset_document(find_preset("surface_strip_2m"))
+    p_strip = SolveProblem(document=strip, freq_hz=strip.meta.freq_hz, outputs=("zin", "currents"))
+    ref_s = get_backend("rwg_surface").solve(p_strip, SolverOptions(backend="rwg_surface"))
+    gpu_s = get_backend("gpu_dense").solve(p_strip, SolverOptions(backend="gpu_dense"))
+    assert abs(gpu_s.zin - ref_s.zin) / abs(ref_s.zin) < 1e-9
+    assert gpu_s.provenance.formulation == FORMULATION_RWG_ID
 
 
 # ---------------------------------------------------------------------------
@@ -358,3 +437,140 @@ def test_cuda_status_caches_and_resets(monkeypatch):
     monkeypatch.setattr(gpu_dev, "get_cupy", lambda: None)
     assert gpu_dev.cuda_status()["available"] is False
     gpu_dev._reset_cuda_status_cache()
+
+
+def test_cuda_setup_diagnosis_and_dialog(tmp_path, monkeypatch):
+    """Verify host-CUDA diagnosis, winget/browser install triggers,
+    CudaSetupDialog UI (EN + RU), and suppress_cuda_prompt persistence."""
+    import sys
+
+    from antfieldbench.settings import AppSettings, load_settings, save_settings
+    from antfieldbench.solver.gpu_dense import device as gpu_dev
+
+    # 1. Settings persistence for suppress_cuda_prompt
+    cfg = tmp_path / "settings.json"
+    save_settings(AppSettings(suppress_cuda_prompt=True), cfg)
+    assert load_settings(cfg).suppress_cuda_prompt is True
+
+    # 2. Diagnosis on macOS never prompts
+    monkeypatch.setattr(sys, "platform", "darwin")
+    d_mac = gpu_dev.cuda_setup_diagnosis()
+    assert d_mac["should_prompt_startup"] is False
+
+    # 3. Diagnosis on Windows with NVIDIA GPU + CuPy bundled but missing CUDA 12
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(gpu_dev, "get_cupy", lambda: None)
+    gpu_dev._reset_cuda_status_cache()
+    monkeypatch.setattr(
+        gpu_dev,
+        "detect_nvidia_gpu",
+        lambda: {"has_nvidia_gpu": True, "gpu_name": "NVIDIA GeForce RTX 4090"},
+    )
+    monkeypatch.setattr(gpu_dev, "find_host_cuda_12", lambda: None)
+    monkeypatch.setattr(
+        gpu_dev.importlib.util, "find_spec", lambda name: object() if name == "cupy" else None
+    )
+    monkeypatch.setattr(
+        gpu_dev.shutil, "which", lambda name: "C:\\winget.exe" if name == "winget" else None
+    )
+    d_win = gpu_dev.cuda_setup_diagnosis()
+    assert d_win["should_prompt_startup"] is True
+    assert d_win["needs_cuda_toolkit"] is True
+    assert d_win["cupy_installed"] is True
+    assert d_win["winget_available"] is True
+    assert d_win["gpu_name"] == "NVIDIA GeForce RTX 4090"
+
+    # 4. trigger_cuda_install falls back cleanly to browser when launch_winget=False
+    opened_urls: list[str] = []
+    monkeypatch.setattr(gpu_dev.webbrowser, "open", lambda url: opened_urls.append(url) or True)
+    act, detail = gpu_dev.trigger_cuda_install(launch_winget=False)
+    assert act == "browser"
+    assert detail == gpu_dev.CUDA_DOWNLOAD_URL
+    assert opened_urls == [gpu_dev.CUDA_DOWNLOAD_URL]
+
+    # 5. CudaSetupDialog renders cleanly in EN and RU with both install actions
+    monkeypatch.undo()
+    from PySide6.QtWidgets import QApplication
+
+    from antfieldbench.ui.cuda_setup_dialog import CudaSetupDialog
+
+    app = QApplication.instance() or QApplication([])
+    for lang in ("en", "ru"):
+        dlg = CudaSetupDialog(d_win, lang=lang)
+        try:
+            dlg.show()
+            app.processEvents()
+            assert "RTX 4090" in dlg.lbl_headline.text()
+            assert dlg.btn_install_winget.isVisible() is True
+            assert dlg.btn_download.isVisible() is True
+            assert dlg.dont_show_again is False
+            dlg.chk_dont_ask.setChecked(True)
+            assert dlg.dont_show_again is True
+        finally:
+            dlg.close()
+    gpu_dev._reset_cuda_status_cache()
+
+
+def test_gpu_dense_multisource_fortran_order_matches_galerkin_pws(monkeypatch):
+    """Regression: cuSOLVER returns Fortran-ordered 2D arrays for multi-feed
+    models (e.g. tcda_wideband_6el with 6 feeds); calling .view(float64) on a
+    Fortran-contiguous complex128 matrix raised ValueError."""
+    from antfieldbench.presets import find_preset, preset_document
+    from antfieldbench.solver import get_backend
+    from antfieldbench.solver.gpu_dense import backend as gpu_backend
+    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+
+    doc = preset_document(find_preset("tcda_wideband_6el"))
+    assert len(doc.antennas[0].sources) > 1
+    freq_hz = doc.meta.freq_hz
+
+    cpu_sol = get_backend("galerkin_pws").solve(
+        SolveProblem(document=doc, freq_hz=freq_hz),
+        SolverOptions(backend="galerkin_pws"),
+    )
+
+    class _FortranCuSolverLinalg:
+        LinAlgError = np.linalg.LinAlgError
+
+        @staticmethod
+        def solve(a, b):
+            # Mimic cuSOLVER getrf/getrs column-major return on 2D multi-RHS
+            return np.asfortranarray(np.linalg.solve(a, b))
+
+    class _FakeXp:
+        float64 = np.float64
+        complex128 = np.complex128
+        linalg = _FortranCuSolverLinalg()
+        cuda = _make_fake_cupy().cuda
+
+        def __getattr__(self, name):
+            return getattr(np, name)
+
+        @staticmethod
+        def asnumpy(arr):
+            return np.asarray(arr)
+
+    fake_xp = _FakeXp()
+    monkeypatch.setattr(gpu_backend, "get_cupy", lambda: fake_xp)
+    monkeypatch.setattr(
+        gpu_backend,
+        "device_report",
+        lambda _xp: {
+            "name": "Fake RTX 4090",
+            "capability": "8.9",
+            "vram_total_bytes": 24 * 1024**3,
+            "vram_free_bytes_at_entry": 22 * 1024**3,
+            "cuda_runtime_version": "12.9",
+            "cuda_driver_version": "12.9",
+            "cupy_version": "13.4.0",
+        },
+    )
+
+    gpu_sol = get_backend("gpu_dense").solve(
+        SolveProblem(document=doc, freq_hz=freq_hz),
+        SolverOptions(backend="gpu_dense"),
+    )
+    assert abs(gpu_sol.zin - cpu_sol.zin) / abs(cpu_sol.zin) < 1e-12
+    assert gpu_sol.currents_total is not None
+    assert cpu_sol.currents_total is not None
+    assert np.allclose(gpu_sol.currents_total, cpu_sol.currents_total, rtol=1e-12, atol=1e-14)

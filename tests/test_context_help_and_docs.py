@@ -185,10 +185,18 @@ def test_context_help_sidebar_wiring_docs_jump_and_fullscreen(tmp_path: Path):
         win.show()
         app.processEvents()
 
+        assert win.hdr_left_sidebar_btn.isVisible() is True
+        assert win.hdr_left_sidebar_btn.isChecked() is False
+        assert win.pane_left_sidebar.isHidden() is True
+        win.set_left_sidebar_visible(True, persist=False)
+        app.processEvents()
+        assert win.pane_left_sidebar.isVisible() is True
+        assert win.hdr_left_sidebar_btn.isChecked() is True
         assert win.pane_help.isVisible() is True
         assert win.hdr_help_btn.isChecked() is True
         assert win._context_topic == "geometry"
         assert "CONTEXT HELP" in win.lbl_ctx_title.text()
+        assert win.lbl_right_sidebar_title.text() == "AI COPILOT"
 
         # Left tab switching updates context topic automatically
         for idx, expected in (
@@ -196,7 +204,8 @@ def test_context_help_sidebar_wiring_docs_jump_and_fullscreen(tmp_path: Path):
             (2, "ground"),
             (3, "solvers"),
             (4, "presets"),
-            (5, "logs"),
+            (5, "history"),
+            (6, "logs"),
             (0, "geometry"),
         ):
             win.tabs.setCurrentIndex(idx)
@@ -273,5 +282,167 @@ def test_context_help_sidebar_wiring_docs_jump_and_fullscreen(tmp_path: Path):
         win.set_chart_fullscreen(False)
         app.processEvents()
         assert not win.pane_help.isHidden()
+    finally:
+        win.close()
+
+
+def test_help_flat_single_header_solve_focus_and_unified_tables():
+    from PySide6.QtWidgets import QApplication
+
+    from antfieldbench.settings import AppSettings
+    from antfieldbench.ui.main_window import build_main_window
+    from antfieldbench.ui.theme import THEMES, build_qss
+
+    # All 4 themes define the unified table & tree color tokens and QSS rules
+    for name, pal in THEMES.items():
+        for tok in (
+            "table_bg",
+            "table_alt_bg",
+            "table_header_bg",
+            "table_grid",
+            "table_hover_bg",
+            "table_sel_bg",
+            "table_sel_inactive_bg",
+            "table_sel_fg",
+        ):
+            assert tok in pal, f"Missing {tok} in theme {name}"
+        qss = build_qss(pal)
+        assert "QTreeWidget, QTreeView" in qss
+        assert "QHeaderView::section:vertical" in qss
+
+    app = _ensure_qapp()
+    win = build_main_window(
+        settings=AppSettings(language="en", theme="light_gray"),
+        auto_compute=False,
+    )
+    try:
+        win.resize(1340, 860)
+        win.show()
+        app.processEvents()
+
+        # Context Help sits in the Left sidebar by default; AI Copilot on the Right
+        assert win._help_page.objectName() == "SidebarInner"
+        assert not hasattr(win, "context_help_card")
+        assert win.lbl_ctx_title is win.lbl_left_sidebar_title
+        assert "CONTEXT HELP · Geometry" in win.lbl_ctx_title.text()
+        assert win.lbl_right_sidebar_title.text() == "AI COPILOT"
+
+        # Switching to Solve / Sweep must not drop a blinking cursor into freq_edit
+        win.wire_table.setFocus()
+        app.processEvents()
+        win.tabs.setCurrentIndex(3)
+        app.processEvents()
+        assert not win.freq_edit.hasFocus()
+        assert QApplication.focusWidget() not in (
+            win.freq_edit,
+            win.zref_edit,
+            win.sw_start,
+            win.sw_stop,
+            win.sw_points,
+        )
+
+        # Unified table & tree properties across the workbench
+        for tbl in (
+            win.wire_table,
+            win.src_table,
+            win.ld_table,
+            win.sweep_table,
+            win.surf_ports_table,
+        ):
+            assert tbl.alternatingRowColors() is True
+            assert tbl.horizontalHeader().highlightSections() is False
+            assert tbl.verticalHeader().highlightSections() is False
+        assert win.history_tab.tree.alternatingRowColors() is True
+        assert win.history_tab.tree.header().highlightSections() is False
+    finally:
+        win.close()
+
+
+def test_global_popup_polish_tooltips_menus_combos_and_popovers():
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtWidgets import QComboBox, QMenu, QToolTip
+
+    from antfieldbench.settings import AppSettings
+    from antfieldbench.ui.controls import install_global_popup_polish
+    from antfieldbench.ui.main_window import build_main_window
+    from antfieldbench.ui.theme import THEMES
+
+    for name, pal in THEMES.items():
+        assert "popup_bg" in pal, f"Missing popup_bg in theme {name}"
+
+    app = _ensure_qapp()
+    app.setStyle("Fusion")
+    flt1 = install_global_popup_polish(app)
+    flt2 = install_global_popup_polish(app)
+    assert flt1 is not None and flt1 is flt2
+
+    win = build_main_window(
+        settings=AppSettings(language="en", theme="light_gray"),
+        auto_compute=False,
+    )
+    try:
+        win.resize(1280, 820)
+        win.show()
+        app.processEvents()
+
+        # 1. QToolTip (1st hover + 2nd reuseTip hover): translucent, compact, zero corner bleed
+        QToolTip.showText(
+            QPoint(80, 80),
+            "RTX 4090 / Muse Glimmer 1.5 256K",
+            win.copilot_panel.btn_model_picker,
+        )
+        app.processEvents()
+        QToolTip.showText(
+            QPoint(100, 100),
+            "RTX 4090 / Muse Glimmer 1.5 256K",
+            win.copilot_panel.btn_model_picker,
+        )
+        app.processEvents()
+        tips = [
+            w for w in app.topLevelWidgets()
+            if w.metaObject().className() == "QTipLabel"
+        ]
+        assert tips
+        tip = tips[0]
+        assert tip.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        assert tip.margin() == 0
+        assert tip.mask().isEmpty()
+        assert tip.height() <= 34
+        tip_img = tip.grab().toImage()
+        assert tip_img.pixelColor(0, 0).alpha() == 0
+        QToolTip.hideText()
+        app.processEvents()
+
+        # 2. Raw QMenu auto-polished with transparent rounded corners
+        menu = QMenu(win)
+        menu.addAction("Action A")
+        menu.popup(QPoint(90, 90))
+        app.processEvents()
+        assert menu.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        assert menu.grab().toImage().pixelColor(0, 0).alpha() == 0
+        menu.hide()
+        app.processEvents()
+
+        # 3. Plain QComboBox popup container auto-polished
+        cb = QComboBox(win)
+        cb.addItems(["Alpha", "Beta"])
+        cb.show()
+        cb.showPopup()
+        app.processEvents()
+        popup = cb.view().window()
+        assert popup.objectName() == "ComboPopupContainer"
+        assert popup.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        cb.hidePopup()
+        app.processEvents()
+
+        # 4. Copilot floating popover host stays transparent behind rounded card
+        win.copilot_panel._open_model_popup()
+        app.processEvents()
+        pop = win.copilot_panel._active_popup
+        assert pop is not None
+        assert pop.objectName() == "AgPopoverHost"
+        assert pop.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        assert pop.grab().toImage().pixelColor(0, 0).alpha() == 0
+        pop.close()
     finally:
         win.close()

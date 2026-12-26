@@ -15,9 +15,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QThread, Signal
 
-
-class ComputeCancelled(Exception):
-    """Raised cooperatively on the worker thread when the user clicks Stop."""
+from ..model.errors import ComputeCancelled
 
 
 class ComputeWorker(QThread):

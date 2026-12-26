@@ -7,7 +7,8 @@ Usage (from repository root on Windows):
 Environment variables:
     ANTFIELDBENCH_BUNDLE_MODE  "onefile" (default) or "onedir"
     ANTFIELDBENCH_EXE_NAME     Override output executable name ("AntFieldBench")
-    ANTFIELDBENCH_BUNDLE_CUDA  Set to "1" to include CuPy/CUDA (large bundle)
+    ANTFIELDBENCH_HOST_CUDA    Set to "1" to bundle CuPy (~45 MB) & use host CUDA 12
+    ANTFIELDBENCH_BUNDLE_CUDA  Set to "1" to include CuPy + CUDA 12.9 DLLs (large)
     ANTFIELDBENCH_CUDA12_ROOT  Isolated CUDA 12 wheel directory for -BundleCuda
 
 Pattern adapted from FilterBench (Apache-2.0).
@@ -29,6 +30,8 @@ VERSION_FILE = ROOT / "packaging" / "version_info.txt"
 BUNDLE_MODE = os.environ.get("ANTFIELDBENCH_BUNDLE_MODE", "onefile").strip().lower()
 EXE_NAME = os.environ.get("ANTFIELDBENCH_EXE_NAME", "AntFieldBench").strip() or "AntFieldBench"
 BUNDLE_CUDA = os.environ.get("ANTFIELDBENCH_BUNDLE_CUDA", "").strip() == "1"
+HOST_CUDA = os.environ.get("ANTFIELDBENCH_HOST_CUDA", "").strip() == "1"
+INCLUDE_CUPY = BUNDLE_CUDA or HOST_CUDA
 
 datas = [
     (str(ASSETS), "antfieldbench/ui/assets"),
@@ -81,7 +84,8 @@ def _add_license_files(root: Path, destination_root: Path) -> None:
             datas.append((str(path), str(destination_root / relative.parent)))
 
 
-if BUNDLE_CUDA:
+cuda12_root = None
+if INCLUDE_CUPY:
     # CuPy discovers some of these lazily. graphlib is needed by cuda.core's
     # merged-wheel compatibility layer and is not pulled in by static analysis.
     hiddenimports += ["graphlib"]
@@ -89,21 +93,24 @@ if BUNDLE_CUDA:
         hiddenimports += collect_submodules(package)
         datas += collect_data_files(package)
 
-    cuda12_root = Path(
-        os.environ.get("ANTFIELDBENCH_CUDA12_ROOT", str(ROOT / ".build" / "cuda12"))
-    ).resolve()
-    if not cuda12_root.is_dir():
-        raise FileNotFoundError(f"CUDA 12 wheel directory not found: {cuda12_root}")
+    if BUNDLE_CUDA:
+        cuda12_root = Path(
+            os.environ.get("ANTFIELDBENCH_CUDA12_ROOT", str(ROOT / ".build" / "cuda12"))
+        ).resolve()
+        if not cuda12_root.is_dir():
+            raise FileNotFoundError(f"CUDA 12 wheel directory not found: {cuda12_root}")
 
-    # The toolkit wheels use a splayed nvidia/<component>/{bin,include} layout.
-    # Keep that layout: the runtime hook loads these exact CUDA 12 DLLs and
-    # headers instead of discovering a host toolkit at runtime.
-    for path in sorted(cuda12_root.rglob("*")):
-        if not path.is_file() or path.name.lower().endswith(".alt.dll"):
-            continue
-        relative = path.relative_to(cuda12_root)
-        if path.suffix.lower() == ".dll" or "include" in relative.parts:
-            datas.append((str(path), str(path.parent.relative_to(cuda12_root))))
+        # The toolkit wheels use a splayed nvidia/<component>/{bin,include} layout.
+        # Keep that layout: the runtime hook loads these exact CUDA 12 DLLs and
+        # headers instead of discovering a host toolkit at runtime.
+        for path in sorted(cuda12_root.rglob("*")):
+            if not path.is_file() or path.name.lower().endswith(".alt.dll"):
+                continue
+            relative = path.relative_to(cuda12_root)
+            if path.suffix.lower() == ".dll" or "include" in relative.parts:
+                datas.append((str(path), str(path.parent.relative_to(cuda12_root))))
+
+        _add_license_files(cuda12_root, Path("third_party_licenses"))
 
     # delvewheel puts required support DLLs in sibling .libs directories.
     # PyInstaller does not preserve those directories by default.
@@ -113,10 +120,7 @@ if BUNDLE_CUDA:
         if libs_dir.is_dir():
             datas.append((str(libs_dir), libs_name))
 
-    # Keep redistribution notices with the frozen application. The NVIDIA
-    # toolkit wheels carry their own EULA texts; CUDA Python and CuPy carry
-    # their Apache-2.0/MIT texts in their dist-info directories.
-    _add_license_files(cuda12_root, Path("third_party_licenses"))
+    # Keep redistribution notices with the frozen application.
     for dist_info in sorted(site_packages.glob("*.dist-info")):
         if dist_info.name.lower().startswith(("cupy", "cuda", "nvmath")):
             _add_license_files(dist_info, Path("third_party_licenses") / dist_info.name)
@@ -162,7 +166,7 @@ excludes = [
     "PySide6.QtDesigner",
     "PySide6.QtHelp",
 ]
-if not BUNDLE_CUDA:
+if not INCLUDE_CUPY:
     excludes += ["cupy", "cupy_backends"]
 
 a = Analysis(
@@ -181,11 +185,11 @@ a = Analysis(
     optimize=0,
 )
 
-if BUNDLE_CUDA:
+if INCLUDE_CUPY:
     # Analysis may copy NVIDIA dependencies to the bundle root (and may find
-    # the host toolkit through PATH). The hook loads the bundled copy under
-    # nvidia/, so remove only root duplicates and host-toolkit binaries. CUDA
-    # Python wheels also have required support DLLs in their own .libs dirs.
+    # the host toolkit through PATH). Remove root duplicates and host-toolkit
+    # binaries: -BundleCuda loads them from nvidia/, and -HostCuda discovers the
+    # host CUDA 12 Toolkit dynamically at runtime via cuda_runtime_hook.py.
     host_cuda_roots = [
         Path(value).resolve()
         for value in (os.environ.get("CUDA_PATH"), os.environ.get("CUDA_HOME"))
@@ -196,7 +200,7 @@ if BUNDLE_CUDA:
         destination, source = Path(entry[0]), Path(entry[1])
         if source.suffix.lower() != ".dll":
             return False
-        if source.is_relative_to(cuda12_root):
+        if cuda12_root is not None and source.is_relative_to(cuda12_root):
             # Keep the reclassified nvidia/... entry; drop root duplicates.
             return not destination.parts or destination.parts[0].lower() != "nvidia"
         if any(source.is_relative_to(root) for root in host_cuda_roots):

@@ -64,11 +64,13 @@ Normalization and power bookkeeping (frozen §8, M2):
 from __future__ import annotations
 
 import math
+import threading
 from collections.abc import Callable
 
 import numpy as np
 
 from ..constants import ETA0
+from ..core.parallel import parallel_for_ranges
 from ..discretization.segment import DiscretizedModel
 from ..formulation.ground import (
     far_field_specular_weights,
@@ -96,6 +98,51 @@ _HORIZON_TOL_DEG = 1e-9
 #: default sampling grid (CLI/GUI defaults; explicit grids always win)
 DEFAULT_ZENITH_STEP_DEG = 5.0
 DEFAULT_AZIMUTH_STEP_DEG = 5.0
+
+#: minimum direction * element count before offloading far-field to GPU
+_GPU_FARFIELD_MIN_WORK = 250_000
+
+
+def _gpu_wire_farfield_fn(
+    provenance: object,
+) -> Callable[..., np.ndarray | None] | None:
+    """Return a GPU wire far-field evaluator iff *provenance* came from a GPU backend."""
+    backend = getattr(provenance, "backend", None)
+    if backend == "gpu_metal":
+        from ..solver.gpu_metal.device import metal_status
+        from ..solver.gpu_metal.metal_bridge import metal_wire_far_field_nvec
+
+        if metal_status().get("metal_gpu"):
+            return metal_wire_far_field_nvec
+    elif backend == "gpu_dense":
+        from ..solver.gpu_dense.device import get_cupy
+
+        if get_cupy() is not None:
+            from ..solver.gpu_dense.kernels import cuda_wire_far_field_nvec
+
+            return cuda_wire_far_field_nvec
+    return None
+
+
+def _gpu_surface_farfield_fn(
+    provenance: object,
+) -> Callable[..., np.ndarray | None] | None:
+    """Return a GPU RWG surface far-field evaluator iff *provenance* came from a GPU backend."""
+    backend = getattr(provenance, "backend", None)
+    if backend == "gpu_metal":
+        from ..solver.gpu_metal.device import metal_status
+        from ..solver.gpu_metal.metal_bridge import metal_rwg_far_field_nvec
+
+        if metal_status().get("metal_gpu"):
+            return metal_rwg_far_field_nvec
+    elif backend == "gpu_dense":
+        from ..solver.gpu_dense.device import get_cupy
+
+        if get_cupy() is not None:
+            from ..solver.gpu_dense.kernels import cuda_rwg_far_field_nvec
+
+            return cuda_rwg_far_field_nvec
+    return None
 
 
 def _directions(zenith_deg: np.ndarray, azimuth_deg: np.ndarray) -> np.ndarray:
@@ -149,6 +196,7 @@ def _segment_pattern(
     k: float,
     *,
     progress_cb: Callable[[float], None] | None = None,
+    gpu_nvec_fn: Callable[..., np.ndarray | None] | None = None,
 ) -> np.ndarray:
     """Pattern vector ``N(r̂)`` (M, 3) for one segment set.
 
@@ -167,17 +215,42 @@ def _segment_pattern(
     mids = los + (0.5 * lengths)[:, None] * tans
     kl_inv2pi = (k * inv_2pi) * lengths
     scaled_tans = (amps * lengths)[:, None] * tans
+    if gpu_nvec_fn is not None and m * n_seg >= _GPU_FARFIELD_MIN_WORK:
+        gpu_res = gpu_nvec_fn(rhats, mids, tans, kl_inv2pi, scaled_tans, k)
+        if gpu_res is not None:
+            if progress_cb is not None:
+                progress_cb(1.0)
+            return gpu_res
     # Bound temporary (chunk, n_seg) complex128 buffers to ~8 MB even for 1 deg
     chunk = max(128, min(_CHUNK, 2048, (1 << 19) // max(n_seg, 1)))
-    for start in range(0, m, chunk):
-        stop = min(start + chunk, m)
+    if m * n_seg < 65_536:
+        for start in range(0, m, chunk):
+            stop = min(start + chunk, m)
+            rh = rhats[start:stop]
+            kd = rh @ tans.T
+            km = (k * rh) @ mids.T
+            weights = np.exp(1j * km) * np.sinc(kd * kl_inv2pi[None, :])
+            nvec[start:stop] = weights @ scaled_tans
+            if progress_cb is not None:
+                progress_cb(stop / m)
+        return nvec
+
+    prog_lock = threading.Lock()
+    done_dirs = 0
+
+    def _run_chunk(start: int, stop: int) -> None:
+        nonlocal done_dirs
         rh = rhats[start:stop]
         kd = rh @ tans.T
         km = (k * rh) @ mids.T
         weights = np.exp(1j * km) * np.sinc(kd * kl_inv2pi[None, :])
         nvec[start:stop] = weights @ scaled_tans
         if progress_cb is not None:
-            progress_cb(stop / m)
+            with prog_lock:
+                done_dirs += stop - start
+                progress_cb(done_dirs / m)
+
+    parallel_for_ranges(m, chunk, _run_chunk, min_blocks=2)
     return nvec
 
 
@@ -187,6 +260,7 @@ def pattern_vector(
     rhats: np.ndarray,
     *,
     progress_cb: Callable[[float], None] | None = None,
+    gpu_nvec_fn: Callable[..., np.ndarray | None] | None = None,
 ) -> np.ndarray:
     """Pattern vector ``N(r̂)`` (M, 3) complex128 for the (ground-corrected) segments.
 
@@ -211,10 +285,12 @@ def pattern_vector(
         n_dir = _segment_pattern(
             model.los, model.his, model.tangents, model.lengths, currents, rhats, k,
             progress_cb=cb_dir,
+            gpu_nvec_fn=gpu_nvec_fn,
         )
         n_img = _segment_pattern(
             img.los, img.his, img.tangents, img.lengths, img.amplitudes, rhats, k,
             progress_cb=cb_img,
+            gpu_nvec_fn=gpu_nvec_fn,
         )
         rho_v, rho_h, p_hat = far_field_specular_weights(rhats, eps_t)
         # p̂·r̂ = 0 => D commutes with the transverse projection, so this
@@ -223,7 +299,15 @@ def pattern_vector(
     else:
         los, his, tans, lengths, amps, _radii = combined_arrays(model, currents)
         nvec = _segment_pattern(
-            los, his, tans, lengths, amps, rhats, k, progress_cb=progress_cb
+            los,
+            his,
+            tans,
+            lengths,
+            amps,
+            rhats,
+            k,
+            progress_cb=progress_cb,
+            gpu_nvec_fn=gpu_nvec_fn,
         )
     if not np.isfinite(nvec.view(np.float64)).all():
         raise ValueError("far-field pattern contains non-finite values")
@@ -369,7 +453,13 @@ def compute_far_field(
         cb_rad = lambda f: progress_cb(pat_frac + (1.0 - pat_frac) * f)  # noqa: E731
     else:
         cb_pat = cb_rad = None
-    nvec = pattern_vector(model, currents, rh, progress_cb=cb_pat)
+    nvec = pattern_vector(
+        model,
+        currents,
+        rh,
+        progress_cb=cb_pat,
+        gpu_nvec_fn=_gpu_wire_farfield_fn(provenance),
+    )
     theta_hat, phi_hat = _spherical_bases_angles(zenith_deg, azimuth_deg)
     prefactor = -1j * model.k * ETA0 / (4.0 * math.pi)
     f_theta = prefactor * np.sum(nvec * theta_hat, axis=1)
@@ -569,30 +659,58 @@ def compute_surface_far_field(
         ground_sigma_s_per_m = float(layer["sigma_ms_per_m"]) * 1.0e-3
 
     n_dir = int(zenith_deg.size)
+    n_tri = int(cents.shape[0])
     f_theta = np.empty(n_dir, dtype=np.complex128)
     f_phi = np.empty(n_dir, dtype=np.complex128)
     valid = np.empty(n_dir, dtype=bool)
     need_prad = precomputed_p_rad is None
     pat_frac = 1.0 if not need_prad else (0.70 if n_dir >= 4000 else 0.30)
-    chunk = 4096
-    for i0 in range(0, n_dir, chunk):
-        i1 = min(n_dir, i0 + chunk)
+    gpu_surf_fn = _gpu_surface_farfield_fn(provenance)
+    if gpu_surf_fn is not None and n_dir * n_tri >= _GPU_FARFIELD_MIN_WORK:
         et, ep, va = rwg_far_field(
             cents,
             areas,
             j_tri,
             freq_hz,
-            zenith_deg[i0:i1],
-            azimuth_deg[i0:i1],
+            zenith_deg,
+            azimuth_deg,
             ground_mode=gmode,
             ground_eps_r=ground_eps_r,
             ground_sigma_s_per_m=ground_sigma_s_per_m,
+            nvec_fn=gpu_surf_fn,
         )
-        f_theta[i0:i1] = et
-        f_phi[i0:i1] = ep
-        valid[i0:i1] = va
+        f_theta[:] = et
+        f_phi[:] = ep
+        valid[:] = va
         if progress_cb is not None:
-            progress_cb(pat_frac * (i1 / max(n_dir, 1)))
+            progress_cb(pat_frac)
+    else:
+        chunk = 2048
+        prog_lock = threading.Lock()
+        done_dirs = 0
+
+        def _surf_chunk(i0: int, i1: int) -> None:
+            nonlocal done_dirs
+            et, ep, va = rwg_far_field(
+                cents,
+                areas,
+                j_tri,
+                freq_hz,
+                zenith_deg[i0:i1],
+                azimuth_deg[i0:i1],
+                ground_mode=gmode,
+                ground_eps_r=ground_eps_r,
+                ground_sigma_s_per_m=ground_sigma_s_per_m,
+            )
+            f_theta[i0:i1] = et
+            f_phi[i0:i1] = ep
+            valid[i0:i1] = va
+            if progress_cb is not None:
+                with prog_lock:
+                    done_dirs += i1 - i0
+                    progress_cb(pat_frac * (done_dirs / max(n_dir, 1)))
+
+        parallel_for_ranges(n_dir, chunk, _surf_chunk, min_blocks=2)
 
     if precomputed_p_rad is not None:
         p_rad, p_rad_combined = precomputed_p_rad
@@ -621,6 +739,11 @@ def compute_surface_far_field(
             ground_mode=gmode,
             ground_eps_r=ground_eps_r,
             ground_sigma_s_per_m=ground_sigma_s_per_m,
+            nvec_fn=(
+                gpu_surf_fn
+                if (gpu_surf_fn is not None and zq.size * n_tri >= _GPU_FARFIELD_MIN_WORK)
+                else None
+            ),
         )
         p_rad = float(np.sum(wq * (np.abs(eq_t) ** 2 + np.abs(eq_p) ** 2))) / (
             2.0 * ETA0

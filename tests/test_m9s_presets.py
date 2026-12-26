@@ -183,13 +183,19 @@ def test_side_panel_structure_and_info_seam():
         panes = [f for f in win.findChildren(QFrame)
                  if f.objectName() == "WorkPane"]
         assert len(panes) == 3  # left | right | Right Context Help
-        # Two workspace splitters (outer workspace/help and inner left/right),
-        # plus the separate Elements tab schematic/table splitter.
-        splitters = [s for s in win.findChildren(QSplitter) if s is not win.el_splitter]
+        # Two workspace splitters (outer workspace+help and inner left/right),
+        # plus per-tab internal splitters (Elements, Multi-Port, History).
+        internal = {
+            win.el_splitter,
+            win.multiport_tab.mp_splitter,
+            win.multiport_tab.weights_splitter,
+            win.history_tab.hist_splitter,
+        }
+        splitters = [s for s in win.findChildren(QSplitter) if s not in internal]
         assert len(splitters) == 2
         assert win.main_splitter in splitters
         assert win.panes in splitters
-        # inputs + Logs live LEFT (FilterBench layout), charts RIGHT
+        # inputs + History + Logs live LEFT (FilterBench layout), charts RIGHT
         left_keys = [win.tabs.tabText(i) for i in
                      range(win.tabs.count())]
         right_keys = [win.tabs_out.tabText(i) for i in
@@ -197,10 +203,11 @@ def test_side_panel_structure_and_info_seam():
         assert left_keys == [CATALOG["en"][k] for k in
                              ("tab_geometry", "tab_elements",
                               "tab_ground", "tab_solve", "tab_presets",
-                              "tab_log")]
+                              "tab_history", "tab_log")]
         assert right_keys == [CATALOG["en"][k] for k in
                               ("tab_pattern", "tab_view3d",
-                               "tab_smith", "tab_sweep_chart")]
+                               "tab_smith", "tab_sweep_chart",
+                               "tab_multiport")]
         assert win.tabs.isAncestorOf(win.log_view)
         assert not win.tabs_out.isAncestorOf(win.log_view)
         assert win.preset_combo is win.top_preset_combo
@@ -213,3 +220,45 @@ def test_side_panel_structure_and_info_seam():
         assert "$ antfieldbench build gp" in txt
     finally:
         win.close()
+
+
+def test_preset_groups_strict_engineering_taxonomy_and_legacy_user_group(tmp_path):
+    """Every built-in preset sits in a bare engineering antenna-type group
+    (no application/marketing/theory catch-alls) and legacy saved user presets
+    normalize cleanly under USER_GROUP."""
+    import json
+
+    builtin_groups = P.PRESET_GROUPS[:-1]
+    assert P.PRESET_GROUPS[-1] == P.USER_GROUP == "User Presets"
+    assert len(builtin_groups) == 10
+    banned = ("real-world", "practical", "theory", "reference", "validated")
+    for grp in builtin_groups:
+        low = grp.lower()
+        assert not any(tok in low for tok in banned), grp
+
+    grouped = dict(P.grouped_presets(tmp_path / "empty.json"))
+    assert list(grouped.keys()) == list(builtin_groups)
+    assert sum(len(v) for v in grouped.values()) == len(P.BUILTIN_PRESETS) == 96
+    for e in P.BUILTIN_PRESETS:
+        assert e["group"] in builtin_groups, (e["key"], e["group"])
+
+    # Legacy user presets persisted with "Custom User Presets" still map to USER_GROUP
+    store = tmp_path / "legacy_user_presets.json"
+    deck = load_project(DECK)
+    legacy = [{
+        "key": "user_legacy",
+        "group": "Custom User Presets",
+        "preset_label": "Legacy",
+        "title": "Legacy",
+        "badge": "User Preset",
+        "summary": "",
+        "specs": "",
+        "cli": "",
+        "is_user": True,
+        "document": deck.to_dict(),
+    }]
+    store.write_text(json.dumps(legacy), encoding="utf-8")
+    grouped_u = dict(P.grouped_presets(store))
+    assert P.USER_GROUP in grouped_u
+    assert "Custom User Presets" not in grouped_u
+    assert [e["key"] for e in grouped_u[P.USER_GROUP]] == ["user_legacy"]

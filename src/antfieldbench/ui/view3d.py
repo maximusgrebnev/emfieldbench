@@ -19,6 +19,7 @@ GUI toolbar lets users select 20 / 30 / 40 dB dynamic range).
 from __future__ import annotations
 
 import math
+from collections import deque
 from typing import Any
 
 import numpy as np
@@ -31,6 +32,7 @@ __all__ = [
     "reference_net_scene",
     "surface_overlay_scene",
     "surface_scene",
+    "waterfall_scene",
     "wires_overlay_scene",
     "wires_scene",
 ]
@@ -95,14 +97,33 @@ def _model_orientation_summary(model) -> tuple[str | None, float | None]:
 
 
 def wires_scene(model, currents: np.ndarray | None = None) -> dict[str, Any]:
-    """Wire geometry (optionally |I|-colored) from a DiscretizedModel.
+    """Wire geometry (optionally |I|, |Q|, complex I_re/I_im) from a DiscretizedModel.
 
     ``currents`` must be the solved vector in solve order; per-wire
     slicing uses ``model.wire_of`` — no re-derivation, no guessing.
     """
+    from ..analysis.hotspots import (
+        complex_charge_density_per_wire,
+        find_hotspots,
+    )
+
     blocks = pv.MultiBlock()
     per_wire_mag: list[np.ndarray] = []
     all_pts: list[np.ndarray] = []
+    cur_complex: np.ndarray | None = None
+    q_complex: np.ndarray | None = None
+    q_all: np.ndarray | None = None
+    hotspots_dict: dict[str, Any] | None = None
+    if currents is not None:
+        cur_complex = np.asarray(currents, dtype=np.complex128).ravel()
+        try:
+            q_complex = complex_charge_density_per_wire(model, cur_complex)
+            q_all = np.abs(q_complex).astype(np.float64, copy=False)
+            hotspots_dict = find_hotspots(model, cur_complex, top_n=3).to_dict()
+        except ValueError:
+            q_complex = None
+            q_all = None
+            hotspots_dict = None
     for wi, w in enumerate(model.wires):
         n = len(w.los)
         # continuous tiling: share endpoints exactly
@@ -111,10 +132,18 @@ def wires_scene(model, currents: np.ndarray | None = None) -> dict[str, Any]:
         lines = np.column_stack(
             [np.full(n, 2), np.arange(n), np.arange(1, n + 1)]).ravel()
         poly = pv.PolyData(pts, lines=lines)
-        if currents is not None:
+        if cur_complex is not None:
             mask = np.asarray(model.wire_of) == wi
-            mag = np.abs(np.asarray(currents)[mask])
+            c_w = cur_complex[mask]
+            mag = np.abs(c_w)
             poly.cell_data["|I|"] = mag
+            poly.cell_data["I_re"] = np.real(c_w).astype(np.float64)
+            poly.cell_data["I_im"] = np.imag(c_w).astype(np.float64)
+            if q_all is not None and q_complex is not None:
+                q_w = q_complex[mask]
+                poly.cell_data["|Q|"] = np.asarray(q_all[mask], dtype=np.float64)
+                poly.cell_data["Q_re"] = np.real(q_w).astype(np.float64)
+                poly.cell_data["Q_im"] = np.imag(q_w).astype(np.float64)
             per_wire_mag.append(mag)
         blocks.append(poly, f"wire_{w.wire_id}")
 
@@ -203,6 +232,11 @@ def wires_scene(model, currents: np.ndarray | None = None) -> dict[str, Any]:
         "feed_markers": feed_markers,
         "load_markers": load_markers,
         "current_mag": cur_all,
+        "currents_complex": cur_complex,
+        "charge_density": q_all,
+        "max_charge": (float(np.max(q_all))
+                       if (q_all is not None and q_all.size) else None),
+        "hotspots": hotspots_dict,
         "max_current_a": (float(np.max(cur_all))
                           if (cur_all is not None and cur_all.size) else None),
         "min_current_a": (float(np.min(cur_all))
@@ -298,6 +332,12 @@ def surface_scene(
     tris: np.ndarray,
     *,
     j_mag: np.ndarray | None = None,
+    j_tri: np.ndarray | None = None,
+    rho_tri: np.ndarray | None = None,
+    centroids: np.ndarray | None = None,
+    hotspots: dict[str, Any] | None = None,
+    edges: list[Any] | None = None,
+    feeds: list[tuple[int, complex]] | None = None,
     n_edges: int = 0,
     ground_mode: str = "free",
     ground_z: float = 0.0,
@@ -306,14 +346,104 @@ def surface_scene(
     wavelength_m: float | None = None,
     template: str = "",
 ) -> dict[str, Any]:
-    """3D metallic triangle-mesh scene (optionally ``|J_s|`` surface-current colored)."""
+    """3D metallic triangle-mesh scene (structural layers, static ``|J_s|``/``|rho_s|``,
+    and phase-animatable)."""
+    from ..formulation.surface_layers import analyze_surface_topology
+
     v = np.asarray(verts, dtype=float)
     t = np.asarray(tris, dtype=np.int64)
     mesh = _surface_polydata(v, t)
+    topo = analyze_surface_topology(v, t, edges, feeds)
+
+    layer_infos: list[dict[str, Any]] = []
+    layer_meshes: dict[str, pv.PolyData] = {}
+    layer_outlines: dict[str, pv.PolyData | None] = {}
+    layer_z_rank: dict[str, float] = {}
+    if len(topo.layers) > 0 and len(t) > 0:
+        z_means = [float(lyr.z_mean_m) for lyr in topo.layers]
+        z_order = np.argsort(z_means)
+        n_l = len(topo.layers)
+        rank_map = {
+            int(idx): (float(pos) / max(n_l - 1, 1))
+            for pos, idx in enumerate(z_order)
+        }
+        for lid, lyr in enumerate(topo.layers):
+            t_mask = topo.tri_layer_ids == lid
+            t_sub = t[t_mask]
+            layer_meshes[lyr.key] = _surface_polydata(v, t_sub)
+            layer_z_rank[lyr.key] = rank_map.get(lid, 0.0)
+            # Extract crease (1) + open boundary (2) edges touching this layer
+            if len(topo.edge_verts) > 0:
+                t0 = topo.edge_tris[:, 0]
+                t1 = topo.edge_tris[:, 1]
+                touch0 = (t0 >= 0) & (topo.tri_layer_ids[np.maximum(t0, 0)] == lid)
+                touch1 = (t1 >= 0) & (topo.tri_layer_ids[np.maximum(t1, 0)] == lid)
+                e_mask = (touch0 | touch1) & (
+                    (topo.edge_tiers == 1) | (topo.edge_tiers == 2)
+                )
+                ev_sub = topo.edge_verts[e_mask]
+                if len(ev_sub) > 0:
+                    segs = [np.vstack([v[u_i], v[v_i]]) for u_i, v_i in ev_sub]
+                    layer_outlines[lyr.key] = _poly_lines(segs)
+                else:
+                    layer_outlines[lyr.key] = None
+            else:
+                layer_outlines[lyr.key] = None
+            layer_infos.append(
+                {
+                    "key": lyr.key,
+                    "label_en": lyr.label_en,
+                    "label_ru": lyr.label_ru,
+                    "color_dark": lyr.color_dark,
+                    "color_light": lyr.color_light,
+                    "tri_count": int(lyr.tri_count),
+                    "z_mean_m": float(lyr.z_mean_m),
+                    "z_rank": float(rank_map.get(lid, 0.0)),
+                }
+            )
+
+    feed_edges_mesh: pv.PolyData | None = None
+    if len(topo.feed_edge_verts) > 0:
+        f_segs = [np.vstack([v[u_i], v[v_i]]) for u_i, v_i in topo.feed_edge_verts]
+        feed_edges_mesh = _poly_lines(f_segs)
+    feed_points = [list(pt) for pt in topo.feed_points]
+
+    j_tri_re: np.ndarray | None = None
+    j_tri_im: np.ndarray | None = None
+    if j_tri is not None and len(j_tri) == len(t):
+        jt = np.asarray(j_tri, dtype=np.complex128)
+        j_tri_re = np.ascontiguousarray(jt.real, dtype=float)
+        j_tri_im = np.ascontiguousarray(jt.imag, dtype=float)
+        if j_mag is None:
+            j_mag = np.linalg.norm(jt, axis=-1)
+
     j_arr = None
     if j_mag is not None and len(j_mag) == len(t):
         j_arr = np.asarray(j_mag, dtype=float)
         mesh.cell_data["|J_s|"] = j_arr
+
+    rho_re: np.ndarray | None = None
+    rho_im: np.ndarray | None = None
+    rho_mag: np.ndarray | None = None
+    if rho_tri is not None and len(rho_tri) == len(t):
+        rt = np.asarray(rho_tri, dtype=np.complex128)
+        rho_re = np.ascontiguousarray(rt.real, dtype=float)
+        rho_im = np.ascontiguousarray(rt.imag, dtype=float)
+        rho_mag = np.ascontiguousarray(np.abs(rt), dtype=float)
+        mesh.cell_data["|rho_s|"] = rho_mag
+
+    tri_cents: np.ndarray | None = None
+    tri_norms: np.ndarray | None = None
+    if len(t) > 0 and len(v) > 0:
+        p0, p1, p2 = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
+        tri_cents = (
+            np.asarray(centroids, dtype=float)
+            if (centroids is not None and len(centroids) == len(t))
+            else (p0 + p1 + p2) / 3.0
+        )
+        cr = np.cross(p1 - p0, p2 - p0)
+        cl = np.linalg.norm(cr, axis=-1)
+        tri_norms = cr / np.where(cl > 1e-18, cl, 1.0)[:, None]
 
     if len(v) > 0:
         mins = v.min(axis=0)
@@ -340,6 +470,21 @@ def surface_scene(
         "n_edges": int(n_edges),
         "n_vertices": int(len(v)),
         "j_mag": j_arr,
+        "j_tri_re": j_tri_re,
+        "j_tri_im": j_tri_im,
+        "rho_re": rho_re,
+        "rho_im": rho_im,
+        "rho_mag": rho_mag,
+        "tri_centroids": tri_cents,
+        "tri_normals": tri_norms,
+        "hotspots": hotspots,
+        "topology": topo,
+        "layer_infos": layer_infos,
+        "layer_meshes": layer_meshes,
+        "layer_outlines": layer_outlines,
+        "layer_z_rank": layer_z_rank,
+        "feed_edges_mesh": feed_edges_mesh,
+        "feed_points": feed_points,
         "max_j_a_per_m": (
             float(np.max(j_arr)) if (j_arr is not None and j_arr.size) else None
         ),
@@ -1062,6 +1207,71 @@ def _compute_hpbw_1d(angles_deg: np.ndarray, gains_db: np.ndarray,
     return float(a_hi - a_lo)
 
 
+def _has_spherical_prominence(
+    grid_g: np.ndarray,
+    grid_valid: np.ndarray,
+    start_i: int,
+    start_j: int,
+    accepted_cells: set[tuple[int, int]],
+    min_prom_db: float,
+    *,
+    higher_tol_db: float = 0.05,
+    blocked_cells: set[tuple[int, int]] | None = None,
+) -> tuple[bool, list[tuple[int, int]]]:
+    """Return ``(True, component)`` iff no path on the sphere ``S^2`` from
+    ``(start_i, start_j)`` stays ``>= g0 - min_prom_db`` while reaching any
+    strictly higher cell (``> g0 + higher_tol_db``) or any already-accepted
+    peak cell.
+
+    Rejecting components larger than 25% of the sphere avoids mistaking an
+    omnidirectional torus or hemisphere plateau for a localized sidelobe and
+    keeps runtime sub-millisecond even on 1° grids.
+    """
+    n_az, n_zen = grid_g.shape
+    g0 = float(grid_g[start_i, start_j])
+    thresh = g0 - float(min_prom_db)
+    hi_cut = g0 + float(higher_tol_db)
+    max_cells = max(64, (n_az * n_zen) // 4)
+    visited: set[tuple[int, int]] = {(start_i, start_j)}
+    comp: list[tuple[int, int]] = [(start_i, start_j)]
+    q: deque[tuple[int, int]] = deque([(start_i, start_j)])
+    while q:
+        i, j = q.popleft()
+        if j == 0:
+            nbrs = [(ni, 1) for ni in range(n_az)]
+        elif j == n_zen - 1:
+            nbrs = [(ni, n_zen - 2) for ni in range(n_az)]
+        else:
+            nbrs = []
+            for di in (-1, 0, 1):
+                ni = (i + di) % n_az
+                for dj in (-1, 0, 1):
+                    if di == 0 and dj == 0:
+                        continue
+                    nj = j + dj
+                    if 0 <= nj < n_zen:
+                        nbrs.append((ni, nj))
+        for ni, nj in nbrs:
+            cell = (ni, nj)
+            if cell in visited or not grid_valid[ni, nj]:
+                continue
+            gv = float(grid_g[ni, nj])
+            if not math.isfinite(gv) or gv < thresh:
+                continue
+            if (
+                gv > hi_cut
+                or cell in accepted_cells
+                or (blocked_cells is not None and cell in blocked_cells)
+            ):
+                return False, comp
+            visited.add(cell)
+            comp.append(cell)
+            if len(comp) > max_cells:
+                return False, comp
+            q.append(cell)
+    return True, comp
+
+
 def _find_sidelobes(
     grid_g: np.ndarray,
     grid_valid: np.ndarray,
@@ -1072,63 +1282,145 @@ def _find_sidelobes(
     peak_dir: np.ndarray,
     gfloor: float,
     *,
+    peak_ij: tuple[int, int] | None = None,
+    gmax: float | None = None,
     max_lobes: int = 3,
     min_sep_deg: float = 28.0,
+    min_sep_peak_deg: float = 22.0,
+    main_tol_db: float = 0.75,
+    min_prom_db: float = 1.0,
 ) -> list[dict[str, Any]]:
-    """Find top secondary local maxima separated from the main peak."""
+    """Find top genuine secondary sidelobe maxima on the sphere.
+
+    Uses spherical superlevel-set prominence so neighboring nodes on a broad
+    or steered main lobe, shallow saddles, omnidirectional ring ripples, and
+    co-primary / twin main beams (within ``main_tol_db`` of ``gmax``) are
+    never mislabeled as ``SL1`` / ``SL2``.
+    """
     n_az, n_zen = grid_g.shape
     if n_az < 3 or n_zen < 3:
         return []
-    cos_sep = math.cos(math.radians(min_sep_deg))
+    cos_peak = math.cos(math.radians(min_sep_peak_deg))
+    cos_lobe = math.cos(math.radians(min_sep_deg))
     min_gain = gfloor + 2.0
-    step_az = float(u_az[1] - u_az[0]) if n_az > 1 else 5.0
-    step_zen = float(u_zen[1] - u_zen[0]) if n_zen > 1 else 5.0
-    step_eff = min(max(step_az, step_zen), 5.0)
-    # Quadratic peak curvature scales ~O(step^2); scale the flatness guard so
-    # 1° and 3° grids detect the same smooth sidelobes as 5° grids.
-    prom_tol = max(1e-4, 0.25 * (step_eff / 5.0) ** 2)
+    if gmax is None:
+        fin_g = grid_g[grid_valid & np.isfinite(grid_g)]
+        if fin_g.size == 0:
+            return []
+        gmax = float(np.max(fin_g))
+    prom_tol = 1e-4
 
+    cands: list[tuple[float, int, int]] = []
     # Vectorized 8-neighbor local-maximum scan over interior zenith indices
     g_cen = grid_g[:, 1:-1]
     v_cen = grid_valid[:, 1:-1] & np.isfinite(g_cen) & (g_cen > min_gain)
-    if not v_cen.any():
-        return []
+    if v_cen.any():
+        g_m = np.roll(grid_g, 1, axis=0)
+        g_p = np.roll(grid_g, -1, axis=0)
+        nbrs = np.stack([
+            g_m[:, :-2], g_m[:, 1:-1], g_m[:, 2:],
+            grid_g[:, :-2], grid_g[:, 2:],
+            g_p[:, :-2], g_p[:, 1:-1], g_p[:, 2:],
+        ], axis=0)
+        fin = np.isfinite(nbrs)
+        has_fin = np.any(fin, axis=0)
+        nbr_max = np.max(np.where(fin, nbrs, -np.inf), axis=0)
+        nbr_min = np.min(np.where(fin, nbrs, np.inf), axis=0)
+        mask = (
+            v_cen
+            & has_fin
+            & (g_cen >= nbr_max - 1e-9)
+            & (g_cen > nbr_min + prom_tol)
+        )
+        is_idx, js_idx = np.nonzero(mask)
+        js_idx = js_idx + 1
+        for i, j in zip(is_idx, js_idx, strict=True):
+            cands.append((float(grid_g[int(i), int(j)]), int(i), int(j)))
 
-    g_m = np.roll(grid_g, 1, axis=0)
-    g_p = np.roll(grid_g, -1, axis=0)
-    nbrs = np.stack([
-        g_m[:, :-2], g_m[:, 1:-1], g_m[:, 2:],
-        grid_g[:, :-2], grid_g[:, 2:],
-        g_p[:, :-2], g_p[:, 1:-1], g_p[:, 2:],
-    ], axis=0)
-    fin = np.isfinite(nbrs)
-    has_fin = np.any(fin, axis=0)
-    nbr_max = np.max(np.where(fin, nbrs, -np.inf), axis=0)
-    nbr_min = np.min(np.where(fin, nbrs, np.inf), axis=0)
-    mask = (
-        v_cen
-        & has_fin
-        & (g_cen >= nbr_max - 1e-9)
-        & (g_cen > nbr_min + prom_tol)
-    )
-    is_idx, js_idx = np.nonzero(mask)
-    if is_idx.size == 0:
-        return []
-    js_idx = js_idx + 1
-    vals = grid_g[is_idx, js_idx]
-    order = np.argsort(vals)[::-1]
+    # Also check zenith (j=0) and nadir (j=n_zen-1) poles for true polar backlobes
+    for jp, jring in ((0, 1), (n_zen - 1, n_zen - 2)):
+        if grid_valid[0, jp] and math.isfinite(float(grid_g[0, jp])):
+            gp = float(grid_g[0, jp])
+            ring = grid_g[:, jring]
+            rfin = grid_valid[:, jring] & np.isfinite(ring)
+            if (
+                gp > min_gain
+                and rfin.any()
+                and gp >= float(np.max(ring[rfin])) - 1e-9
+                and gp > float(np.min(ring[rfin])) + prom_tol
+            ):
+                cands.append((gp, 0, jp))
 
-    accepted_dirs: list[np.ndarray] = [peak_dir]
+    if not cands:
+        return []
+    cands.sort(key=lambda x: x[0], reverse=True)
+
+    main_dirs: list[np.ndarray] = [peak_dir]
+    lobe_dirs: list[np.ndarray] = []
+    accepted_cells: set[tuple[int, int]] = set()
+    if peak_ij is not None:
+        accepted_cells.add(peak_ij)
+        if peak_ij[1] in (0, n_zen - 1):
+            for ni in range(n_az):
+                accepted_cells.add((ni, peak_ij[1]))
+    blocked_plateau: set[tuple[int, int]] = set()
+
     lobes: list[dict[str, Any]] = []
-    for k in order:
-        i = int(is_idx[k])
-        j = int(js_idx[k])
-        d = grid_dirs[i, j]
-        if any(float(np.dot(d, prev)) > cos_sep for prev in accepted_dirs):
+    for val, i, j in cands:
+        cell = (i, j)
+        if cell in blocked_plateau:
             continue
-        accepted_dirs.append(d)
+        d = grid_dirs[i, j]
+        if any(float(np.dot(d, prev)) > cos_peak for prev in main_dirs):
+            continue
+        if any(float(np.dot(d, prev)) > cos_lobe for prev in lobe_dirs):
+            continue
+
+        # Co-primary / twin main beam (e.g., DBF dual-beam, bidirectional
+        # dipole, or omni ring): never report as SL1/SL2; if topologically
+        # distinct, register it as a main-beam anchor so its shoulders are
+        # also excluded.
+        if val >= gmax - main_tol_db:
+            ok, comp = _has_spherical_prominence(
+                grid_g,
+                grid_valid,
+                i,
+                j,
+                accepted_cells,
+                min_prom_db,
+                blocked_cells=blocked_plateau,
+            )
+            if ok:
+                main_dirs.append(d)
+                accepted_cells.add(cell)
+                if j in (0, n_zen - 1):
+                    for ni in range(n_az):
+                        accepted_cells.add((ni, j))
+            else:
+                blocked_plateau.update(comp)
+            continue
+
+        # Near-peak lobes (within 2 dB of gmax) require a clearer valley
+        # (2.0 dB) so azimuthal ripples on shaped/isoflux rings are ignored.
+        req_prom = 2.0 if val >= gmax - 2.0 else min_prom_db
+        ok, _ = _has_spherical_prominence(
+            grid_g,
+            grid_valid,
+            i,
+            j,
+            accepted_cells,
+            req_prom,
+        )
+        if not ok:
+            continue
+
+        accepted_cells.add(cell)
+        if j in (0, n_zen - 1):
+            for ni in range(n_az):
+                accepted_cells.add((ni, j))
+        lobe_dirs.append(d)
         lobes.append({
-            "gain_dbi": float(vals[k]),
+            "gain_dbi": float(val),
             "zenith_deg": float(u_zen[j]),
             "azimuth_deg": float(u_az[i]),
             "xyz": grid_pts[i, j].tolist(),
@@ -1329,7 +1621,7 @@ def pattern_scene(
     hpbw_el = _compute_hpbw_1d(u_zen, grid_g[pi, :], pj, periodic=False)
     sidelobes = _find_sidelobes(
         grid_g, grid_valid, grid_pts, grid_dirs, u_az, u_zen,
-        peak_dir, gfloor,
+        peak_dir, gfloor, peak_ij=(pi, pj), gmax=gmax,
     )
 
     if pol_mode in ("v", "h", "rhcp", "lhcp"):
@@ -1410,4 +1702,200 @@ def pattern_scene(
         ),
         "surface_overlay": surf_ov,
         "height_indicator": h_ind,
+    }
+
+
+def waterfall_scene(
+    result: Any,
+    *,
+    metric: str = "gain",
+    db_floor: float = 30.0,
+) -> dict[str, Any]:
+    """3D PyVista StructuredGrid scene for Pattern Waterfall ``Gain(Angle, Freq)``.
+
+    Uses normalized box coordinates ``X ∈ [-1, 1]`` (Angle ``0..360°``),
+    ``Y ∈ [-1, 1]`` (Frequency ``f_min..f_max`` MHz), and ``Z ∈ [0, 1.05]``
+    (clamped dB value between ``z_max - db_floor`` and ``z_max``) so the
+    3D viewport frames, lights, meshes, and labels with the exact same visual
+    quality as :func:`pattern_scene`.
+    """
+    db_floor = float(db_floor)
+    if not math.isfinite(db_floor) or db_floor <= 0.0:
+        db_floor = 30.0
+    m_key = "fb" if str(metric).strip().lower() == "fb" else "gain"
+    angles = np.asarray(result.angles_deg, dtype=float)
+    freqs_mhz = np.asarray(result.freqs_hz, dtype=float) / 1e6
+    z_raw = np.asarray(
+        result.gain_dbi if m_key == "gain" else result.fb_grid_db, dtype=float
+    )
+    if z_raw.ndim != 2 or angles.size < 2 or freqs_mhz.size < 2:
+        raise ValueError("waterfall_scene requires a 2D (n_freq, n_angle) grid")
+
+    n_freq, n_ang = z_raw.shape
+    # Close the periodic 0..360° seam smoothly by appending the wrapped 360° column
+    ang_ext = np.concatenate([angles, [360.0]])
+    z_ext = np.concatenate([z_raw, z_raw[:, :1]], axis=1)
+
+    finite = z_ext[np.isfinite(z_ext)]
+    if finite.size == 0:
+        raise ValueError("waterfall_scene has no finite gain/F-B values")
+    z_max = float(np.max(finite))
+    z_min_raw = float(np.min(finite))
+    z_floor = z_max - db_floor
+    z_clamped = np.clip(
+        np.nan_to_num(z_ext, nan=z_floor, posinf=z_max, neginf=z_floor),
+        z_floor,
+        z_max,
+    )
+
+    # Normalized 3D Cartesian domain: X in [-1, 1], Y in [-1, 1], Z in [0, 1.05]
+    x_1d = -1.0 + 2.0 * (ang_ext / 360.0)
+    f0, f1 = float(freqs_mhz[0]), float(freqs_mhz[-1])
+    f_span = max(f1 - f0, 1e-12)
+    y_1d = -1.0 + 2.0 * ((freqs_mhz - f0) / f_span)
+    z_span = max(z_max - z_floor, 1e-6)
+    z_norm = 1.05 * ((z_clamped - z_floor) / z_span)
+
+    xx, yy = np.meshgrid(x_1d, y_1d, indexing="xy")  # (n_freq, n_ang_ext)
+    mesh = pv.StructuredGrid(xx, yy, z_norm)
+    scalars_flat = z_clamped.ravel(order="F")
+    mesh["gain_dbi"] = scalars_flat
+
+    surface = mesh.extract_surface(algorithm="dataset_surface")
+    triangulated = surface.triangulate()
+
+    # Closed 3D solid body filled from the top surface down to the floor (z = 0)
+    def _skirt(
+        bx: np.ndarray,
+        by: np.ndarray,
+        bz: np.ndarray,
+        bs: np.ndarray,
+    ) -> pv.PolyData:
+        sg = pv.StructuredGrid(
+            np.vstack([bx, bx]),
+            np.vstack([by, by]),
+            np.vstack([np.zeros_like(bz), bz]),
+        )
+        sg["gain_dbi"] = np.vstack([np.full_like(bs, z_floor), bs]).ravel(order="F")
+        return sg.extract_surface(algorithm="dataset_surface")
+
+    front_s = _skirt(xx[0, :], yy[0, :], z_norm[0, :], z_clamped[0, :])
+    back_s = _skirt(xx[-1, ::-1], yy[-1, ::-1], z_norm[-1, ::-1], z_clamped[-1, ::-1])
+    left_s = _skirt(xx[::-1, 0], yy[::-1, 0], z_norm[::-1, 0], z_clamped[::-1, 0])
+    right_s = _skirt(xx[:, -1], yy[:, -1], z_norm[:, -1], z_clamped[:, -1])
+    bot_sg = pv.StructuredGrid(
+        np.array([[-1.0, 1.0], [-1.0, 1.0]], dtype=float),
+        np.array([[1.0, 1.0], [-1.0, -1.0]], dtype=float),
+        np.zeros((2, 2), dtype=float),
+    )
+    bot_sg["gain_dbi"] = np.full(4, z_floor, dtype=float)
+    bottom_s = bot_sg.extract_surface(algorithm="dataset_surface")
+    body_surface = pv.merge(
+        [surface, front_s, back_s, left_s, right_s, bottom_s],
+        merge_points=False,
+    )
+    body_triangulated = body_surface.triangulate()
+
+    # Peak location (in original un-wrapped grid)
+    z_orig_clean = np.where(np.isfinite(z_raw), z_raw, -np.inf)
+    pk_flat = int(np.argmax(z_orig_clean))
+    pk_fi, pk_ai = divmod(pk_flat, n_ang)
+    pk_freq_mhz = float(freqs_mhz[pk_fi])
+    pk_ang_deg = float(angles[pk_ai])
+    pk_val = float(z_raw[pk_fi, pk_ai])
+    pk_xyz = np.array(
+        [
+            float(x_1d[pk_ai]),
+            float(y_1d[pk_fi]),
+            float(z_norm[pk_fi, pk_ai]),
+        ],
+        dtype=float,
+    )
+
+    # Cartesian reference floor + back walls grid + ticks
+    grid_segs: list[np.ndarray] = []
+    # Floor grid (z = 0)
+    for xv in np.linspace(-1.0, 1.0, 9):
+        grid_segs.append(np.array([[xv, -1.0, 0.0], [xv, 1.0, 0.0]]))
+    for yv in np.linspace(-1.0, 1.0, 5):
+        grid_segs.append(np.array([[-1.0, yv, 0.0], [1.0, yv, 0.0]]))
+    # Back-Y wall (y = +1) & Back-X wall (x = -1) horizontal dB lines
+    for zv in np.linspace(0.0, 1.05, 5):
+        grid_segs.append(np.array([[-1.0, 1.0, zv], [1.0, 1.0, zv]]))
+        grid_segs.append(np.array([[-1.0, -1.0, zv], [-1.0, 1.0, zv]]))
+    # Vertical back corner edges
+    for cx, cy in ((-1.0, 1.0), (1.0, 1.0), (-1.0, -1.0)):
+        grid_segs.append(np.array([[cx, cy, 0.0], [cx, cy, 1.05]]))
+
+    axis_x = _poly_lines([np.array([[-1.0, -1.0, 0.0], [1.05, -1.0, 0.0]])])
+    axis_y = _poly_lines([np.array([[1.0, -1.0, 0.0], [1.0, 1.05, 0.0]])])
+    axis_z = _poly_lines([np.array([[-1.0, -1.0, 0.0], [-1.0, -1.0, 1.12]])])
+    ref_grid = _poly_lines(grid_segs)
+
+    def _fmt_wf_freq(fv_mhz: float) -> str:
+        if fv_mhz >= 1000.0:
+            ghz = fv_mhz / 1e3
+            if f_span < 50.0:
+                return f"{ghz:.3f} GHz"
+            if f_span < 500.0:
+                return f"{ghz:.2f} GHz"
+            return f"{ghz:.4g} GHz"
+        if f_span < 0.25:
+            return f"{fv_mhz:.3f} MHz"
+        if f_span < 2.5:
+            return f"{fv_mhz:.2f} MHz"
+        return f"{fv_mhz:.4g} MHz"
+
+    tick_labels: list[tuple[list[float], str]] = []
+    for deg in (0, 90, 180, 270, 360):
+        xv = -1.0 + 2.0 * (deg / 360.0)
+        tick_labels.append(([xv, -1.14, 0.0], f"{deg}°"))
+    tick_labels.append(([0.0, -1.28, 0.0], f"{result.cut} [°]"))
+    if n_freq <= 5:
+        freq_fracs = [float((f - f0) / f_span) for f in freqs_mhz]
+    else:
+        freq_fracs = [0.0, 0.25, 0.5, 0.75, 1.0]
+    for frac in freq_fracs:
+        yv = -1.0 + 2.0 * frac
+        fv = f0 + frac * f_span
+        tick_labels.append(([1.16, yv, 0.0], _fmt_wf_freq(fv)))
+    unit = "dBi" if m_key == "gain" else "dB"
+    for frac in (0.0, 0.5, 1.0):
+        zv = 1.05 * frac
+        dv = z_floor + frac * z_span
+        tick_labels.append(([-1.24, -1.04, zv], f"{dv:+.0f} {unit}"))
+
+    scalar_label = "Gain [dBi]" if m_key == "gain" else "F/B [dB]"
+    return {
+        "kind": "waterfall",
+        "mesh": mesh,
+        "surface": surface,
+        "triangulated": triangulated,
+        "body_surface": body_surface,
+        "body_triangulated": body_triangulated,
+        "metric": m_key,
+        "scalar_label": scalar_label,
+        "scalar_unit": unit,
+        "clim": [z_floor, z_max],
+        "gmax_dbi": z_max,
+        "gmin_dbi": z_min_raw,
+        "gfloor_dbi": z_floor,
+        "db_floor": db_floor,
+        "peak_xyz": pk_xyz.tolist(),
+        "peak_val_db": pk_val,
+        "peak_freq_mhz": pk_freq_mhz,
+        "peak_angle_deg": pk_ang_deg,
+        "cut": str(result.cut),
+        "step_deg": float(result.step_deg),
+        "n_freq": int(n_freq),
+        "n_angle": int(n_ang),
+        "f_start_mhz": f0,
+        "f_stop_mhz": f1,
+        "backend": str(result.backend),
+        "ground_mode": "free",
+        "ref_grid": ref_grid,
+        "axis_x": axis_x,
+        "axis_y": axis_y,
+        "axis_z": axis_z,
+        "tick_labels": tick_labels,
     }

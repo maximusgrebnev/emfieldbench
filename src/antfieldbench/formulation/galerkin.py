@@ -43,6 +43,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from ..constants import EPS0, MU0
+from ..core.parallel import parallel_for_ranges, resolved_cpu_workers
 from ..discretization.segment import DiscretizedModel
 from .conductor import wire_internal_impedance_per_m
 from .ground import ground_medium, phi_mode_coeffs
@@ -314,28 +315,43 @@ def assemble_galerkin_segment_blocks(
     v11 = np.zeros((n, n), dtype=np.complex128)
     scal = np.zeros((n, n), dtype=np.complex128)
 
-    for p in range(_XI_FAR.size):
-        xi_p = float(_XI_FAR[p])
-        w_p = float(_W_FAR[p])
-        wm_p = w_p * (1.0 - xi_p)
-        wp_p = w_p * xi_p
-        pm = los + xi_p * d_m_all
-        for q in range(_XI_FAR.size):
-            xi_q = float(_XI_FAR[q])
-            w_q = float(_W_FAR[q])
-            wm_q = w_q * (1.0 - xi_q)
-            wp_q = w_q * xi_q
-            pn = los_s + xi_q * d_n_all
-            dx = pm[:, 0:1] - pn[None, :, 0]
-            dy = pm[:, 1:2] - pn[None, :, 1]
-            dz = pm[:, 2:3] - pn[None, :, 2]
-            r = np.sqrt(dx * dx + dy * dy + dz * dz + a2_pair)
-            g = np.exp(-1j * k * r) * (inv4pi / r)
-            v00 += (wm_p * wm_q) * g
-            v01 += (wm_p * wp_q) * g
-            v10 += (wp_p * wm_q) * g
-            v11 += (wp_p * wp_q) * g
-            scal += (w_p * w_q) * g
+    pn_list = [los_s + float(_XI_FAR[q]) * d_n_all for q in range(_XI_FAR.size)]
+
+    def _far_rows(r0: int, r1: int) -> None:
+        los_r = los[r0:r1]
+        dm_r = d_m_all[r0:r1]
+        a2_r = a2_pair[r0:r1]
+        v00_r = v00[r0:r1]
+        v01_r = v01[r0:r1]
+        v10_r = v10[r0:r1]
+        v11_r = v11[r0:r1]
+        scal_r = scal[r0:r1]
+        for p in range(_XI_FAR.size):
+            xi_p = float(_XI_FAR[p])
+            w_p = float(_W_FAR[p])
+            wm_p = w_p * (1.0 - xi_p)
+            wp_p = w_p * xi_p
+            pm = los_r + xi_p * dm_r
+            for q in range(_XI_FAR.size):
+                xi_q = float(_XI_FAR[q])
+                w_q = float(_W_FAR[q])
+                wm_q = w_q * (1.0 - xi_q)
+                wp_q = w_q * xi_q
+                pn = pn_list[q]
+                dx = pm[:, 0:1] - pn[None, :, 0]
+                dy = pm[:, 1:2] - pn[None, :, 1]
+                dz = pm[:, 2:3] - pn[None, :, 2]
+                r = np.sqrt(dx * dx + dy * dy + dz * dz + a2_r)
+                g = np.exp(-1j * k * r) * (inv4pi / r)
+                v00_r += (wm_p * wm_q) * g
+                v01_r += (wm_p * wp_q) * g
+                v10_r += (wp_p * wm_q) * g
+                v11_r += (wp_p * wp_q) * g
+                scal_r += (w_p * w_q) * g
+
+    w_cnt = resolved_cpu_workers()
+    row_blk = n if n < 96 else max(32, min(256, (n + 2 * w_cnt - 1) // (2 * w_cnt)))
+    parallel_for_ranges(n, row_blk, _far_rows, min_blocks=2)
 
     # 2. Exact static singularity extraction + 8-pt retarded quadrature on near pairs
     dxm = mids[:, 0:1] - mids_s[None, :, 0]
@@ -348,10 +364,9 @@ def assemble_galerkin_segment_blocks(
     if near_i.size > 0:
         wm_near = _W_NEAR * (1.0 - _XI_NEAR)
         wp_near = _W_NEAR * _XI_NEAR
-        # Chunk near pairs to keep peak temporary memory modest even for large N
-        chunk_sz = 16384
-        for c0 in range(0, near_i.size, chunk_sz):
-            c1 = min(c0 + chunk_sz, near_i.size)
+        chunk_sz = 4096
+
+        def _near_chunk(c0: int, c1: int) -> None:
             ni = near_i[c0:c1]
             nj = near_j[c0:c1]
             p1_m = los[ni]
@@ -386,6 +401,8 @@ def assemble_galerkin_segment_blocks(
             v10[ni, nj] = in_m @ wp_near
             v11[ni, nj] = in_p @ wp_near
             scal[ni, nj] = in_t @ _W_NEAR
+
+        parallel_for_ranges(int(near_i.size), chunk_sz, _near_chunk, min_blocks=2)
 
     tan_dot = tans @ cur_tans_s.T
     c_v = 1j * omega * MU0 * np.outer(lengths, lengths) * tan_dot

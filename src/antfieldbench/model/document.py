@@ -50,7 +50,27 @@ SURFACE_TEMPLATES = (
     "strip_dipole",
     "corner_reflector",
     "parabolic_dish",
+    "hex_patch_aesa",
+    "stacked_patch_array",
+    "sotm_phased_array",
+    "isoflux_ttc",
+    "cubesat_turnstile",
+    "offset_reflector_horn",
+    "gnss_choke_patch",
+    "vivaldi_tsa",
+    "patch_eshaped",
+    "patch_truncated_cp",
+    "patch_seq_rot_array",
+    "radar_series_patch",
+    "conformal_cyl_patch",
+    "vivaldi_eggcrate",
+    "adaptive_null_array",
 )
+#: Imported external 3D CAD surface mesh template (AFB-11). Kept outside
+#: ``SURFACE_TEMPLATES`` so parametric template enumerations stay at 20.
+IMPORTED_MESH_TEMPLATE = "imported_mesh"
+ALL_SURFACE_TEMPLATES = SURFACE_TEMPLATES + (IMPORTED_MESH_TEMPLATE,)
+CAD_MESH_FORMATS = ("stl", "obj")
 #: pulse codes ``C/B/E`` + **signed** segment offset (M2b, MMANA semantics:
 #: base B = first segment, C = centre, E = last; positive offset steps toward
 #: the wire end, negative toward the beginning — resolution + range guards in
@@ -66,6 +86,9 @@ TOP_LEVEL_KEYS = (
     "antennas",
     "results",
     "optimizer_history",
+    "head",
+    "branches",
+    "revisions",
 )
 
 
@@ -410,6 +433,7 @@ class SolveSetup:
     )
     ground_impedance_mode: str = "pec"
     wire_conductivity_s_per_m: float | None = None
+    limits: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -420,6 +444,11 @@ class SolveSetup:
         }
         if self.wire_conductivity_s_per_m is not None:
             out["wire_conductivity_s_per_m"] = float(self.wire_conductivity_s_per_m)
+        if self.limits:
+            out["limits"] = [
+                r.to_dict() if hasattr(r, "to_dict") else dict(r)
+                for r in self.limits
+            ]
         return out
 
     @staticmethod
@@ -434,6 +463,7 @@ class SolveSetup:
                 "seg_defaults",
                 "ground_impedance_mode",
                 "wire_conductivity_s_per_m",
+                "limits",
             ),
         )
         zref = _positive(f"{name}.zref_ohm", obj.get("zref_ohm", 50.0))
@@ -455,12 +485,19 @@ class SolveSetup:
             if raw_sig is None
             else _positive(f"{name}.wire_conductivity_s_per_m", raw_sig)
         )
+        raw_limits = obj.get("limits")
+        limits_out: list[dict[str, Any]] = []
+        if raw_limits is not None:
+            from ..analysis.limits import parse_limits
+
+            limits_out = [r.to_dict() for r in parse_limits(raw_limits)]
         return SolveSetup(
             zref_ohm=zref,
             fb_rear_sector_deg=fb,
             seg_defaults=seg,
             ground_impedance_mode=gim,
             wire_conductivity_s_per_m=wire_sig,
+            limits=limits_out,
         )
 
 
@@ -515,10 +552,12 @@ class ProjectMeta:
 
 @dataclass
 class SurfaceSpec:
-    """Parametric solid 3D metallic surface antenna specification (RWG MoM).
+    """Solid 3D metallic surface antenna specification (RWG MoM).
 
-    All length entries in ``params`` are stored in SI metres; angular entries
-    in degrees; dimensionless fractions as floats. ``offset_m`` and
+    Supports the 20 parametric built-in templates (``SURFACE_TEMPLATES``) as
+    well as imported external CAD meshes (``template == "imported_mesh"``,
+    AFB-11). All length entries in ``params`` are stored in SI metres; angular
+    entries in degrees; dimensionless fractions as floats. ``offset_m`` and
     ``rotation_deg`` store rigid-body translation [m] and Roll/Pitch/Yaw
     rotation [deg] applied around the surface bounding-box center.
     """
@@ -527,12 +566,44 @@ class SurfaceSpec:
     params: dict[str, float] = field(default_factory=dict)
     offset_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    source_format: str | None = None
+    unit_scale_m: float | None = None
+    vertices_m: list[list[float]] | None = None
+    triangles: list[list[int]] | None = None
+    vertices_b64: str | None = None
+    triangles_b64: str | None = None
+    feeds: list[dict[str, Any]] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {
-            "template": self.template,
-            "params": {k: float(v) for k, v in sorted(self.params.items())},
-        }
+        out: dict[str, Any] = {"template": self.template}
+        if self.template != IMPORTED_MESH_TEMPLATE or self.params:
+            out["params"] = {k: float(v) for k, v in sorted(self.params.items())}
+        if self.template == IMPORTED_MESH_TEMPLATE:
+            if self.source_format is not None:
+                out["source_format"] = str(self.source_format)
+            if self.unit_scale_m is not None:
+                out["unit_scale_m"] = float(self.unit_scale_m)
+            if self.vertices_b64 is not None:
+                out["vertices_b64"] = str(self.vertices_b64)
+            elif self.vertices_m is not None:
+                out["vertices_m"] = [
+                    [float(c) for c in v] for v in self.vertices_m
+                ]
+            if self.triangles_b64 is not None:
+                out["triangles_b64"] = str(self.triangles_b64)
+            elif self.triangles is not None:
+                out["triangles"] = [
+                    [int(idx) for idx in tri] for tri in self.triangles
+                ]
+            if self.feeds is not None:
+                out["feeds"] = [
+                    {
+                        "edge_idx": int(f["edge_idx"]),
+                        "voltage_v": float(f.get("voltage_v", 1.0)),
+                        "phase_deg": float(f.get("phase_deg", 0.0)),
+                    }
+                    for f in self.feeds
+                ]
         if any(abs(float(x)) > 0.0 for x in self.offset_m):
             out["offset_m"] = [float(x) for x in self.offset_m]
         if any(abs(float(x)) > 0.0 for x in self.rotation_deg):
@@ -542,10 +613,29 @@ class SurfaceSpec:
     @staticmethod
     def from_dict(name: str, data: Any) -> SurfaceSpec:
         obj = _obj(name, data)
-        _no_unknown_keys(
-            name, obj, ("template", "params", "offset_m", "rotation_deg")
-        )
-        tpl = _enum(f"{name}.template", obj.get("template"), SURFACE_TEMPLATES)
+        tpl = _enum(f"{name}.template", obj.get("template"), ALL_SURFACE_TEMPLATES)
+        if tpl == IMPORTED_MESH_TEMPLATE:
+            _no_unknown_keys(
+                name,
+                obj,
+                (
+                    "template",
+                    "params",
+                    "offset_m",
+                    "rotation_deg",
+                    "source_format",
+                    "unit_scale_m",
+                    "vertices_m",
+                    "triangles",
+                    "vertices_b64",
+                    "triangles_b64",
+                    "feeds",
+                ),
+            )
+        else:
+            _no_unknown_keys(
+                name, obj, ("template", "params", "offset_m", "rotation_deg")
+            )
         raw_p = obj.get("params", {})
         p_obj = _obj(f"{name}.params", raw_p)
         params: dict[str, float] = {}
@@ -570,11 +660,129 @@ class SurfaceSpec:
                 _finite(f"{name}.{field_name}[2]", raw[2]),
             )
 
+        source_format: str | None = None
+        unit_scale_m: float | None = None
+        vertices_m: list[list[float]] | None = None
+        triangles: list[list[int]] | None = None
+        vertices_b64: str | None = None
+        triangles_b64: str | None = None
+        feeds: list[dict[str, Any]] | None = None
+
+        if tpl == IMPORTED_MESH_TEMPLATE:
+            if "source_format" in obj and obj["source_format"] is not None:
+                source_format = _enum(
+                    f"{name}.source_format",
+                    obj["source_format"],
+                    CAD_MESH_FORMATS,
+                )
+            if "unit_scale_m" in obj and obj["unit_scale_m"] is not None:
+                unit_scale_m = _positive(
+                    f"{name}.unit_scale_m", obj["unit_scale_m"]
+                )
+            if obj.get("vertices_b64") is not None:
+                vertices_b64 = _nonempty_str(
+                    f"{name}.vertices_b64", obj["vertices_b64"]
+                )
+            elif obj.get("vertices_m") is not None:
+                raw_v = obj["vertices_m"]
+                if not isinstance(raw_v, list) or not raw_v:
+                    raise ProjectFileError(
+                        f"{name}.vertices_m: expected a non-empty list of [x, y, z]"
+                    )
+                vertices_m = []
+                for vi, pt in enumerate(raw_v):
+                    if not isinstance(pt, (list, tuple)) or len(pt) != 3:
+                        raise ProjectFileError(
+                            f"{name}.vertices_m[{vi}]: expected [x, y, z]"
+                        )
+                    vertices_m.append(
+                        [
+                            _finite(f"{name}.vertices_m[{vi}][0]", pt[0]),
+                            _finite(f"{name}.vertices_m[{vi}][1]", pt[1]),
+                            _finite(f"{name}.vertices_m[{vi}][2]", pt[2]),
+                        ]
+                    )
+            else:
+                raise ProjectFileError(
+                    f"{name}: imported_mesh requires 'vertices_m' or 'vertices_b64'"
+                )
+
+            if obj.get("triangles_b64") is not None:
+                triangles_b64 = _nonempty_str(
+                    f"{name}.triangles_b64", obj["triangles_b64"]
+                )
+            elif obj.get("triangles") is not None:
+                raw_t = obj["triangles"]
+                if not isinstance(raw_t, list) or not raw_t:
+                    raise ProjectFileError(
+                        f"{name}.triangles: expected a non-empty list of [i, j, k]"
+                    )
+                triangles = []
+                for ti, tri in enumerate(raw_t):
+                    if not isinstance(tri, (list, tuple)) or len(tri) != 3:
+                        raise ProjectFileError(
+                            f"{name}.triangles[{ti}]: expected [i, j, k]"
+                        )
+                    triangles.append(
+                        [
+                            _int(f"{name}.triangles[{ti}][0]", tri[0], minimum=0),
+                            _int(f"{name}.triangles[{ti}][1]", tri[1], minimum=0),
+                            _int(f"{name}.triangles[{ti}][2]", tri[2], minimum=0),
+                        ]
+                    )
+            else:
+                raise ProjectFileError(
+                    f"{name}: imported_mesh requires 'triangles' or 'triangles_b64'"
+                )
+
+            raw_feeds = obj.get("feeds", [])
+            if not isinstance(raw_feeds, list):
+                raise ProjectFileError(f"{name}.feeds: expected a list")
+            feeds = []
+            for fi, raw_f in enumerate(raw_feeds):
+                fobj = _obj(f"{name}.feeds[{fi}]", raw_f)
+                _no_unknown_keys(
+                    f"{name}.feeds[{fi}]",
+                    fobj,
+                    ("edge_idx", "voltage_v", "phase_deg"),
+                )
+                edge_idx = _int(
+                    f"{name}.feeds[{fi}].edge_idx",
+                    fobj.get("edge_idx"),
+                    minimum=0,
+                )
+                volt = _finite(
+                    f"{name}.feeds[{fi}].voltage_v",
+                    fobj.get("voltage_v", 1.0),
+                )
+                if volt == 0.0:
+                    raise ProjectFileError(
+                        f"{name}.feeds[{fi}].voltage_v: must be non-zero"
+                    )
+                phase = _finite(
+                    f"{name}.feeds[{fi}].phase_deg",
+                    fobj.get("phase_deg", 0.0),
+                )
+                feeds.append(
+                    {
+                        "edge_idx": edge_idx,
+                        "voltage_v": volt,
+                        "phase_deg": phase,
+                    }
+                )
+
         return SurfaceSpec(
             template=tpl,
             params=params,
             offset_m=_vec3_tuple("offset_m"),
             rotation_deg=_vec3_tuple("rotation_deg"),
+            source_format=source_format,
+            unit_scale_m=unit_scale_m,
+            vertices_m=vertices_m,
+            triangles=triangles,
+            vertices_b64=vertices_b64,
+            triangles_b64=triangles_b64,
+            feeds=feeds,
         )
 
 
@@ -746,11 +954,14 @@ class AntennaDocument:
     antennas: list[AntennaModel]
     results: list[dict[str, Any]] = field(default_factory=list)
     optimizer_history: list[dict[str, Any]] = field(default_factory=list)
+    head: dict[str, Any] = field(default_factory=lambda: {"branch": "main", "rev_id": None})
+    branches: dict[str, str | None] = field(default_factory=lambda: {"main": None})
+    revisions: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     # -- serialization -------------------------------------------------------
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "schema": SCHEMA_ID,
             "meta": self.meta.to_dict(),
             "ground": self.ground.to_dict(),
@@ -759,6 +970,16 @@ class AntennaDocument:
             "results": [dict(r) for r in self.results],
             "optimizer_history": [dict(h) for h in self.optimizer_history],
         }
+        has_rev_data = bool(self.revisions) or self.branches != {"main": None} or (
+            self.head != {"branch": "main", "rev_id": None}
+        )
+        if has_rev_data:
+            import copy
+
+            out["head"] = dict(self.head)
+            out["branches"] = dict(self.branches)
+            out["revisions"] = copy.deepcopy(self.revisions)
+        return out
 
     @staticmethod
     def from_dict(data: Any) -> AntennaDocument:
@@ -796,6 +1017,17 @@ class AntennaDocument:
         for name, value in (("results", results), ("optimizer_history", history)):
             if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
                 raise ProjectFileError(f"project.{name}: expected a list of objects")
+        head_val: dict[str, Any] = {"branch": "main", "rev_id": None}
+        branches_val: dict[str, str | None] = {"main": None}
+        revisions_val: dict[str, dict[str, Any]] = {}
+        if any(k in obj for k in ("head", "branches", "revisions")):
+            from ..core.revisions import validate_revision_fields
+
+            head_val, branches_val, revisions_val = validate_revision_fields(
+                obj.get("head", head_val),
+                obj.get("branches", branches_val),
+                obj.get("revisions", revisions_val),
+            )
         return AntennaDocument(
             meta=ProjectMeta.from_dict("project.meta", obj["meta"]),
             ground=GroundSpec.from_dict("project.ground", obj["ground"]),
@@ -803,6 +1035,9 @@ class AntennaDocument:
             antennas=antennas,
             results=[dict(r) for r in results],
             optimizer_history=[dict(h) for h in history],
+            head=head_val,
+            branches=branches_val,
+            revisions=revisions_val,
         )
 
     @property

@@ -21,6 +21,27 @@ import numpy as np
 
 from ..constants import C0
 from .rwg import RwgEdge, build_rwg_basis
+from .rwg_airborne import (
+    build_adaptive_null_array,
+    build_conformal_cyl_patch,
+    build_vivaldi_eggcrate,
+)
+from .rwg_arrays_patches import (
+    build_patch_eshaped,
+    build_patch_seq_rot_array,
+    build_patch_truncated_cp,
+    build_radar_series_patch,
+    build_vivaldi_tsa,
+)
+from .rwg_satcom import (
+    build_cubesat_turnstile,
+    build_gnss_choke_patch,
+    build_hex_patch_aesa,
+    build_isoflux_ttc,
+    build_offset_reflector_horn,
+    build_sotm_phased_array,
+    build_stacked_patch_array,
+)
 
 
 def _orient_feed_edges(
@@ -194,13 +215,16 @@ def build_solid_patch_over_ground(
     if nyp % 2 == 1:
         nyp += 1
 
-    # Patch X nodes: ensure feed station exists cleanly at x_feed
-    x_patch = np.linspace(-0.5 * pl, 0.5 * pl, nxp + 1)
-    y_patch = np.linspace(-0.5 * pw, 0.5 * pw, nyp + 1)
-    # Pick feed column closest to -feed_offset_frac * pl
+    # Patch X nodes: place the feed station smoothly at exact x_target with
+    # piecewise-uniform spacing on each side so triangles stay well-conditioned
+    # and feed_offset_frac tunes input impedance continuously (no grid snapping).
     x_target = -max(0.05, min(0.45, float(feed_offset_frac))) * pl
-    fx_i = int(np.argmin(np.abs(x_patch - x_target)))
+    fx_i = int(round(((x_target + 0.5 * pl) / pl) * nxp))
     fx_i = max(1, min(nxp - 1, fx_i))
+    x_left = np.linspace(-0.5 * pl, x_target, fx_i + 1)
+    x_right = np.linspace(x_target, 0.5 * pl, nxp - fx_i + 1)[1:]
+    x_patch = np.concatenate([x_left, x_right])
+    y_patch = np.linspace(-0.5 * pw, 0.5 * pw, nyp + 1)
     # Narrow probe strip centered at y = 0: replace central y band with explicit probe width
     probe_w = min(0.04 * lam, 0.25 * pw / max(nyp // 2, 1))
     y_half = np.linspace(0.5 * probe_w, 0.5 * pw, nyp // 2)
@@ -438,6 +462,21 @@ SURFACE_TEMPLATES: tuple[str, ...] = (
     "strip_dipole",
     "corner_reflector",
     "parabolic_dish",
+    "hex_patch_aesa",
+    "stacked_patch_array",
+    "sotm_phased_array",
+    "isoflux_ttc",
+    "cubesat_turnstile",
+    "offset_reflector_horn",
+    "gnss_choke_patch",
+    "vivaldi_tsa",
+    "patch_eshaped",
+    "patch_truncated_cp",
+    "patch_seq_rot_array",
+    "radar_series_patch",
+    "conformal_cyl_patch",
+    "vivaldi_eggcrate",
+    "adaptive_null_array",
 )
 
 #: Default design frequency [MHz] for each solid 3D surface template.
@@ -447,6 +486,21 @@ SURFACE_DEFAULT_FREQ_MHZ: dict[str, float] = {
     "strip_dipole": 144.0,
     "corner_reflector": 435.0,
     "parabolic_dish": 2450.0,
+    "hex_patch_aesa": 11700.0,
+    "stacked_patch_array": 12500.0,
+    "sotm_phased_array": 20000.0,
+    "isoflux_ttc": 2250.0,
+    "cubesat_turnstile": 435.5,
+    "offset_reflector_horn": 8400.0,
+    "gnss_choke_patch": 1575.42,
+    "vivaldi_tsa": 6000.0,
+    "patch_eshaped": 5800.0,
+    "patch_truncated_cp": 915.0,
+    "patch_seq_rot_array": 5800.0,
+    "radar_series_patch": 77000.0,
+    "conformal_cyl_patch": 5800.0,
+    "vivaldi_eggcrate": 12000.0,
+    "adaptive_null_array": 2450.0,
 }
 
 #: Headless parameter schema per solid 3D surface template.
@@ -495,6 +549,175 @@ SURFACE_PARAM_SPECS: dict[
         ("n_rings", "s3d_p_n_rings", "int", 3, 16, 0, 1, lambda _lam: 5),
         ("n_az", "s3d_p_n_az", "int", 8, 48, 0, 2, lambda _lam: 16),
     ],
+    "hex_patch_aesa": [
+        ("n_rings", "s3d_p_hex_rings", "int", 1, 12, 0, 1, lambda _lam: 2),
+        ("pitch_m", "s3d_p_pitch", "mm", 2.0, 5000.0, 2, 0.5, lambda lam: 0.566 * lam),
+        ("patch_size_m", "s3d_p_patch_size", "mm", 1.5, 4500.0, 2, 0.5, lambda lam: 0.445 * lam),
+        ("height_m", "s3d_p_height", "mm", 0.2, 1000.0, 2, 0.2, lambda lam: 0.037 * lam),
+        ("steer_theta_deg", "s3d_p_steer_th", "deg", -75.0, 75.0, 1, 5.0, lambda _lam: 0.0),
+        ("steer_phi_deg", "s3d_p_steer_ph", "deg", -180.0, 180.0, 1, 15.0, lambda _lam: 0.0),
+        ("beam_sep_deg", "s3d_p_beam_sep", "deg", 0.0, 45.0, 1, 5.0, lambda _lam: 0.0),
+        ("pol_sense", "s3d_p_pol_sense", "int", -1, 1, 0, 1, lambda _lam: 1),
+        ("taper_db", "s3d_p_taper_db", "frac", 0.0, 35.0, 1, 2.0, lambda _lam: 0.0),
+        ("taylor_sll_db", "s3d_p_taylor_sll", "frac", 0.0, 50.0, 1, 2.0, lambda _lam: 0.0),
+        ("taylor_nbar", "s3d_p_taylor_nbar", "int", 2, 10, 0, 1, lambda _lam: 5),
+        ("monopulse_mode", "s3d_p_monopulse", "int", 0, 2, 0, 1, lambda _lam: 0),
+        ("chassis_depth_m", "s3d_p_chassis_d", "mm", 0.0, 500.0, 1, 2.0, lambda _lam: 0.0),
+        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 1, 4, 0, 1, lambda _lam: 2),
+    ],
+    "stacked_patch_array": [
+        ("nx", "s3d_p_nx_el", "int", 1, 6, 0, 1, lambda _lam: 4),
+        ("ny", "s3d_p_ny_el", "int", 1, 6, 0, 1, lambda _lam: 4),
+        ("pitch_m", "s3d_p_pitch", "mm", 2.0, 5000.0, 2, 0.5, lambda lam: 0.625 * lam),
+        ("lower_patch_m", "s3d_p_lower_l", "mm", 1.5, 4500.0, 2, 0.2, lambda lam: 0.488 * lam),
+        ("upper_patch_m", "s3d_p_upper_l", "mm", 1.5, 4500.0, 2, 0.2, lambda lam: 0.425 * lam),
+        ("h_lower_m", "s3d_p_h_lower", "mm", 0.1, 500.0, 2, 0.1, lambda lam: 0.067 * lam),
+        ("h_upper_m", "s3d_p_h_upper", "mm", 0.2, 1000.0, 2, 0.2, lambda lam: 0.175 * lam),
+        ("pol_sense", "s3d_p_pol_sense", "int", -1, 1, 0, 1, lambda _lam: 1),
+        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 2, 4, 0, 1, lambda _lam: 2),
+    ],
+    "sotm_phased_array": [
+        ("nx", "s3d_p_nx_el", "int", 2, 8, 0, 1, lambda _lam: 6),
+        ("ny", "s3d_p_ny_el", "int", 2, 8, 0, 1, lambda _lam: 6),
+        ("pitch_m", "s3d_p_pitch", "mm", 1.5, 5000.0, 2, 0.2, lambda lam: 0.547 * lam),
+        ("patch_size_m", "s3d_p_patch_size", "mm", 1.0, 4500.0, 2, 0.2, lambda lam: 0.464 * lam),
+        ("height_m", "s3d_p_height", "mm", 0.1, 1000.0, 2, 0.1, lambda lam: 0.050 * lam),
+        ("taylor_sll_db", "s3d_p_taylor_sll", "frac", 13.5, 40.0, 1, 2.0, lambda _lam: 28.0),
+        ("steer_theta_deg", "s3d_p_steer_th", "deg", -45.0, 45.0, 1, 5.0, lambda _lam: 0.0),
+        ("steer_phi_deg", "s3d_p_steer_ph", "deg", -180.0, 180.0, 1, 15.0, lambda _lam: 0.0),
+        ("pol_sense", "s3d_p_pol_sense", "int", -1, 1, 0, 1, lambda _lam: 1),
+        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 2, 4, 0, 1, lambda _lam: 2),
+    ],
+    "isoflux_ttc": [
+        ("ground_diam_m", "s3d_p_gnd_diam", "mm", 20.0, 10000.0, 1, 5.0, lambda lam: 1.55 * lam),
+        ("rim_height_m", "s3d_p_rim_h", "mm", 2.0, 2000.0, 1, 2.0, lambda lam: 0.16 * lam),
+        ("ring_radius_m", "s3d_p_ring_r", "mm", 5.0, 4000.0, 1, 2.0, lambda lam: 0.44 * lam),
+        ("nadir_weight", "s3d_p_nadir_w", "frac", 0.0, 1.5, 2, 0.05, lambda _lam: 0.65),
+        ("pol_sense", "s3d_p_pol_sense", "int", -1, 1, 0, 1, lambda _lam: 1),
+        ("n_az", "s3d_p_n_az", "int", 12, 32, 0, 2, lambda _lam: 16),
+        ("n_rings", "s3d_p_n_rings", "int", 3, 8, 0, 1, lambda _lam: 4),
+    ],
+    "cubesat_turnstile": [
+        ("chassis_w_m", "s3d_p_bus_w", "mm", 50.0, 1000.0, 1, 10.0, lambda _lam: 0.100),
+        ("chassis_d_m", "s3d_p_bus_d", "mm", 50.0, 1000.0, 1, 10.0, lambda _lam: 0.100),
+        ("chassis_h_m", "s3d_p_bus_h", "mm", 50.0, 2000.0, 1, 10.0, lambda _lam: 0.3405),
+        ("rod_len_m", "s3d_p_rod_len", "mm", 20.0, 5000.0, 1, 2.0, lambda lam: 0.210 * lam),
+        ("rod_width_m", "s3d_p_rod_w", "mm", 2.0, 100.0, 1, 1.0, lambda _lam: 0.012),
+        ("cant_deg", "s3d_p_cant_deg", "deg", 5.0, 85.0, 1, 5.0, lambda _lam: 45.0),
+        ("pol_sense", "s3d_p_pol_sense", "int", -1, 1, 0, 1, lambda _lam: 1),
+        ("n_rod_seg", "s3d_p_n_rod", "int", 4, 16, 0, 2, lambda _lam: 8),
+        ("n_body_z", "s3d_p_n_body", "int", 3, 12, 0, 1, lambda _lam: 5),
+    ],
+    "offset_reflector_horn": [
+        ("diameter_m", "s3d_p_diameter", "mm", 10.0, 20000.0, 1, 2.0, lambda lam: 2.40 * lam),
+        ("focal_m", "s3d_p_focal", "mm", 5.0, 20000.0, 1, 2.0, lambda lam: 1.80 * lam),
+        ("offset_z_m", "s3d_p_offset_z", "mm", 5.0, 20000.0, 1, 2.0, lambda lam: 1.56 * lam),
+        ("horn_aperture_m", "s3d_p_horn_ap", "mm", 2.0, 5000.0, 1, 1.0, lambda lam: 0.85 * lam),
+        ("horn_len_m", "s3d_p_horn_len", "mm", 2.0, 5000.0, 1, 1.0, lambda lam: 0.90 * lam),
+        ("pol_sense", "s3d_p_pol_sense", "int", -1, 1, 0, 1, lambda _lam: 1),
+        ("n_rings", "s3d_p_n_rings", "int", 4, 12, 0, 1, lambda _lam: 6),
+        ("n_az", "s3d_p_n_az", "int", 12, 36, 0, 2, lambda _lam: 20),
+    ],
+    "gnss_choke_patch": [
+        ("patch_size_m", "s3d_p_patch_size", "mm", 5.0, 5000.0, 1, 1.0, lambda lam: 0.455 * lam),
+        ("patch_height_m", "s3d_p_height", "mm", 0.5, 500.0, 2, 0.5, lambda lam: 0.045 * lam),
+        ("ground_diam_m", "s3d_p_gnd_diam", "mm", 20.0, 10000.0, 1, 5.0, lambda lam: 1.78 * lam),
+        ("n_chokes", "s3d_p_n_chokes", "int", 1, 4, 0, 1, lambda _lam: 2),
+        ("choke_height_m", "s3d_p_choke_h", "mm", 2.0, 2000.0, 1, 2.0, lambda lam: 0.25 * lam),
+        ("pol_sense", "s3d_p_pol_sense", "int", -1, 1, 0, 1, lambda _lam: 1),
+        ("n_az", "s3d_p_n_az", "int", 12, 36, 0, 2, lambda _lam: 20),
+        ("n_patch", "s3d_p_n_patch", "int", 2, 6, 0, 2, lambda _lam: 4),
+    ],
+    "vivaldi_tsa": [
+        ("n_elements", "s3d_p_n_elements", "int", 1, 8, 0, 1, lambda _lam: 4),
+        ("pitch_m", "s3d_p_pitch", "mm", 2.0, 5000.0, 2, 1.0, lambda lam: 0.48 * lam),
+        ("flare_len_m", "s3d_p_flare_len", "mm", 5.0, 10000.0, 2, 2.0, lambda lam: 1.30 * lam),
+        ("mouth_w_m", "s3d_p_mouth_w", "mm", 2.0, 4800.0, 2, 1.0, lambda lam: 0.44 * lam),
+        ("throat_w_m", "s3d_p_throat_w", "mm", 0.2, 500.0, 2, 0.2, lambda lam: 0.024 * lam),
+        ("back_len_m", "s3d_p_back_len", "mm", 1.0, 3000.0, 2, 1.0, lambda lam: 0.32 * lam),
+        ("exp_rate", "s3d_p_exp_rate", "frac", 0.5, 8.0, 2, 0.2, lambda _lam: 2.9),
+        ("steer_az_deg", "s3d_p_steer_az", "deg", -45.0, 45.0, 1, 5.0, lambda _lam: 0.0),
+        ("n_axial", "s3d_p_n_axial", "int", 5, 16, 0, 1, lambda _lam: 8),
+        ("n_fin", "s3d_p_n_fin", "int", 1, 4, 0, 1, lambda _lam: 2),
+    ],
+    "patch_eshaped": [
+        ("patch_l_m", "s3d_p_patch_l", "mm", 2.0, 5000.0, 2, 0.5, lambda lam: 0.397 * lam),
+        ("patch_w_m", "s3d_p_patch_w", "mm", 2.0, 5000.0, 2, 0.5, lambda lam: 0.561 * lam),
+        ("height_m", "s3d_p_height", "mm", 0.5, 1000.0, 2, 0.2, lambda lam: 0.081 * lam),
+        ("ground_l_m", "s3d_p_ground_l", "mm", 5.0, 10000.0, 2, 2.0, lambda lam: 1.16 * lam),
+        ("ground_w_m", "s3d_p_ground_w", "mm", 5.0, 10000.0, 2, 2.0, lambda lam: 1.16 * lam),
+        ("slot_len_m", "s3d_p_slot_len", "mm", 1.0, 4000.0, 2, 0.5, lambda lam: 0.271 * lam),
+        ("slot_w_m", "s3d_p_slot_w", "mm", 0.2, 500.0, 2, 0.2, lambda lam: 0.039 * lam),
+        ("slot_spacing_m", "s3d_p_slot_sp", "mm", 1.0, 4000.0, 2, 0.5, lambda lam: 0.174 * lam),
+        ("feed_offset_frac", "s3d_p_feed_off", "frac", 0.04, 0.42, 2, 0.02, lambda _lam: 0.24),
+        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 1, 4, 0, 1, lambda _lam: 1),
+    ],
+    "patch_truncated_cp": [
+        ("patch_size_m", "s3d_p_patch_size", "mm", 3.0, 5000.0, 2, 1.0, lambda lam: 0.455 * lam),
+        ("chamfer_m", "s3d_p_chamfer", "mm", 0.5, 1500.0, 2, 0.5, lambda lam: 0.067 * lam),
+        ("height_m", "s3d_p_height", "mm", 0.3, 1000.0, 2, 0.5, lambda lam: 0.029 * lam),
+        ("ground_size_m", "s3d_p_gnd_size", "mm", 8.0, 10000.0, 2, 5.0, lambda lam: 0.794 * lam),
+        ("feed_offset_frac", "s3d_p_feed_off", "frac", 0.06, 0.42, 2, 0.02, lambda _lam: 0.24),
+        ("pol_sense", "s3d_p_pol_sense", "int", -1, 1, 0, 1, lambda _lam: 1),
+        ("n_patch", "s3d_p_n_patch", "int", 3, 10, 0, 1, lambda _lam: 5),
+    ],
+    "patch_seq_rot_array": [
+        ("pitch_m", "s3d_p_pitch", "mm", 3.0, 5000.0, 2, 0.5, lambda lam: 0.658 * lam),
+        ("patch_size_m", "s3d_p_patch_size", "mm", 2.0, 4500.0, 2, 0.5, lambda lam: 0.460 * lam),
+        ("chamfer_m", "s3d_p_chamfer", "mm", 0.2, 1500.0, 2, 0.2, lambda lam: 0.068 * lam),
+        ("height_m", "s3d_p_height", "mm", 0.2, 1000.0, 2, 0.2, lambda lam: 0.0426 * lam),
+        ("ground_size_m", "s3d_p_gnd_size", "mm", 10.0, 15000.0, 2, 2.0, lambda lam: 1.838 * lam),
+        ("feed_offset_frac", "s3d_p_feed_off", "frac", 0.06, 0.42, 2, 0.02, lambda _lam: 0.22),
+        ("pol_sense", "s3d_p_pol_sense", "int", -1, 1, 0, 1, lambda _lam: 1),
+        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 2, 5, 0, 1, lambda _lam: 3),
+    ],
+    "radar_series_patch": [
+        ("n_elements", "s3d_p_n_elements", "int", 3, 12, 0, 1, lambda _lam: 8),
+        ("patch_l_m", "s3d_p_patch_l", "mm", 0.5, 5000.0, 3, 0.05, lambda lam: 0.450 * lam),
+        ("max_patch_w_m", "s3d_p_patch_w", "mm", 0.5, 5000.0, 3, 0.05, lambda lam: 0.591 * lam),
+        ("pitch_m", "s3d_p_pitch", "mm", 1.0, 8000.0, 3, 0.05, lambda lam: 0.835 * lam),
+        ("line_w_m", "s3d_p_line_w", "mm", 0.05, 500.0, 3, 0.02, lambda lam: 0.057 * lam),
+        ("height_m", "s3d_p_height", "mm", 0.05, 500.0, 3, 0.01, lambda lam: 0.0334 * lam),
+        ("ground_w_m", "s3d_p_ground_w", "mm", 1.5, 10000.0, 2, 0.5, lambda lam: 1.67 * lam),
+        ("taper_sll_db", "s3d_p_taylor_sll", "frac", 13.5, 40.0, 1, 2.0, lambda _lam: 32.0),
+    ],
+    "conformal_cyl_patch": [
+        ("n_elements", "s3d_p_n_elements", "int", 2, 8, 0, 1, lambda _lam: 4),
+        ("cyl_radius_m", "s3d_p_cyl_r", "mm", 30.0, 5000.0, 1, 5.0, lambda _lam: 0.120),
+        ("angular_pitch_deg", "s3d_p_ang_pitch", "deg", 8.0, 42.0, 1, 1.0, lambda _lam: 21.0),
+        ("patch_arc_m", "s3d_p_patch_arc", "mm", 2.0, 2000.0, 2, 0.5, lambda lam: 0.445 * lam),
+        ("patch_w_m", "s3d_p_patch_w", "mm", 2.0, 2000.0, 2, 0.5, lambda lam: 0.518 * lam),
+        ("height_m", "s3d_p_height", "mm", 0.2, 200.0, 2, 0.2, lambda lam: 0.048 * lam),
+        ("phase_comp", "s3d_p_phase_comp", "int", 0, 1, 0, 1, lambda _lam: 1),
+        ("steer_theta_deg", "s3d_p_steer_th", "deg", -45.0, 45.0, 1, 5.0, lambda _lam: 0.0),
+        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 2, 3, 0, 1, lambda _lam: 3),
+    ],
+    "vivaldi_eggcrate": [
+        ("nx", "s3d_p_nx_el", "int", 2, 4, 0, 1, lambda _lam: 3),
+        ("ny", "s3d_p_ny_el", "int", 2, 4, 0, 1, lambda _lam: 3),
+        ("pitch_m", "s3d_p_pitch", "mm", 2.0, 2000.0, 2, 0.5, lambda lam: 0.460 * lam),
+        ("flare_len_m", "s3d_p_flare_len", "mm", 4.0, 5000.0, 2, 1.0, lambda lam: 1.120 * lam),
+        ("mouth_w_m", "s3d_p_mouth_w", "mm", 2.0, 1900.0, 2, 0.5, lambda lam: 0.414 * lam),
+        ("throat_w_m", "s3d_p_throat_w", "mm", 0.2, 200.0, 2, 0.1, lambda lam: 0.024 * lam),
+        ("back_len_m", "s3d_p_back_len", "mm", 0.5, 1000.0, 2, 0.2, lambda lam: 0.160 * lam),
+        ("exp_rate", "s3d_p_exp_rate", "frac", 0.6, 7.5, 2, 0.2, lambda _lam: 3.6),
+        ("pol_mode", "s3d_p_pol_mode", "int", -3, 3, 0, 1, lambda _lam: 3),
+        ("steer_theta_deg", "s3d_p_steer_th", "deg", -45.0, 45.0, 1, 5.0, lambda _lam: 0.0),
+        ("steer_phi_deg", "s3d_p_steer_ph", "deg", -180.0, 180.0, 1, 15.0, lambda _lam: 0.0),
+        ("n_axial", "s3d_p_n_axial", "int", 4, 10, 0, 1, lambda _lam: 6),
+    ],
+    "adaptive_null_array": [
+        ("n_elements", "s3d_p_n_elements", "int", 4, 12, 0, 1, lambda _lam: 8),
+        ("pitch_m", "s3d_p_pitch", "mm", 5.0, 5000.0, 2, 1.0, lambda lam: 0.556 * lam),
+        ("patch_l_m", "s3d_p_patch_l", "mm", 2.0, 4000.0, 2, 0.5, lambda lam: 0.450 * lam),
+        ("patch_w_m", "s3d_p_patch_w", "mm", 2.0, 4000.0, 2, 0.5, lambda lam: 0.523 * lam),
+        ("height_m", "s3d_p_height", "mm", 0.2, 500.0, 2, 0.2, lambda lam: 0.041 * lam),
+        ("steer_theta_deg", "s3d_p_steer_th", "deg", -45.0, 45.0, 1, 5.0, lambda _lam: 0.0),
+        ("null_theta_deg", "s3d_p_null_th", "deg", -75.0, 75.0, 1, 1.0, lambda _lam: 28.0),
+        ("null_enable", "s3d_p_null_en", "int", 0, 1, 0, 1, lambda _lam: 1),
+        ("taper_db", "s3d_p_taper_db", "frac", 0.0, 30.0, 1, 2.0, lambda _lam: 0.0),
+        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 2, 3, 0, 1, lambda _lam: 3),
+    ],
 }
 
 
@@ -521,16 +744,37 @@ def default_surface_params(template: str, freq_hz: float) -> dict[str, float]:
     return out
 
 
+_OPTIONAL_SURFACE_PARAM_SPECS: dict[str, dict[str, tuple[str, float, float]]] = {
+    "hex_patch_aesa": {
+        "lattice_mode": ("int", 0.0, 2.0),
+        "taper_mode": ("int", 0.0, 3.0),
+        "element_mode": ("int", 0.0, 2.0),
+        "port_mode": ("int", 0.0, 1.0),
+    },
+}
+
+
 def validate_surface_params(template: str, params: dict[str, float]) -> list[str]:
     """Validate ``params`` against ``SURFACE_PARAM_SPECS[template]``.
 
     Returns a list of human-readable error strings (empty when valid).
     """
+    if template == "imported_mesh":
+        return []
     if template not in SURFACE_PARAM_SPECS:
         return [f"unknown surface template {template!r}"]
     specs = {s[0]: s for s in SURFACE_PARAM_SPECS[template]}
+    opt_specs = _OPTIONAL_SURFACE_PARAM_SPECS.get(template, {})
     errors: list[str] = []
     for k, v in params.items():
+        if k in opt_specs:
+            _uk, lo_si, hi_si = opt_specs[k]
+            vf = float(v)
+            if not math.isfinite(vf):
+                errors.append(f"{k}: non-finite value {v!r}")
+            elif vf < lo_si - 1e-12 or vf > hi_si + 1e-12:
+                errors.append(f"{k}: {vf:g} outside valid range [{lo_si:g}, {hi_si:g}]")
+            continue
         if k not in specs:
             errors.append(
                 f"unknown parameter {k!r} for {template!r} (allowed: {sorted(specs)})"
@@ -544,7 +788,7 @@ def validate_surface_params(template: str, params: dict[str, float]) -> list[str
             errors.append(f"{k}: non-finite value {v!r}")
         elif vf < lo_si - 1e-12 or vf > hi_si + 1e-12:
             errors.append(f"{k}: {vf:g} outside valid range [{lo_si:g}, {hi_si:g}]")
-    if template == "patch_ground":
+    if template in ("patch_ground", "patch_eshaped"):
         pl = params.get("patch_l_m")
         gl = params.get("ground_l_m")
         pw = params.get("patch_w_m")
@@ -553,6 +797,17 @@ def validate_surface_params(template: str, params: dict[str, float]) -> list[str
             errors.append("ground_l_m must exceed patch_l_m")
         if pw is not None and gw is not None and gw <= pw:
             errors.append("ground_w_m must exceed patch_w_m")
+    elif template == "patch_truncated_cp":
+        ps = params.get("patch_size_m")
+        gs = params.get("ground_size_m")
+        if ps is not None and gs is not None and gs <= ps:
+            errors.append("ground_size_m must exceed patch_size_m")
+    elif template == "patch_seq_rot_array":
+        ps = params.get("patch_size_m")
+        pitch = params.get("pitch_m")
+        gs = params.get("ground_size_m")
+        if ps is not None and pitch is not None and gs is not None and gs <= pitch + ps:
+            errors.append("ground_size_m must exceed pitch_m + patch_size_m")
     return errors
 
 
@@ -587,6 +842,60 @@ def build_surface_mesh_from_spec(
         raw_params = dict(spec.params)
         offset = tuple(float(x) for x in spec.offset_m)
         rot = tuple(float(x) for x in spec.rotation_deg)
+
+    if tpl == "imported_mesh":
+        from ..io.cad_mesh import decode_mesh_arrays_b64, validate_rwg_mesh
+        from ..model.errors import MeshValidationError
+
+        def _get(k: str) -> Any:
+            return spec.get(k) if isinstance(spec, dict) else getattr(spec, k, None)
+
+        vb64 = _get("vertices_b64")
+        tb64 = _get("triangles_b64")
+        if vb64 is not None and tb64 is not None:
+            verts, tris = decode_mesh_arrays_b64(str(vb64), str(tb64))
+        else:
+            verts = np.asarray(_get("vertices_m"), dtype=np.float64)
+            tris = np.asarray(_get("triangles"), dtype=np.int64)
+        edges, report = validate_rwg_mesh(verts, tris, freq_hz=float(design_freq_hz))
+        raw_feeds = list(_get("feeds") or [])
+        feeds = []
+        port_groups: list[list[tuple[int, complex]]] = []
+        for fi, fdict in enumerate(raw_feeds):
+            ei = int(fdict["edge_idx"])
+            if not (0 <= ei < len(edges)):
+                raise MeshValidationError(
+                    f"imported_mesh feed[{fi}].edge_idx={ei} out of range "
+                    f"[0, {len(edges) - 1}]"
+                )
+            vmag = float(fdict.get("voltage_v", 1.0))
+            ph_deg = float(fdict.get("phase_deg", 0.0))
+            v_c = complex(vmag * np.exp(1j * math.radians(ph_deg)))
+            feeds.append((ei, v_c))
+            port_groups.append([(ei, v_c)])
+        verts = np.array(verts, dtype=np.float64, copy=True)
+        if any(abs(a) > 1e-12 for a in rot):
+            center = 0.5 * (verts.min(axis=0) + verts.max(axis=0))
+            r_mat = _euler_zyx_matrix(rot[0], rot[1], rot[2])
+            verts = (verts - center[None, :]) @ r_mat.T + center[None, :]
+        if any(abs(d) > 1e-12 for d in offset):
+            verts = verts + np.array(offset, dtype=np.float64)[None, :]
+        verts = np.where(np.abs(verts) < 1e-13, 0.0, verts)
+        meta: dict[str, Any] = {
+            "kind": "imported_mesh",
+            "source_format": _get("source_format") or "stl",
+            "unit_scale_m": float(_get("unit_scale_m") or 1.0),
+            "n_triangles": int(report.n_triangles),
+            "n_rwg_edges": int(report.n_rwg_edges),
+            "warnings": list(report.warnings),
+            "matrix_mb": float(report.matrix_mb),
+            "wavelength_m": C0 / float(design_freq_hz),
+            "port_edge_groups": port_groups,
+            "offset_m": list(offset),
+            "rotation_deg": list(rot),
+            "params": dict(raw_params),
+        }
+        return verts, tris, edges, feeds, meta
 
     defaults = default_surface_params(tpl, design_freq_hz)
     p = {**defaults, **{k: float(v) for k, v in raw_params.items()}}
@@ -641,6 +950,209 @@ def build_surface_mesh_from_spec(
             focal_m=p["focal_m"],
             n_rings=int(round(p["n_rings"])),
             n_az=int(round(p["n_az"])),
+        )
+    elif tpl == "hex_patch_aesa":
+        verts, tris, edges, feeds, meta = build_hex_patch_aesa(
+            design_freq_hz,
+            n_rings=int(round(p["n_rings"])),
+            pitch_m=p["pitch_m"],
+            patch_size_m=p["patch_size_m"],
+            height_m=p["height_m"],
+            steer_theta_deg=p["steer_theta_deg"],
+            steer_phi_deg=p["steer_phi_deg"],
+            beam_sep_deg=p["beam_sep_deg"],
+            pol_sense=int(round(p["pol_sense"])),
+            taper_db=p["taper_db"],
+            taylor_sll_db=p["taylor_sll_db"],
+            taylor_nbar=int(round(p["taylor_nbar"])),
+            monopulse_mode=int(round(p["monopulse_mode"])),
+            chassis_depth_m=p["chassis_depth_m"],
+            mesh_subdiv=int(round(p["mesh_subdiv"])),
+            lattice=int(round(p.get("lattice_mode", 0))),
+            taper_type=int(round(p.get("taper_mode", 0))),
+            element_type=int(round(p.get("element_mode", 0))),
+            port_mode=int(round(p.get("port_mode", 0))),
+        )
+    elif tpl == "stacked_patch_array":
+        verts, tris, edges, feeds, meta = build_stacked_patch_array(
+            design_freq_hz,
+            nx=int(round(p["nx"])),
+            ny=int(round(p["ny"])),
+            pitch_m=p["pitch_m"],
+            lower_patch_m=p["lower_patch_m"],
+            upper_patch_m=p["upper_patch_m"],
+            h_lower_m=p["h_lower_m"],
+            h_upper_m=p["h_upper_m"],
+            pol_sense=int(round(p["pol_sense"])),
+            mesh_subdiv=int(round(p["mesh_subdiv"])),
+        )
+    elif tpl == "sotm_phased_array":
+        verts, tris, edges, feeds, meta = build_sotm_phased_array(
+            design_freq_hz,
+            nx=int(round(p["nx"])),
+            ny=int(round(p["ny"])),
+            pitch_m=p["pitch_m"],
+            patch_size_m=p["patch_size_m"],
+            height_m=p["height_m"],
+            taylor_sll_db=p["taylor_sll_db"],
+            steer_theta_deg=p["steer_theta_deg"],
+            steer_phi_deg=p["steer_phi_deg"],
+            pol_sense=int(round(p["pol_sense"])),
+            mesh_subdiv=int(round(p["mesh_subdiv"])),
+        )
+    elif tpl == "isoflux_ttc":
+        verts, tris, edges, feeds, meta = build_isoflux_ttc(
+            design_freq_hz,
+            ground_diam_m=p["ground_diam_m"],
+            rim_height_m=p["rim_height_m"],
+            ring_radius_m=p["ring_radius_m"],
+            nadir_weight=p["nadir_weight"],
+            pol_sense=int(round(p["pol_sense"])),
+            n_az=int(round(p["n_az"])),
+            n_rings=int(round(p["n_rings"])),
+        )
+    elif tpl == "cubesat_turnstile":
+        verts, tris, edges, feeds, meta = build_cubesat_turnstile(
+            design_freq_hz,
+            chassis_w_m=p["chassis_w_m"],
+            chassis_d_m=p["chassis_d_m"],
+            chassis_h_m=p["chassis_h_m"],
+            rod_len_m=p["rod_len_m"],
+            rod_width_m=p["rod_width_m"],
+            cant_deg=p["cant_deg"],
+            pol_sense=int(round(p["pol_sense"])),
+            n_rod_seg=int(round(p["n_rod_seg"])),
+            n_body_z=int(round(p["n_body_z"])),
+        )
+    elif tpl == "offset_reflector_horn":
+        verts, tris, edges, feeds, meta = build_offset_reflector_horn(
+            design_freq_hz,
+            diameter_m=p["diameter_m"],
+            focal_m=p["focal_m"],
+            offset_z_m=p["offset_z_m"],
+            horn_aperture_m=p["horn_aperture_m"],
+            horn_len_m=p["horn_len_m"],
+            pol_sense=int(round(p["pol_sense"])),
+            n_rings=int(round(p["n_rings"])),
+            n_az=int(round(p["n_az"])),
+        )
+    elif tpl == "gnss_choke_patch":
+        verts, tris, edges, feeds, meta = build_gnss_choke_patch(
+            design_freq_hz,
+            patch_size_m=p["patch_size_m"],
+            patch_height_m=p["patch_height_m"],
+            ground_diam_m=p["ground_diam_m"],
+            n_chokes=int(round(p["n_chokes"])),
+            choke_height_m=p["choke_height_m"],
+            pol_sense=int(round(p["pol_sense"])),
+            n_az=int(round(p["n_az"])),
+            n_patch=int(round(p["n_patch"])),
+        )
+    elif tpl == "vivaldi_tsa":
+        verts, tris, edges, feeds, meta = build_vivaldi_tsa(
+            design_freq_hz,
+            n_elements=int(round(p["n_elements"])),
+            pitch_m=p["pitch_m"],
+            flare_len_m=p["flare_len_m"],
+            mouth_w_m=p["mouth_w_m"],
+            throat_w_m=p["throat_w_m"],
+            back_len_m=p["back_len_m"],
+            exp_rate=p["exp_rate"],
+            steer_az_deg=p["steer_az_deg"],
+            n_axial=int(round(p["n_axial"])),
+            n_fin=int(round(p["n_fin"])),
+        )
+    elif tpl == "patch_eshaped":
+        verts, tris, edges, feeds, meta = build_patch_eshaped(
+            design_freq_hz,
+            patch_l_m=p["patch_l_m"],
+            patch_w_m=p["patch_w_m"],
+            height_m=p["height_m"],
+            ground_l_m=p["ground_l_m"],
+            ground_w_m=p["ground_w_m"],
+            slot_len_m=p["slot_len_m"],
+            slot_w_m=p["slot_w_m"],
+            slot_spacing_m=p["slot_spacing_m"],
+            feed_offset_frac=p["feed_offset_frac"],
+            mesh_subdiv=int(round(p["mesh_subdiv"])),
+        )
+    elif tpl == "patch_truncated_cp":
+        verts, tris, edges, feeds, meta = build_patch_truncated_cp(
+            design_freq_hz,
+            patch_size_m=p["patch_size_m"],
+            chamfer_m=p["chamfer_m"],
+            height_m=p["height_m"],
+            ground_size_m=p["ground_size_m"],
+            feed_offset_frac=p["feed_offset_frac"],
+            pol_sense=int(round(p["pol_sense"])),
+            n_patch=int(round(p["n_patch"])),
+        )
+    elif tpl == "patch_seq_rot_array":
+        verts, tris, edges, feeds, meta = build_patch_seq_rot_array(
+            design_freq_hz,
+            pitch_m=p["pitch_m"],
+            patch_size_m=p["patch_size_m"],
+            chamfer_m=p["chamfer_m"],
+            height_m=p["height_m"],
+            ground_size_m=p["ground_size_m"],
+            feed_offset_frac=p["feed_offset_frac"],
+            pol_sense=int(round(p["pol_sense"])),
+            mesh_subdiv=int(round(p["mesh_subdiv"])),
+        )
+    elif tpl == "radar_series_patch":
+        verts, tris, edges, feeds, meta = build_radar_series_patch(
+            design_freq_hz,
+            n_elements=int(round(p["n_elements"])),
+            patch_l_m=p["patch_l_m"],
+            max_patch_w_m=p["max_patch_w_m"],
+            pitch_m=p["pitch_m"],
+            line_w_m=p["line_w_m"],
+            height_m=p["height_m"],
+            ground_w_m=p["ground_w_m"],
+            taper_sll_db=p["taper_sll_db"],
+        )
+    elif tpl == "conformal_cyl_patch":
+        verts, tris, edges, feeds, meta = build_conformal_cyl_patch(
+            design_freq_hz,
+            n_elements=int(round(p["n_elements"])),
+            cyl_radius_m=p["cyl_radius_m"],
+            angular_pitch_deg=p["angular_pitch_deg"],
+            patch_arc_m=p["patch_arc_m"],
+            patch_w_m=p["patch_w_m"],
+            height_m=p["height_m"],
+            phase_comp=int(round(p["phase_comp"])),
+            steer_theta_deg=p["steer_theta_deg"],
+            mesh_subdiv=int(round(p["mesh_subdiv"])),
+        )
+    elif tpl == "vivaldi_eggcrate":
+        verts, tris, edges, feeds, meta = build_vivaldi_eggcrate(
+            design_freq_hz,
+            nx=int(round(p["nx"])),
+            ny=int(round(p["ny"])),
+            pitch_m=p["pitch_m"],
+            flare_len_m=p["flare_len_m"],
+            mouth_w_m=p["mouth_w_m"],
+            throat_w_m=p["throat_w_m"],
+            back_len_m=p["back_len_m"],
+            exp_rate=p["exp_rate"],
+            pol_mode=int(round(p["pol_mode"])),
+            steer_theta_deg=p["steer_theta_deg"],
+            steer_phi_deg=p["steer_phi_deg"],
+            n_axial=int(round(p["n_axial"])),
+        )
+    elif tpl == "adaptive_null_array":
+        verts, tris, edges, feeds, meta = build_adaptive_null_array(
+            design_freq_hz,
+            n_elements=int(round(p["n_elements"])),
+            pitch_m=p["pitch_m"],
+            patch_l_m=p["patch_l_m"],
+            patch_w_m=p["patch_w_m"],
+            height_m=p["height_m"],
+            steer_theta_deg=p["steer_theta_deg"],
+            null_theta_deg=p["null_theta_deg"],
+            null_enable=int(round(p["null_enable"])),
+            taper_db=p["taper_db"],
+            mesh_subdiv=int(round(p["mesh_subdiv"])),
         )
     else:  # pragma: no cover
         raise ValueError(f"Unknown 3D surface template: {tpl!r}")

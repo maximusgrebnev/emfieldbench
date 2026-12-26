@@ -28,11 +28,15 @@ input). Project license: **Apache-2.0** (LICENSE + NOTICE).
 |---|---|---|---|
 | cupy-cuda12x | ≥13.0 | MIT | cuBLAS/cuSOLVER access. NVIDIA CUDA Toolkit/driver are separate — redistribution obligations tracked when bundling. **Status M3:** consumed by `solver/gpu_dense` (Strategy B) via lazy import only; absent → honest refusal (docs/GPU_BASELINE.md) |
 
-## Windows portable `-BundleCuda` (build-only toolkit input)
+## Windows portable `-HostCuda` & `-BundleCuda`
 
-The optional Windows portable build installs the following into the ignored
-`.build/cuda12/` target and redistributes the resulting runtime files in the
-CUDA-enabled artifact; it does not change the `[gpu]` extra policy:
+- **`-HostCuda` (small portable CUDA build):** bundles `cupy-cuda12x` (MIT) and
+  CUDA Python support libraries (`cuda-bindings`, `cuda-core`, `cuda-pathfinder`,
+  `nvmath-python`, Apache-2.0) without NVIDIA CUDA Toolkit DLLs (~+45 MB). Uses
+  the host's installed NVIDIA CUDA 12 Toolkit via `packaging/cuda_runtime_hook.py`.
+- **`-BundleCuda` (offline self-contained CUDA build):** additionally installs
+  the following into the ignored `.build/cuda12/` target and redistributes the
+  resulting runtime files; it does not change the `[gpu]` extra policy:
 
 | Component | License | Redistribution notes |
 |---|---|---|

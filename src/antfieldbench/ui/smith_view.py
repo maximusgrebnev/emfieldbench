@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -47,6 +47,8 @@ def smith_z_from_gamma(gamma: complex, zref_ohm: float) -> complex:
 
 
 class SmithPlot(QWidget):
+    pins_changed = Signal(int)
+
     def __init__(self, parent=None, *,
                  palette: dict[str, Any] | None = None) -> None:
         super().__init__(parent)
@@ -55,6 +57,11 @@ class SmithPlot(QWidget):
         self._freqs_hz: list[float] = []
         self._match_gammas: list[complex] = []
         self._match_idx = -1
+        self._compare_gammas: list[complex] = []
+        self._vna_gammas: list[complex] = []
+        self._scrub_gammas: list[complex | None] = []
+        self._scrub_idx = -1
+        self._on_alt_wheel = None
         self._target: complex | None = None
         self._on_target = None
         self._cb_press = None
@@ -81,6 +88,7 @@ class SmithPlot(QWidget):
         self._pinned_indices: list[int] = []
         self._last_plate_rects: list[QRectF] = []
         self._on_hover = None
+        self._scrub_enabled: bool = True
         self._zoom_timer = QTimer(self)
         self._zoom_timer.setInterval(16)
         self._zoom_timer.timeout.connect(self._step_zoom)
@@ -105,6 +113,7 @@ class SmithPlot(QWidget):
         if self._pinned_indices:
             self._pinned_indices.clear()
             self.update()
+            self.pins_changed.emit(0)
 
     @property
     def pinned_indices(self) -> list[int]:
@@ -142,6 +151,17 @@ class SmithPlot(QWidget):
         self.update()
 
     def wheelEvent(self, event) -> None:  # noqa: N802
+        if (
+            self._on_alt_wheel is not None
+            and (event.modifiers() & Qt.KeyboardModifier.AltModifier)
+        ):
+            pd = event.pixelDelta().y()
+            ad = event.angleDelta().y()
+            raw = pd if pd != 0 else ad
+            if raw != 0:
+                self._on_alt_wheel(1 if raw > 0 else -1)
+                event.accept()
+                return
         px = event.pixelDelta().y()
         ang = event.angleDelta().y()
         if px != 0:
@@ -214,6 +234,7 @@ class SmithPlot(QWidget):
         n = len(self._gammas)
         self._pinned_indices = [i for i in self._pinned_indices if 0 <= i < n]
         self.update()
+        self.pins_changed.emit(len(self._pinned_indices))
 
     def data(self) -> tuple[list[complex], float, int]:
         """(gammas as plotted, zref, count outside |Gamma|<=1)."""
@@ -229,6 +250,39 @@ class SmithPlot(QWidget):
 
     def match_data(self) -> tuple[list[complex], int]:
         return list(self._match_gammas), self._match_idx
+
+    def set_compare_trace(self, gammas) -> None:
+        """Dashed reference trace for AFB-01 pinned revision compare overlay."""
+        self._compare_gammas = [] if gammas is None else [complex(g) for g in gammas]
+        self.update()
+
+    def set_vna_trace(self, gammas) -> None:
+        """Set or clear a measured NanoVNA .s1p Γ overlay trace (AFB-09)."""
+        self._vna_gammas = [] if gammas is None else [complex(g) for g in gammas]
+        self.update()
+
+    def set_scrub_locus(self, gammas, active_idx: int = -1) -> None:
+        """Set parametric scrub locus (thin curve + live frame marker, AFB-04)."""
+        out: list[complex | None] = []
+        for g in (gammas or []):
+            if g is None:
+                out.append(None)
+            else:
+                cg = complex(g)
+                out.append(
+                    cg
+                    if math.isfinite(cg.real) and math.isfinite(cg.imag)
+                    else None
+                )
+        self._scrub_gammas = out
+        self._scrub_idx = int(active_idx)
+        self.update()
+
+    def set_scrub_active_index(self, active_idx: int) -> None:
+        """Move the active scrub marker along the cached locus without rebuilding."""
+        if self._scrub_idx != int(active_idx):
+            self._scrub_idx = int(active_idx)
+            self.update()
 
     # -- click/drag-to-target (M9n click, M9o scrub redesign) ----------
     def enable_target(self, callback) -> None:
@@ -257,9 +311,21 @@ class SmithPlot(QWidget):
         self._target = None if gamma is None else complex(gamma)
         self.update()
 
+    def set_scrub_enabled(self, enabled: bool) -> None:
+        """Enable or disable interactive click/drag matching-target scrub."""
+        self._scrub_enabled = bool(enabled)
+        if not self._scrub_enabled:
+            self._scrubbing = False
+            if self._target is not None:
+                self._target = None
+                self.update()
+
+    def is_scrub_enabled(self) -> bool:
+        return bool(self._scrub_enabled)
+
     # public scrub entry points (mouse handlers AND tests/keyboard)
     def scrub_press(self, g: complex) -> None:
-        if self._cb_press is None or abs(g) > 1.0:
+        if not self._scrub_enabled or self._cb_press is None or abs(g) > 1.0:
             return
         self._scrubbing = True
         self.set_target(g)
@@ -319,6 +385,7 @@ class SmithPlot(QWidget):
                 self._pinned_indices.pop(0)
             self._pinned_indices.append(idx)
         self.update()
+        self.pins_changed.emit(len(self._pinned_indices))
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         pos = event.position()
@@ -528,10 +595,54 @@ class SmithPlot(QWidget):
                 p.drawEllipse(pts[0], 5.5, 5.5)   # low-f start
                 p.setPen(QPen(QColor(pal.get("smith_target", "#BF5AF2")), 2.0))
                 p.drawEllipse(pts[-1], 5.5, 5.5)  # high-f end
-        else:
+        elif not self._scrub_gammas:
             p.setFont(self.font())
             p.setPen(QPen(QColor(pal["muted"])))
             p.drawText(self.rect(), Qt.AlignCenter, self._none_text)
+
+        # AFB-04 parametric scrub locus: thin accent curve + active frame dot
+        if self._scrub_gammas:
+            s_col = QColor(pal.get("accent", "#0A84FF"))
+            p.setPen(QPen(s_col, 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            prev_pt: QPointF | None = None
+            s_pts: list[QPointF | None] = []
+            for g in self._scrub_gammas:
+                if g is None:
+                    prev_pt = None
+                    s_pts.append(None)
+                    continue
+                cur_pt = self._to_px(cx, cy, rr, g)
+                s_pts.append(cur_pt)
+                if prev_pt is not None:
+                    p.drawLine(prev_pt, cur_pt)
+                prev_pt = cur_pt
+            if 0 <= self._scrub_idx < len(s_pts) and s_pts[self._scrub_idx] is not None:
+                sp = s_pts[self._scrub_idx]
+                p.setPen(QPen(QColor(pal["text"]), 1.6))
+                p.setBrush(QColor(pal.get("smith_gold", "#FFD60A")))
+                p.drawEllipse(sp, 6.0, 6.0)
+                p.setBrush(Qt.NoBrush)
+
+        # AFB-01 pinned compare revision trace: dashed reference curve
+        if self._compare_gammas:
+            p.setPen(QPen(QColor(pal.get("smith_target", "#BF5AF2")),
+                          1.6, Qt.DashLine))
+            cpts = [self._to_px(cx, cy, rr, g) for g in self._compare_gammas]
+            for a, b in zip(cpts, cpts[1:], strict=False):
+                p.drawLine(a, b)
+
+        # AFB-09 live NanoVNA measured .s1p overlay trace
+        if self._vna_gammas:
+            vna_col = QColor("#FF375F" if pal.get("is_dark", True) else "#D6336C")
+            p.setPen(QPen(vna_col, 2.0, Qt.DashDotLine))
+            vpts = [self._to_px(cx, cy, rr, g) for g in self._vna_gammas]
+            for a, b in zip(vpts, vpts[1:], strict=False):
+                p.drawLine(a, b)
+            p.setPen(QPen(QColor(pal["text"]), 1.1))
+            p.setBrush(vna_col)
+            for pt in (vpts[0], vpts[-1]):
+                p.drawEllipse(pt, 3.6, 3.6)
+            p.setBrush(Qt.NoBrush)
 
         # Advisor candidate trace: dashed orange + gold design point
         mpts: list[QPointF] = []
@@ -736,3 +847,16 @@ class SmithPlot(QWidget):
                 prev_pt, prev_ok = pt, True
             else:
                 prev_ok = False
+
+    def has_data(self) -> bool:
+        """Return True when at least one impedance point is plotted."""
+        return bool(self._gammas)
+
+    def save_png(self, path: str) -> bool:
+        """Render the Smith chart widget to a crisp PNG file."""
+        if not self.has_data():
+            return False
+        pm = self.grab()
+        if pm.isNull():
+            return False
+        return bool(pm.save(str(path), "PNG"))

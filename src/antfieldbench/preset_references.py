@@ -606,6 +606,231 @@ PRESET_REFERENCE_SPECS: dict[str, dict[str, str]] = {
         "source": "Huang & Encinar (2008) Reflectarray",
         "note": "5×5 reactively phase-loaded cells illuminated by focal dipole feed.",
     },
+    # -- Satellite User Terminals & Spacecraft Onboard Antennas --------------
+    "leo_ku_hex_aesa_19el": {
+        "zin": "80–125",
+        "swr": "1.3–1.8 (100 Ω)",
+        "gain_dbi": "17–19",
+        "fb_db": "18–26",
+        "source": "Mailloux Phased Array / LEO Flat-Panel Terminal",
+        "note": "19-element hexagonal Ku-band RHCP AESA (0.566 λ pitch, ±60° scan).",
+    },
+    "stacked_satcom_patch_4x4": {
+        "zin": "50–90",
+        "swr": "1.4–2.1 (50 Ω)",
+        "gain_dbi": "18–20",
+        "fb_db": "18–26",
+        "source": "Garg et al. Microstrip Antenna Design (Stacked Patches)",
+        "note": "4×4 dual-layer electromagnetically coupled RHCP satcom patch subarray.",
+    },
+    "ka_sotm_array_tapered": {
+        "zin": "45–75",
+        "swr": "1.3–2.0 (50 Ω)",
+        "gain_dbi": "18.5–21",
+        "fb_db": "20–30",
+        "source": "Balanis §7.6 (Taylor Taper) / ITU-R S.524 / FCC 25.209",
+        "note": "6×6 Ka-band SOTM RHCP array with Taylor n̄=4 (−28 dB) taper + AFB-02 limits.",
+    },
+    "spacecraft_leo_dra_37el": {
+        "zin": "95–145",
+        "swr": "1.3–1.9 (100 Ω)",
+        "gain_dbi": "15.5–18",
+        "fb_db": "18–26",
+        "source": "ESA / LEO Multi-Beam Direct Radiating Array (DBF)",
+        "note": "37-element hexagonal Ka-band payload DRA with ±18° dual DBF spot beams.",
+    },
+    "spacecraft_sband_isoflux_ttc": {
+        "zin": "75–120",
+        "swr": "1.5–2.2 (50 Ω)",
+        "gain_dbi": "6.5–9.5 (off-nadir)",
+        "fb_db": "12–20",
+        "source": "ESA/NASA S-Band Spacecraft Isoflux TT&C Handbook",
+        "note": "Choke-cup shaped-beam RHCP batwing pattern with shallow nadir dip.",
+    },
+    "cubesat_3u_uhf_turnstile": {
+        "zin": "42–62",
+        "swr": "1.1–1.5 (50 Ω)",
+        "gain_dbi": "1.0–3.0",
+        "fb_db": "0–3 (chassis-tilted)",
+        "source": "AMSAT / CubeSat 3U Deployable Tape-Spring Turnstile",
+        "note": "Conductive 3U CubeSat chassis + 4 canted 45° RHCP tape-spring monopoles.",
+    },
+    "spacecraft_sband_qfh_2250": {
+        "zin": "38–55",
+        "swr": "1.1–1.5 (50 Ω)",
+        "gain_dbi": "3.5–5.0",
+        "fb_db": "10–16",
+        "source": "Kilgus (1969) IEEE TAP / Spacecraft S-Band Telemetry QFH",
+        "note": "Wide-beamwidth RHCP quadrifilar helix for LEO nadir Earth coverage.",
+    },
+    "spacecraft_x_offset_dish_horn": {
+        "zin": "160–225",
+        "swr": "1.1–1.5 (200 Ω)",
+        "gain_dbi": "13.5–15.5",
+        "fb_db": "16–24",
+        "source": "Rudge & Adatia / Balanis §15 (Offset Parabolic Reflector)",
+        "note": "Unblocked offset paraboloid + 3D pyramidal CP horn (XPD > 25 dB on +X).",
+    },
+    "spacecraft_gnss_choke_ring": {
+        "zin": "45–65",
+        "swr": "1.05–1.4 (50 Ω)",
+        "gain_dbi": "9.0–11.5",
+        "fb_db": "16–26",
+        "source": "JPL / Tranquilla GNSS Choke-Ring POD Antenna",
+        "note": "GPS L1 zenith RHCP patch inside two λ/4 multipath-suppressing choke rings.",
+    },
+    # -- Driven Arrays & Microstrip/Patch Expansion (+8 Built-In Models) -----
+    "phased_verticals_2el_40m": {
+        "zin": "30–55",
+        "swr": "1.3–2.1 (50 Ω)",
+        "gain_dbi": "7.8–8.8",
+        "fb_db": "22–35",
+        "source": "Devoldere ON4UN Low-Band DXing Ch. 11 / Christman (1985)",
+        "note": (
+            "2-el λ/4 verticals spaced 0.25 λ over PEC ground "
+            "with Christman quadrature phasing."
+        ),
+    },
+    "four_square_20m": {
+        "zin": "35–65",
+        "swr": "1.3–2.1 (50 Ω)",
+        "gain_dbi": "10.2–11.2",
+        "fb_db": "20–34",
+        "source": "Devoldere ON4UN Low-Band DXing Ch. 11 (Comtek 4-Square)",
+        "note": (
+            "4-square λ/4 verticals over PEC ground; rear port "
+            "exhibits negative active R in AFB-05."
+        ),
+    },
+    "collinear_4el_uhf": {
+        "zin": "60–90",
+        "swr": "1.3–1.9 (50 Ω)",
+        "gain_dbi": "7.5–8.6",
+        "fb_db": "0–0.2 (omni)",
+        "source": "Balanis §6.3 / ARRL Antenna Book (Collinear Dipole Array)",
+        "note": (
+            "4 co-phased vertical λ/2 dipoles at 0.75 λ pitch — "
+            "omni azimuth, ~16° elevation HPBW."
+        ),
+    },
+    "vivaldi_tsa_4el_uwb": {
+        "zin": "70–140",
+        "swr": "1.2–2.2 (100 Ω, 3.5–8.5 GHz)",
+        "gain_dbi": "9.0–11.5",
+        "fb_db": "6–14 (end-fire)",
+        "source": "Gibson (1979) / Schaubert IEEE TAP (Vivaldi TSA Array)",
+        "note": "4-element exponentially tapered solid Vivaldi slot array (>2.4:1 UWB match).",
+    },
+    "patch_eshaped_5800": {
+        "zin": "42–65",
+        "swr": "1.05–2.0 (50 Ω, 5.2–6.4 GHz)",
+        "gain_dbi": "9.0–10.5",
+        "fb_db": "14–22",
+        "source": "Yang, Zhang, Ye & Rahmat-Samii (2001) IEEE TAP (E-Shaped Patch)",
+        "note": (
+            "Twin-slot dual-mode air-dielectric patch achieving "
+            ">20% fractional VSWR < 2 bandwidth."
+        ),
+    },
+    "patch_truncated_cp_915": {
+        "zin": "42–70",
+        "swr": "1.2–1.9 (50 Ω)",
+        "gain_dbi": "8.5–9.8 (RHCP)",
+        "fb_db": "14–22",
+        "source": "Carver & Mink (1981) / Garg et al. (Truncated-Corner CP Patch)",
+        "note": (
+            "Single-feed chamfered square patch radiating boresight "
+            "RHCP (AR < 1 dB, XPD > 25 dB)."
+        ),
+    },
+    "patch_seq_rot_2x2_5800": {
+        "zin": "35–60",
+        "swr": "1.1–1.6 (50 Ω)",
+        "gain_dbi": "13.0–14.5 (RHCP)",
+        "fb_db": "20–30",
+        "source": "Hall, Dahele & James (1989) IEE Proc. (Sequential Rotation Array)",
+        "note": (
+            "2×2 sequentially rotated CP patches (0°/90°/180°/270°) "
+            "with broadband AR < 0.2 dB."
+        ),
+    },
+    "radar_series_patch_1x8_77g": {
+        "zin": "42–70",
+        "swr": "1.1–1.7 (50 Ω)",
+        "gain_dbi": "14.0–16.0",
+        "fb_db": "18–26",
+        "source": "Balanis §14 / Metzler (77 GHz Automotive Series-Fed Patch Comb)",
+        "note": (
+            "8-el Taylor width-tapered series-fed patch comb "
+            "(~11° fan-beam, first SLL < −20 dB)."
+        ),
+    },
+    "airborne_wx_radar_xband": {
+        "zin": "40–80",
+        "swr": "1.3–2.0 (50 Ω)",
+        "gain_dbi": "18.5–21.0",
+        "fb_db": "22–38",
+        "source": "Mailloux §3.1.4 / Skolnik (X-Band Airborne Weather Radar AESA)",
+        "note": (
+            "37-el circular hex AESA with 2D circular Taylor −32 dB (n̄=5) "
+            "ground-clutter sidelobe suppression."
+        ),
+    },
+    "airborne_fuselage_satcom_ku": {
+        "zin": "45–85 (0°); scan-dependent (60°)",
+        "swr": "1.4–2.0 (0°); active drift at 60°",
+        "gain_dbi": "17.0–20.5",
+        "fb_db": "18–32",
+        "source": "Mailloux §6 / Brookner (Airborne Ku-Band Fuselage Satcom AESA)",
+        "note": (
+            "37-el low-profile CP AESA over fuselage skirt scanned to θ₀=60° "
+            "(cos^1.3 roll-off, grating-lobe-free)."
+        ),
+    },
+    "uav_conformal_cyl_patch_5800": {
+        "zin": "45–70",
+        "swr": "1.1–1.5 (50 Ω)",
+        "gain_dbi": "12.5–14.5",
+        "fb_db": "15–25",
+        "source": "Josefsson & Persson (Conformal Array Antenna Theory and Design)",
+        "note": (
+            "4-el curved patches on R=120 mm UAV cylinder; curvature path-length "
+            "phase compensation recovers ~+4.8 dB broadside gain."
+        ),
+    },
+    "radar_monopulse_xband_aesa": {
+        "zin": "45–75",
+        "swr": "1.2–1.8 (50 Ω)",
+        "gain_dbi": "18.5–20.5 (Σ)",
+        "fb_db": "24–38",
+        "source": "Skolnik Radar Handbook / Mailloux (X-Band Monopulse AESA)",
+        "note": (
+            "37-el circular Taylor −35 dB (n̄=6) AESA with Σ sum beam and "
+            "Δ_az / Δ_el difference nulls > 30 dB at boresight."
+        ),
+    },
+    "vivaldi_eggcrate_dualpol_uwb": {
+        "zin": "75–220 (6–18 GHz)",
+        "swr": "1.5–3.2 (100 Ω, 3:1 UWB)",
+        "gain_dbi": "9.0–17.5 (6–18 GHz)",
+        "fb_db": "13–24",
+        "source": "Schaubert & Holter / Kindt (Dual-Pol Egg-Crate Vivaldi Array)",
+        "note": (
+            "3×3 watertight intersecting dual-pol Vivaldi notch lattice "
+            "(d=11.5 mm, V/H/±45°/CP) spanning 6–18 GHz."
+        ),
+    },
+    "adaptive_null_steering_array": {
+        "zin": "40–65",
+        "swr": "1.1–1.6 (50 Ω)",
+        "gain_dbi": "15.0–16.8",
+        "fb_db": "18–28",
+        "source": "Van Trees (Optimum Array Processing) / Mailloux §3.5 (LCMV)",
+        "note": (
+            "8-el linear 3D patch array with LCMV complex weights maintaining "
+            "broadside peak (<0.5 dB loss) and >45 dB spatial null at +28°."
+        ),
+    },
 }
 
 

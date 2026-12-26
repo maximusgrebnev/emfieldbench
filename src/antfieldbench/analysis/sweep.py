@@ -31,6 +31,7 @@ from typing import Any
 
 import numpy as np
 
+from ..core.parallel import parallel_map
 from ..discretization.segment import discretize_document
 from ..fields.farfield import (
     DEFAULT_AZIMUTH_STEP_DEG,
@@ -157,9 +158,15 @@ def sweep_frequencies(
         )
 
     backend = get_backend(backend_name)
-    points: list[SweepPoint] = []
-    n_freqs = len(freqs)
-    for idx_f, f in enumerate(freqs, start=1):
+    # GPU backends serialize on device; heavy 3D RWG surfaces already saturate
+    # all CPU cores inside each point's assembly/far-field with lower peak RAM
+    # and smooth per-point progress.
+    use_outer_seq = (
+        backend_name in ("gpu_dense", "gpu_metal", "rwg_surface")
+        or doc.has_surface
+    )
+
+    def _solve_one(_idx: int, f: float) -> SweepPoint:
         t0 = time.perf_counter()
         solution = backend.solve(
             SolveProblem(document=doc, freq_hz=f),
@@ -202,31 +209,37 @@ def sweep_frequencies(
             fb = ex.get("fb_db")
             balance = ex.get("power_balance_rel")
 
-        points.append(
-            SweepPoint(
-                freq_hz=f,
-                zin_ohm=complex(solution.zin),
-                swr=swr_from_zin(solution.zin, zr),
-                zref_ohm=zr,
-                n_segments=int(solution.diagnostics["n_segments"]),
-                solve_seconds=solve_s,
-                backend=str(prov.backend),
-                precision=str(prov.precision),
-                model_hash=str(prov.model_hash),
-                formulation=str(prov.formulation),
-                antfieldbench_version=str(prov.antfieldbench_version),
-                warnings=tuple(str(w) for w in solution.diagnostics.get("warnings", [])),
-                max_gain_dbi=None if gain is None else float(gain),
-                max_gain_zenith_deg=None if zenith is None else float(zenith),
-                max_gain_azimuth_deg=None if azimuth is None else float(azimuth),
-                fb_db=None if fb is None else float(fb),
-                power_balance_rel=(
-                    None if balance is None else float(balance)
-                ),
-            )
+        return SweepPoint(
+            freq_hz=f,
+            zin_ohm=complex(solution.zin),
+            swr=swr_from_zin(solution.zin, zr),
+            zref_ohm=zr,
+            n_segments=int(solution.diagnostics["n_segments"]),
+            solve_seconds=solve_s,
+            backend=str(prov.backend),
+            precision=str(prov.precision),
+            model_hash=str(prov.model_hash),
+            formulation=str(prov.formulation),
+            antfieldbench_version=str(prov.antfieldbench_version),
+            warnings=tuple(str(w) for w in solution.diagnostics.get("warnings", [])),
+            max_gain_dbi=None if gain is None else float(gain),
+            max_gain_zenith_deg=None if zenith is None else float(zenith),
+            max_gain_azimuth_deg=None if azimuth is None else float(azimuth),
+            fb_db=None if fb is None else float(fb),
+            power_balance_rel=(None if balance is None else float(balance)),
         )
+
+    def _on_prog(done: int, total: int) -> None:
         if progress_cb is not None:
-            progress_cb(idx_f / n_freqs)
+            progress_cb(done / total)
+
+    points = parallel_map(
+        freqs,
+        _solve_one,
+        progress_cb=_on_prog if progress_cb is not None else None,
+        min_items=2,
+        max_workers_cap=1 if use_outer_seq else None,
+    )
 
     first = points[0]
     return SweepDataset(

@@ -39,14 +39,18 @@ rehearsal verifies what was already true.
   - Windows portable `.exe` & `.zip`: `packaging/build_windows_portable.ps1`
     (`.github/workflows/build-windows-portable.yml`) — uses
     `AntFieldBench_Data/` next to the executable for portable settings/cache.
-    CuPy/CUDA is excluded by default (`-BundleCuda` opts in). The opt-in build
-    installs CUDA 12.9 toolkit wheels into ignored `.build/cuda12/`, bundles
-    their DLLs, headers, and license texts, and does not require a host CUDA
-    toolkit on the target (an NVIDIA driver is still required).
+    Supports three modes: default lean CPU-only, `-HostCuda` (bundles CuPy ~45 MB
+    and dynamically loads the host's NVIDIA CUDA 12 Toolkit, with a guided
+    startup `CudaSetupDialog` if an NVIDIA GPU is detected without CUDA 12),
+    and `-BundleCuda` (installs CUDA 12.9 toolkit wheels into ignored
+    `.build/cuda12/`, bundles their DLLs, headers, and license texts — driver
+    only on target).
   - macOS `.app` & `.dmg` (arm64 / x86_64): `packaging/build_macos_dmg.sh`
-    (`.github/workflows/build-macos.yml`).
+    (`.github/workflows/build-macos.yml`) — verified locally on macOS arm64.
   - Linux `.tar.gz` & `.AppImage` + Freedesktop `.desktop`/MIME files:
     `packaging/build_linux.sh` (`.github/workflows/build-linux.yml`).
+  - Security & provenance: see [SECURITY.md](../SECURITY.md) and
+    [CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md).
   - Status: the isolated Windows CUDA and CPU-only portable builds have local
     smoke evidence (see `docs/GPU_BASELINE.md`), but hosted CI and the full
     Windows acceptance run remain pending. Treat the other desktop bundles as

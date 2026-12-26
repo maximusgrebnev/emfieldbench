@@ -27,15 +27,26 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from ..constants import C0, EPS0, ETA0, MU0
+from ..core.parallel import parallel_for_ranges, resolved_cpu_workers
 from ..discretization.segment import DiscretizedModel
 from ..model.errors import ModelGuardError
+from ..settings import (
+    DEFAULT_MAX_SURFACE_RWG_EDGES,
+    HARD_MAX_SURFACE_RWG_EDGES,
+    MIN_SURFACE_RWG_EDGES,
+    detect_system_ram_gb,
+    estimate_rwg_dense_ram_gb,
+    get_max_surface_rwg_edges,
+    recommended_max_surface_rwg_edges,
+    set_max_surface_rwg_edges,
+)
 from .conductor import surface_sheet_impedance
 from .ground import fresnel_rho
 
 #: Formulation identifier for all 3D Surface RWG MoM solves.
 FORMULATION_RWG_ID = "AFB-EFIE-RWG-3D-1.0"
 
-#: Default maximum RWG unknowns for interactive dense CPU FP64 solves.
+#: Default maximum RWG unknowns for wire-tube extrusion on dense CPU FP64.
 DEFAULT_MAX_RWG_EDGES = 2800
 
 #: Near-triangle extraction threshold in units of ``max(diam_m, diam_n)``.
@@ -220,17 +231,45 @@ def _triangle_pair_moments(
     so the vector dot product evaluates ``(r - r_a) . ((r' - r_b) * tan_flip_s)``.
     """
     inv4pi = 1.0 / (4.0 * math.pi)
+    n_o = int(cents_o.shape[0])
+    n_s = int(cents_s.shape[0])
+    cs_eff = cents_s if tan_flip_s is None else cents_s * tan_flip_s[None, :]
 
-    diff_c = cents_o[:, None, :] - cents_s[None, :, :]
-    r_c = np.linalg.norm(diff_c, axis=-1)
     s0_ext = (
         far_s0_fn(cents_o, areas_o, cents_s, areas_s, k)
         if far_s0_fn is not None
         else None
     )
+
     if s0_ext is not None:
         s0 = np.ascontiguousarray(s0_ext, dtype=np.complex128)
-    else:
+        if n_o < 192 or resolved_cpu_workers() <= 1:
+            diff_c = cents_o[:, None, :] - cents_s[None, :, :]
+            r_c = np.linalg.norm(diff_c, axis=-1)
+            sm = s0[:, :, None] * cents_o[:, None, :]
+            sn = s0[:, :, None] * cs_eff[None, :, :]
+            d_dot = s0 * (cents_o @ cs_eff.T)
+        else:
+            r_c = np.empty((n_o, n_s), dtype=np.float64)
+            sm = np.empty((n_o, n_s, 3), dtype=np.complex128)
+            sn = np.empty((n_o, n_s, 3), dtype=np.complex128)
+            d_dot = np.empty((n_o, n_s), dtype=np.complex128)
+            w_cnt = resolved_cpu_workers()
+            row_blk = max(32, min(256, (n_o + 2 * w_cnt - 1) // (2 * w_cnt)))
+
+            def _ext_rows(r0: int, r1: int) -> None:
+                co = cents_o[r0:r1]
+                diff = co[:, None, :] - cents_s[None, :, :]
+                r_c[r0:r1] = np.linalg.norm(diff, axis=-1)
+                s0_b = s0[r0:r1]
+                sm[r0:r1] = s0_b[:, :, None] * co[:, None, :]
+                sn[r0:r1] = s0_b[:, :, None] * cs_eff[None, :, :]
+                d_dot[r0:r1] = s0_b * (co @ cs_eff.T)
+
+            parallel_for_ranges(n_o, row_blk, _ext_rows)
+    elif n_o < 192 or resolved_cpu_workers() <= 1:
+        diff_c = cents_o[:, None, :] - cents_s[None, :, :]
+        r_c = np.linalg.norm(diff_c, axis=-1)
         g_c = np.where(
             r_c > 0.0,
             np.exp(-1j * k * r_c) * (inv4pi / np.maximum(r_c, 1.0e-30)),
@@ -238,10 +277,35 @@ def _triangle_pair_moments(
         )
         aa = np.outer(areas_o, areas_s)
         s0 = aa * g_c
-    sm = s0[:, :, None] * cents_o[:, None, :]
-    cs_eff = cents_s if tan_flip_s is None else cents_s * tan_flip_s[None, :]
-    sn = s0[:, :, None] * cs_eff[None, :, :]
-    d_dot = s0 * (cents_o @ cs_eff.T)
+        sm = s0[:, :, None] * cents_o[:, None, :]
+        sn = s0[:, :, None] * cs_eff[None, :, :]
+        d_dot = s0 * (cents_o @ cs_eff.T)
+    else:
+        r_c = np.empty((n_o, n_s), dtype=np.float64)
+        s0 = np.empty((n_o, n_s), dtype=np.complex128)
+        sm = np.empty((n_o, n_s, 3), dtype=np.complex128)
+        sn = np.empty((n_o, n_s, 3), dtype=np.complex128)
+        d_dot = np.empty((n_o, n_s), dtype=np.complex128)
+        w_cnt = resolved_cpu_workers()
+        row_blk = max(32, min(256, (n_o + 2 * w_cnt - 1) // (2 * w_cnt)))
+
+        def _far_rows(r0: int, r1: int) -> None:
+            co = cents_o[r0:r1]
+            diff = co[:, None, :] - cents_s[None, :, :]
+            rc = np.linalg.norm(diff, axis=-1)
+            r_c[r0:r1] = rc
+            gc = np.where(
+                rc > 0.0,
+                np.exp(-1j * k * rc) * (inv4pi / np.maximum(rc, 1.0e-30)),
+                0.0,
+            )
+            s0_b = (areas_o[r0:r1, None] * areas_s[None, :]) * gc
+            s0[r0:r1] = s0_b
+            sm[r0:r1] = s0_b[:, :, None] * co[:, None, :]
+            sn[r0:r1] = s0_b[:, :, None] * cs_eff[None, :, :]
+            d_dot[r0:r1] = s0_b * (co @ cs_eff.T)
+
+        parallel_for_ranges(n_o, row_blk, _far_rows)
 
     d_max = np.maximum(diam_o[:, None], diam_s[None, :])
     ni, nj = np.where(r_c < _NEAR_DIAM_FACTOR * d_max)
@@ -256,9 +320,9 @@ def _triangle_pair_moments(
             + _BARY7[None, :, 1:2] * v1_s[:, None, :]
             + _BARY7[None, :, 2:3] * v2_s[:, None, :]
         )
-        chunk = 8192
-        for c0 in range(0, ni.size, chunk):
-            c1 = min(c0 + chunk, ni.size)
+        chunk = 4096
+
+        def _near_chunk(c0: int, c1: int) -> None:
             ti = ni[c0:c1]
             tj = nj[c0:c1]
             obs = qpts_o[ti]  # (C, 7, 3)
@@ -289,6 +353,8 @@ def _triangle_pair_moments(
             sm[ti, tj] = ai[:, None] * np.einsum("p,cp,cpd->cd", _W7, is_tot, obs)
             sn[ti, tj] = ai[:, None] * np.einsum("p,cpd->cd", _W7, ir_tot)
             d_dot[ti, tj] = ai * np.einsum("p,cpd,cpd->c", _W7, obs, ir_tot)
+
+        parallel_for_ranges(int(ni.size), chunk, _near_chunk, min_blocks=2)
 
     return s0, sm, sn, d_dot
 
@@ -334,29 +400,73 @@ def _accumulate_rwg_from_moments(
     w_p = np.ones(m, dtype=np.float64)
     w_m = has_minus.astype(np.float64)
 
-    el_mat = np.outer(el, el)
-
-    for t_a, r_a, a_a, s_a, m_a in (
-        (tp, rp_o, ap, +1.0, w_p),
-        (safe_tm, rm_o, am, -1.0, w_m),
-    ):
-        if not np.any(m_a):
-            continue
-        for t_b, r_b, a_b, s_b, m_b in (
+    a_terms = [
+        term
+        for term in (
+            (tp, rp_o, ap, +1.0, w_p),
+            (safe_tm, rm_o, am, -1.0, w_m),
+        )
+        if np.any(term[4])
+    ]
+    b_terms = [
+        term
+        for term in (
             (tp, rp_s, ap, +1.0, w_p),
             (safe_tm, rm_s, am, -1.0, w_m),
-        ):
-            if not np.any(m_b):
-                continue
-            mask_ab = np.outer(m_a, m_b)
-            inv_aa = (s_a * s_b) * mask_ab * el_mat / np.outer(a_a, a_b)
-            s0_ab = s0[np.ix_(t_a, t_b)]
-            d_ab = d_dot[np.ix_(t_a, t_b)]
-            ra_sn = np.einsum("md,mnd->mn", r_a, sn[np.ix_(t_a, t_b)])
-            rb_sm = np.einsum("nd,mnd->mn", r_b, sm[np.ix_(t_a, t_b)])
-            rarb = r_a @ r_b.T
-            vec_ab = d_ab - ra_sn - rb_sm + rarb * s0_ab
-            z_mat += inv_aa * (c_v * vec_ab + c_s * s0_ab)
+        )
+        if np.any(term[4])
+    ]
+    if not a_terms or not b_terms:
+        return
+
+    # Split sn/sm once into 3 contiguous 2D views so row-stripe accumulation
+    # avoids allocating huge (M, M, 3) temporaries and stays cache-resident.
+    sn0 = np.ascontiguousarray(sn[:, :, 0])
+    sn1 = np.ascontiguousarray(sn[:, :, 1])
+    sn2 = np.ascontiguousarray(sn[:, :, 2])
+    sm0 = np.ascontiguousarray(sm[:, :, 0])
+    sm1 = np.ascontiguousarray(sm[:, :, 1])
+    sm2 = np.ascontiguousarray(sm[:, :, 2])
+
+    w_cnt = resolved_cpu_workers()
+    row_blk = max(64, min(256, (m + 2 * w_cnt - 1) // (2 * w_cnt)))
+
+    def _accum_rows(r0: int, r1: int) -> None:
+        el_r = el[r0:r1]
+        z_slice = z_mat[r0:r1, :]
+        for t_a, r_a, a_a, s_a, m_a in a_terms:
+            ta_sub = t_a[r0:r1]
+            ra_sub = r_a[r0:r1]
+            aa_sub = a_a[r0:r1]
+            ma_sub = m_a[r0:r1]
+            scale_a = (s_a * ma_sub * el_r) / aa_sub
+            # Contract r_a with sn on (rb, T) ONCE before gathering t_b columns
+            ra_sn_t = (
+                ra_sub[:, 0:1] * sn0[ta_sub]
+                + ra_sub[:, 1:2] * sn1[ta_sub]
+                + ra_sub[:, 2:3] * sn2[ta_sub]
+            )
+            s0_t = s0[ta_sub]
+            dd_t = d_dot[ta_sub]
+            sm0_t = sm0[ta_sub]
+            sm1_t = sm1[ta_sub]
+            sm2_t = sm2[ta_sub]
+            for t_b, r_b, a_b, s_b, m_b in b_terms:
+                scale_b = (s_b * m_b * el) / a_b
+                inv_aa = scale_a[:, None] * scale_b[None, :]
+                s0_ab = s0_t[:, t_b]
+                d_ab = dd_t[:, t_b]
+                ra_sn = ra_sn_t[:, t_b]
+                rb_sm = (
+                    sm0_t[:, t_b] * r_b[None, :, 0]
+                    + sm1_t[:, t_b] * r_b[None, :, 1]
+                    + sm2_t[:, t_b] * r_b[None, :, 2]
+                )
+                rarb = ra_sub @ r_b.T
+                vec_ab = d_ab - ra_sn - rb_sm + rarb * s0_ab
+                z_slice += inv_aa * (c_v * vec_ab + c_s * s0_ab)
+
+    parallel_for_ranges(m, row_blk, _accum_rows, min_blocks=2)
 
 
 def _add_rwg_sheet_loss(
@@ -513,6 +623,97 @@ def rwg_triangle_currents(
     return cents, areas, j_tri
 
 
+def rwg_triangle_charges(
+    verts: np.ndarray,
+    tris: np.ndarray,
+    edges: list[RwgEdge],
+    i_edge: np.ndarray,
+    freq_hz: float,
+) -> np.ndarray:
+    """Exact complex RWG surface charge density ``rho_s`` [C/m²] per triangle.
+
+    Uses the analytic constant divergence of each RWG basis function on
+    ``T_n^+ / T_n^-`` together with time-harmonic continuity
+    ``div_s J_s + j*omega*rho_s = 0`` -> ``rho_s = (j / omega) * div_s J_s``.
+    On any ungrounded isolated PEC surface, ``sum(area_t * rho_s[t]) == 0``
+    to machine precision.
+    """
+    n_tris = len(tris)
+    if n_tris == 0:
+        return np.zeros((0,), dtype=np.complex128)
+    v0 = verts[tris[:, 0]]
+    v1 = verts[tris[:, 1]]
+    v2 = verts[tris[:, 2]]
+    areas = 0.5 * np.linalg.norm(np.cross(v1 - v0, v2 - v0), axis=-1)
+    div_j = np.zeros(n_tris, dtype=np.complex128)
+    for idx, e in enumerate(edges):
+        cur = complex(i_edge[idx])
+        if cur == 0.0:
+            continue
+        tp = e.t_plus
+        if areas[tp] > 0.0:
+            div_j[tp] += cur * (e.length / areas[tp])
+        if e.t_minus >= 0:
+            tm = e.t_minus
+            if areas[tm] > 0.0:
+                div_j[tm] -= cur * (e.length / areas[tm])
+    omega = 2.0 * math.pi * max(float(freq_hz), 1.0)
+    return (1.0j / omega) * div_j
+
+
+def compute_surface_hotspots(
+    centroids: np.ndarray,
+    j_mag: np.ndarray,
+    rho_mag: np.ndarray | None = None,
+    *,
+    top_k: int = 3,
+) -> dict[str, Any]:
+    """Identify spatially separated inductive (``|J_s|``) & capacitive (``|rho_s|``) peaks."""
+    c = np.asarray(centroids, dtype=np.float64)
+    jm = np.asarray(j_mag, dtype=np.float64)
+    n_t = len(jm)
+    if n_t == 0 or len(c) != n_t:
+        return {"current_hotspots": [], "charge_hotspots": []}
+    span = float(np.max(c.max(axis=0) - c.min(axis=0))) if n_t > 1 else 1.0
+    min_sep = max(0.08 * span, 1e-6)
+
+    def _pick(vals: np.ndarray) -> list[dict[str, Any]]:
+        if vals.size == 0 or float(np.max(vals)) <= 0.0:
+            return []
+        order = np.argsort(vals)[::-1]
+        picked: list[int] = []
+        for idx in order:
+            ti = int(idx)
+            if vals[ti] <= 0.0 or not math.isfinite(float(vals[ti])):
+                continue
+            pt = c[ti]
+            if any(float(np.linalg.norm(pt - c[p])) < min_sep for p in picked):
+                continue
+            picked.append(ti)
+            if len(picked) >= top_k:
+                break
+        if not picked and order.size > 0 and vals[int(order[0])] > 0.0:
+            picked.append(int(order[0]))
+        return [
+            {
+                "triangle_index": ti,
+                "value": float(vals[ti]),
+                "location_m": {
+                    "x": float(c[ti, 0]),
+                    "y": float(c[ti, 1]),
+                    "z": float(c[ti, 2]),
+                },
+            }
+            for ti in picked
+        ]
+
+    rm = np.asarray(rho_mag, dtype=np.float64) if rho_mag is not None else np.empty(0)
+    return {
+        "current_hotspots": _pick(jm),
+        "charge_hotspots": _pick(rm) if len(rm) == n_t else [],
+    }
+
+
 def rwg_far_field(
     cents: np.ndarray,
     areas: np.ndarray,
@@ -524,6 +725,10 @@ def rwg_far_field(
     ground_mode: str = "free",
     ground_eps_r: float | None = None,
     ground_sigma_s_per_m: float | None = None,
+    nvec_fn: Callable[
+        [np.ndarray, np.ndarray, np.ndarray, float], np.ndarray | None
+    ]
+    | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Compute exact 3D surface far-field ``(e_theta, e_phi, valid)`` from ``J_s``."""
     k = 2.0 * math.pi * float(freq_hz) / C0
@@ -540,15 +745,22 @@ def rwg_far_field(
 
     # Complex dipole moments per triangle: J_s * Area (T, 3)
     mom = j_tri * areas[:, None]  # (T, 3)
-    phase = np.exp(1j * k * (r_hat @ cents.T))  # (K, T)
-    n_vec = phase @ mom  # (K, 3)
+
+    def _eval_n(c_arr: np.ndarray, m_arr: np.ndarray) -> np.ndarray:
+        if nvec_fn is not None:
+            res = nvec_fn(r_hat, c_arr, m_arr, k)
+            if res is not None:
+                return res
+        return np.exp(1j * k * (r_hat @ c_arr.T)) @ m_arr
+
+    n_vec = _eval_n(cents, mom)  # (K, 3)
 
     valid = np.ones(zen.shape[0], dtype=bool)
     if ground_mode == "perfect":
         valid = ct >= -1.0e-12
         c_img = cents * _IMAGE_FLIP[None, :]
         m_img = mom * _IMAGE_TAN_FLIP[None, :]
-        n_vec = n_vec + np.exp(1j * k * (r_hat @ c_img.T)) @ m_img
+        n_vec = n_vec + _eval_n(c_img, m_img)
     elif ground_mode == "real":
         valid = ct > 1.0e-12
         eps_r = float(ground_eps_r if ground_eps_r is not None else 13.0)
@@ -558,7 +770,7 @@ def rwg_far_field(
         rho_v, rho_h = fresnel_rho(eps_t, np.maximum(ct, 0.0))
         c_img = cents * _IMAGE_FLIP[None, :]
         m_img = mom * _IMAGE_TAN_FLIP[None, :]
-        n_img = np.exp(1j * k * (r_hat @ c_img.T)) @ m_img
+        n_img = _eval_n(c_img, m_img)
         # Apply Fresnel reflection dyad D = rho_v (I - p p^T) - rho_h (p p^T)
         np_dot = np.sum(n_img * p_hat, axis=-1, keepdims=True)
         d_n_img = rho_v[:, None] * n_img - (rho_v + rho_h)[:, None] * np_dot * p_hat
@@ -569,6 +781,301 @@ def rwg_far_field(
     e_phi = pref * np.sum(n_vec * p_hat, axis=-1)
     e_theta = np.where(valid, e_theta, 0.0)
     e_phi = np.where(valid, e_phi, 0.0)
+    return e_theta, e_phi, valid
+
+
+def rwg_port_impedance(
+    edges: list[RwgEdge],
+    feeds: list[tuple[int, complex]],
+    i_edge: np.ndarray,
+    rhs: np.ndarray,
+    *,
+    meta: dict[str, Any] | None = None,
+) -> tuple[complex, float, list[complex], list[int]]:
+    """Compute reference active port impedance ``Zin``, total accepted power
+    ``P_acc``, per-port active impedances, and representative feed edge indices.
+
+    - Uses exact total power ``P_acc = 0.5 * Re(i_edge^H @ rhs)`` across all
+      excited edges so radiation gain ``4π U / P_acc`` is always exact.
+    - When ``meta`` provides ``"port_edge_groups"`` (list of per-port
+      ``[(edge_idx, v_eff), ...]`` groups, e.g. dual-feed CP patches or phased
+      arrays), computes each port's active impedance ``V_ref / I_port`` using
+      conjugate voltage weighting (safe for arbitrary complex phases) and
+      returns ``zin = zin_per_port[0]``.
+    - For legacy single-port meshes without ``port_edge_groups``, aggregates
+      parallel slit edges with conjugate voltage weighting (bit-identical for
+      real ``±1`` voltages and immune to quadrature cancellation).
+    """
+    p_acc = 0.5 * float(np.real(np.vdot(i_edge, rhs)))
+    groups = (meta or {}).get("port_edge_groups") if isinstance(meta, dict) else None
+    if not groups:
+        groups = [feeds]
+    zin_list: list[complex] = []
+    feed_seg_list: list[int] = []
+    for grp in groups:
+        if not grp:
+            continue
+        v0 = complex(grp[0][1])
+        if abs(v0) <= 0.0:
+            v0 = 1.0 + 0.0j
+        denom = abs(v0) ** 2
+        i_p = sum(
+            (np.conj(complex(v_eff)) * v0 / denom)
+            * edges[e_idx].length
+            * complex(i_edge[e_idx])
+            for e_idx, v_eff in grp
+        )
+        if i_p == 0.0:
+            raise ModelGuardError("RWG 3D feed port current is zero")
+        z_p = complex(v0 / i_p)
+        if not (math.isfinite(z_p.real) and math.isfinite(z_p.imag)):
+            raise ModelGuardError(f"RWG 3D produced non-finite Zin ({z_p!r})")
+        zin_list.append(z_p)
+        feed_seg_list.append(int(grp[0][0]))
+    if not zin_list:
+        raise ModelGuardError("RWG 3D surface has no valid feed port")
+    return zin_list[0], p_acc, zin_list, feed_seg_list
+
+
+@dataclass(frozen=True)
+class SurfacePortInfo:
+    """Descriptor for one integral 3D RWG feed port built into a surface mesh."""
+
+    port_index: int
+    edge_indices: tuple[int, ...]
+    center_m: tuple[float, float, float]
+    axis_label: str
+    voltage_v: float
+    phase_deg: float
+    nominal_weight: complex
+    basis_entries: tuple[tuple[int, float], ...]
+    zin_ohm: complex | None = None
+    swr: float | None = None
+
+
+def _canonical_edge_sign(
+    verts: np.ndarray,
+    tris: np.ndarray,
+    edge: RwgEdge,
+) -> tuple[float, str]:
+    """Return deterministic physical orientation ``(±1.0, axis_label)`` for *edge*."""
+    c_plus = (
+        verts[tris[edge.t_plus, 0]]
+        + verts[tris[edge.t_plus, 1]]
+        + verts[tris[edge.t_plus, 2]]
+    ) / 3.0
+    if edge.t_minus >= 0:
+        c_minus = (
+            verts[tris[edge.t_minus, 0]]
+            + verts[tris[edge.t_minus, 1]]
+            + verts[tris[edge.t_minus, 2]]
+        ) / 3.0
+        flow = c_minus - c_plus
+    else:
+        flow = 0.5 * (verts[edge.u] + verts[edge.v]) - c_plus
+    # Project out component along the shared edge so skewed triangles still
+    # report the exact transverse current-crossing direction (e.g. +Z on probes).
+    e_vec = verts[edge.v] - verts[edge.u]
+    e_len = float(np.linalg.norm(e_vec))
+    if e_len > 1.0e-15:
+        e_hat = e_vec / e_len
+        flow_perp = flow - float(np.dot(flow, e_hat)) * e_hat
+        if float(np.linalg.norm(flow_perp)) > 1.0e-12 * max(float(np.linalg.norm(flow)), 1.0e-15):
+            flow = flow_perp
+    ax_idx = int(np.argmax(np.abs(flow)))
+    sgn = 1.0 if float(flow[ax_idx]) >= 0.0 else -1.0
+    return sgn, ("+X", "+Y", "+Z")[ax_idx]
+
+
+def extract_surface_ports(
+    verts: np.ndarray,
+    tris: np.ndarray,
+    edges: list[RwgEdge],
+    feeds: list[tuple[int, complex]],
+    *,
+    meta: dict[str, Any] | None = None,
+    zin_per_source: list[complex] | None = None,
+    zref_ohm: float = 50.0,
+) -> list[SurfacePortInfo]:
+    """Extract integral 3D RWG port metadata, real basis weights, and optional Zin/SWR."""
+    groups = (meta or {}).get("port_edge_groups") if isinstance(meta, dict) else None
+    if not groups:
+        groups = [feeds] if feeds else []
+
+    ports: list[SurfacePortInfo] = []
+    for p_idx, grp in enumerate(groups):
+        if not grp:
+            continue
+        e0_idx, v0_raw = int(grp[0][0]), complex(grp[0][1])
+        sgn0, axis_lbl = _canonical_edge_sign(verts, tris, edges[e0_idx])
+        w_nom = v0_raw / sgn0
+
+        basis_entries: list[tuple[int, float]] = []
+        mid_pts: list[np.ndarray] = []
+        for e_i, v_raw in grp:
+            ei = int(e_i)
+            edge = edges[ei]
+            mid_pts.append(0.5 * (verts[edge.u] + verts[edge.v]))
+            if abs(w_nom) > 1.0e-15:
+                rel_w = float(np.real(complex(v_raw) / w_nom))
+            else:
+                rel_w = _canonical_edge_sign(verts, tris, edge)[0]
+            basis_entries.append((ei, rel_w * float(edge.length)))
+
+        ctr = np.mean(np.asarray(mid_pts, dtype=np.float64), axis=0)
+        amp = float(abs(w_nom))
+        ang = float(math.degrees(math.atan2(w_nom.imag, w_nom.real))) if amp > 0.0 else 0.0
+        if abs(ang) < 1.0e-9:
+            ang = 0.0
+
+        z_val: complex | None = None
+        swr_val: float | None = None
+        if zin_per_source is not None and p_idx < len(zin_per_source):
+            z_val = complex(zin_per_source[p_idx])
+            if math.isfinite(z_val.real) and math.isfinite(z_val.imag) and zref_ohm > 0.0:
+                gamma = abs((z_val - zref_ohm) / (z_val + zref_ohm))
+                swr_val = (1.0 + gamma) / max(1.0 - gamma, 1.0e-15) if gamma < 1.0 else math.inf
+
+        ports.append(
+            SurfacePortInfo(
+                port_index=len(ports) + 1,
+                edge_indices=tuple(int(e_i) for e_i, _ in grp),
+                center_m=(float(ctr[0]), float(ctr[1]), float(ctr[2])),
+                axis_label=axis_lbl,
+                voltage_v=amp,
+                phase_deg=ang,
+                nominal_weight=w_nom,
+                basis_entries=tuple(basis_entries),
+                zin_ohm=z_val,
+                swr=swr_val,
+            )
+        )
+    return ports
+
+
+def surface_port_basis_matrix(
+    m_edges: int,
+    ports: list[SurfacePortInfo],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return real port-basis matrix ``B`` ``(M, P)`` and nominal weights ``w`` ``(P,)``.
+
+    Because ``B`` is real and ``Z`` is complex symmetric (``Z = Z.T``), the
+    short-circuit port admittance matrix ``Y_port = B.T @ inv(Z) @ B`` is
+    strictly reciprocal (``Y = Y.T``) and strictly passive, while ``B @ w``
+    reproduces the preset's exact full-array excitation ``rhs``.
+    """
+    p_cnt = len(ports)
+    b_mat = np.zeros((m_edges, p_cnt), dtype=np.float64)
+    w_nom = np.zeros(p_cnt, dtype=np.complex128)
+    for j, port in enumerate(ports):
+        for e_idx, coeff in port.basis_entries:
+            b_mat[e_idx, j] += coeff
+        w_nom[j] = port.nominal_weight
+    return b_mat, w_nom
+
+
+def rwg_triangle_currents_batch(
+    verts: np.ndarray,
+    tris: np.ndarray,
+    edges: list[RwgEdge],
+    i_edge_mat: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Evaluate 3D surface current ``J_s`` for ``P`` port excitations simultaneously.
+
+    ``i_edge_mat`` has shape ``(M, P)``; returns ``(cents (T,3), areas (T,), j_tri (T, P, 3))``.
+    """
+    v0 = verts[tris[:, 0]]
+    v1 = verts[tris[:, 1]]
+    v2 = verts[tris[:, 2]]
+    areas = 0.5 * np.linalg.norm(np.cross(v1 - v0, v2 - v0), axis=-1)
+    cents = (v0 + v1 + v2) / 3.0
+    i_mat = np.asarray(i_edge_mat, dtype=np.complex128)
+    p_cnt = int(i_mat.shape[1])
+    j_tri = np.zeros((len(tris), p_cnt, 3), dtype=np.complex128)
+    for idx, e in enumerate(edges):
+        row = i_mat[idx]
+        if not np.any(row):
+            continue
+        tp = e.t_plus
+        vec_p = (e.length / (2.0 * areas[tp])) * (cents[tp] - verts[e.opp_plus])
+        j_tri[tp] += row[:, None] * vec_p[None, :]
+        if e.t_minus >= 0:
+            tm = e.t_minus
+            vec_m = (e.length / (2.0 * areas[tm])) * (cents[tm] - verts[e.opp_minus])
+            j_tri[tm] -= row[:, None] * vec_m[None, :]
+    return cents, areas, j_tri
+
+
+def rwg_far_field_batch(
+    cents: np.ndarray,
+    areas: np.ndarray,
+    j_tri_batch: np.ndarray,
+    freq_hz: float,
+    zenith_deg: np.ndarray,
+    azimuth_deg: np.ndarray,
+    *,
+    ground_mode: str = "free",
+    ground_eps_r: float | None = None,
+    ground_sigma_s_per_m: float | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Batched exact 3D surface far-field ``(e_theta (K, P), e_phi (K, P), valid (K,))``.
+
+    Computes the phase matrix ``exp(j k r_hat @ cents.T)`` ONCE and contracts all
+    ``P`` embedded port current distributions in a single BLAS matrix multiply.
+    """
+    k = 2.0 * math.pi * float(freq_hz) / C0
+    zen = np.deg2rad(np.asarray(zenith_deg, dtype=np.float64))
+    az = np.deg2rad(np.asarray(azimuth_deg, dtype=np.float64))
+    st = np.sin(zen)
+    ct = np.cos(zen)
+    sp = np.sin(az)
+    cp = np.cos(az)
+
+    r_hat = np.column_stack([st * cp, st * sp, ct])  # (K, 3)
+    t_hat = np.column_stack([ct * cp, ct * sp, -st])
+    p_hat = np.column_stack([-sp, cp, np.zeros_like(sp)])
+
+    n_dir = int(zen.shape[0])
+    n_tri = int(cents.shape[0])
+    p_cnt = int(j_tri_batch.shape[1])
+    mom = j_tri_batch * areas[:, None, None]  # (T, P, 3)
+    mom_2d = np.ascontiguousarray(mom.reshape(n_tri, p_cnt * 3))
+
+    phase = np.exp(1j * k * (r_hat @ cents.T))  # (K, T)
+    n_vec = (phase @ mom_2d).reshape(n_dir, p_cnt, 3)
+
+    valid = np.ones(n_dir, dtype=bool)
+    if ground_mode == "perfect":
+        valid = ct >= -1.0e-12
+        c_img = cents * _IMAGE_FLIP[None, :]
+        m_img = (mom * _IMAGE_TAN_FLIP[None, None, :]).reshape(n_tri, p_cnt * 3)
+        n_vec = n_vec + (np.exp(1j * k * (r_hat @ c_img.T)) @ m_img).reshape(
+            n_dir, p_cnt, 3
+        )
+    elif ground_mode == "real":
+        valid = ct > 1.0e-12
+        eps_r = float(ground_eps_r if ground_eps_r is not None else 13.0)
+        sig = float(
+            ground_sigma_s_per_m if ground_sigma_s_per_m is not None else 5.0e-3
+        )
+        omega = 2.0 * math.pi * float(freq_hz)
+        eps_t = complex(eps_r, -sig / (omega * EPS0))
+        rho_v, rho_h = fresnel_rho(eps_t, np.maximum(ct, 0.0))
+        c_img = cents * _IMAGE_FLIP[None, :]
+        m_img = (mom * _IMAGE_TAN_FLIP[None, None, :]).reshape(n_tri, p_cnt * 3)
+        n_img = (np.exp(1j * k * (r_hat @ c_img.T)) @ m_img).reshape(n_dir, p_cnt, 3)
+        np_dot = np.sum(n_img * p_hat[:, None, :], axis=-1, keepdims=True)
+        d_n_img = (
+            rho_v[:, None, None] * n_img
+            - (rho_v + rho_h)[:, None, None] * np_dot * p_hat[:, None, :]
+        )
+        n_vec = n_vec + np.where(valid[:, None, None], d_n_img, 0.0)
+
+    pref = -1j * k * ETA0 / (4.0 * math.pi)
+    e_theta = pref * np.sum(n_vec * t_hat[:, None, :], axis=-1)
+    e_phi = pref * np.sum(n_vec * p_hat[:, None, :], axis=-1)
+    e_theta = np.where(valid[:, None], e_theta, 0.0)
+    e_phi = np.where(valid[:, None], e_phi, 0.0)
     return e_theta, e_phi, valid
 
 
@@ -620,21 +1127,9 @@ def solve_rwg_surface_problem(
             f"RWG 3D surface solve failed residual gate ({residual:.3e})"
         )
 
-    # Port power P_acc = 0.5 * Re(sum V_k * conj(I_k)) = 0.5 * Re(rhs^H @ i_edge)
-    # Wait: for uniform voltage V0 across parallel feed edges with sign s_k:
-    #   I_port = sum(s_k * l_k * I_edge[k]), V_port = V0 -> Zin = V0 / I_port
-    v0_ref = complex(feed_edge_specs[0][1])
-    if abs(v0_ref) <= 0.0:
-        v0_ref = 1.0 + 0.0j
-    p_acc = 0.5 * float(np.real(np.vdot(i_edge, rhs)))
-    # Effective current weighted by normalized voltage factors
-    i_port = sum(
-        (complex(v_eff) / v0_ref) * edges[e_idx].length * complex(i_edge[e_idx])
-        for e_idx, v_eff in feed_edge_specs
+    zin, p_acc, _zin_list, _feed_segs = rwg_port_impedance(
+        edges, feed_edge_specs, i_edge, rhs
     )
-    if i_port == 0.0:
-        raise ModelGuardError("RWG 3D feed port current is zero")
-    zin = complex(v0_ref / i_port)
     wall_ms = (time.perf_counter() - t0) * 1e3
 
     cents, areas, j_tri = rwg_triangle_currents(verts, tris, edges, i_edge)
@@ -1115,13 +1610,22 @@ def extrude_wire_model_to_rwg(
 
 __all__ = [
     "DEFAULT_MAX_RWG_EDGES",
+    "DEFAULT_MAX_SURFACE_RWG_EDGES",
     "FORMULATION_RWG_ID",
+    "HARD_MAX_SURFACE_RWG_EDGES",
+    "MIN_SURFACE_RWG_EDGES",
     "RwgEdge",
     "assemble_rwg_impedance",
     "build_rwg_basis",
+    "detect_system_ram_gb",
+    "estimate_rwg_dense_ram_gb",
     "extrude_wire_model_to_rwg",
+    "get_max_surface_rwg_edges",
+    "recommended_max_surface_rwg_edges",
     "rwg_far_field",
+    "rwg_port_impedance",
     "rwg_triangle_currents",
+    "set_max_surface_rwg_edges",
     "solve_rwg_surface_problem",
     "wilton_1_over_r_triangle",
 ]

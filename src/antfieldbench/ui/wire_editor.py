@@ -45,7 +45,12 @@ from ..model.elements import (
     update_wires_properties,
     wire_real_dimensions,
 )
-from .controls import CleanComboBox, disable_wheel_scroll, make_undo_icon
+from .controls import (
+    CleanComboBox,
+    attach_dialog_fullscreen_button,
+    disable_wheel_scroll,
+    make_undo_icon,
+)
 from .i18n import CATALOG
 from .theme import DARK_PALETTE, build_qss
 
@@ -90,10 +95,13 @@ def _build_collapsible_card(
     outer.setContentsMargins(8, 6, 8, 6)
     outer.setSpacing(4)
 
-    hdr = QHBoxLayout()
-    hdr.setContentsMargins(0, 0, 0, 0)
+    hdr_bar = QFrame(card)
+    hdr_bar.setObjectName("SectionHeaderBar")
+    hdr_bar.setFixedHeight(28)
+    hdr = QHBoxLayout(hdr_bar)
+    hdr.setContentsMargins(6, 1, 6, 1)
     hdr.setSpacing(4)
-    toggle_btn = QPushButton()
+    toggle_btn = QPushButton(hdr_bar)
     toggle_btn.setObjectName("SectionToggle")
     toggle_btn.setFlat(True)
     toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -102,7 +110,7 @@ def _build_collapsible_card(
     hdr.addStretch(1)
     if header_right is not None:
         hdr.addWidget(header_right)
-    outer.addLayout(hdr)
+    outer.addWidget(hdr_bar)
 
     body = QWidget()
     body.setObjectName("CardBody")
@@ -1397,7 +1405,10 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
     # -- dialog assembly ------------------------------------------------
     dlg = QDialog(win)
     dlg.setWindowTitle(tr["we_title"].format(wire=state["wire_id"]))
-    dlg.resize(1440, 960)
+    ic_col = pal_init.get("text", "#F5F5F7")
+    fullscreen_btn, toggle_fill_screen = attach_dialog_fullscreen_button(
+        dlg, parent=win, target_w=1440, target_h=960, color=ic_col, ru=ru
+    )
     dlg.setStyleSheet(build_qss(pal_init))
     lay = QHBoxLayout(dlg)
     lay.setContentsMargins(10, 10, 10, 10)
@@ -1459,7 +1470,6 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
     )
     vbar.addWidget(sources_cb)
 
-    ic_col = pal_init.get("text", "#F5F5F7")
     undo_btn = QPushButton("")
     undo_btn.setObjectName("ToolButton")
     undo_btn.setFixedSize(28, 26)
@@ -1479,6 +1489,7 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
     vbar.addWidget(undo_btn)
     vbar.addWidget(redo_btn)
     vbar.addStretch(1)
+    vbar.addWidget(fullscreen_btn)
     llay.addLayout(vbar)
 
     vgrid = QWidget()
@@ -3285,6 +3296,8 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
     _refresh_circuit_card()
     _refresh_real_dims_from_fields(init_m)
     _last_local["snap"] = _snapshot_local()
+    dlg.fullscreen_btn = fullscreen_btn
+    dlg.toggle_fill_screen = toggle_fill_screen
     disable_wheel_scroll(dlg)
     return dlg
 
@@ -3398,6 +3411,7 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
         QLineEdit,
         QPushButton,
         QScrollArea,
+        QSlider,
         QVBoxLayout,
         QWidget,
     )
@@ -3413,7 +3427,7 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
         apply_ground_and_altitude,
         set_antenna_orientation,
     )
-    from .element_preview import ElementPreviewWidget
+    from .surface_viewport import SurfaceEditorViewport, layer_display_name
 
     if win.doc is None or win.doc.primary_surface is None:
         win.log("error: no 3D surface active")
@@ -3475,7 +3489,10 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
     dlg = QDialog(win)
     dlg.setObjectName("SurfaceEditorDialog")
     dlg.setWindowTitle(tr["btn_edit_wire"])
-    dlg.resize(980, 700)
+    ic_col = pal_init.get("text", "#F5F5F7")
+    fullscreen_btn, toggle_fill_screen = attach_dialog_fullscreen_button(
+        dlg, parent=win, target_w=1440, target_h=960, color=ic_col, ru=ru
+    )
     dlg.setStyleSheet(build_qss(pal_init))
     dlg._is_surface_editor = True
 
@@ -3483,25 +3500,6 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
     lay.setContentsMargins(10, 10, 10, 10)
     lay.setSpacing(10)
 
-    # Left pane: live interactive 3D/2D mesh preview
-    preview_widget = ElementPreviewWidget(
-        dlg, palette=pal_init, lang=active_lang
-    )
-    preview_widget.set_existing_toggle_visible(False)
-    lay.addWidget(preview_widget, 1)
-
-    # Right compact inspector (~300-340 px)
-    side = QWidget(dlg)
-    side.setMinimumWidth(300)
-    side.setMaximumWidth(340)
-    slay = QVBoxLayout(side)
-    slay.setContentsMargins(0, 0, 0, 0)
-    slay.setSpacing(6)
-
-    # Top row: Undo / Redo ... Reset λ Defaults
-    top_row = QHBoxLayout()
-    top_row.setSpacing(4)
-    ic_col = pal_init.get("text", "#F5F5F7")
     undo_btn = QPushButton("")
     undo_btn.setObjectName("ToolButton")
     undo_btn.setFixedSize(28, 26)
@@ -3518,11 +3516,34 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
         "Повторить (Ctrl+Shift+Z)" if ru else "Redo (Ctrl+Shift+Z)"
     )
     redo_btn.setEnabled(False)
+
+    # Left pane (~74% width): CAD Hybrid 3D+2D viewport matching Wire Editor
+    preview_widget = SurfaceEditorViewport(
+        dlg,
+        palette=pal_init,
+        lang=active_lang,
+        extra_toolbar_widgets=[undo_btn, redo_btn],
+        trailing_toolbar_widgets=[fullscreen_btn],
+    )
+    lay.addWidget(preview_widget, 1)
+
+    # Right compact inspector (~320-350 px)
+    side = QWidget(dlg)
+    side.setMinimumWidth(316)
+    side.setMaximumWidth(352)
+    slay = QVBoxLayout(side)
+    slay.setContentsMargins(0, 0, 0, 0)
+    slay.setSpacing(6)
+
+    # Top row: Template label + Reset λ Defaults
+    top_row = QHBoxLayout()
+    top_row.setSpacing(4)
+    tpl_lbl = QLabel(tr["s3d_lbl_template"])
+    tpl_lbl.setObjectName("PaneCaption")
     defaults_btn = QPushButton(tr["s3d_btn_defaults"])
     defaults_btn.setObjectName("ToolButton")
     defaults_btn.setFixedHeight(26)
-    top_row.addWidget(undo_btn)
-    top_row.addWidget(redo_btn)
+    top_row.addWidget(tpl_lbl)
     top_row.addStretch(1)
     top_row.addWidget(defaults_btn)
     slay.addLayout(top_row)
@@ -3533,15 +3554,12 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
     tlay = QVBoxLayout(tpl_card)
     tlay.setContentsMargins(8, 6, 8, 6)
     tlay.setSpacing(4)
-    tpl_lbl = QLabel(tr["s3d_lbl_template"])
-    tpl_lbl.setObjectName("PaneCaption")
     tpl_combo = CleanComboBox()
     tpl_combo.setObjectName("CompactCombo")
     for tpl in SURFACE_TEMPLATES:
         tpl_combo.addItem(tr[f"s3d_tpl_{tpl}"], tpl)
     idx_tpl = tpl_combo.findData(init_snap["template"])
     tpl_combo.setCurrentIndex(idx_tpl if idx_tpl >= 0 else 0)
-    tlay.addWidget(tpl_lbl)
     tlay.addWidget(tpl_combo)
     slay.addWidget(tpl_card)
 
@@ -3562,6 +3580,153 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
     slay.addWidget(params_scroll, 1)
 
     param_spins: dict[str, QDoubleSpinBox] = {}
+
+    # Display & Structural Layers card (edge thickness, outline, per-part layer toggles)
+    layers_all_btn = QPushButton("Все" if ru else "All")
+    layers_all_btn.setObjectName("ToolButton")
+    layers_all_btn.setFixedHeight(22)
+    layers_all_btn.setToolTip(
+        "Показать все структурные слои" if ru else "Show all structural layers"
+    )
+    sec_layers = _build_collapsible_card(
+        "Вид и слои" if ru else "Display & Layers",
+        expanded=True,
+        header_right=layers_all_btn,
+    )
+
+    # Row 1: Outline/Crease toggle + Edge Weight selector
+    edge_row = QHBoxLayout()
+    edge_row.setSpacing(6)
+    outline_cb = QCheckBox("Контуры" if ru else "Outlines")
+    outline_cb.setChecked(True)
+    outline_cb.setToolTip(
+        "Выделять внешние границы и рёбра перегиба толщиной"
+        if ru
+        else "Highlight open boundaries and sharp creases with heavier strokes"
+    )
+    edge_row.addWidget(outline_cb)
+    edge_row.addStretch(1)
+    ew_lbl = QLabel("Толщина:" if ru else "Edges:")
+    ew_lbl.setObjectName("MutedLabel")
+    edge_weight_combo = CleanComboBox()
+    edge_weight_combo.setObjectName("CompactCombo")
+    edge_weight_combo.setMinimumWidth(86)
+    for ecode, elbl in (
+        ("fine", "Тонкие" if ru else "Fine"),
+        ("normal", "Норм." if ru else "Normal"),
+        ("bold", "Жирные" if ru else "Bold"),
+    ):
+        edge_weight_combo.addItem(elbl, ecode)
+    edge_weight_combo.setCurrentIndex(1)
+    edge_row.addWidget(ew_lbl)
+    edge_row.addWidget(edge_weight_combo)
+    sec_layers.body_layout.addLayout(edge_row)
+
+    # Row 2: Explode vertical layer separation slider (0–100%)
+    explode_row = QHBoxLayout()
+    explode_row.setSpacing(6)
+    explode_lbl = QLabel("Разнести:" if ru else "Explode:")
+    explode_lbl.setObjectName("MutedLabel")
+    explode_slider = QSlider(Qt.Orientation.Horizontal)
+    explode_slider.setRange(0, 100)
+    explode_slider.setValue(0)
+    explode_slider.setToolTip(
+        "Разнести структурные слои по вертикали (Z) для осмотра"
+        if ru
+        else "Separate structural layers vertically along Z for inspection"
+    )
+    explode_val_lbl = QLabel("0%")
+    explode_val_lbl.setObjectName("MutedLabel")
+    explode_val_lbl.setMinimumWidth(34)
+    explode_val_lbl.setAlignment(
+        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+    )
+    explode_row.addWidget(explode_lbl)
+    explode_row.addWidget(explode_slider, 1)
+    explode_row.addWidget(explode_val_lbl)
+    sec_layers.body_layout.addLayout(explode_row)
+
+    def _on_explode_changed(val: int) -> None:
+        explode_val_lbl.setText(f"{int(val)}%")
+        preview_widget.set_explode_percent(int(val))
+
+    explode_slider.valueChanged.connect(_on_explode_changed)
+
+    # Structural layer checkboxes host (auto-populated per 3D shape)
+    layers_host = QWidget()
+    layers_host_lay = QVBoxLayout(layers_host)
+    layers_host_lay.setContentsMargins(0, 2, 0, 0)
+    layers_host_lay.setSpacing(3)
+    sec_layers.body_layout.addWidget(layers_host)
+    slay.addWidget(sec_layers)
+
+    layer_checks: dict[str, QCheckBox] = {}
+    _last_layer_sig: list[tuple[str, int]] = []
+
+    def _sync_layers_panel(topo) -> None:
+        nonlocal _last_layer_sig
+        is_dark = bool(pal_init.get("is_dark", True))
+        if topo is None or not topo.layers:
+            sig: list[tuple[str, int]] = []
+        else:
+            sig = [(lyr.key, int(lyr.tri_count)) for lyr in topo.layers]
+        if sig == _last_layer_sig:
+            return
+        _last_layer_sig = sig
+        while layers_host_lay.count():
+            it = layers_host_lay.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.deleteLater()
+        layer_checks.clear()
+        if topo is None or not topo.layers:
+            explode_slider.setEnabled(False)
+            if explode_slider.value() != 0:
+                explode_slider.setValue(0)
+            return
+        multi = len(topo.layers) > 1
+        explode_slider.setEnabled(multi)
+        if not multi and explode_slider.value() != 0:
+            explode_slider.setValue(0)
+        hidden = preview_widget.display_state.hidden_layers
+        for lyr in topo.layers:
+            row_w = QWidget(layers_host)
+            rlay = QHBoxLayout(row_w)
+            rlay.setContentsMargins(0, 0, 0, 0)
+            rlay.setSpacing(6)
+            swatch = QFrame(row_w)
+            swatch.setFixedSize(10, 10)
+            col_hex = lyr.color_dark if is_dark else lyr.color_light
+            swatch.setStyleSheet(
+                f"background: {col_hex}; border-radius: 3px; border: none;"
+            )
+            cb = QCheckBox(layer_display_name(lyr, ru=ru), row_w)
+            cb.setChecked(lyr.key not in hidden)
+            cb.toggled.connect(
+                lambda checked, k=lyr.key: preview_widget.set_layer_visible(k, checked)
+            )
+            cnt_lbl = QLabel(f"{lyr.tri_count} Δ", row_w)
+            cnt_lbl.setObjectName("MutedLabel")
+            rlay.addWidget(swatch)
+            rlay.addWidget(cb, 1)
+            rlay.addWidget(cnt_lbl)
+            layers_host_lay.addWidget(row_w)
+            layer_checks[lyr.key] = cb
+
+    def _on_show_all_layers() -> None:
+        preview_widget.set_all_layers_visible()
+        for cb in layer_checks.values():
+            cb.blockSignals(True)
+            cb.setChecked(True)
+            cb.blockSignals(False)
+
+    layers_all_btn.clicked.connect(_on_show_all_layers)
+    outline_cb.toggled.connect(preview_widget.set_outline_visible)
+    edge_weight_combo.currentIndexChanged.connect(
+        lambda _i: preview_widget.set_edge_weight(
+            str(edge_weight_combo.currentData() or "normal")
+        )
+    )
 
     # Compact Proportional / Single-Dimension Scale card (local/pending until Apply)
     s_mode_combo = CleanComboBox()
@@ -3866,33 +4031,6 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
             verts, tris, edges, feeds, _meta = build_surface_mesh_from_spec(
                 spec, freq_hz
             )
-            seen_e: set[tuple[int, int]] = set()
-            tri_wires: list[dict[str, Any]] = []
-            for t in tris:
-                for a_i, b_i in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-                    ek = (int(min(a_i, b_i)), int(max(a_i, b_i)))
-                    if ek in seen_e:
-                        continue
-                    seen_e.add(ek)
-                    pa, pb = verts[ek[0]], verts[ek[1]]
-                    tri_wires.append({
-                        "p1": {
-                            "x": float(pa[0]),
-                            "y": float(pa[1]),
-                            "z": float(pa[2]),
-                        },
-                        "p2": {
-                            "x": float(pb[0]),
-                            "y": float(pb[1]),
-                            "z": float(pb[2]),
-                        },
-                        "radius_mm": 0.5,
-                    })
-            feed_pts = []
-            for e_idx, _v in feeds:
-                e = edges[e_idx]
-                mid = 0.5 * (verts[e.u] + verts[e.v])
-                feed_pts.append((float(mid[0]), float(mid[1]), float(mid[2])))
             span = verts.max(axis=0) - verts.min(axis=0)
             if float(span.max()) < 0.5:
                 sz = (
@@ -3904,27 +4042,30 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
                     f"{span[0]:.2f}×{span[1]:.2f}×{span[2]:.2f} "
                     f"{'м' if ru else 'm'}"
                 )
+            n_f = len(feeds)
             info = (
-                f"{len(tris)} треуг. · {len(edges)} рёбер RWG · {sz}"
+                f"{len(tris)} треуг. · {len(edges)} RWG · {n_f} порт. · {sz}"
                 if ru
-                else f"{len(tris)} tri · {len(edges)} RWG edges · {sz}"
+                else f"{len(tris)} tri · {len(edges)} RWG · {n_f} ports · {sz}"
             )
             gnd_mode = str(state["ground"].get("mode", "free"))
-            preview_widget.update_preview(
-                new_wires=tri_wires,
-                existing_wires=[],
-                feed_points=feed_pts,
+            topo = preview_widget.set_surface_mesh(
+                verts,
+                tris,
+                edges,
+                feeds,
                 ground_mode=gnd_mode,
                 info_text=info,
             )
+            _sync_layers_panel(topo)
         except Exception as exc:  # noqa: BLE001 — live preview
-            preview_widget.update_preview(
-                new_wires=[],
-                existing_wires=[],
-                feed_points=[],
+            preview_widget.set_surface_mesh(
+                None,
+                None,
                 ground_mode=str(state["ground"].get("mode", "free")),
                 error_text=str(exc),
             )
+            _sync_layers_panel(None)
 
     def _rebuild_param_rows(template: str) -> None:
         while param_form.rowCount() > 0:
@@ -4293,7 +4434,17 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
             _push_undo(cur)
         _apply_snap_to_ui(init_snap, rebuild_rows=(init_snap["template"] != state["template"]))
         _reset_s_scale_defaults()
-        preview_widget.canvas.reset_view()
+        preview_widget.solid_cb.setChecked(True)
+        preview_widget.mesh_cb.setChecked(True)
+        preview_widget.ports_cb.setChecked(True)
+        preview_widget.net_cb.setChecked(True)
+        preview_widget.ground_cb.setChecked(True)
+        preview_widget.set_alpha_percent(72)
+        explode_slider.setValue(0)
+        outline_cb.setChecked(True)
+        edge_weight_combo.setCurrentIndex(1)
+        _on_show_all_layers()
+        preview_widget.reset_all_views()
         msg_lbl.setText("Сброшено к исходным значениям" if ru else "Reset to initial state")
 
     def apply_surface() -> bool:
@@ -4332,6 +4483,7 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
     dlg.tpl_combo = tpl_combo
     dlg.param_spins = param_spins
     dlg.preview_widget = preview_widget
+    dlg.viewport = preview_widget
     dlg.defaults_btn = defaults_btn
     dlg.offset_spins = offset_spins
     dlg.rot_spins = rot_spins
@@ -4355,9 +4507,18 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
     dlg.scale_val_spin = s_val_sp
     dlg.scale_btn = s_scale_btn
     dlg.apply_scale = apply_surface_scale
-    dlg.sections = {"scale": sec_s_scale, "xform": sec_xform}
+    dlg.layer_checks = layer_checks
+    dlg.outline_check = outline_cb
+    dlg.edge_weight_combo = edge_weight_combo
+    dlg.alpha_slider = preview_widget.alpha_slider
+    dlg.explode_slider = explode_slider
+    dlg.explode_val_lbl = explode_val_lbl
+    dlg.view_mode_btns = preview_widget.mode_btns
+    dlg.sections = {"layers": sec_layers, "scale": sec_s_scale, "xform": sec_xform}
 
     _apply_snap_to_ui(init_snap, rebuild_rows=True)
     _update_history_ui()
+    dlg.fullscreen_btn = fullscreen_btn
+    dlg.toggle_fill_screen = toggle_fill_screen
     disable_wheel_scroll(dlg)
     return dlg

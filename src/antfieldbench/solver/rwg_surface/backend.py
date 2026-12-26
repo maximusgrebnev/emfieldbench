@@ -19,7 +19,12 @@ from ...formulation.rwg import (
     DEFAULT_MAX_RWG_EDGES,
     FORMULATION_RWG_ID,
     assemble_rwg_impedance,
+    estimate_rwg_dense_ram_gb,
+    extract_surface_ports,
     extrude_wire_model_to_rwg,
+    get_max_surface_rwg_edges,
+    rwg_port_impedance,
+    surface_port_basis_matrix,
 )
 from ...formulation.rwg_meshes import build_surface_mesh_from_spec
 from ...model.errors import ModelGuardError
@@ -155,6 +160,23 @@ class RwgSurfaceBackend:
                 "z_symmetry_rel": z_sym,
                 "solve_residual_rel": residual,
                 "zin_per_source": zin_per_source,
+                **(
+                    {
+                        "y_port": [
+                            [
+                                sum(
+                                    w_sgn * edges[e_idx].length * complex(i_edge[e_idx, sj])
+                                    for e_idx, w_sgn in grp_i
+                                )
+                                / complex(model.feeds[sj].voltage)
+                                for sj in range(len(model.feeds))
+                            ]
+                            for grp_i in feed_groups
+                        ]
+                    }
+                    if len(model.feeds) > 1
+                    else {}
+                ),
                 "feed_segments": [f.segment for f in model.feeds],
                 "wavelength_m": model.wavelength,
                 "warnings": list(model.warnings),
@@ -177,7 +199,7 @@ class RwgSurfaceBackend:
         )
 
     def _solve_native_surface(
-        self, problem: SolveProblem, _options: SolverOptions
+        self, problem: SolveProblem, options: SolverOptions
     ) -> Solution:
         """Solve a native solid 3D metallic surface model via RWG EFIE."""
         doc = problem.document
@@ -209,7 +231,7 @@ class RwgSurfaceBackend:
 
         t0 = time.perf_counter()
         try:
-            verts, tris, edges, feeds, _meta = build_surface_mesh_from_spec(
+            verts, tris, edges, feeds, surf_meta = build_surface_mesh_from_spec(
                 spec, doc.meta.freq_hz
             )
         except ValueError as exc:
@@ -219,10 +241,14 @@ class RwgSurfaceBackend:
         m = len(edges)
         if m == 0:
             raise ModelGuardError("rwg_surface: surface mesh has 0 interior RWG edges")
-        if m > DEFAULT_MAX_RWG_EDGES:
+        max_edges = get_max_surface_rwg_edges()
+        if m > max_edges:
+            ram_gb, peak_gb = estimate_rwg_dense_ram_gb(m)
             raise ModelGuardError(
                 f"rwg_surface: surface mesh has {m} RWG edges (exceeds dense cap "
-                f"{DEFAULT_MAX_RWG_EDGES})"
+                f"{max_edges}; dense FP64 matrix would require ~{ram_gb:.2f} GB "
+                f"[~{peak_gb:.2f} GB peak] — reduce array size/mesh_subdiv or "
+                f"raise Max 3D Surface RWG Edges in Settings)"
             )
         if not feeds:
             raise ModelGuardError("rwg_surface: surface mesh has no feed edge")
@@ -253,46 +279,72 @@ class RwgSurfaceBackend:
         )
         t_assemble = time.perf_counter() - t0
 
-        rhs = np.zeros(m, dtype=np.complex128)
-        for e_idx, v_eff in feeds:
-            rhs[e_idx] += edges[e_idx].length * complex(v_eff)
-
-        t0 = time.perf_counter()
-        try:
-            i_edge = np.linalg.solve(z_mat, rhs)
-        except np.linalg.LinAlgError as exc:
-            raise ModelGuardError(
-                f"rwg_surface matrix is singular or ill-conditioned ({exc})"
-            ) from exc
-        t_solve = time.perf_counter() - t0
-
-        if not np.all(np.isfinite(i_edge.view(np.float64))):
-            raise ModelGuardError("rwg_surface produced non-finite edge currents")
-
-        scale = float(np.max(np.abs(rhs)))
-        residual = (
-            float(np.max(np.abs(z_mat @ i_edge - rhs))) / scale
-            if scale > 0.0
-            else 0.0
-        )
-        if not (residual <= RESIDUAL_GATE):
-            raise ModelGuardError(
-                f"rwg_surface residual {residual:.3e} exceeds {RESIDUAL_GATE:.1e}"
+        want_mp = bool(options.extra.get("multiport_basis"))
+        mp_diag: dict[str, object] = {}
+        if want_mp:
+            ports = extract_surface_ports(verts, tris, edges, feeds, meta=surf_meta)
+            b_mat, w_nom = surface_port_basis_matrix(m, ports)
+            rhs_solve = np.ascontiguousarray(b_mat, dtype=np.complex128)
+            t0 = time.perf_counter()
+            try:
+                i_unit = np.ascontiguousarray(np.linalg.solve(z_mat, rhs_solve))
+            except np.linalg.LinAlgError as exc:
+                raise ModelGuardError(
+                    f"rwg_surface matrix is singular or ill-conditioned ({exc})"
+                ) from exc
+            t_solve = time.perf_counter() - t0
+            if not (np.isfinite(i_unit.real).all() and np.isfinite(i_unit.imag).all()):
+                raise ModelGuardError("rwg_surface produced non-finite edge currents")
+            scale = float(np.max(np.abs(rhs_solve)))
+            residual = (
+                float(np.max(np.abs(z_mat @ i_unit - rhs_solve))) / scale
+                if scale > 0.0
+                else 0.0
             )
+            if not (residual <= RESIDUAL_GATE):
+                raise ModelGuardError(
+                    f"rwg_surface residual {residual:.3e} exceeds {RESIDUAL_GATE:.1e}"
+                )
+            y_port = b_mat.T @ i_unit
+            i_edge = np.ascontiguousarray(i_unit @ w_nom)
+            rhs = np.ascontiguousarray(b_mat @ w_nom)
+            mp_diag = {
+                "y_port": y_port.tolist(),
+                "unit_currents_per_source": i_unit,
+                "port_nominal_weights": [complex(v) for v in w_nom],
+                "surface_mesh": (verts, tris, edges),
+            }
+        else:
+            rhs = np.zeros(m, dtype=np.complex128)
+            for e_idx, v_eff in feeds:
+                rhs[e_idx] += edges[e_idx].length * complex(v_eff)
 
-        v0_ref = complex(feeds[0][1])
-        if abs(v0_ref) <= 0.0:
-            v0_ref = 1.0 + 0.0j
-        p_acc = 0.5 * float(np.real(np.vdot(i_edge, rhs)))
-        i_port = sum(
-            (complex(v_eff) / v0_ref) * edges[e_idx].length * complex(i_edge[e_idx])
-            for e_idx, v_eff in feeds
+            t0 = time.perf_counter()
+            try:
+                i_edge = np.linalg.solve(z_mat, rhs)
+            except np.linalg.LinAlgError as exc:
+                raise ModelGuardError(
+                    f"rwg_surface matrix is singular or ill-conditioned ({exc})"
+                ) from exc
+            t_solve = time.perf_counter() - t0
+
+            if not np.all(np.isfinite(i_edge.view(np.float64))):
+                raise ModelGuardError("rwg_surface produced non-finite edge currents")
+
+            scale = float(np.max(np.abs(rhs)))
+            residual = (
+                float(np.max(np.abs(z_mat @ i_edge - rhs))) / scale
+                if scale > 0.0
+                else 0.0
+            )
+            if not (residual <= RESIDUAL_GATE):
+                raise ModelGuardError(
+                    f"rwg_surface residual {residual:.3e} exceeds {RESIDUAL_GATE:.1e}"
+                )
+
+        zin, p_acc, zin_per_source, feed_segments = rwg_port_impedance(
+            edges, feeds, i_edge, rhs, meta=surf_meta
         )
-        if i_port == 0.0:
-            raise ModelGuardError("rwg_surface: 3D surface feed current is zero")
-        zin = complex(v0_ref / i_port)
-        if not (math.isfinite(zin.real) and math.isfinite(zin.imag)):
-            raise ModelGuardError(f"rwg_surface produced non-finite Zin ({zin!r})")
 
         return Solution(
             currents=np.ascontiguousarray(i_edge),
@@ -305,14 +357,14 @@ class RwgSurfaceBackend:
                 "n_triangles": int(len(tris)),
                 "n_edges": m,
                 "n_wires": 0,
-                "n_sources": 1,
+                "n_sources": len(zin_per_source),
                 "n_loads": 0,
                 "p_acc_w": p_acc,
                 "wire_conductivity_s_per_m": doc.setup.wire_conductivity_s_per_m,
                 "z_symmetry_rel": z_sym,
                 "solve_residual_rel": residual,
-                "zin_per_source": [zin],
-                "feed_segments": [int(feeds[0][0])],
+                "zin_per_source": zin_per_source,
+                "feed_segments": feed_segments,
                 "wavelength_m": float(C0 / freq_hz),
                 "warnings": [],
                 "timings_s": {
@@ -321,6 +373,7 @@ class RwgSurfaceBackend:
                     "loads": 0.0,
                     "solve": t_solve,
                 },
+                **mp_diag,
             },
             provenance=Provenance(
                 solver="efie_rwg_3d",

@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 
 from ..model import builders
 from ..model.builders import C_M_PER_S
-from .controls import CleanComboBox, disable_wheel_scroll
+from .controls import CleanComboBox, disable_wheel_scroll, polish_data_table
 
 
 @dataclass(frozen=True)
@@ -648,6 +648,13 @@ TEMPLATE_SPECS: tuple[TemplateSpec, ...] = (
                     ("tcda", "Tightly Coupled (TCDA)", "Сильносвязанная (TCDA)"),
                     ("phased_yagi", "Phased Stacked Yagi", "Фазированный стек Яги"),
                     ("cross_yagi", "Crossed-Yagi (RHCP)", "Кросс-Яги (RHCP)"),
+                    (
+                        "phased_verticals",
+                        "2-El Phased Verticals (Cardioid)",
+                        "2 фазированных вертикала (кардиоида)",
+                    ),
+                    ("four_square", "4-Square Vertical Array", "4-Square решётка вертикалов"),
+                    ("collinear", "Collinear Stacked Dipoles", "Коллинеарный стек диполей"),
                 ),
             ),
             FieldSpec("plane", "choice", "Aperture plane", "Плоскость апертуры",
@@ -668,6 +675,7 @@ TEMPLATE_SPECS: tuple[TemplateSpec, ...] = (
                       2, 1, 16, 1, 0,
                       depends_on=("architecture", (
                           "planar", "hybrid", "curtain", "phased_yagi",
+                          "collinear",
                       ))),
             FieldSpec("dx_lambda", "float", "Spacing dx / R [λ]", "Шаг dx / R [λ]",
                       0.5, 0.15, 2.0, 0.05, 3,
@@ -675,11 +683,13 @@ TEMPLATE_SPECS: tuple[TemplateSpec, ...] = (
                           "linear", "planar", "hybrid", "dbf_dual",
                           "adaptive_null", "butler", "conformal_ring",
                           "curtain", "endfire", "tcda",
+                          "phased_verticals", "four_square",
                       ))),
             FieldSpec("dy_lambda", "float", "Row spacing dy [λ]", "Шаг рядов dy [λ]",
                       0.5, 0.25, 2.0, 0.05, 3,
                       depends_on=("architecture", (
                           "planar", "hybrid", "curtain", "phased_yagi",
+                          "collinear",
                       ))),
             FieldSpec("steer_az_deg", "float", "Steer Az [°]", "Азимут луча [°]",
                       0.0, -80.0, 80.0, 5.0, 1,
@@ -687,6 +697,7 @@ TEMPLATE_SPECS: tuple[TemplateSpec, ...] = (
                           "linear", "planar", "hybrid", "dbf_dual",
                           "adaptive_null", "butler", "conformal_ring",
                           "sparse", "curtain", "tcda", "phased_yagi",
+                          "phased_verticals", "four_square",
                       ))),
             FieldSpec("steer_el_deg", "float", "Steer El [°]", "Угол места [°]",
                       0.0, -80.0, 89.0, 5.0, 1,
@@ -703,7 +714,7 @@ TEMPLATE_SPECS: tuple[TemplateSpec, ...] = (
                       ),
                       depends_on=("architecture", (
                           "linear", "planar", "sparse", "curtain",
-                          "endfire", "tcda", "phased_yagi",
+                          "endfire", "tcda", "phased_yagi", "collinear",
                       ))),
             FieldSpec("reflector", "bool", "Rear reflector screen", "Экран-рефлектор",
                       True,
@@ -1118,8 +1129,7 @@ class AntennaBuilderWidget(QWidget):
                 [self._tr["fan_hdr_len"], self._tr["fan_hdr_ang"]])
             seed = _default_fan_rows(lam)
         tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        tbl.verticalHeader().setDefaultSectionSize(24)
-        tbl.setAlternatingRowColors(True)
+        polish_data_table(tbl, row_height=26, alternating=True)
         tbl.setMinimumHeight(112)
         tbl.setMaximumHeight(180)
 

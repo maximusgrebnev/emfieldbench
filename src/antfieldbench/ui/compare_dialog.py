@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import math
+import sys
 import time
 from collections.abc import Callable
 from typing import Any
@@ -46,9 +47,59 @@ from ..solver.gpu_dense import is_cuda_available
 from ..solver.gpu_metal import is_metal_available
 from ..solver.nec2c import is_engine_installed
 from ..solver.protocol import SolveProblem, SolverOptions
-from .controls import disable_wheel_scroll
+from .controls import disable_wheel_scroll, polish_data_table
 from .i18n import CATALOG
 from .theme import DARK_PALETTE, build_qss
+
+
+def format_compare_subtitle(
+    lang: str,
+    *,
+    include_experimental: bool = False,
+    platform: str | None = None,
+    metal_available: bool | None = None,
+    cuda_available: bool | None = None,
+) -> str:
+    """Build platform-aware comparison subtitle (Metal on macOS, CUDA on Win/Linux)."""
+    plat = sys.platform if platform is None else platform
+    metal_ok = (
+        bool(is_metal_available()) if metal_available is None else bool(metal_available)
+    )
+    cuda_ok = (
+        bool(is_cuda_available()) if cuda_available is None else bool(cuda_available)
+    )
+    gpu_bits: list[str] = []
+    if plat == "darwin" and metal_ok:
+        gpu_bits.append("Metal GPU (Apple Silicon)")
+    elif plat != "darwin" and cuda_ok:
+        gpu_bits.append("CUDA GPU (NVIDIA FP64)")
+    gpu_part = (", ".join(gpu_bits) + ", ") if gpu_bits else ""
+
+    if lang == "ru":
+        if include_experimental:
+            return (
+                f"Сравнение основных PWS Exact-Kernel (AFB-EFIE-PWS-3.0), {gpu_part}"
+                "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), Galerkin v2, "
+                "внешнего NEC-2 (nec2c) и экспериментальных PWS-решателей "
+                "(Matrix-Free GMRES, H-Matrix ACA) на текущей антенне."
+            )
+        return (
+            f"Сравнение основных PWS Exact-Kernel (AFB-EFIE-PWS-3.0), {gpu_part}"
+            "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), Galerkin v2 "
+            "и внешнего NEC-2 (nec2c) на текущей антенне."
+        )
+    if include_experimental:
+        return (
+            f"Compare built-in PWS Exact-Kernel (AFB-EFIE-PWS-3.0), {gpu_part}"
+            "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), Galerkin v2, "
+            "External NEC-2 (nec2c), and experimental PWS solvers "
+            "(Matrix-Free GMRES, H-Matrix ACA) on the active antenna."
+        )
+    return (
+        f"Compare built-in PWS Exact-Kernel (AFB-EFIE-PWS-3.0), {gpu_part}"
+        "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), Galerkin v2, "
+        "and External NEC-2 (nec2c) on the active antenna."
+    )
 
 
 def refine_document_mesh(doc: AntennaDocument, factor: int = 2) -> AntennaDocument:
@@ -108,18 +159,21 @@ def run_solver_comparison(
             meshes.append(("2x", refine_document_mesh(doc, factor=2)))
 
     if is_surface:
-        backends: tuple[str, ...] = (
-            ("rwg_surface", "gpu_metal") if metal_ok else ("rwg_surface",)
-        )
+        s_base: list[str] = ["rwg_surface"]
+        if metal_ok:
+            s_base.append("gpu_metal")
+        if cuda_ok:
+            s_base.append("gpu_dense")
+        backends: tuple[str, ...] = tuple(s_base)
     else:
         base: list[str] = ["galerkin_pws"]
         if metal_ok:
             base.append("gpu_metal")
+        if cuda_ok:
+            base.append("gpu_dense")
         base.extend(("rwg_surface", "nec2c", "galerkin_dense"))
         if include_experimental:
             base.extend(("matrix_free", "hmat"))
-            if cuda_ok:
-                base.append("gpu_dense")
         backends = tuple(base)
     rows: list[dict[str, Any]] = []
     total_runs = len(meshes) * len(backends)
@@ -167,6 +221,7 @@ def run_solver_comparison(
                     SolverOptions(backend=bcode, precision=prec),
                 )
                 wall_ms = (time.perf_counter() - t0) * 1e3
+                zin_cmp = complex(sol.zin)
                 if is_surface:
                     ds = compute_surface_far_field(
                         mdoc,
@@ -180,18 +235,36 @@ def run_solver_comparison(
                     )
                 else:
                     model = discretize_document(mdoc, freq_hz)
+                    # For multi-source arrays, NEC-2 reports active (simultaneously
+                    # driven) impedance V1 / I_total[seg1] while internal solvers
+                    # keep sol.zin = 1/Y11 (solo port 1). Use active V1/I_total so
+                    # all solvers compare the same physical driving-point quantity.
+                    if (
+                        len(model.feeds) > 1
+                        and sol.currents_total is not None
+                        and len(sol.currents_total) == model.n_segments
+                    ):
+                        f0 = model.feeds[0]
+                        i_act0 = complex(sol.currents_total[int(f0.segment)])
+                        if abs(i_act0) > 0.0:
+                            z_act0 = complex(f0.voltage / i_act0)
+                            if math.isfinite(z_act0.real) and math.isfinite(z_act0.imag):
+                                zin_cmp = z_act0
                     ds = compute_far_field(
                         model,
                         sol.effective_currents(),
                         sol.provenance,
-                        zin=sol.zin,
+                        zin=zin_cmp,
                         feed_segment=int(model.feeds[0].segment),
                         zenith_deg=zen,
                         azimuth_deg=az,
                         rear_sector_deg=float(mdoc.setup.fb_rear_sector_deg),
                     )
                 row["n_segments"] = int(len(sol.currents))
-                if bcode in ("rwg_surface", "gpu_metal") and "n_triangles" in sol.diagnostics:
+                if (
+                    bcode in ("rwg_surface", "gpu_metal", "gpu_dense")
+                    and "n_triangles" in sol.diagnostics
+                ):
                     row["mesh_extra"] = (
                         f"{sol.diagnostics['n_triangles']} tri / "
                         f"{sol.diagnostics['n_edges']} RWG"
@@ -202,9 +275,14 @@ def run_solver_comparison(
                     if isinstance(m_meta, dict):
                         dev_tag = str(m_meta.get("device") or "Metal")
                         form_str = f"{form_str} ({dev_tag})"
+                elif bcode == "gpu_dense":
+                    g_meta = sol.diagnostics.get("gpu")
+                    if isinstance(g_meta, dict):
+                        dev_tag = str(g_meta.get("name") or "CUDA")
+                        form_str = f"{form_str} ({dev_tag})"
                 row["formulation"] = form_str
-                row["zin"] = complex(sol.zin)
-                row["swr"] = float(compute_swr(sol.zin, zref_ohm))
+                row["zin"] = zin_cmp
+                row["swr"] = float(compute_swr(zin_cmp, zref_ohm))
                 mg = ds.extras.get("max_gain_dbi")
                 fb = ds.extras.get("fb_db")
                 row["max_gain_dbi"] = (
@@ -226,6 +304,7 @@ def run_solver_comparison(
             "nec2c",
             "galerkin_pws",
             "gpu_metal",
+            "gpu_dense",
             "rwg_surface",
             "galerkin_dense",
             "reference_dense",
@@ -333,8 +412,8 @@ class CompareSolversDialog(QDialog):
         self._last_include_exp: bool | None = None
         self.ref_spec: dict[str, Any] | None = None
 
-        self.resize(1080, 560)
-        self.setMinimumSize(880, 420)
+        self.resize(1200, 600)
+        self.setMinimumSize(940, 440)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 14)
@@ -364,8 +443,10 @@ class CompareSolversDialog(QDialog):
         rc_lay.setContentsMargins(12, 8, 12, 8)
         rc_lay.setSpacing(3)
         self.lbl_ref_title = QLabel("", self.ref_card)
+        self.lbl_ref_title.setObjectName("CompareRefTitle")
         self.lbl_ref_title.setWordWrap(True)
         self.lbl_ref_metrics = QLabel("", self.ref_card)
+        self.lbl_ref_metrics.setObjectName("CompareRefMetrics")
         self.lbl_ref_metrics.setWordWrap(True)
         rc_lay.addWidget(self.lbl_ref_title)
         rc_lay.addWidget(self.lbl_ref_metrics)
@@ -382,6 +463,12 @@ class CompareSolversDialog(QDialog):
         lay.addWidget(self.progress_bar)
 
         self.table = QTableWidget(0, 9, self)
+        polish_data_table(
+            self.table,
+            row_height=28,
+            alternating=True,
+            show_vertical_header=False,
+        )
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
@@ -389,17 +476,15 @@ class CompareSolversDialog(QDialog):
         self.table.setSelectionMode(
             QAbstractItemView.SelectionMode.SingleSelection
         )
-        self.table.verticalHeader().setVisible(False)
-        self.table.setAlternatingRowColors(False)
         self.table.setWordWrap(True)
         self.table.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAsNeeded
         )
         hdr = self.table.horizontalHeader()
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        hdr.setStretchLastSection(True)
         hdr.setMinimumSectionSize(56)
-        for col in range(1, 9):
-            hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.Interactive)
+        self.table.setColumnWidth(0, 240)
         self.table.itemSelectionChanged.connect(self._sync_use_button)
         self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
         lay.addWidget(self.table, 1)
@@ -441,11 +526,14 @@ class CompareSolversDialog(QDialog):
             f"border-radius: 6px; }}"
         )
         self.lbl_ref_title.setStyleSheet(
-            f"color: {accent}; font-weight: 600; background: transparent; border: none;"
+            f"QLabel#CompareRefTitle {{ color: {accent}; font-weight: 600; "
+            f"background: transparent; border: none; }}"
         )
+        from .theme import MONO_FONT_FAMILY
+
         self.lbl_ref_metrics.setStyleSheet(
-            "font-family: Menlo, Consolas, monospace; font-size: 12px; "
-            "background: transparent; border: none;"
+            f"QLabel#CompareRefMetrics {{ font-family: {MONO_FONT_FAMILY}; "
+            "font-size: 12px; background: transparent; border: none; }"
         )
         if self._rows:
             self._populate_table(self._rows)
@@ -492,7 +580,7 @@ class CompareSolversDialog(QDialog):
     def sync_experimental_flag(self) -> None:
         inc = self._include_experimental()
         self.lbl_subtitle.setText(
-            self._tr("cmp_subtitle_exp" if inc else "cmp_subtitle")
+            format_compare_subtitle(self._lang, include_experimental=inc)
         )
         if self._last_include_exp is not None and inc != self._last_include_exp:
             self._last_include_exp = inc
@@ -659,27 +747,35 @@ class CompareSolversDialog(QDialog):
                     w = max(w, fm.horizontalAdvance(ln) + 22)
             self.table.setColumnWidth(c_idx, w)
 
-    def _fit_spanned_error_rows(self, rows: list[dict[str, Any]]) -> None:
-        """Qt's resizeRowsToContents() ignores wrapped height on spanned cells;
-        compute the exact wrapped height across cols 2..8."""
-        fm = QFontMetrics(self.table.font())
+    def _fit_all_row_heights(self, rows: list[dict[str, Any]]) -> None:
+        """Compute exact wrapped row heights for solver names (col 0) and
+        spanned error cells (cols 2..8) so multi-line labels never clip."""
+        base_fm = QFontMetrics(self.table.font())
+        col0_w = max(220, self.table.columnWidth(0) - 16)
         span_w = max(
             120, sum(self.table.columnWidth(c) for c in range(2, 9)) - 20
         )
         for r_idx, row in enumerate(rows):
-            if row["status"] == "ok":
-                continue
-            it = self.table.item(r_idx, 2)
-            if it is None:
-                continue
-            br = fm.boundingRect(
-                QRect(0, 0, span_w, 2000),
-                int(Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap),
-                it.text(),
-            )
-            needed_h = br.height() + 16
-            if needed_h > self.table.rowHeight(r_idx):
-                self.table.setRowHeight(r_idx, needed_h)
+            needed_h = 34
+            it0 = self.table.item(r_idx, 0)
+            if it0 is not None and it0.text():
+                fm0 = QFontMetrics(it0.font()) if it0.font().bold() else base_fm
+                br0 = fm0.boundingRect(
+                    QRect(0, 0, col0_w, 2000),
+                    int(Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap),
+                    it0.text(),
+                )
+                needed_h = max(needed_h, br0.height() + 14)
+            if row["status"] != "ok":
+                it2 = self.table.item(r_idx, 2)
+                if it2 is not None and it2.text():
+                    br2 = base_fm.boundingRect(
+                        QRect(0, 0, span_w, 2000),
+                        int(Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap),
+                        it2.text(),
+                    )
+                    needed_h = max(needed_h, br2.height() + 16)
+            self.table.setRowHeight(r_idx, needed_h)
 
     def _populate_table(self, rows: list[dict[str, Any]]) -> None:
         self.table.clearSpans()
@@ -721,6 +817,8 @@ class CompareSolversDialog(QDialog):
                         else "—"
                     )
                     dg = row.get("dg")
+                    if dg is not None and abs(dg) < 5e-4:
+                        dg = 0.0
                     dg_txt = f"{dg:+.3f}" if dg is not None else "—"
                 t_txt = (
                     f"{row['wall_ms']:.1f}" if row["wall_ms"] is not None else "—"
@@ -774,7 +872,7 @@ class CompareSolversDialog(QDialog):
 
         self._fit_numeric_columns(rows)
         self.table.resizeRowsToContents()
-        self._fit_spanned_error_rows(rows)
+        self._fit_all_row_heights(rows)
 
     def _selected_backend(self) -> str | None:
         r = self.table.currentRow()
@@ -823,7 +921,7 @@ class CompareSolversDialog(QDialog):
         super().resizeEvent(event)
         if self._rows:
             self.table.resizeRowsToContents()
-            self._fit_spanned_error_rows(self._rows)
+            self._fit_all_row_heights(self._rows)
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -832,6 +930,6 @@ class CompareSolversDialog(QDialog):
         if self._rows:
             self._fit_numeric_columns(self._rows)
             self.table.resizeRowsToContents()
-            self._fit_spanned_error_rows(self._rows)
+            self._fit_all_row_heights(self._rows)
         elif not self._busy and self._win.doc is not None:
             QTimer.singleShot(0, self._auto_compare_if_needed)

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import QMenu, QSizePolicy, QToolTip, QWidget
 
 from ..model.circuit import compute_circuit_markers, format_pulse_human
 from ..model.elements import wire_real_dimensions
+from .controls import polish_menu_popup
 from .theme import DARK_PALETTE
 
 
@@ -602,7 +603,7 @@ class AntennaCircuitWidget(QWidget):
 
     def _show_component_menu(self, ch: _CompHit, gpos) -> None:
         ru = self._lang == "ru"
-        menu = QMenu(self)
+        menu = polish_menu_popup(QMenu(self))
         act_edit = menu.addAction(
             f"Изменить {ch.marker['refdes']}…"
             if ru
@@ -627,7 +628,7 @@ class AntennaCircuitWidget(QWidget):
 
     def _show_tap_menu(self, wire_id: int, pulse: str, gpos) -> None:
         ru = self._lang == "ru"
-        menu = QMenu(self)
+        menu = polish_menu_popup(QMenu(self))
         pos_h = format_pulse_human(pulse, lang=self._lang)
         hdr = menu.addAction(
             f"Провод #{wire_id} · {pos_h} ({pulse})"

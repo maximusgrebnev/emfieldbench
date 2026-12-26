@@ -93,10 +93,24 @@ CMAP_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 VALID_CMAPS: tuple[str, ...] = tuple(
     cm for _grp_key, items in CMAP_GROUPS for cm in items
 )
+SIGNED_CMAP_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "v3d_cmap_grp_bipolar",
+        ("bwr", "coolwarm", "seismic", "RdBu_r", "RdYlBu_r"),
+    ),
+    (
+        "v3d_cmap_grp_bipolar_alt",
+        ("PiYG_r", "PRGn_r", "PuOr_r", "Spectral_r", "BrBG_r"),
+    ),
+)
+VALID_SIGNED_CMAPS: tuple[str, ...] = tuple(
+    cm for _grp_key, items in SIGNED_CMAP_GROUPS for cm in items
+)
 
 DEFAULT_DISPLAY_OPTIONS: dict[str, Any] = {
     "mesh_style": "net",
     "cmap": "inferno",
+    "phase_cmap": "bwr",
     "show_axes_net": True,
     "show_peaks": True,
     "show_antenna": True,
@@ -105,6 +119,16 @@ DEFAULT_DISPLAY_OPTIONS: dict[str, Any] = {
     "focus_antenna": False,
     "translucent": False,
     "parallel_projection": False,
+    "scalar_mode": "current",
+    "phase_base": "current",
+    "phase_deg": 0.0,
+    "show_hotspots": False,
+    "waterfall_body": False,
+    "surface_color_by_layer": True,
+    "surface_hidden_layers": (),
+    "surface_show_edges": True,
+    "surface_show_ports": True,
+    "surface_explode": 0.0,
 }
 
 
@@ -135,13 +159,34 @@ def format_surface_current_scale(
     return scale, f"{base}/{'м' if lang == 'ru' else 'm'}"
 
 
+def format_surface_charge_scale(
+    max_c_per_m2: float, *, lang: str = "en"
+) -> tuple[float, str]:
+    """Engineering unit for 3D surface charge density ``|rho_s|`` [C/m²]."""
+    ru = lang == "ru"
+    v = abs(float(max_c_per_m2)) if math.isfinite(max_c_per_m2) else 0.0
+    m2 = "м²" if ru else "m²"
+    if v >= 1e-3:
+        return 1e3, f"{'мКл' if ru else 'mC'}/{m2}"
+    if v >= 1e-6:
+        return 1e6, f"{'мкКл' if ru else 'µC'}/{m2}"
+    if v >= 1e-9 or v == 0.0:
+        return 1e9, f"{'нКл' if ru else 'nC'}/{m2}"
+    return 1e12, f"{'пКл' if ru else 'pC'}/{m2}"
+
+
 def format_surface_current_value(a_per_m: float, *, lang: str = "en") -> str:
     scale, unit = format_surface_current_scale(a_per_m, lang=lang)
     return f"{float(a_per_m) * scale:.4g} {unit}"
 
 
 def _pack_wire_blocks(
-    blocks: list[Any], *, current_scale: float | None = None
+    blocks: list[Any],
+    *,
+    current_scale: float | None = None,
+    scalar_mode: str = "current",
+    phase_base: str = "current",
+    phase_deg: float = 0.0,
 ) -> Any | None:
     """Pack multiple wire ``pv.PolyData`` polylines into a single ``PolyData``
     so VTK renders 1 actor instead of N separate OpenGL tube actors."""
@@ -152,7 +197,12 @@ def _pack_wire_blocks(
     pts_list: list[np.ndarray] = []
     lines_list: list[np.ndarray] = []
     cur_list: list[np.ndarray] = []
+    re_list: list[np.ndarray] = []
+    im_list: list[np.ndarray] = []
     offset = 0
+    phi_rad = math.radians(float(phase_deg))
+    c_phi = math.cos(phi_rad)
+    s_phi = math.sin(phi_rad)
     for blk in blocks:
         pts = np.asarray(blk.points, dtype=float)
         if pts.shape[0] == 0 or blk.n_cells == 0:
@@ -168,10 +218,34 @@ def _pack_wire_blocks(
             pos += 1 + cnt
         pts_list.append(pts)
         lines_list.append(shifted)
-        if current_scale is not None and "|I|" in blk.cell_data:
-            cur_list.append(
-                np.asarray(blk.cell_data["|I|"], dtype=float) * current_scale
-            )
+        if current_scale is not None:
+            if (
+                scalar_mode == "phase"
+                and phase_base == "charge"
+                and "Q_re" in blk.cell_data
+                and "Q_im" in blk.cell_data
+            ):
+                re_v = np.asarray(blk.cell_data["Q_re"], dtype=float)
+                im_v = np.asarray(blk.cell_data["Q_im"], dtype=float)
+                re_list.append(re_v)
+                im_list.append(im_v)
+                cur_list.append((re_v * c_phi - im_v * s_phi) * current_scale)
+            elif (
+                scalar_mode == "phase"
+                and "I_re" in blk.cell_data
+                and "I_im" in blk.cell_data
+            ):
+                re_v = np.asarray(blk.cell_data["I_re"], dtype=float)
+                im_v = np.asarray(blk.cell_data["I_im"], dtype=float)
+                re_list.append(re_v)
+                im_list.append(im_v)
+                cur_list.append((re_v * c_phi - im_v * s_phi) * current_scale)
+            elif scalar_mode == "charge" and "|Q|" in blk.cell_data:
+                cur_list.append(np.asarray(blk.cell_data["|Q|"], dtype=float))
+            elif "|I|" in blk.cell_data:
+                cur_list.append(
+                    np.asarray(blk.cell_data["|I|"], dtype=float) * current_scale
+                )
         offset += n_pts
     if not pts_list:
         return None
@@ -179,8 +253,402 @@ def _pack_wire_blocks(
         np.vstack(pts_list), lines=np.concatenate(lines_list)
     )
     if current_scale is not None and cur_list:
-        merged.cell_data["|I|"] = np.concatenate(cur_list)
+        merged.cell_data["scalar"] = np.concatenate(cur_list).astype(
+            np.float64, copy=False
+        )
+        if re_list and im_list:
+            merged.cell_data["I_re"] = np.concatenate(re_list).astype(
+                np.float64, copy=False
+            )
+            merged.cell_data["I_im"] = np.concatenate(im_list).astype(
+                np.float64, copy=False
+            )
     return merged
+
+
+def build_wire_hotspot_pins(
+    scene: dict[str, Any] | None, *, lang: str = "en"
+) -> list[dict[str, Any]]:
+    """Build callout pin descriptors for inductive |I| and capacitive |q| hotspots."""
+    if not scene or scene.get("kind") != "wires":
+        return []
+    hs = scene.get("hotspots")
+    if not isinstance(hs, dict):
+        return []
+    pins: list[dict[str, Any]] = []
+    for item in hs.get("current_hotspots") or []:
+        loc = item.get("location_m") or {}
+        val_s = format_current_value(float(item.get("value", 0.0)), lang=lang)
+        pins.append(
+            {
+                "kind": "current",
+                "wire": int(item.get("wire", 0)),
+                "pulse": str(item.get("pulse", "")),
+                "segment_index": int(item.get("segment_index", 0)),
+                "value": float(item.get("value", 0.0)),
+                "xyz": [
+                    float(loc.get("x", 0.0)),
+                    float(loc.get("y", 0.0)),
+                    float(loc.get("z", 0.0)),
+                ],
+                "label": f"W{item.get('wire')}:{item.get('pulse')} · |I| = {val_s}",
+            }
+        )
+    for item in hs.get("charge_hotspots") or []:
+        loc = item.get("location_m") or {}
+        val = float(item.get("value", 0.0))
+        pins.append(
+            {
+                "kind": "charge",
+                "wire": int(item.get("wire", 0)),
+                "pulse": str(item.get("pulse", "")),
+                "segment_index": int(item.get("segment_index", 0)),
+                "value": val,
+                "xyz": [
+                    float(loc.get("x", 0.0)),
+                    float(loc.get("y", 0.0)),
+                    float(loc.get("z", 0.0)),
+                ],
+                "label": f"W{item.get('wire')}:{item.get('pulse')} · |q| ∝ {val:.2e}",
+            }
+        )
+    return pins
+
+
+def wire_scalar_display_meta(
+    scene: dict[str, Any] | None, options: dict[str, Any]
+) -> dict[str, Any]:
+    """Compute scalar range, colormap, title, and scale for wire current/charge/phase mode."""
+    scalar_mode = str(options.get("scalar_mode", "current") or "current")
+    phase_base = str(options.get("phase_base", "current") or "current")
+    phase_deg = float(options.get("phase_deg", 0.0) or 0.0) % 360.0
+    cur_mag = scene.get("current_mag") if scene else None
+    has_cur = cur_mag is not None and len(cur_mag) > 0
+    c_max = float(np.max(cur_mag)) if has_cur else 0.0
+    cur_scale, cur_unit = (
+        format_current_scale(c_max, lang="en") if has_cur else (1.0, "mA")
+    )
+    q_arr = scene.get("charge_density") if scene else None
+    has_q = q_arr is not None and len(q_arr) > 0
+    q_max = float(np.max(q_arr)) if has_q else 0.0
+    if scalar_mode == "phase":
+        pcm = str(options.get("phase_cmap", "bwr") or "bwr")
+        if pcm not in VALID_SIGNED_CMAPS:
+            pcm = "bwr"
+        if phase_base == "charge" and has_q:
+            lim_q = max(q_max, 1e-18)
+            return {
+                "scalar_mode": "phase",
+                "phase_base": "charge",
+                "phase_deg": phase_deg,
+                "scale": 1.0,
+                "clim": (-lim_q, lim_q),
+                "cmap": pcm,
+                "title": "Re(q·e^jφ) (rel.)\n",
+            }
+        if has_cur:
+            lim = max(c_max * cur_scale, 1e-12)
+            return {
+                "scalar_mode": "phase",
+                "phase_base": "current",
+                "phase_deg": phase_deg,
+                "scale": cur_scale,
+                "clim": (-lim, lim),
+                "cmap": pcm,
+                "title": f"Re(I·e^jφ) [{cur_unit}]\n",
+            }
+    if scalar_mode == "charge" and has_q:
+        cm = str(options.get("cmap", "plasma"))
+        if cm not in VALID_CMAPS:
+            cm = "plasma"
+        return {
+            "scalar_mode": "charge",
+            "phase_deg": 0.0,
+            "scale": 1.0,
+            "clim": (0.0, max(q_max, 1e-18)),
+            "cmap": cm,
+            "title": "Charge |q| (rel.)\n",
+        }
+    cm = str(options.get("cmap", "inferno"))
+    if cm not in VALID_CMAPS:
+        cm = "inferno"
+    return {
+        "scalar_mode": "current",
+        "phase_deg": 0.0,
+        "scale": cur_scale,
+        "clim": (0.0, max(c_max * cur_scale, 1e-12)),
+        "cmap": cm,
+        "title": f"Current [{cur_unit}]\n",
+    }
+
+
+def surface_scalar_display_meta(
+    scene: dict[str, Any] | None, options: dict[str, Any]
+) -> dict[str, Any]:
+    """Compute scalar range, colormap, title, and scale for 3D surface scenes."""
+    scalar_mode = str(options.get("scalar_mode", "current") or "current")
+    phase_base = str(options.get("phase_base", "current") or "current")
+    phase_deg = float(options.get("phase_deg", 0.0) or 0.0) % 360.0
+
+    j_mag = scene.get("j_mag") if scene else None
+    has_j = j_mag is not None and len(j_mag) > 0
+    j_max = float(np.max(j_mag)) if has_j else 0.0
+    j_scale, j_unit = (
+        format_surface_current_scale(j_max, lang="en") if has_j else (1.0, "A/m")
+    )
+    has_j_complex = (
+        has_j
+        and scene is not None
+        and scene.get("j_tri_re") is not None
+        and scene.get("j_tri_im") is not None
+    )
+
+    rho_mag = scene.get("rho_mag") if scene else None
+    has_q = rho_mag is not None and len(rho_mag) > 0
+    q_max = float(np.max(rho_mag)) if has_q else 0.0
+    q_disp_max = (
+        min(
+            q_max,
+            max(float(np.percentile(rho_mag, 92.0)) * 1.25, 0.15 * q_max),
+        )
+        if (has_q and len(rho_mag) >= 20)
+        else q_max
+    )
+    q_scale, q_unit = (
+        format_surface_charge_scale(q_disp_max, lang="en")
+        if has_q
+        else (1e9, "nC/m²")
+    )
+    has_q_complex = (
+        has_q
+        and scene is not None
+        and scene.get("rho_re") is not None
+        and scene.get("rho_im") is not None
+    )
+
+    cur_cmap = str(options.get("cmap", "inferno") or "inferno")
+    if cur_cmap not in VALID_CMAPS:
+        cur_cmap = "inferno"
+
+    if scalar_mode == "phase":
+        if phase_base == "charge" and has_q_complex:
+            lim = max(q_disp_max * q_scale, 1e-12)
+            pcm = str(options.get("phase_cmap", "bwr") or "bwr")
+            if pcm not in VALID_SIGNED_CMAPS:
+                pcm = "bwr"
+            return {
+                "scalar_mode": "phase",
+                "phase_base": "charge",
+                "phase_deg": phase_deg,
+                "scale": q_scale,
+                "clim": (-lim, lim),
+                "cmap": pcm,
+                "title": f"ρs(φ) [{q_unit}]\n",
+            }
+        if has_j_complex:
+            lim = max(j_max * j_scale, 1e-12)
+            return {
+                "scalar_mode": "phase",
+                "phase_base": "current",
+                "phase_deg": phase_deg,
+                "scale": j_scale,
+                "clim": (0.0, lim),
+                "cmap": cur_cmap,
+                "title": f"Js(φ) [{j_unit}]\n",
+            }
+
+    if scalar_mode == "charge" and has_q:
+        return {
+            "scalar_mode": "charge",
+            "phase_base": "charge",
+            "phase_deg": 0.0,
+            "scale": q_scale,
+            "clim": (0.0, max(q_disp_max * q_scale, 1e-12)),
+            "cmap": cur_cmap,
+            "title": f"|ρs| [{q_unit}]\n",
+        }
+
+    return {
+        "scalar_mode": "current",
+        "phase_base": "current",
+        "phase_deg": 0.0,
+        "scale": j_scale,
+        "clim": (0.0, max(j_max * j_scale, 1e-12)),
+        "cmap": cur_cmap,
+        "title": f"Js [{j_unit}]\n",
+    }
+
+
+def build_surface_hotspot_pins(
+    scene: dict[str, Any] | None, *, lang: str = "en"
+) -> list[dict[str, Any]]:
+    """Convert 3D surface hotspots into 3D callout pin descriptors."""
+    if not scene or not scene.get("hotspots"):
+        return []
+    hs = scene["hotspots"]
+    pins: list[dict[str, Any]] = []
+    for i, item in enumerate(hs.get("current_hotspots") or [], start=1):
+        loc = item.get("location_m") or {}
+        val = float(item.get("value", 0.0))
+        sc, unit = format_surface_current_scale(val, lang=lang)
+        pins.append(
+            {
+                "kind": "current",
+                "triangle_index": int(item.get("triangle_index", 0)),
+                "value": val,
+                "xyz": [
+                    float(loc.get("x", 0.0)),
+                    float(loc.get("y", 0.0)),
+                    float(loc.get("z", 0.0)),
+                ],
+                "label": f"J#{i} · |Js| = {val * sc:.3g} {unit}",
+            }
+        )
+    for i, item in enumerate(hs.get("charge_hotspots") or [], start=1):
+        loc = item.get("location_m") or {}
+        val = float(item.get("value", 0.0))
+        sc, unit = format_surface_charge_scale(val, lang=lang)
+        pins.append(
+            {
+                "kind": "charge",
+                "triangle_index": int(item.get("triangle_index", 0)),
+                "value": val,
+                "xyz": [
+                    float(loc.get("x", 0.0)),
+                    float(loc.get("y", 0.0)),
+                    float(loc.get("z", 0.0)),
+                ],
+                "label": f"Q#{i} · |ρs| = {val * sc:.3g} {unit}",
+            }
+        )
+    return pins
+
+
+def _compute_surface_arrow_points(
+    centers: np.ndarray,
+    normals: np.ndarray,
+    j_re: np.ndarray,
+    j_im: np.ndarray,
+    *,
+    j_max: float,
+    max_len: float,
+    lift_m: float,
+    phase_deg: float,
+) -> np.ndarray:
+    """Vectorized 4-vertex-per-arrow 3D points for instantaneous ``Re(J_s e^{jφ})``."""
+    n = len(centers)
+    if n == 0:
+        return np.zeros((0, 3), dtype=np.float64)
+    phi = math.radians(float(phase_deg))
+    c_phi, s_phi = math.cos(phi), math.sin(phi)
+    j_inst = j_re * c_phi - j_im * s_phi  # (N, 3)
+    mags = np.linalg.norm(j_inst, axis=-1)  # (N,)
+    safe_m = np.where(mags > 1e-18, mags, 1.0)
+    u = j_inst / safe_m[:, None]  # unit direction along instantaneous current
+    # Side vector tangent to surface: n × u
+    side = np.cross(normals, u)
+    s_len = np.linalg.norm(side, axis=-1)
+    # Fallback perpendicular if u nearly parallel to normal
+    alt = np.cross(np.array([0.0, 0.0, 1.0]), u)
+    alt_len = np.linalg.norm(alt, axis=-1)
+    side = np.where((s_len > 1e-6)[:, None], side / np.where(s_len > 1e-6, s_len, 1.0)[:, None],
+                    alt / np.where(alt_len > 1e-6, alt_len, 1.0)[:, None])
+
+    rel = np.clip(mags / max(j_max, 1e-18), 0.0, 1.0)
+    length = np.where(rel >= 0.04, max_len * (0.30 + 0.70 * np.sqrt(rel)), 0.0)
+    base = centers + lift_m * normals
+    p_tail = base - (0.40 * length)[:, None] * u
+    p_tip = base + (0.60 * length)[:, None] * u
+    p_left = p_tip - (0.36 * length)[:, None] * u + (0.14 * length)[:, None] * side
+    p_right = p_tip - (0.36 * length)[:, None] * u - (0.14 * length)[:, None] * side
+
+    pts = np.empty((4 * n, 3), dtype=np.float64)
+    pts[0::4] = p_tail
+    pts[1::4] = p_tip
+    pts[2::4] = p_left
+    pts[3::4] = p_right
+    return pts
+
+
+def _build_surface_arrow_mesh(
+    pv,
+    scene: dict[str, Any],
+    *,
+    phase_deg: float,
+    max_arrows: int = 240,
+) -> tuple[Any, dict[str, Any]] | None:
+    """Build a single lightweight VTK line-arrow PolyData for in-place phase updates."""
+    cents = scene.get("tri_centroids")
+    norms = scene.get("tri_normals")
+    j_re = scene.get("j_tri_re")
+    j_im = scene.get("j_tri_im")
+    j_mag = scene.get("j_mag")
+    if cents is None or norms is None or j_re is None or j_im is None or j_mag is None:
+        return None
+    n_t = len(j_mag)
+    if n_t == 0:
+        return None
+    j_max = float(np.max(j_mag))
+    if j_max <= 0.0:
+        return None
+
+    # Sample up to max_arrows representative active-current triangles cleanly
+    sig = np.flatnonzero(j_mag >= 0.14 * j_max)
+    if sig.size < 16:
+        sig = np.flatnonzero(j_mag >= 0.05 * j_max)
+    if sig.size == 0:
+        sig = np.arange(n_t, dtype=np.int64)
+    if sig.size > max_arrows:
+        step = sig.size / float(max_arrows)
+        pick = sig[np.floor(np.arange(max_arrows) * step).astype(np.int64)]
+    else:
+        pick = sig
+
+    c_sub = np.ascontiguousarray(cents[pick], dtype=np.float64)
+    n_sub = np.ascontiguousarray(norms[pick], dtype=np.float64)
+    # Orient near-horizontal face normals upward (+Z) so arrows lift cleanly above patches
+    flip_z = (np.abs(n_sub[:, 2]) > 0.35) & (n_sub[:, 2] < 0.0)
+    n_sub[flip_z] *= -1.0
+    re_sub = np.ascontiguousarray(j_re[pick], dtype=np.float64)
+    im_sub = np.ascontiguousarray(j_im[pick], dtype=np.float64)
+
+    bbox = scene.get("bbox_m") or (1.0, 1.0, 1.0)
+    span = max(float(bbox[0]), float(bbox[1]), float(bbox[2]), 1e-4)
+    max_len = max(0.068 * span, span / max(math.sqrt(len(pick)) * 2.0, 4.0))
+    lift_m = 0.006 * span
+
+    pts = _compute_surface_arrow_points(
+        c_sub, n_sub, re_sub, im_sub,
+        j_max=j_max, max_len=max_len, lift_m=lift_m, phase_deg=phase_deg,
+    )
+    n_a = len(pick)
+    # 3 segments per arrow: (tail->tip), (tip->left), (tip->right)
+    base_idx = 4 * np.arange(n_a, dtype=np.int64)
+    lines = np.empty((3 * n_a, 3), dtype=np.int64)
+    lines[0::3, 0] = 2
+    lines[0::3, 1] = base_idx
+    lines[0::3, 2] = base_idx + 1
+    lines[1::3, 0] = 2
+    lines[1::3, 1] = base_idx + 1
+    lines[1::3, 2] = base_idx + 2
+    lines[2::3, 0] = 2
+    lines[2::3, 1] = base_idx + 1
+    lines[2::3, 2] = base_idx + 3
+
+    arrow_mesh = pv.PolyData(pts, lines=lines.ravel())
+    arrow_mesh.verts = np.empty(0, dtype=np.int64)
+    target = {
+        "kind": "surface_arrows",
+        "mesh": arrow_mesh,
+        "centers": c_sub,
+        "normals": n_sub,
+        "j_re": re_sub,
+        "j_im": im_sub,
+        "j_max": j_max,
+        "max_len": max_len,
+        "lift_m": lift_m,
+    }
+    return arrow_mesh, target
 
 
 def _format_ground_hud_bit(scene: dict[str, Any], ru: bool) -> str | None:
@@ -290,6 +758,43 @@ def format_scene_summary(scene: dict[str, Any] | None,
         o_bit = _format_orient_hud_bit(scene, ru)
         if o_bit:
             parts.append(o_bit)
+        return "  ·  ".join(parts)
+
+    if kind == "waterfall":
+        gmax = scene.get("gmax_dbi")
+        gfloor = scene.get("gfloor_dbi")
+        pk_f = scene.get("peak_freq_mhz")
+        pk_a = scene.get("peak_angle_deg")
+        cut = str(scene.get("cut", "az"))
+        step = scene.get("step_deg", 0.0)
+        nf = int(scene.get("n_freq", 0))
+        na = int(scene.get("n_angle", 0))
+        backend = str(scene.get("backend", ""))
+        raw_unit = str(scene.get("scalar_unit", "dBi"))
+        db_unit = (
+            "дБи"
+            if (ru and raw_unit == "dBi")
+            else ("дБ" if (ru and raw_unit == "dB") else raw_unit)
+        )
+        parts = []
+        if gmax is not None and math.isfinite(float(gmax)):
+            parts.append(f"{'Макс' if ru else 'Max'}: {float(gmax):+.2f} {db_unit}")
+        if pk_f is not None and pk_a is not None:
+            f_txt = (
+                f"{float(pk_f) / 1e3:.3f} {'ГГц' if ru else 'GHz'}"
+                if float(pk_f) >= 1000.0
+                else f"{float(pk_f):.3f} {'МГц' if ru else 'MHz'}"
+            )
+            parts.append(f"{'Пик' if ru else 'Peak'}: {f_txt} @ {float(pk_a):.0f}°")
+        if gfloor is not None and math.isfinite(float(gfloor)):
+            parts.append(f"{'Порог' if ru else 'Floor'}: {float(gfloor):+.1f} {db_unit}")
+        if nf and na:
+            st_s = f"{float(step):g}° " if step else ""
+            parts.append(
+                f"{'Сечение' if ru else 'Cut'}: {cut} {st_s}({nf}×{na})"
+            )
+        if backend:
+            parts.append(f"{'Решатель' if ru else 'Backend'}: {backend}")
         return "  ·  ".join(parts)
 
     if kind == "wires":
@@ -408,6 +913,11 @@ def _compute_wires_world_bounds(
         return None
     x0, x1, y0, y1, z0, z1 = (float(v) for v in wb)
     opts = options or DEFAULT_DISPLAY_OPTIONS
+    if scene.get("kind") == "surface":
+        exp = max(0.0, min(1.0, float(opts.get("surface_explode", 0.0) or 0.0)))
+        if exp > 0.0 and len(scene.get("layer_infos") or ()) > 1:
+            span_max = max(x1 - x0, y1 - y0, z1 - z0, 1e-4)
+            z1 += exp * 0.22 * span_max
     focus_ant = bool(opts.get("focus_antenna", False))
     gmode = str(scene.get("ground_mode", "free"))
     if focus_ant:
@@ -500,6 +1010,8 @@ def _compute_scene_world_bounds(
         return _compute_wires_world_bounds(scene, options)
     if scene.get("kind") == "pattern":
         return _compute_pattern_world_bounds(scene, options)
+    if scene.get("kind") == "waterfall":
+        return ((-1.2, 1.2, -1.2, 1.2, 0.0, 1.15), (0.0, 0.0, 0.52), 1.75)
     return None
 
 
@@ -530,6 +1042,21 @@ def _compute_peak_camera_pose(
             "view_up": (0.0, 0.0, 1.0),
             "view_angle": 30.0,
             "parallel_scale": float(rad * 1.1),
+        }
+    if kind == "waterfall":
+        pxyz_raw = scene.get("peak_xyz")
+        focal = (
+            np.asarray(pxyz_raw, dtype=float)
+            if pxyz_raw is not None
+            else np.array([0.0, 0.0, 0.55], dtype=float)
+        )
+        pos = focal + np.array([1.25, -1.45, 0.95], dtype=float)
+        return {
+            "position": tuple(float(v) for v in pos),
+            "focal_point": tuple(float(v) for v in focal),
+            "view_up": (0.0, 0.0, 1.0),
+            "view_angle": 30.0,
+            "parallel_scale": 0.95,
         }
     if kind != "pattern":
         return None
@@ -610,6 +1137,21 @@ def _apply_pattern_iso_camera(
         cam.SetViewUp(0.0, 0.0, 1.0)
     cam.view_angle = 30.0
     cam.parallel_scale = float(r * (0.92 if upper_hemi else 1.0))
+    pl.reset_camera_clipping_range()
+
+
+def _apply_waterfall_iso_camera(pl) -> None:
+    """Place the 3D Waterfall camera at a crisp oblique 3/4 inspection angle
+    with clean breathing room clear of the left colorbar and tick labels."""
+    cam = pl.camera
+    cam.position = (3.35, -3.75, 2.55)
+    cam.focal_point = (-0.18, 0.04, 0.42)
+    if hasattr(cam, "up"):
+        cam.up = (0.0, 0.0, 1.0)
+    else:
+        cam.SetViewUp(0.0, 0.0, 1.0)
+    cam.view_angle = 30.0
+    cam.parallel_scale = 2.05
     pl.reset_camera_clipping_range()
 
 
@@ -989,6 +1531,7 @@ def render_scene_into_plotter(
     handles: list[dict[str, Any]] | None = None,
     selected_wire_id: int | None = None,
     reset_camera: bool = True,
+    phase_targets_out: list[dict[str, Any]] | None = None,
 ) -> None:
     """Render a ``view3d.*_scene`` dict into any PyVista plotter (live
     ``QtInteractor`` or offscreen ``pv.Plotter``) with quantitative
@@ -1018,6 +1561,162 @@ def render_scene_into_plotter(
             pl.disable_parallel_projection()
 
     kind = scene.get("kind")
+    if kind == "waterfall":
+        style = str(opts.get("mesh_style", "net"))
+        if style not in VALID_MESH_STYLES:
+            style = "net"
+        cmap = str(opts.get("cmap", "inferno"))
+        if cmap not in VALID_CMAPS:
+            cmap = "inferno"
+        opacity = 0.72 if opts.get("translucent", False) else 1.0
+        gmax = float(scene.get("gmax_dbi", 0.0))
+        gfloor = float(scene.get("gfloor_dbi", gmax - 30.0))
+        clim = scene.get("clim") or [gfloor, gmax]
+        scalar_label = str(scene.get("scalar_label", "Gain [dBi]"))
+        scalar_unit = str(scene.get("scalar_unit", "dBi"))
+
+        solid_body = bool(opts.get("waterfall_body", False))
+        if solid_body and scene.get("body_surface") is not None:
+            base_surf = scene["body_surface"]
+            base_tri = scene.get("body_triangulated") or base_surf.triangulate()
+        else:
+            base_surf = scene.get("surface") or scene["mesh"]
+            base_tri = scene.get("triangulated") or base_surf.triangulate()
+
+        n_ang_grid = int(scene.get("n_angle", 72))
+        ultra_fine = n_ang_grid >= 180
+        fine_grid = n_ang_grid >= 100
+
+        if style == "triangulated":
+            geom = base_tri
+            show_edges, pv_style = True, "surface"
+            edge_w = 0.45 if ultra_fine else (0.58 if fine_grid else 0.65)
+            edge_op = 0.45 if ultra_fine else (0.68 if fine_grid else 0.72)
+        elif style == "net":
+            geom = base_surf
+            show_edges, pv_style = True, "surface"
+            edge_w = 0.50 if ultra_fine else (0.62 if fine_grid else 0.75)
+            edge_op = 0.45 if ultra_fine else (0.68 if fine_grid else 0.78)
+        elif style == "wireframe":
+            geom = base_surf
+            show_edges, pv_style = True, "wireframe"
+            edge_w = 0.55 if ultra_fine else 1.05
+            edge_op = 1.0
+        else:
+            geom = base_surf
+            show_edges, pv_style, edge_w, edge_op = False, "surface", 0.0, 1.0
+
+        sbar_args = {
+            "title": f"{scalar_label}\n",
+            "vertical": True,
+            "position_x": 0.028,
+            "position_y": 0.14,
+            "height": 0.72,
+            "width": 0.062,
+            "n_labels": 6,
+            "fmt": "%+.1f",
+            "color": fg_txt,
+            "title_font_size": 12,
+            "label_font_size": 10,
+        }
+        wf_kw: dict[str, Any] = {
+            "scalars": "gain_dbi",
+            "cmap": cmap,
+            "clim": clim,
+            "style": pv_style,
+            "show_edges": show_edges,
+            "opacity": opacity,
+            "smooth_shading": (style == "solid" or (style == "net" and ultra_fine)),
+            "show_scalar_bar": True,
+            "scalar_bar_args": sbar_args,
+            "reset_camera": False,
+        }
+        if show_edges:
+            wf_kw["edge_color"] = edge_col
+            wf_kw["line_width"] = edge_w
+            if pv_style == "surface":
+                wf_kw["edge_opacity"] = edge_op
+        pl.add_mesh(geom, **wf_kw)
+        _apply_vtk_unicode_font(pl)
+
+        if opts.get("show_axes_net", True):
+            if scene.get("ref_grid") is not None:
+                pl.add_mesh(
+                    scene["ref_grid"],
+                    color=ring_col,
+                    line_width=1.0,
+                    opacity=0.60,
+                    reset_camera=False,
+                )
+            if scene.get("axis_x") is not None:
+                pl.add_mesh(
+                    scene["axis_x"], color="#FF5A5F", line_width=2.0, reset_camera=False
+                )
+            if scene.get("axis_y") is not None:
+                pl.add_mesh(
+                    scene["axis_y"], color="#30D158", line_width=2.0, reset_camera=False
+                )
+            if scene.get("axis_z") is not None:
+                pl.add_mesh(
+                    scene["axis_z"], color="#5E9EFF", line_width=2.0, reset_camera=False
+                )
+            t_lbls = scene.get("tick_labels") or []
+            if t_lbls:
+                uf_reg = _vtk_unicode_font(bold=False)
+                ax_kw: dict[str, Any] = {"font_file": uf_reg} if uf_reg else {}
+                with contextlib.suppress(Exception):
+                    pl.add_point_labels(
+                        pv.PolyData(np.asarray([p for p, _ in t_lbls], dtype=float)),
+                        [t for _, t in t_lbls],
+                        font_size=10,
+                        text_color=fg_txt,
+                        point_size=0,
+                        shape=None,
+                        show_points=False,
+                        always_visible=False,
+                        **ax_kw,
+                    )
+
+        if opts.get("show_peaks", True) and scene.get("peak_xyz") is not None:
+            pxyz = np.asarray(scene["peak_xyz"], dtype=float)
+            pk_f = float(scene.get("peak_freq_mhz", 0.0))
+            pk_a = float(scene.get("peak_angle_deg", 0.0))
+            pk_v = float(scene.get("peak_val_db", gmax))
+            cut_s = str(scene.get("cut", "az"))
+            f_txt = f"{pk_f / 1e3:.3f} GHz" if pk_f >= 1000.0 else f"{pk_f:.3f} MHz"
+            pl.add_points(
+                pv.PolyData(pxyz[None, :]),
+                color="#FFD60A",
+                render_points_as_spheres=True,
+                point_size=13,
+                reset_camera=False,
+            )
+            uf_bold = _vtk_unicode_font(bold=True)
+            pk_kw: dict[str, Any] = {"font_file": uf_bold} if uf_bold else {"bold": True}
+            with contextlib.suppress(Exception):
+                pl.add_point_labels(
+                    pv.PolyData(
+                        np.asarray([pxyz + np.array([0.0, 0.0, 0.14])], dtype=float)
+                    ),
+                    [f"Max: {pk_v:+.2f} {scalar_unit}\n{f_txt} · {cut_s} {pk_a:.0f}°"],
+                    font_size=10,
+                    text_color=fg_txt,
+                    fill_shape=True,
+                    shape="rounded_rect",
+                    shape_color="#1E2028" if is_dark else "#FFFFFF",
+                    shape_opacity=0.86,
+                    point_size=0,
+                    show_points=False,
+                    always_visible=True,
+                    **pk_kw,
+                )
+
+        _add_rgb_axes_widget(pl, fg_txt)
+        if reset_camera:
+            with contextlib.suppress(Exception):
+                _apply_waterfall_iso_camera(pl)
+        return
+
     if kind == "wires":
         cur_mag = scene.get("current_mag")
         has_cur = cur_mag is not None and len(cur_mag) > 0
@@ -1048,8 +1747,9 @@ def render_scene_into_plotter(
                 else:
                     unsel_geo_blks.append(block)
 
+        smeta = wire_scalar_display_meta(scene, opts)
         sbar_args = {
-            "title": f"Current [{cur_unit}]\n",
+            "title": smeta["title"],
             "vertical": True,
             "position_x": 0.024,
             "position_y": 0.14,
@@ -1061,17 +1761,23 @@ def render_scene_into_plotter(
             "title_font_size": 12,
             "label_font_size": 10,
         }
-        cur_cmap = opts.get("cmap", "inferno")
-        if cur_cmap not in VALID_CMAPS:
-            cur_cmap = "inferno"
-        clim_disp = [0.0, max(c_max * cur_scale, 1e-12)]
+        cur_cmap = smeta["cmap"]
+        clim_disp = list(smeta["clim"])
         first_bar = True
-        for blks, lw in ((unsel_cur_blks, 4.0), (sel_cur_blks, 6.0)):
-            packed = _pack_wire_blocks(blks, current_scale=cur_scale)
-            if packed is not None:
-                pl.add_mesh(
+        lw_unsel = 7.5 if smeta["scalar_mode"] == "phase" else 5.5
+        lw_sel = 9.5 if smeta["scalar_mode"] == "phase" else 7.5
+        for blks, lw in ((unsel_cur_blks, lw_unsel), (sel_cur_blks, lw_sel)):
+            packed = _pack_wire_blocks(
+                blks,
+                current_scale=smeta["scale"],
+                scalar_mode=smeta["scalar_mode"],
+                phase_base=str(smeta.get("phase_base", "current")),
+                phase_deg=smeta["phase_deg"],
+            )
+            if packed is not None and "scalar" in packed.cell_data:
+                actor = pl.add_mesh(
                     packed,
-                    scalars="|I|",
+                    scalars="scalar",
                     cmap=cur_cmap,
                     clim=clim_disp,
                     show_edges=False,
@@ -1081,6 +1787,21 @@ def render_scene_into_plotter(
                     scalar_bar_args=sbar_args if first_bar else None,
                     reset_camera=False,
                 )
+                if (
+                    phase_targets_out is not None
+                    and smeta["scalar_mode"] == "phase"
+                    and "I_re" in packed.cell_data
+                    and "I_im" in packed.cell_data
+                ):
+                    phase_targets_out.append(
+                        {
+                            "mesh": packed,
+                            "actor": actor,
+                            "i_re": np.asarray(packed.cell_data["I_re"], dtype=float).copy(),
+                            "i_im": np.asarray(packed.cell_data["I_im"], dtype=float).copy(),
+                            "scale": float(smeta["scale"]),
+                        }
+                    )
                 first_bar = False
         _apply_vtk_unicode_font(pl)
         for blks, col, lw in (
@@ -1252,6 +1973,55 @@ def render_scene_into_plotter(
                         always_visible=True,
                         **mk_lbl_kw,
                     )
+        # AFB-03 §5: Inductive (|I|) & Capacitive (|q|) hotspot callout pins
+        if opts.get("show_hotspots", False) and scene.get("hotspots"):
+            pins = build_wire_hotspot_pins(scene)
+            if pins:
+                wb_raw = scene.get("wire_bounds")
+                h_span = (
+                    max(
+                        float(wb_raw[1] - wb_raw[0]),
+                        float(wb_raw[3] - wb_raw[2]),
+                        float(wb_raw[5] - wb_raw[4]),
+                        1e-5,
+                    )
+                    if wb_raw is not None
+                    else 1.0
+                )
+                uf_b = _vtk_unicode_font(bold=True)
+                hs_kw: dict[str, Any] = {"font_file": uf_b} if uf_b else {"bold": True}
+                for kind_k, col_k, dz in (
+                    ("current", "#FF9F0A" if is_dark else "#D97706", 0.065),
+                    ("charge", "#64D2FF" if is_dark else "#0284C7", -0.065),
+                ):
+                    sub_pins = [p for p in pins if p["kind"] == kind_k]
+                    if not sub_pins:
+                        continue
+                    pts_k = np.asarray([p["xyz"] for p in sub_pins], dtype=float)
+                    pl.add_points(
+                        pv.PolyData(pts_k),
+                        color=col_k,
+                        render_points_as_spheres=True,
+                        point_size=13,
+                        reset_camera=False,
+                    )
+                    lpts_k = pts_k.copy()
+                    lpts_k[:, 2] += dz * h_span
+                    with contextlib.suppress(Exception):
+                        pl.add_point_labels(
+                            pv.PolyData(lpts_k),
+                            [str(p["label"]) for p in sub_pins],
+                            font_size=9,
+                            text_color="#FFFFFF",
+                            fill_shape=True,
+                            shape="rounded_rect",
+                            shape_color=col_k,
+                            shape_opacity=0.92,
+                            point_size=0,
+                            show_points=False,
+                            always_visible=True,
+                            **hs_kw,
+                        )
         focus_ant = bool(opts.get("focus_antenna", False))
         if opts.get("show_ground", True) and not focus_ant:
             _add_ground_to_plotter(
@@ -1290,35 +2060,52 @@ def render_scene_into_plotter(
         mesh = scene.get("mesh")
         if mesh is not None and mesh.n_points > 0:
             j_mag = scene.get("j_mag")
+            rho_mag = scene.get("rho_mag")
             has_j = j_mag is not None and len(j_mag) > 0 and "|J_s|" in mesh.cell_data
-            if has_j:
-                j_max = float(np.max(j_mag))
-                j_scale, j_unit = format_surface_current_scale(j_max, lang="en")
+            has_q = rho_mag is not None and len(rho_mag) > 0
+            if has_j or has_q:
+                smeta = surface_scalar_display_meta(scene, opts)
+                smode = smeta["scalar_mode"]
+                pbase = smeta["phase_base"]
+                phi_rad = math.radians(float(smeta["phase_deg"]))
+                c_phi, s_phi = math.cos(phi_rad), math.sin(phi_rad)
+                sc_val = float(smeta["scale"])
+
                 disp_mesh = mesh.copy(deep=True)
-                disp_mesh.cell_data["|J_s|"] = (
-                    np.asarray(j_mag, dtype=float) * j_scale
+                if smode == "phase" and pbase == "charge" and scene.get("rho_re") is not None:
+                    r_re = np.asarray(scene["rho_re"], dtype=float)
+                    r_im = np.asarray(scene["rho_im"], dtype=float)
+                    scalars_arr = (r_re * c_phi - r_im * s_phi) * sc_val
+                elif smode == "phase" and scene.get("j_tri_re") is not None:
+                    jr = np.asarray(scene["j_tri_re"], dtype=float)
+                    ji = np.asarray(scene["j_tri_im"], dtype=float)
+                    scalars_arr = np.linalg.norm(jr * c_phi - ji * s_phi, axis=-1) * sc_val
+                elif smode == "charge" and has_q:
+                    scalars_arr = np.asarray(rho_mag, dtype=float) * sc_val
+                else:
+                    scalars_arr = np.asarray(j_mag, dtype=float) * sc_val
+
+                disp_mesh.cell_data["surface_scalar"] = np.ascontiguousarray(
+                    scalars_arr, dtype=float
                 )
-                cur_cmap = opts.get("cmap", "inferno")
-                if cur_cmap not in VALID_CMAPS:
-                    cur_cmap = "inferno"
                 sbar_args = {
-                    "title": f"Js [{j_unit}]\n",
+                    "title": smeta["title"],
                     "vertical": True,
-                    "position_x": 0.024,
+                    "position_x": 0.032,
                     "position_y": 0.14,
                     "height": 0.72,
-                    "width": 0.06,
+                    "width": 0.056,
                     "n_labels": 5,
                     "fmt": "%.3g",
                     "color": fg_txt,
-                    "title_font_size": 12,
+                    "title_font_size": 11,
                     "label_font_size": 10,
                 }
-                pl.add_mesh(
+                actor = pl.add_mesh(
                     disp_mesh,
-                    scalars="|J_s|",
-                    cmap=cur_cmap,
-                    clim=[0.0, max(j_max * j_scale, 1e-12)],
+                    scalars="surface_scalar",
+                    cmap=smeta["cmap"],
+                    clim=list(smeta["clim"]),
                     show_edges=True,
                     edge_color=edge_col,
                     line_width=0.7,
@@ -1327,18 +2114,215 @@ def render_scene_into_plotter(
                     scalar_bar_args=sbar_args,
                     reset_camera=False,
                 )
+                if phase_targets_out is not None and smode == "phase":
+                    if pbase == "charge" and scene.get("rho_re") is not None:
+                        phase_targets_out.append(
+                            {
+                                "kind": "surface_charge",
+                                "mesh": disp_mesh,
+                                "actor": actor,
+                                "rho_re": np.asarray(scene["rho_re"], dtype=float).copy(),
+                                "rho_im": np.asarray(scene["rho_im"], dtype=float).copy(),
+                                "scale": sc_val,
+                            }
+                        )
+                    elif scene.get("j_tri_re") is not None:
+                        phase_targets_out.append(
+                            {
+                                "kind": "surface_current",
+                                "mesh": disp_mesh,
+                                "actor": actor,
+                                "j_re": np.asarray(scene["j_tri_re"], dtype=float).copy(),
+                                "j_im": np.asarray(scene["j_tri_im"], dtype=float).copy(),
+                                "scale": sc_val,
+                            }
+                        )
+                # Animated instantaneous 3D surface current vector arrows (phase + current mode)
+                if (
+                    smode == "phase"
+                    and pbase == "current"
+                    and scene.get("j_tri_re") is not None
+                ):
+                    built = _build_surface_arrow_mesh(
+                        pv, scene, phase_deg=float(smeta["phase_deg"])
+                    )
+                    if built is not None:
+                        arrow_mesh, arrow_tgt = built
+                        arrow_col = "#38F5FF" if is_dark else "#00B4D8"
+                        a_actor = pl.add_mesh(
+                            arrow_mesh,
+                            color=arrow_col,
+                            line_width=1.6,
+                            reset_camera=False,
+                        )
+                        if phase_targets_out is not None:
+                            arrow_tgt["actor"] = a_actor
+                            phase_targets_out.append(arrow_tgt)
                 _apply_vtk_unicode_font(pl)
             else:
                 metal_col = "#5B95D6" if is_dark else "#4A80C4"
-                pl.add_mesh(
-                    mesh,
-                    color=metal_col,
-                    show_edges=True,
-                    edge_color=edge_col,
-                    line_width=0.8,
-                    opacity=0.72 if opts.get("translucent", False) else 0.96,
-                    reset_camera=False,
+                outline_col = "#E2E8F0" if is_dark else "#1E293B"
+                color_by_layer = bool(opts.get("surface_color_by_layer", True))
+                show_edges = bool(opts.get("surface_show_edges", True))
+                show_ports = bool(opts.get("surface_show_ports", True))
+                translucent = bool(opts.get("translucent", False))
+                face_op = 0.58 if translucent else 0.96
+                hidden_layers = set(opts.get("surface_hidden_layers") or ())
+                explode = max(
+                    0.0, min(1.0, float(opts.get("surface_explode", 0.0) or 0.0))
                 )
+                wb_raw = scene.get("wire_bounds")
+                if wb_raw is not None:
+                    e_span = max(
+                        float(wb_raw[1] - wb_raw[0]),
+                        float(wb_raw[3] - wb_raw[2]),
+                        float(wb_raw[5] - wb_raw[4]),
+                        1e-4,
+                    )
+                else:
+                    e_span = 1.0
+                explode_span = 0.22 * e_span
+
+                layer_infos = scene.get("layer_infos") or []
+                layer_meshes = scene.get("layer_meshes") or {}
+                layer_outlines = scene.get("layer_outlines") or {}
+                if layer_infos and layer_meshes:
+                    n_lyrs = len(layer_infos)
+                    dz_by_key: dict[str, float] = {}
+                    for lyr in layer_infos:
+                        lkey = str(lyr["key"])
+                        dz = (
+                            explode * explode_span * float(lyr.get("z_rank", 0.0))
+                            if n_lyrs > 1
+                            else 0.0
+                        )
+                        dz_by_key[lkey] = dz
+                        if lkey in hidden_layers:
+                            continue
+                        lmesh = layer_meshes.get(lkey)
+                        if lmesh is None or lmesh.n_points == 0:
+                            continue
+                        if dz > 0.0:
+                            lmesh = lmesh.translate((0.0, 0.0, dz), inplace=False)
+                        lcol = (
+                            (lyr["color_dark"] if is_dark else lyr["color_light"])
+                            if color_by_layer
+                            else metal_col
+                        )
+                        m_kw: dict[str, Any] = {
+                            "color": lcol,
+                            "show_edges": show_edges,
+                            "opacity": face_op,
+                            "reset_camera": False,
+                        }
+                        if show_edges:
+                            m_kw["edge_color"] = edge_col
+                            m_kw["line_width"] = 0.55
+                            m_kw["edge_opacity"] = 0.28 if color_by_layer else 0.55
+                        pl.add_mesh(lmesh, **m_kw)
+                        omesh = layer_outlines.get(lkey)
+                        if omesh is not None and omesh.n_points > 0:
+                            if dz > 0.0:
+                                omesh = omesh.translate((0.0, 0.0, dz), inplace=False)
+                            pl.add_mesh(
+                                omesh,
+                                color=outline_col,
+                                line_width=1.6,
+                                opacity=0.88,
+                                reset_camera=False,
+                            )
+                    # RWG Feed Port highlights & spheres
+                    if show_ports:
+                        port_dz = dz_by_key.get(
+                            "feed_probes",
+                            dz_by_key.get(
+                                "feed_assembly", dz_by_key.get("radiating", 0.0)
+                            ),
+                        )
+                        f_col = "#FF375F" if is_dark else "#E11D48"
+                        f_edges = scene.get("feed_edges_mesh")
+                        if f_edges is not None and f_edges.n_points > 0:
+                            if port_dz > 0.0:
+                                f_edges = f_edges.translate(
+                                    (0.0, 0.0, port_dz), inplace=False
+                                )
+                            pl.add_mesh(
+                                f_edges,
+                                color=f_col,
+                                line_width=3.2,
+                                reset_camera=False,
+                            )
+                        f_pts_raw = scene.get("feed_points") or []
+                        if f_pts_raw:
+                            f_pts = np.asarray(f_pts_raw, dtype=float).copy()
+                            if port_dz > 0.0:
+                                f_pts[:, 2] += port_dz
+                            pl.add_points(
+                                pv.PolyData(f_pts),
+                                color=f_col,
+                                render_points_as_spheres=True,
+                                point_size=9,
+                                reset_camera=False,
+                            )
+                else:
+                    pl.add_mesh(
+                        mesh,
+                        color=metal_col,
+                        show_edges=show_edges,
+                        edge_color=edge_col,
+                        line_width=0.8,
+                        opacity=face_op,
+                        reset_camera=False,
+                    )
+        # 3D surface current/charge hotspot pins when enabled
+        if opts.get("show_hotspots", False) and scene.get("hotspots"):
+            s_pins = build_surface_hotspot_pins(scene)
+            if s_pins:
+                wb_raw = scene.get("wire_bounds")
+                h_span = (
+                    max(
+                        float(wb_raw[1] - wb_raw[0]),
+                        float(wb_raw[3] - wb_raw[2]),
+                        float(wb_raw[5] - wb_raw[4]),
+                        1e-5,
+                    )
+                    if wb_raw is not None
+                    else 1.0
+                )
+                uf_b = _vtk_unicode_font(bold=True)
+                hs_kw: dict[str, Any] = {"font_file": uf_b} if uf_b else {"bold": True}
+                for kind_k, col_k, dz in (
+                    ("current", "#FF9F0A" if is_dark else "#D97706", 0.065),
+                    ("charge", "#64D2FF" if is_dark else "#0284C7", -0.065),
+                ):
+                    sub_pins = [p for p in s_pins if p["kind"] == kind_k]
+                    if not sub_pins:
+                        continue
+                    pts_k = np.asarray([p["xyz"] for p in sub_pins], dtype=float)
+                    pl.add_points(
+                        pv.PolyData(pts_k),
+                        color=col_k,
+                        render_points_as_spheres=True,
+                        point_size=13,
+                        reset_camera=False,
+                    )
+                    lpts_k = pts_k.copy()
+                    lpts_k[:, 2] += dz * h_span
+                    with contextlib.suppress(Exception):
+                        pl.add_point_labels(
+                            pv.PolyData(lpts_k),
+                            [str(p["label"]) for p in sub_pins],
+                            font_size=9,
+                            text_color="#FFFFFF",
+                            fill_shape=True,
+                            shape="rounded_rect",
+                            shape_color=col_k,
+                            shape_opacity=0.92,
+                            point_size=0,
+                            show_points=False,
+                            always_visible=True,
+                            **hs_kw,
+                        )
         focus_ant = bool(opts.get("focus_antenna", False))
         if opts.get("show_ground", True) and not focus_ant:
             _add_ground_to_plotter(
@@ -1678,6 +2662,7 @@ class Viewport3D(QWidget):
         self._bounds_by_kind: dict[str, tuple[tuple[float, float, float], float]] = {}
         self._ground_mode_by_kind: dict[str, str] = {}
         self._last_reset_camera: bool = True
+        self._phase_wire_targets: list[dict[str, Any]] = []
         self._drag: dict | None = None
         self._drag_axis_lock: str = "free"  # "free" | "x" | "y" | "z"
         self._nav_mode: str = "orbit"       # "orbit" | "pan"
@@ -1733,16 +2718,97 @@ class Viewport3D(QWidget):
     def display_options(self) -> dict[str, Any]:
         return dict(self._options)
 
+    def _update_phase_scalars_inplace(self, phase_deg: float) -> bool:
+        """Fast in-place VTK scalar update for 3D current phase animation.
+
+        Avoids tearing down and rebuilding actors on every timer tick (~0.7 ms
+        vs ~60-200 ms) and forces a Qt widget repaint on macOS ``QtInteractor``.
+        """
+        if not self.gl_ok or self._plotter is None or not self._phase_wire_targets:
+            return False
+        phi_rad = math.radians(float(phase_deg))
+        c_phi = math.cos(phi_rad)
+        s_phi = math.sin(phi_rad)
+        try:
+            for tgt in self._phase_wire_targets:
+                tkind = tgt.get("kind", "wire")
+                mesh = tgt["mesh"]
+                actor = tgt.get("actor")
+                if tkind == "surface_current":
+                    vals = (
+                        np.linalg.norm(
+                            tgt["j_re"] * c_phi - tgt["j_im"] * s_phi, axis=-1
+                        )
+                        * tgt["scale"]
+                    )
+                    buf = mesh.cell_data["surface_scalar"]
+                    if len(buf) == len(vals):
+                        buf[:] = vals
+                    else:
+                        mesh.cell_data["surface_scalar"] = vals
+                    mesh.set_active_scalars("surface_scalar", preference="cell")
+                    mesh.Modified()
+                elif tkind == "surface_charge":
+                    vals = (tgt["rho_re"] * c_phi - tgt["rho_im"] * s_phi) * tgt["scale"]
+                    buf = mesh.cell_data["surface_scalar"]
+                    if len(buf) == len(vals):
+                        buf[:] = vals
+                    else:
+                        mesh.cell_data["surface_scalar"] = vals
+                    mesh.set_active_scalars("surface_scalar", preference="cell")
+                    mesh.Modified()
+                elif tkind == "surface_arrows":
+                    pts = _compute_surface_arrow_points(
+                        tgt["centers"],
+                        tgt["normals"],
+                        tgt["j_re"],
+                        tgt["j_im"],
+                        j_max=tgt["j_max"],
+                        max_len=tgt["max_len"],
+                        lift_m=tgt["lift_m"],
+                        phase_deg=phase_deg,
+                    )
+                    mesh.points[:] = pts
+                    mesh.Modified()
+                else:
+                    vals = (tgt["i_re"] * c_phi - tgt["i_im"] * s_phi) * tgt["scale"]
+                    buf = mesh.cell_data["scalar"]
+                    if len(buf) == len(vals):
+                        buf[:] = vals
+                    else:
+                        mesh.cell_data["scalar"] = vals
+                    mesh.set_active_scalars("scalar", preference="cell")
+                    mesh.Modified()
+                if actor is not None and getattr(actor, "mapper", None) is not None:
+                    actor.mapper.Modified()
+            self._plotter.render()
+            if self._interactor is not None:
+                self._interactor.update()
+            return True
+        except Exception:  # noqa: BLE001 — fall back to full scene rebuild
+            self._phase_wire_targets = []
+            return False
+
     def set_display_options(self, **kwargs: Any) -> None:
         """Update 3D display options and re-render the current scene without
         re-running the solver."""
-        changed = False
+        changed_keys: set[str] = set()
         for k, v in kwargs.items():
             if k in self._options and self._options[k] != v:
                 self._options[k] = v
-                changed = True
-        if changed and self.scene is not None and self.gl_ok:
-            self._render_current(reset_camera=False, prefer_live_camera=True)
+                changed_keys.add(k)
+        if not changed_keys or self.scene is None or not self.gl_ok:
+            return
+        if (
+            changed_keys == {"phase_deg"}
+            and self._options.get("scalar_mode") == "phase"
+            and self.scene.get("kind") in ("wires", "surface")
+            and self._update_phase_scalars_inplace(
+                float(self._options.get("phase_deg", 0.0))
+            )
+        ):
+            return
+        self._render_current(reset_camera=False, prefer_live_camera=True)
 
     def set_palette(self, palette: dict[str, Any]) -> None:
         self._pal = palette
@@ -1887,6 +2953,10 @@ class Viewport3D(QWidget):
                     _apply_pattern_iso_camera(
                         pl, sc_bounds, upper_hemi=is_upper_pat
                     )
+                elif (self.scene is not None
+                        and self.scene.get("kind") == "waterfall"
+                        and view not in ("xy", "xz", "yz")):
+                    _apply_waterfall_iso_camera(pl)
                 else:
                     pl.reset_camera(bounds=sc_bounds[0])
                     if is_upper_pat and view in ("xz", "yz"):
@@ -1906,6 +2976,30 @@ class Viewport3D(QWidget):
 
     def scene_summary_text(self, lang: str = "en") -> str:
         return format_scene_summary(self.scene, lang=lang)
+
+    def save_screenshot(self, path: str, *, width: int = 1280, height: int = 860) -> bool:
+        """Save a crisp PNG screenshot from live GL plotter or offscreen PyVista."""
+        if self.scene is None:
+            return False
+        if self.gl_ok and self._plotter is not None:
+            with contextlib.suppress(Exception):
+                self._plotter.screenshot(path)
+                return True
+        import pyvista as pv
+
+        pl = pv.Plotter(off_screen=True, window_size=(int(width), int(height)))
+        try:
+            render_scene_into_plotter(
+                pl,
+                self.scene,
+                palette=self._pal,
+                options=self._options,
+                reset_camera=True,
+            )
+            pl.screenshot(path)
+            return True
+        finally:
+            pl.close()
 
     def set_drag_axis_lock(self, axis: str) -> None:
         a = str(axis or "free").lower()
@@ -2334,15 +3428,17 @@ class Viewport3D(QWidget):
         new_b = (wb_info[1], wb_info[2]) if wb_info is not None else None
         old_b = self._bounds_by_kind.get(kind) if kind else None
 
-        render_scene_into_plotter(
-            self._plotter,
-            self.scene,
+        self._phase_wire_targets = []
+        render_kw: dict[str, Any] = dict(
             palette=self._pal,
             options=self._options,
             handles=self._handles(),
             selected_wire_id=self._selected_wire_id,
             reset_camera=reset_camera,
         )
+        if kind in ("wires", "currents"):
+            render_kw["phase_targets_out"] = self._phase_wire_targets
+        render_scene_into_plotter(self._plotter, self.scene, **render_kw)
         if not reset_camera and saved is not None:
             cam_use, adapted = _adapt_camera_for_bounds(
                 saved,
@@ -2356,6 +3452,8 @@ class Viewport3D(QWidget):
         with contextlib.suppress(Exception):
             self._plotter.reset_camera_clipping_range()
             self._plotter.render()
+            if self._interactor is not None:
+                self._interactor.update()
         if new_b is not None and kind:
             self._bounds_by_kind[kind] = new_b
         if reset_camera and kind:
@@ -2437,3 +3535,21 @@ class Viewport3D(QWidget):
             reset_camera=do_reset,
             prefer_live_camera=(prev_kind == new_kind and not do_reset),
         )
+
+    def wire_scalar_state(self, *, lang: str = "en") -> dict[str, Any]:
+        """Inspectable wire/surface scalar, phase & hotspot state (offscreen & GL)."""
+        if self.scene is not None and self.scene.get("kind") == "surface":
+            meta = surface_scalar_display_meta(self.scene, self._options)
+            pins = (
+                build_surface_hotspot_pins(self.scene, lang=lang)
+                if self._options.get("show_hotspots", False)
+                else []
+            )
+            return {**meta, "hotspot_pins": pins}
+        meta = wire_scalar_display_meta(self.scene, self._options)
+        pins = (
+            build_wire_hotspot_pins(self.scene, lang=lang)
+            if self._options.get("show_hotspots", False)
+            else []
+        )
+        return {**meta, "hotspot_pins": pins}

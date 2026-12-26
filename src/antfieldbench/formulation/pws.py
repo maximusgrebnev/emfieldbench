@@ -31,6 +31,7 @@ import scipy.sparse as sp
 from scipy.special import ellipk
 
 from ..constants import EPS0, MU0
+from ..core.parallel import parallel_for_ranges, resolved_cpu_workers
 from ..discretization.segment import DiscretizedModel
 from .conductor import wire_internal_impedance_per_m
 from .galerkin import (
@@ -204,33 +205,50 @@ def assemble_pws_segment_blocks(
         s10 = np.zeros((n, n), dtype=np.complex128)
         s11 = np.zeros((n, n), dtype=np.complex128)
 
-        for p in range(_XI_FAR.size):
-            xp_m = los + float(_XI_FAR[p]) * d_m_all
-            wp = float(_W_FAR[p])
-            wm_p = wp * pm_f[:, p : p + 1]
-            wp_p = wp * pp_f[:, p : p + 1]
-            dm_p = wp * dpm_f[:, p : p + 1]
-            dp_p = wp * dpp_f[:, p : p + 1]
-            for q in range(_XI_FAR.size):
-                xp_n = los_s + float(_XI_FAR[q]) * d_n_all
-                wq = float(_W_FAR[q])
-                wm_q = wq * pm_f[None, :, q]
-                wp_q = wq * pp_f[None, :, q]
-                dm_q = wq * dpm_f[None, :, q]
-                dp_q = wq * dpp_f[None, :, q]
-                dx = xp_m[:, 0:1] - xp_n[None, :, 0]
-                dy = xp_m[:, 1:2] - xp_n[None, :, 1]
-                dz = xp_m[:, 2:3] - xp_n[None, :, 2]
-                r = np.sqrt(dx * dx + dy * dy + dz * dz + a2_pair)
-                g = np.exp(-1j * k * r) * (inv4pi / r)
-                v00 += (wm_p * wm_q) * g
-                v01 += (wm_p * wp_q) * g
-                v10 += (wp_p * wm_q) * g
-                v11 += (wp_p * wp_q) * g
-                s00 += (dm_p * dm_q) * g
-                s01 += (dm_p * dp_q) * g
-                s10 += (dp_p * dm_q) * g
-                s11 += (dp_p * dp_q) * g
+        xp_n_list = [los_s + float(_XI_FAR[q]) * d_n_all for q in range(_XI_FAR.size)]
+        wm_q_list = [float(_W_FAR[q]) * pm_f[None, :, q] for q in range(_XI_FAR.size)]
+        wp_q_list = [float(_W_FAR[q]) * pp_f[None, :, q] for q in range(_XI_FAR.size)]
+        dm_q_list = [float(_W_FAR[q]) * dpm_f[None, :, q] for q in range(_XI_FAR.size)]
+        dp_q_list = [float(_W_FAR[q]) * dpp_f[None, :, q] for q in range(_XI_FAR.size)]
+
+        def _far_rows(r0: int, r1: int) -> None:
+            los_r = los[r0:r1]
+            dm_r = d_m_all[r0:r1]
+            a2_r = a2_pair[r0:r1]
+            v00_r = v00[r0:r1]
+            v01_r = v01[r0:r1]
+            v10_r = v10[r0:r1]
+            v11_r = v11[r0:r1]
+            s00_r = s00[r0:r1]
+            s01_r = s01[r0:r1]
+            s10_r = s10[r0:r1]
+            s11_r = s11[r0:r1]
+            for p in range(_XI_FAR.size):
+                xp_m = los_r + float(_XI_FAR[p]) * dm_r
+                wp = float(_W_FAR[p])
+                wm_p = wp * pm_f[r0:r1, p : p + 1]
+                wp_p = wp * pp_f[r0:r1, p : p + 1]
+                dm_p = wp * dpm_f[r0:r1, p : p + 1]
+                dp_p = wp * dpp_f[r0:r1, p : p + 1]
+                for q in range(_XI_FAR.size):
+                    xp_n = xp_n_list[q]
+                    dx = xp_m[:, 0:1] - xp_n[None, :, 0]
+                    dy = xp_m[:, 1:2] - xp_n[None, :, 1]
+                    dz = xp_m[:, 2:3] - xp_n[None, :, 2]
+                    r = np.sqrt(dx * dx + dy * dy + dz * dz + a2_r)
+                    g = np.exp(-1j * k * r) * (inv4pi / r)
+                    v00_r += (wm_p * wm_q_list[q]) * g
+                    v01_r += (wm_p * wp_q_list[q]) * g
+                    v10_r += (wp_p * wm_q_list[q]) * g
+                    v11_r += (wp_p * wp_q_list[q]) * g
+                    s00_r += (dm_p * dm_q_list[q]) * g
+                    s01_r += (dm_p * dp_q_list[q]) * g
+                    s10_r += (dp_p * dm_q_list[q]) * g
+                    s11_r += (dp_p * dp_q_list[q]) * g
+
+        w_cnt = resolved_cpu_workers()
+        row_blk = n if n < 96 else max(32, min(256, (n + 2 * w_cnt - 1) // (2 * w_cnt)))
+        parallel_for_ranges(n, row_blk, _far_rows, min_blocks=2)
 
     dxm = mids[:, 0:1] - mids_s[None, :, 0]
     dym = mids[:, 1:2] - mids_s[None, :, 1]
@@ -242,9 +260,9 @@ def assemble_pws_segment_blocks(
     pm_n, pp_n, dpm_n, dpp_n, _ = pws_basis_eval(_XI_NEAR, k_len)
 
     if near_i.size > 0:
-        chunk = 8192
-        for c0 in range(0, near_i.size, chunk):
-            c1 = min(c0 + chunk, near_i.size)
+        chunk = 2048
+
+        def _near_chunk(c0: int, c1: int) -> None:
             ni = near_i[c0:c1]
             nj = near_j[c0:c1]
             p1_m = los[ni]
@@ -427,6 +445,8 @@ def assemble_pws_segment_blocks(
                 s01[ni, nj] = np.sum(dm_o * in_sp, axis=-1)
                 s10[ni, nj] = np.sum(dp_o * in_sm, axis=-1)
                 s11[ni, nj] = np.sum(dp_o * in_sp, axis=-1)
+
+        parallel_for_ranges(int(near_i.size), chunk, _near_chunk, min_blocks=2)
 
     if use_ext_far:
         assert z2 is not None

@@ -63,7 +63,9 @@ from .build_dialog import TEMPLATE_SPEC_MAP, AntennaBuilderWidget
 from .controls import (
     CheckedCategoryComboBox,
     CleanComboBox,
+    attach_dialog_fullscreen_button,
     disable_wheel_scroll,
+    polish_data_table,
 )
 from .element_preview import ElementPreviewWidget, feed_points_from_doc_dict
 from .i18n import CATALOG
@@ -344,7 +346,15 @@ class AddElementDialog(QDialog):
         self._preferred_action: str = self._action
 
         self.setWindowTitle(self._tr["title"])
-        self.resize(1100, 700)
+        ic_col = self._pal.get("text", "#F5F5F7")
+        self.fullscreen_btn, self.toggle_fill_screen = attach_dialog_fullscreen_button(
+            self,
+            parent=win,
+            target_w=1100,
+            target_h=700,
+            color=ic_col,
+            ru=self._ru,
+        )
         self.setMinimumSize(940, 600)
         self.setStyleSheet(build_qss(self._pal))
 
@@ -356,6 +366,7 @@ class AddElementDialog(QDialog):
         self.preview_widget = ElementPreviewWidget(
             self, palette=self._pal, lang=self._lang
         )
+        self.preview_widget.add_toolbar_widget(self.fullscreen_btn)
         self.preview_widget.setMinimumWidth(420)
         root.addWidget(self.preview_widget, 5)
 
@@ -524,6 +535,7 @@ class AddElementDialog(QDialog):
         self.sym_chk.setChecked(True)
         slay.addWidget(self.sym_chk)
         self.sec_table = QTableWidget(0, 4)
+        polish_data_table(self.sec_table, row_height=26, alternating=True)
         self.sec_table.setHorizontalHeaderLabels([
             self._tr["hdr_sec"], self._tr["hdr_len"],
             self._tr["hdr_diam"], self._tr["hdr_seg"],

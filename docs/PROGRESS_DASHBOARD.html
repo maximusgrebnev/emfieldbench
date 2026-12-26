@@ -1,0 +1,1255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AntFieldBench — Engineering Progress Dashboard</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --card: #f8fafc;
+      --card-hover: #f1f5f9;
+      --card-border: #e2e8f0;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --success: #16a34a;
+      --warning: #d97706;
+      --link: #2563eb;
+      --code-foreground: #0f172a;
+      --code-bg: #e2e8f0;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0b0e14;
+        --foreground: #e5e7eb;
+        --muted-foreground: #94a3b8;
+        --card: #111622;
+        --card-hover: #182032;
+        --card-border: #232c3d;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --success: #22c55e;
+        --warning: #f59e0b;
+        --link: #60a5fa;
+        --code-foreground: #e2e8f0;
+        --code-bg: #1e293b;
+      }
+    }
+    :root[data-theme="dark"] {
+      --bg: #0b0e14;
+      --foreground: #e5e7eb;
+      --muted-foreground: #94a3b8;
+      --card: #111622;
+      --card-hover: #182032;
+      --card-border: #232c3d;
+      --primary: #3b82f6;
+      --primary-foreground: #ffffff;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --link: #60a5fa;
+      --code-foreground: #e2e8f0;
+      --code-bg: #1e293b;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--foreground);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px 18px 28px;
+    }
+    .space-y-3 > * + * { margin-top: 12px; }
+    .space-y-2 > * + * { margin-top: 8px; }
+    .space-y-15 > * + * { margin-top: 6px; }
+    .hidden { display: none !important; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .muted { color: var(--muted-foreground); }
+    .success { color: var(--success); }
+    .warning { color: var(--warning); }
+    .link-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      color: var(--link);
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .link-btn:hover { text-decoration: underline; }
+
+    /* Top Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--card-border);
+    }
+    .topbar-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--card-border);
+      background: var(--card);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--success);
+      flex-shrink: 0;
+    }
+    .dot-primary { background: var(--primary); }
+    .dot-muted { background: var(--muted-foreground); }
+    .brand-title {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted-foreground);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.12s, color 0.12s;
+    }
+    .tab-btn:hover {
+      color: var(--foreground);
+      background: var(--card);
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+    .theme-btn {
+      margin-left: 6px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--card-border);
+      background: var(--card);
+      color: var(--muted-foreground);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .theme-btn:hover { color: var(--foreground); }
+
+    /* Cards & Grids */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 820px) {
+      .grid-3, .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 600px) {
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    }
+    .card {
+      padding: 11px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--card-border);
+      background: var(--card);
+    }
+    .card-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .card-title {
+      font-weight: 600;
+      font-size: 12.5px;
+    }
+    .truncate {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .stat-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .stat-label {
+      font-size: 11px;
+      color: var(--muted-foreground);
+    }
+    .stat-val {
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-top: 1px;
+    }
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--card-border);
+      overflow: hidden;
+      margin-top: 9px;
+    }
+    .progress-track-sm {
+      width: 68px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--card-border);
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--primary);
+    }
+    .progress-fill.done { background: var(--success); }
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 11.5px;
+      color: var(--muted-foreground);
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      text-align: left;
+    }
+    th {
+      padding: 7px 8px;
+      font-weight: 600;
+      color: var(--muted-foreground);
+      border-bottom: 1px solid var(--card-border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--card-border);
+      vertical-align: top;
+    }
+    th:first-child, td:first-child { padding-left: 0; }
+    th:last-child, td:last-child { padding-right: 0; }
+    .text-right { text-align: right; }
+    .progress-cell {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+
+    /* Pills & Controls */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .pill-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+    .pill {
+      padding: 3px 9px;
+      border-radius: 6px;
+      font: inherit;
+      font-size: 11.5px;
+      border: 1px solid var(--card-border);
+      background: var(--card);
+      color: var(--muted-foreground);
+      cursor: pointer;
+    }
+    .pill:hover { color: var(--foreground); }
+    .pill.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: transparent;
+    }
+
+    /* Phase Accordions */
+    .phase-box {
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .phase-btn {
+      width: 100%;
+      padding: 8px 11px;
+      border: none;
+      background: var(--card);
+      color: var(--foreground);
+      font: inherit;
+      font-size: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .phase-btn:hover { background: var(--card-hover); }
+    .phase-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .phase-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 10.5px;
+      border: 1px solid var(--card-border);
+      color: var(--muted-foreground);
+      background: var(--bg);
+    }
+    .badge-active {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .badge-done {
+      border-color: var(--success);
+      color: var(--success);
+    }
+    .task-list {
+      border-top: 1px solid var(--card-border);
+      background: var(--bg);
+    }
+    .task-row {
+      padding: 7px 11px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      border-bottom: 1px solid var(--card-border);
+    }
+    .task-row:last-child { border-bottom: none; }
+    .task-left {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      min-width: 0;
+    }
+    .task-done-text {
+      color: var(--muted-foreground);
+      text-decoration: line-through;
+    }
+    code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: var(--code-bg);
+      color: var(--code-foreground);
+    }
+
+    /* CI Rows & Footer */
+    .ci-list {
+      border-top: 1px solid var(--card-border);
+      border-bottom: 1px solid var(--card-border);
+    }
+    .ci-row {
+      padding: 8px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid var(--card-border);
+    }
+    .ci-row:last-child { border-bottom: none; }
+    .ci-cmd-preview {
+      margin-top: 3px;
+      font-size: 11px;
+      color: var(--muted-foreground);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 760px;
+    }
+    .copy-btn {
+      flex-shrink: 0;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--card-border);
+      background: var(--card);
+      color: var(--foreground);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: var(--card-hover); }
+    .footer-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--card-border);
+      font-size: 11.5px;
+      color: var(--muted-foreground);
+    }
+    .note-box {
+      margin: 0;
+      padding-top: 8px;
+      border-top: 1px solid var(--card-border);
+      font-size: 12px;
+      color: var(--muted-foreground);
+      line-height: 1.5;
+    }
+    .toast {
+      color: var(--success);
+      font-weight: 600;
+      opacity: 0;
+      transition: opacity 0.15s;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="container space-y-3">
+    <!-- Top Status + Tabs Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="status-pill">
+          <span class="dot"></span>
+          <span id="status-pill" class="mono">4/4 0-TARGETS</span>
+        </span>
+        <span class="brand-title">ANTFIELDBENCH · PROGRESS</span>
+        <span id="header-version" class="mono muted">v0.1.1 → v0.2.0</span>
+        <span id="header-date" class="mono muted"></span>
+      </div>
+      <div class="topbar-right" role="tablist">
+        <button data-tab="overview" class="tab-btn active">Overview</button>
+        <button data-tab="metrics" class="tab-btn">Metrics</button>
+        <button data-tab="plans" class="tab-btn">Stages &amp; Tasks</button>
+        <button data-tab="ci" class="tab-btn">CI &amp; Checks</button>
+        <button id="theme-toggle" class="theme-btn" title="Toggle Light / Dark theme">Theme</button>
+      </div>
+    </header>
+
+    <!-- TAB 1: OVERVIEW -->
+    <section id="tab-overview" class="tab-panel space-y-3">
+      <div id="overview-cards" class="grid-3"></div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Area / Gate</th>
+              <th>Current Verified State</th>
+              <th>Next Milestone Target</th>
+            </tr>
+          </thead>
+          <tbody id="overview-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="footer-bar">
+        <div class="pill-group">
+          <span>Test Suite:</span>
+          <span id="overview-total-tests" class="mono" style="color:var(--foreground);font-weight:600"></span>
+          <span class="success" style="font-weight:600">All zero-target quality gates at 0</span>
+        </div>
+        <div class="pill-group" style="gap:12px">
+          <button id="jump-metrics" class="link-btn">Quality Metrics →</button>
+          <button id="jump-v02" class="link-btn">v0.2.0 Track (AFB-01..10) →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: METRICS -->
+    <section id="tab-metrics" class="tab-panel hidden space-y-2">
+      <div class="toolbar">
+        <div class="pill-group" id="metrics-group-pills"></div>
+        <span id="metrics-meta" class="mono muted"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Metric</th>
+              <th class="text-right">Baseline (M1)</th>
+              <th class="text-right">Current</th>
+              <th class="text-right">Target (v0.2.0)</th>
+              <th class="text-right" style="width:130px">Progress</th>
+            </tr>
+          </thead>
+          <tbody id="metrics-tbody"></tbody>
+        </table>
+      </div>
+      <p id="metrics-note" class="note-box"></p>
+    </section>
+
+    <!-- TAB 3: STAGES & TASKS -->
+    <section id="tab-plans" class="tab-panel hidden space-y-2">
+      <div class="toolbar">
+        <div class="pill-group" id="plans-track-pills"></div>
+        <div class="pill-group">
+          <div class="pill-group" id="plans-filter-pills"></div>
+          <button id="btn-toggle-all" class="pill">Expand all</button>
+        </div>
+      </div>
+      <div id="plans-list" class="space-y-15"></div>
+      <div class="footer-bar">
+        <span id="plans-summary" class="mono"></span>
+        <span id="plans-file" class="mono">ROADMAP.md · PLAN.md · docs/plans/v0.2.0/README.md</span>
+      </div>
+    </section>
+
+    <!-- TAB 4: CI & CHECKS -->
+    <section id="tab-ci" class="tab-panel hidden space-y-2">
+      <div id="ci-kpis" class="grid-4"></div>
+      <div id="ci-list" class="ci-list"></div>
+      <div class="footer-bar">
+        <span>Synced with <code>ROADMAP.md</code>, <code>docs/plans/v0.2.0/README.md</code> &amp; live repo measurements</span>
+        <span id="copy-toast" class="toast">Copied to clipboard!</span>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const PROJECT = {
+      name: "AntFieldBench",
+      version: "0.1.1",
+      targetVersion: "0.2.0",
+      tracks: [
+        { id: "shipped", name: "Shipped Core (M0–M9+)", repo: "MoM PWS-3.0 · RWG-3D · Metal · CUDA FP64", status: "done" },
+        { id: "v020",    name: "Active Track v0.2.0",    repo: "AFB-01…AFB-10 Design-Iteration Workbench", status: "active" },
+        { id: "m10m11",  name: "Next Track (M10–M11)",   repo: "2-Port ABCD · 3D FEM/FDTD · MLFMA · MSI", status: "planned" }
+      ],
+      metrics: [
+        // Zero-target quality gates
+        { key: "ruffErrors",     group: "gates", label: "Ruff lint errors (src, tests, scripts)",           base: 18,    target: 0,    dir: "down", zero: true },
+        { key: "headlessLeaks",  group: "gates", label: "Headless core GUI/VTK imports (AST gate)",         base: 4,     target: 0,    dir: "down", zero: true },
+        { key: "docBrokenLinks", group: "gates", label: "Broken cross-document markdown links",             base: 3,     target: 0,    dir: "down", zero: true },
+        { key: "i18nLeaks",      group: "gates", label: "EN/RU i18n parity & leak failures (test_m9c)",     base: 12,    target: 0,    dir: "down", zero: true },
+        // Verification & capabilities
+        { key: "tests",          group: "caps",  label: "Automated pytest tests (collected & passing)",     base: 140,   target: 1100, dir: "up" },
+        { key: "testFiles",      group: "caps",  label: "Test suites (tests/test_*.py)",                    base: 14,    target: 70,   dir: "up" },
+        { key: "presets",        group: "caps",  label: "CLI-replay verified built-in presets",             base: 12,    target: 82,   dir: "up" },
+        { key: "cliCommands",    group: "caps",  label: "CLI subcommands (antfieldbench <cmd>)",            base: 8,     target: 28,   dir: "up" },
+        { key: "backends",       group: "caps",  label: "Registered EM solver backends",                    base: 2,     target: 11,   dir: "up" },
+        { key: "benchCards",     group: "caps",  label: "Frozen benchmark cards (benchmarks/cards)",        base: 4,     target: 15,   dir: "up" },
+        // Codebase size context
+        { key: "pyFiles",        group: "size",  label: "Python modules (src/antfieldbench)",               base: 38,    target: null, dir: "ctx" },
+        { key: "lines",          group: "size",  label: "Total Python source lines",                        base: 18500, target: null, dir: "ctx" },
+        { key: "files1000",      group: "size",  label: "Modules > 1,000 lines (main_window.py = 15,538)",  base: 4,     target: null, dir: "ctx" },
+        { key: "files600",       group: "size",  label: "Modules > 600 lines",                              base: 9,     target: null, dir: "ctx" }
+      ],
+      phases: [
+        // --- SHIPPED TRACK ---
+        {
+          id: "M0-M2", track: "shipped", title: "Core EFIE, Ground & NEC-2 Adapter", when: "M0–M2", risk: "Verified", spec: "PLAN.md",
+          tasks: [
+            ["afb-m0", "Frozen <code>AFB-EFIE-PULSE-1.0</code> formulation, dense FP64 CPU reference, far-field & sweep engines"],
+            ["afb-m1", "MMANA tapering, signed pulse offsets, 4 load kinds (<code>rlc</code>, <code>trap</code>, <code>rjx</code>, distributed), real Fresnel & Sommerfeld ground"],
+            ["afb-m2", "External user-installed <code>nec2c</code> subprocess adapter + cross-verification cards"]
+          ]
+        },
+        {
+          id: "M3-M7", track: "shipped", title: "Scalable Solvers, Bake-Off & Auto Policy", when: "M3–M7", risk: "Verified", spec: "docs/SOLVER_SELECTION.md",
+          tasks: [
+            ["afb-m3", "<code>mixed_dense</code> (FP32/TF32/FP16/BF16 + FP64 iterative refinement) & <code>matrix_free</code> tiled GMRES"],
+            ["afb-m6", "Single-level <code>hmat</code> weak-ACA hierarchical low-rank backend with exact-operator polish"],
+            ["afb-m7", "Algorithm bake-off dashboards + frozen <code>--backend auto</code> selection policy with audit trail"]
+          ]
+        },
+        {
+          id: "M8-M9+", track: "shipped", title: "Workbench, PWS-3.0, RWG-3D, Metal & CUDA FP64", when: "M8–M9+", risk: "Verified", spec: "ROADMAP.md",
+          tasks: [
+            ["afb-pws",  "<code>galerkin_pws</code> (<code>AFB-EFIE-PWS-3.0</code>) default wire solver + <code>rwg_surface</code> (<code>AFB-EFIE-RWG-3D-1.0</code>) 17 solid 3D templates + multi-core CPU parallel engine"],
+            ["afb-gpu",  "Full-GPU 3D RWG Wilton/assembly + 3D far-field on Apple Metal (<code>gpu_metal</code>, 27×–44× vs 1T on M5) & native FP64 CUDA <code>RawKernel</code> (<code>gpu_dense</code>, 56×–89× vs 1T on RTX 4090, <code>rel |ΔZin| ~ 1e-14</code>)"],
+            ["afb-ui",   "Hybrid 2D/3D Wire Editor, Interactive Circuit Schematic, 10 ITU-R terrains, 90 presets, EN/RU docs & Context Help"],
+            ["afb-pkg",  "macOS <code>.dmg</code> + Windows portable <code>-HostCuda</code>/<code>-BundleCuda</code> + startup <code>CudaSetupDialog</code> & doc parity bundle"]
+          ]
+        },
+
+        // --- ACTIVE TRACK v0.2.0 (AFB-01..AFB-10) ---
+        {
+          id: "AFB-01", track: "v020", title: "Git-Like Revisions, History Tree & Compare Overlays", when: "4–6 d", risk: "Low", spec: "docs/plans/v0.2.0/specs/AFB-01_Revisions_History.md",
+          tasks: [
+            ["afb01-1", "Add <code>src/antfieldbench/core/revisions.py</code>: immutable snapshots, branches, DAG diff (<code>Wire.id: int</code>, indexed loads/sources), legacy compat"],
+            ["afb01-2", "Extend <code>model/document.py</code> with additive optional <code>head</code>, <code>branches</code>, <code>revisions</code> keys & round-trip validation"],
+            ["afb01-3", "Add CLI subcommand group <code>rev log | commit | branch | checkout | diff</code>"],
+            ["afb01-4", "Build <code>ui/history_tab.py</code> tree widget, pin-to-compare overlays & wire into <code>main_window.py</code> (EN/RU)"],
+            ["afb01-5", "Add <code>tests/test_revisions.py</code> (unit, CLI, offscreen GUI, legacy compat) & sync docs"]
+          ]
+        },
+        {
+          id: "AFB-02", track: "v020", title: "Pass/Fail Limit Masks & Compliance Band Engine", when: "2–3 d", risk: "Low", spec: "docs/plans/v0.2.0/specs/AFB-02_Limit_Masks.md",
+          tasks: [
+            ["afb02-1", "Add <code>analysis/limits.py</code>: piecewise VSWR/RL/Gain/F/B masks, margin dB evaluation & deterministic boundary tests"],
+            ["afb02-2", "Add optional <code>setup.limits</code> to <code>model/document.py</code> & exclude from <code>document_model_hash()</code>"],
+            ["afb02-3", "Add CLI <code>check-limits</code> (exit code 0 pass / 2 fail, JSON report) & GUI mask overlay + editor (EN/RU)"],
+            ["afb02-4", "Add <code>tests/test_limits.py</code> & sync CLI/File Formats/Docs"]
+          ]
+        },
+        {
+          id: "AFB-03", track: "v020", title: "Post-Processing Trio: Feedline, 3D Phase Anim & Hotspots", when: "4–5 d", risk: "Low", spec: "docs/plans/v0.2.0/specs/AFB-03_Postproc_Trio.md",
+          tasks: [
+            ["afb03-1", "Add <code>analysis/feedline.py</code>: coax lossy ABCD cascade (RG-58/213/LMR-400/custom), balun choke Z, matched/mismatched loss & CLI <code>feedline</code>"],
+            ["afb03-2", "Add <code>analysis/hotspots.py</code>: peak |I|/Q/voltage stress detection on <code>DiscretizedModel</code> + surface guard"],
+            ["afb03-3", "Wire 3D real-time phase animation (<code>Re(I·e^{jωt})</code>), feedline calculator & hotspot callouts in GUI (EN/RU)"],
+            ["afb03-4", "Add <code>tests/test_postproc_trio.py</code> (analytical coax oracle, hotspot localization) & sync docs"]
+          ]
+        },
+        {
+          id: "AFB-04", track: "v020", title: "Dynamic Parameter Scrub (Precomputed Grid + Wheel)", when: "5–7 d", risk: "Medium", spec: "docs/plans/v0.2.0/specs/AFB-04_Dynamic_Scrub.md",
+          tasks: [
+            ["afb04-1", "Add <code>analysis/param_scrub.py</code>: typed geometry/load parameter specs (<code>rlc</code> H/F vs <code>trap</code> µH/pF), parallel grid solve & interpolation"],
+            ["afb04-2", "Add CLI <code>param-sweep</code> with CSV/JSON output & cacheable grid artifacts"],
+            ["afb04-3", "Build <code>ui/param_scrub_bar.py</code> interactive slider/wheel scrub + Apply → <code>AFB-01</code> revision commit (EN/RU)"],
+            ["afb04-4", "Add <code>tests/test_param_scrub.py</code> (grid accuracy, surface guard, GUI commit path) & sync docs"]
+          ]
+        },
+        {
+          id: "AFB-05", track: "v020", title: "Multi-Port Y/Z/S Matrix, Isolation & MIMO ECC/DG/TARC", when: "5–7 d", risk: "Medium", spec: "docs/plans/v0.2.0/specs/AFB-05_Multiport_MIMO.md",
+          tasks: [
+            ["afb05-1", "Add <code>analysis/multiport.py</code>: short-circuit excitation <code>Y_port</code> → <code>Z_port = inv(Y_port)</code> → <code>S = (I−Z0Y)(I+Z0Y)⁻¹</code> + single-port oracle check"],
+            ["afb05-2", "Implement <code>Z0</code>-terminated embedded patterns <code>F^(Z0) = F^(sc)(I+Z0Y)⁻¹</code>, IEEE MIMO ECC, DG (≤10 dB), MEG & real TARC"],
+            ["afb05-3", "Add Touchstone <code>.sNp</code> exporter & CLI <code>s-params</code> (reciprocity <code>S_ij=S_ji</code>, strict passivity <code>I−SᴴS&gt;0</code>, power balance gates)"],
+            ["afb05-4", "Wire Multi-Port S-parameter & MIMO metrics viewer in GUI + <code>tests/test_multiport_mimo.py</code> & docs (discharges M10 pt 1)"]
+          ]
+        },
+        {
+          id: "AFB-06", track: "v020", title: "Tolerance Sensitivity Tornado & Monte Carlo Yield", when: "4–5 d", risk: "Medium", spec: "docs/plans/v0.2.0/specs/AFB-06_Tolerance_MonteCarlo.md",
+          tasks: [
+            ["afb06-1", "Move <code>ComputeCancelled</code> into <code>model/errors.py</code> (strict headless purity) & add <code>analysis/tolerance.py</code>"],
+            ["afb06-2", "Implement OAT sensitivity tornado + seeded Monte Carlo yield against <code>AFB-02</code> limits (strict explicit-backend refusal)"],
+            ["afb06-3", "Add CLI <code>tolerance</code> & GUI Tolerance/Yield dialog with tornado chart + envelope plot (EN/RU)"],
+            ["afb06-4", "Add <code>tests/test_tolerance.py</code> (determinism, cancellation, yield boundary) & sync docs"]
+          ]
+        },
+        {
+          id: "AFB-07", track: "v020", title: "TDR Impedance Profile from Wideband Sweep", when: "2–3 d", risk: "Low", spec: "docs/plans/v0.2.0/specs/AFB-07_TDR.md",
+          tasks: [
+            ["afb07-1", "Add <code>analysis/tdr.py</code>: low-pass Hermitian spectrum, DC-normalized windowing, <code>ρ(t)=cumsum(h)</code> & <code>|h(t)|</code> discontinuity peak finder"],
+            ["afb07-2", "Add CLI <code>tdr</code> (velocity factor, window choice, distance-to-fault table) & GUI TDR chart tab/mode (EN/RU)"],
+            ["afb07-3", "Add <code>tests/test_tdr.py</code> (50→75 Ω step oracle, open/short cable length recovery, passive guard <code>|Γ|≤1+1e-9</code>) & sync docs"]
+          ]
+        },
+        {
+          id: "AFB-08", track: "v020", title: "REW-Grade UI: Crosshair, Band Strip, Load Cards & Waterfall", when: "4–5 d", risk: "Medium", spec: "docs/plans/v0.2.0/specs/AFB-08_REW_UI.md",
+          tasks: [
+            ["afb08-1", "Add <code>analysis/band_strip.py</code> (amateur/ISM/cellular band status strip) & <code>analysis/waterfall.py</code> + CLI <code>pattern-waterfall</code>"],
+            ["afb08-2", "Upgrade QPainter <code>pattern_view.py</code> & <code>smith_view.py</code> + Matplotlib sweep with synced crosshair legends & pinned compare traces"],
+            ["afb08-3", "Add compact interactive Load Cards linked with <code>AntennaCircuitWidget</code> & waterfall chart view (EN/RU)"],
+            ["afb08-4", "Add <code>tests/test_rew_ui_features.py</code> (offscreen QPainter/Qt tests + i18n parity) & sync docs"]
+          ]
+        },
+        {
+          id: "AFB-09", track: "v020", title: "NanoVNA .s1p Overlay, Vector Phasing & Trace Math", when: "4–5 d", risk: "Low", spec: "docs/plans/v0.2.0/specs/AFB-09_VNA_Alignment.md",
+          tasks: [
+            ["afb09-1", "Add <code>io/touchstone.py</code> reader supporting <code>S</code> (<code>RI</code>=<code>Γ</code>, <code>MA</code>, <code>DB</code>) & <code>Z</code> (round-tripping <code>write_touchstone_s1p</code>) with passive guard"],
+            ["afb09-2", "Add <code>analysis/alignment.py</code> (vector phasing / delay alignment) & <code>analysis/trace_math.py</code> (diff/ratio/measured-vs-model delta)"],
+            ["afb09-3", "Add CLI <code>vna-import</code> & <code>align</code>, feed <code>.s1p</code> into <code>AFB-07</code> TDR, and wire GUI live overlay (EN/RU)"],
+            ["afb09-4", "Add <code>tests/test_vna_alignment.py</code> (S/Z format round-trips, tamper checks) & sync docs"]
+          ]
+        },
+        {
+          id: "AFB-10", track: "v020", title: "AI Copilot, MCP Connector (19 Tools, Guides, Slash Cmds) & v0.2.0 Gate", when: "3–4 d", risk: "Low", spec: "docs/plans/v0.2.0/specs/AFB-10_MCP_AI_Connector.md",
+          tasks: [
+            ["afb10-1", "Add optional <code>[ai]</code> extra &amp; headless <code>mcp_server.py</code> exposing 19 unified tools, 3 live <code>antfieldbench://guides/*</code> resources, 7 RF workflow prompts, polarization/AR + mesh counts + <code>bw_1p5_hz</code>"],
+            ["afb10-2", "Add CLI <code>antfieldbench mcp</code> + built-in AI Copilot sidebar (OpenCode JSON, per-thread folders, inline permissions, <code>af_ask_user</code> cards, 16 <code>/</code> slash commands + palette, live context meter &amp; auto-compaction, configurable RWG cap)"],
+            ["afb10-3", "Add <code>tests/test_mcp_server.py</code> (22 tests: 19 tools, guides/prompts, slash commands, context meter, auto-compaction, RWG cap, permissions, headless purity)"],
+            ["afb10-4", "Release gate: bump <code>0.1.1 → 0.2.0</code>, update <code>CHANGELOG.md</code>, verify full <code>pytest</code> + <code>ruff</code> + <code>test_m9c_i18n.py</code>"]
+          ]
+        },
+
+        // --- NEXT TRACK (v0.3.0 AFB-11, M10 PART 2 & M11) ---
+        {
+          id: "AFB-11", track: "m10m11", title: "CAD Mesh Import (.stl/.obj) & Arbitrary-Ring Custom AESA", when: "v0.3.0", risk: "Medium", spec: "docs/plans/v0.3.0/specs/AFB-11_CAD_Mesh_Import_Custom_AESA.md",
+          tasks: [
+            ["afb11-1", "Add pure headless <code>io/cad_mesh.py</code> (ASCII/binary STL + OBJ parser, vertex welding, 4-gate <code>validate_rwg_mesh</code>, <code>MeshValidationError</code>)"],
+            ["afb11-2", "Extend <code>SurfaceSpec</code> with <code>imported_mesh</code> (+ <code>zlib+base64</code> &gt;5k tris), 3 feed modes, CLI <code>import-mesh</code> &amp; GUI import preview dialog"],
+            ["afb11-3", "Consolidate <code>analysis/array_taper.py</code> (circular Taylor + Chebyshev + cosine-pedestal) &amp; unlock <code>rings</code> 1..12, lattice/element selectors, live RAM/grating-lobe readout, CLI <code>build aesa-custom</code>"],
+            ["afb11-4", "Add <code>tests/test_array_taper.py</code> &amp; <code>tests/test_cad_mesh_import.py</code> (STL/OBJ FP64 parity &lt;1e-12, tamper refusals) &amp; sync docs"]
+          ]
+        },
+        {
+          id: "M10-Pt2", track: "m10m11", title: "External 2-Port ABCD Matching Network Synthesizer", when: "Post-v0.2", risk: "Medium", spec: "ROADMAP.md",
+          tasks: [
+            ["afb-m10-1", "Implement external 2-port L / Pi / T / stub ABCD matching synthesizer with finite component Q & loss efficiency"],
+            ["afb-m10-2", "Wire live Smith / SWR matched overlay + exact cascade & energy-conservation verification gates"]
+          ]
+        },
+        {
+          id: "M11", track: "m10m11", title: "3D Full-Wave FEM/FDTD, Wire-Surface Junctions & Scale", when: "v0.3+", risk: "High", spec: "ROADMAP.md",
+          tasks: [
+            ["afb-m11-1", "Track J1: external 3D Volumetric FEM/FDTD adapter (Palace/MFEM + Gmsh / openEMS) with honest absence refusal"],
+            ["afb-m11-2", "Wire-to-surface attachment basis coupling native <code>rwg_surface</code> meshes to the <code>galerkin_pws</code> wire engine"],
+            ["afb-m11-3", "MLFMA/FMM large-N acceleration benchmarked against dense FP64 on overlapping problem sizes"],
+            ["afb-m11-4", "RTX 4090 CUDA FP64/mixed benchmark publication + Windows MSI & Linux AppImage installers"]
+          ]
+        }
+      ]
+    };
+
+    const STATE = {
+      updated: "2026-12-26",
+      measuredAt: "2026-12-26",
+      metrics: {
+        ruffErrors: 0,
+        headlessLeaks: 0,
+        docBrokenLinks: 0,
+        i18nLeaks: 0,
+        tests: 948,
+        testFiles: 78,
+        presets: 96,
+        cliCommands: 30,
+        backends: 11,
+        benchCards: 12,
+        pyFiles: 173,
+        lines: 116727,
+        files1000: 30,
+        files600: 56
+      },
+      note: "Dec 26, 2026: Upgraded AFB-10 AI Copilot & MCP Connector with Layer 1 universal RF methodology guides (3 live `antfieldbench://guides/*` resources + 7 parameterized workflow prompts + `af_list_catalog` tool fallback), polarization/AR & mesh counts in `af_solve`, `bw_1p5_hz` in `af_sweep`, continuous `patch_ground` feed offset, hardware-aware configurable dense RWG edge cap in Settings (`6,000..20,000`, default `6,500`), OpenCode-style `/` slash-command palette (16 session & RF workflow commands), live context-usage ring + auto/manual compaction, permission-gated web/file/project tools (`af_open_project`), honest `Custom / Manual` preset sync, and clean saved-file adoption on Copilot mutations. Also landed `AFB-11` headless CAD mesh parser (`io/cad_mesh.py`), `analysis/array_taper.py`, and CLI `import-mesh` / `build aesa-custom`. Verified: 948 tests collected across 78 suites; 30 CLI commands; 96 presets (20 3D surface templates); 0 ruff / headless / EN-RU leaks. Next: finish `AFB-11` GUI import dialog + Custom AESA inspector + tests, and sign off `0.1.1 → 0.2.0` release gate.",
+      doneByDate: {
+        "2026-12-20": ["afb-m0", "afb-m1", "afb-m2", "afb-m3", "afb-m6", "afb-m7"],
+        "2026-12-22": ["afb-pws", "afb-ui"],
+        "2026-12-24": ["afb-gpu", "afb-pkg"],
+        "2026-12-25": [
+          "afb01-1", "afb01-2", "afb01-3", "afb01-4", "afb01-5",
+          "afb02-1", "afb02-2", "afb02-3", "afb02-4",
+          "afb03-1", "afb03-2", "afb03-3", "afb03-4",
+          "afb04-1", "afb04-2", "afb04-3", "afb04-4",
+          "afb05-1", "afb05-2", "afb05-3", "afb05-4",
+          "afb07-1", "afb07-2", "afb07-3"
+        ],
+        "2026-12-26": [
+          "afb06-1", "afb06-2", "afb06-3", "afb06-4",
+          "afb08-1", "afb08-2", "afb08-3", "afb08-4",
+          "afb09-1", "afb09-2", "afb09-3", "afb09-4",
+          "afb10-1", "afb10-2", "afb10-3",
+          "afb11-1"
+        ]
+      }
+    };
+
+    const CI_CHECKS = [
+      {
+        name: "Ruff Lint Check (Zero-Target Gate)",
+        desc: "Zero lint/import errors across src, tests, and scripts.",
+        cmd: "cd /Users/mgrebnev/AntFieldBench && uv run ruff check src tests scripts"
+      },
+      {
+        name: "Full Regression Test Suite (Offscreen Qt + Agg)",
+        desc: "Runs all 948 unit, physics, CLI, AI/MCP, and offscreen GUI tests across 78 suites.",
+        cmd: "cd /Users/mgrebnev/AntFieldBench && QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg uv run pytest -q"
+      },
+      {
+        name: "Bilingual EN/RU Parity & Leak Gate",
+        desc: "Verifies full EN/RU translation parity and TECHNICAL_TOKENS discipline.",
+        cmd: "cd /Users/mgrebnev/AntFieldBench && QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg uv run pytest tests/test_m9c_i18n.py -q"
+      },
+      {
+        name: "Headless Purity Gate (Zero PySide6 / PyVista / VTK in Core)",
+        desc: "Confirms zero GUI or VTK imports in core/analysis/model/io/formulation/solver.",
+        cmd: "cd /Users/mgrebnev/AntFieldBench && rg -n \"^(from|import).*(PySide6|pyvista|vtk)\" src/antfieldbench/analysis src/antfieldbench/model src/antfieldbench/io src/antfieldbench/formulation src/antfieldbench/solver"
+      },
+      {
+        name: "Frozen Benchmark Cards (v2 Accuracy Gate)",
+        desc: "Replays all v2 benchmark cards against analytical & NEC-2 references.",
+        cmd: "cd /Users/mgrebnev/AntFieldBench && uv run antfieldbench bench benchmarks/cards/*-v2.json"
+      },
+      {
+        name: "NVIDIA CUDA FP64 Parity & Speedup Benchmark (Win/Linux GPU)",
+        desc: "Compares gpu_dense FP64 PWS-3.0 / RWG-3D against CPU galerkin_pws.",
+        cmd: "cd /Users/mgrebnev/AntFieldBench && uv run python scripts/cuda_bench.py"
+      },
+      {
+        name: "Build macOS Universal/Arm64 .dmg Installer",
+        desc: "Packages standalone desktop app + DMG checksum.",
+        cmd: "cd /Users/mgrebnev/AntFieldBench && bash packaging/build_macos_dmg.sh"
+      },
+      {
+        name: "Build Windows Portable (.exe + Host CUDA Detection)",
+        desc: "PowerShell command for compact portable Windows build with CuPy + Host CUDA 12.",
+        cmd: "powershell -ExecutionPolicy Bypass -File packaging/build_windows_portable.ps1 -HostCuda"
+      }
+    ];
+
+    // --- Helpers ---
+    const doneMap = new Map();
+    for (const [dt, ids] of Object.entries(STATE.doneByDate)) {
+      for (const id of ids) doneMap.set(id, dt);
+    }
+    const fmt = n => (n == null ? "—" : typeof n === "number" ? n.toLocaleString("en-US") : String(n));
+    const pct = f => `${Math.round(Math.max(0, Math.min(1, f)) * 100)}%`;
+    const escHtml = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    function fmtDate(iso) {
+      const [y, m, d] = iso.split("-").map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    }
+    function fmtShortDate(iso) {
+      const [y, m, d] = iso.split("-").map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    }
+
+    function metricProgress(m, cur) {
+      if (m.target == null || m.dir === "ctx") return null;
+      if (m.dir === "down") {
+        if (cur <= m.target) return 1;
+        if (m.base === m.target) return 0;
+        return Math.max(0, Math.min(1, (m.base - cur) / (m.base - m.target)));
+      }
+      if (m.dir === "up") {
+        if (cur >= m.target) return 1;
+        if (m.target === m.base) return 1;
+        return Math.max(0, Math.min(1, (cur - m.base) / (m.target - m.base)));
+      }
+      return null;
+    }
+
+    function countZeroGates() {
+      const gates = PROJECT.metrics.filter(m => m.zero);
+      const pass = gates.filter(m => STATE.metrics[m.key] === 0).length;
+      return { pass, total: gates.length };
+    }
+
+    function computeTrackStats(trackId) {
+      const phases = trackId === "all" ? PROJECT.phases : PROJECT.phases.filter(p => p.track === trackId);
+      let totalTasks = 0, doneTasks = 0, donePhases = 0;
+      for (const ph of phases) {
+        const d = ph.tasks.filter(([id]) => doneMap.has(id)).length;
+        totalTasks += ph.tasks.length;
+        doneTasks += d;
+        if (d === ph.tasks.length && ph.tasks.length > 0) donePhases++;
+      }
+      return {
+        totalPhases: phases.length,
+        donePhases,
+        totalTasks,
+        doneTasks,
+        taskFrac: totalTasks ? doneTasks / totalTasks : 0
+      };
+    }
+
+    let toastTimer = null;
+    function copyText(text) {
+      const done = () => {
+        const el = document.getElementById("copy-toast");
+        if (el) {
+          el.classList.add("show");
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+        }
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      } else {
+        fallbackCopy(text, done);
+      }
+    }
+    function fallbackCopy(text, cb) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch {}
+      document.body.removeChild(ta);
+      if (cb) cb();
+    }
+
+    // --- UI State ---
+    let metricsGroup = "all";
+    let plansTrack = "all";
+    let plansFilter = "all";
+    const openPhases = new Set(["AFB-10", "AFB-11"]);
+
+    function renderHeader() {
+      const z = countZeroGates();
+      document.getElementById("status-pill").textContent = `${z.pass}/${z.total} 0-TARGETS`;
+      document.getElementById("header-date").textContent = fmtDate(STATE.updated);
+    }
+
+    function renderOverview() {
+      const cards = document.getElementById("overview-cards");
+      cards.innerHTML = PROJECT.tracks.map(tr => {
+        const s = computeTrackStats(tr.id);
+        const allDone = s.doneTasks === s.totalTasks && s.totalTasks > 0;
+        const dotCls = allDone ? "dot" : tr.status === "active" ? "dot dot-primary" : "dot dot-muted";
+        const valCls = allDone ? "success" : "";
+        const metaText = tr.id === "shipped"
+          ? `${fmt(STATE.metrics.tests)} tests · ${STATE.metrics.presets} presets · ${STATE.metrics.backends} backends`
+          : tr.id === "v020"
+            ? `10 audited specs · ~39–54 d est · zero kernel changes`
+            : `AFB-11 STL/OBJ + AESA · 2-port ABCD · FEM/FDTD · MLFMA`;
+        return `
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-row">
+                <span class="${dotCls}"></span>
+                <span class="card-title truncate">${escHtml(tr.name)}</span>
+              </div>
+              <span class="mono ${valCls}" style="font-weight:600;flex-shrink:0">${pct(s.taskFrac)}</span>
+            </div>
+            <div class="muted mono truncate" style="font-size:11px;margin-top:2px">${escHtml(tr.repo)}</div>
+            <div class="stat-grid-3 mono">
+              <div>
+                <div class="stat-label" style="font-family:var(--font-sans)">Tasks</div>
+                <div class="stat-val ${valCls}">${s.doneTasks}/${s.totalTasks}</div>
+              </div>
+              <div>
+                <div class="stat-label" style="font-family:var(--font-sans)">Stages</div>
+                <div class="stat-val">${s.donePhases}/${s.totalPhases} done</div>
+              </div>
+              <div>
+                <div class="stat-label" style="font-family:var(--font-sans)">Status</div>
+                <div class="stat-val ${valCls}">${allDone ? "Shipped" : tr.status === "active" ? "Ready" : "Queued"}</div>
+              </div>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill ${allDone ? "done" : ""}" style="width:${pct(s.taskFrac)}"></div>
+            </div>
+            <div class="card-footer">
+              <span class="mono truncate">${metaText}</span>
+              <button data-jump-track="${tr.id}" class="link-btn" style="flex-shrink:0">Stages →</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      cards.querySelectorAll("[data-jump-track]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          plansTrack = btn.dataset.jumpTrack;
+          renderPlans();
+          switchTab("plans");
+        });
+      });
+
+      const z = countZeroGates();
+      const rows = [
+        [
+          "Zero-Target Gates",
+          `<span class="success mono" style="font-weight:600">${z.pass}/${z.total} PASS</span> <span class="muted">(0 ruff errors, 0 headless PySide6/VTK imports, 0 broken doc links, 0 EN/RU leaks)</span>`,
+          `<span class="muted">Hold all 4 gates at <code>0</code> across every <code>AFB-01…AFB-10</code> PR</span>`
+        ],
+        [
+          "Solver & GPU Stack",
+          `<span class="mono">${STATE.metrics.backends}</span> backends · Default <code>galerkin_pws</code> (PWS-3.0) · <code>rwg_surface</code> (20 3D templates) · <code>gpu_metal</code> (macOS) · <code>gpu_dense</code> FP64 CUDA verified on RTX 4090`,
+          `Zero kernel changes in <code>v0.2.0</code>; <code>AFB-05</code> multi-port Y/Z/S &amp; MIMO built on top of verified MoM`
+        ],
+        [
+          "Codebase & Docs",
+          `<span class="mono">${fmt(STATE.metrics.lines)}</span> lines across <span class="mono">${STATE.metrics.pyFiles}</span> modules (<span class="mono">${STATE.metrics.files1000}</span> &gt;1k, <code>main_window.py</code> 15,538) · Full parity docs + 11 audited specs`,
+          `Serial <code>main_window.py</code> wiring rule; new headless modules isolated under <code>core/</code>, <code>analysis/</code>, <code>io/</code>, <code>ai/</code>`
+        ],
+        [
+          "Active Focus (Next Up)",
+          `<span class="success" style="font-weight:600">AFB-01…AFB-10 features done (39/40 v0.2.0 tasks) · AFB-11 headless core landed</span>`,
+          `Next: <code>AFB-11</code> GUI import dialog + Custom AESA inspector &amp; tests, then <code>0.1.1 → 0.2.0</code> release gate`
+        ]
+      ];
+      document.getElementById("overview-tbody").innerHTML = rows.map(([a, b, c]) => `
+        <tr>
+          <td style="font-weight:600;white-space:nowrap">${a}</td>
+          <td>${b}</td>
+          <td>${c}</td>
+        </tr>
+      `).join("");
+
+      document.getElementById("overview-total-tests").textContent = `${fmt(STATE.metrics.tests)} tests (${STATE.metrics.testFiles} files)`;
+    }
+
+    function renderMetrics() {
+      const groups = [
+        ["all", `All (${PROJECT.metrics.length})`],
+        ["gates", "Zero-Target Gates"],
+        ["caps", "Capabilities & Tests"],
+        ["size", "Codebase Size"]
+      ];
+      const pills = document.getElementById("metrics-group-pills");
+      pills.innerHTML = groups.map(([id, lbl]) => `
+        <button data-mg="${id}" class="pill ${id === metricsGroup ? "active" : ""}">${lbl}</button>
+      `).join("");
+      pills.querySelectorAll("[data-mg]").forEach(btn => {
+        btn.addEventListener("click", () => { metricsGroup = btn.dataset.mg; renderMetrics(); });
+      });
+
+      const items = metricsGroup === "all" ? PROJECT.metrics : PROJECT.metrics.filter(m => m.group === metricsGroup);
+      document.getElementById("metrics-meta").textContent = `Measured ${fmtDate(STATE.measuredAt)} · ${items.length} metrics`;
+
+      document.getElementById("metrics-tbody").innerHTML = items.map(m => {
+        const cur = STATE.metrics[m.key];
+        const f = metricProgress(m, cur);
+        const reached = f != null && f >= 1;
+        const curCls = reached ? "success" : "";
+        const targetStr = m.target != null ? fmt(m.target) : "context";
+        const barHtml = f == null
+          ? `<span class="muted mono">context</span>`
+          : `<span class="progress-cell">
+               <span class="progress-track-sm"><span class="progress-fill ${reached ? "done" : ""}" style="display:block;width:${pct(f)}"></span></span>
+               <span class="mono ${reached ? "success" : "muted"}" style="width:34px;text-align:right">${pct(f)}</span>
+             </span>`;
+        return `
+          <tr>
+            <td>${escHtml(m.label)}</td>
+            <td class="text-right mono muted">${fmt(m.base)}</td>
+            <td class="text-right mono ${curCls}" style="font-weight:600">${fmt(cur)}</td>
+            <td class="text-right mono muted">${targetStr}</td>
+            <td class="text-right">${barHtml}</td>
+          </tr>
+        `;
+      }).join("");
+
+      document.getElementById("metrics-note").textContent = STATE.note;
+    }
+
+    function renderPlans() {
+      const trackPills = document.getElementById("plans-track-pills");
+      const trackList = [{ id: "all", name: "All Tracks" }, ...PROJECT.tracks];
+      trackPills.innerHTML = trackList.map(tr => {
+        const s = computeTrackStats(tr.id);
+        return `<button data-pt="${tr.id}" class="pill ${tr.id === plansTrack ? "active" : ""}">${escHtml(tr.name)} (${s.doneTasks}/${s.totalTasks})</button>`;
+      }).join("");
+      trackPills.querySelectorAll("[data-pt]").forEach(btn => {
+        btn.addEventListener("click", () => { plansTrack = btn.dataset.pt; renderPlans(); });
+      });
+
+      const filtPills = document.getElementById("plans-filter-pills");
+      filtPills.innerHTML = [["all", "All"], ["open", "Open"], ["done", "Done"]].map(([k, lbl]) => `
+        <button data-pf="${k}" class="pill ${k === plansFilter ? "active" : ""}">${lbl}</button>
+      `).join("");
+      filtPills.querySelectorAll("[data-pf]").forEach(btn => {
+        btn.addEventListener("click", () => { plansFilter = btn.dataset.pf; renderPlans(); });
+      });
+
+      const phases = plansTrack === "all" ? PROJECT.phases : PROJECT.phases.filter(p => p.track === plansTrack);
+      const allOpen = phases.length > 0 && phases.every(p => openPhases.has(p.id));
+      document.getElementById("btn-toggle-all").textContent = allOpen ? "Collapse all" : "Expand all";
+
+      const list = document.getElementById("plans-list");
+      let visible = 0;
+      list.innerHTML = phases.map(ph => {
+        const tasksFiltered = ph.tasks.filter(([id]) => {
+          const isDone = doneMap.has(id);
+          if (plansFilter === "open") return !isDone;
+          if (plansFilter === "done") return isDone;
+          return true;
+        });
+        if (tasksFiltered.length === 0) return "";
+        visible++;
+        const doneCount = ph.tasks.filter(([id]) => doneMap.has(id)).length;
+        const complete = doneCount === ph.tasks.length;
+        const frac = ph.tasks.length ? doneCount / ph.tasks.length : 0;
+        const isOpen = openPhases.has(ph.id) || plansFilter !== "all";
+        const badgeCls = complete ? "badge badge-done" : ph.track === "v020" ? "badge badge-active" : "badge";
+
+        const tasksHtml = isOpen ? `
+          <div class="task-list">
+            ${tasksFiltered.map(([id, htmlTxt]) => {
+              const isDone = doneMap.has(id);
+              const at = doneMap.get(id);
+              const icon = isDone
+                ? `<span class="success" style="font-weight:700;flex-shrink:0">✓</span>`
+                : `<span class="muted" style="flex-shrink:0">○</span>`;
+              const when = isDone && at ? fmtShortDate(at) : (isDone ? "Done" : "Open");
+              return `
+                <div class="task-row">
+                  <div class="task-left">
+                    ${icon}
+                    <span class="${isDone ? "task-done-text" : ""}">${htmlTxt}</span>
+                  </div>
+                  <span class="mono muted" style="flex-shrink:0;white-space:nowrap">${when}</span>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        ` : "";
+
+        return `
+          <div class="phase-box">
+            <button data-phase-id="${ph.id}" class="phase-btn">
+              <div class="phase-left">
+                <span class="mono muted" style="width:12px">${isOpen ? "▾" : "▸"}</span>
+                <span class="${badgeCls} mono">${escHtml(ph.id)}</span>
+                <span style="font-weight:600">${escHtml(ph.title)}</span>
+                <span class="muted">· ${escHtml(ph.when)}</span>
+                <span class="${ph.risk === "Medium" || ph.risk === "High" ? "warning" : "muted"}">· ${escHtml(ph.risk)}</span>
+                <span class="muted mono" style="font-size:11px">· ${escHtml(ph.spec)}</span>
+              </div>
+              <div class="phase-right">
+                <span class="progress-track-sm"><span class="progress-fill ${complete ? "done" : ""}" style="display:block;width:${pct(frac)}"></span></span>
+                <span class="mono ${complete ? "success" : ""}" style="width:38px;text-align:right;font-weight:${complete ? 600 : 400}">${doneCount}/${ph.tasks.length}</span>
+              </div>
+            </button>
+            ${tasksHtml}
+          </div>
+        `;
+      }).join("");
+
+      if (visible === 0) {
+        list.innerHTML = `<div class="card success" style="font-weight:600">No tasks match the current filter.</div>`;
+      }
+
+      list.querySelectorAll("[data-phase-id]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.phaseId;
+          if (openPhases.has(id)) openPhases.delete(id); else openPhases.add(id);
+          renderPlans();
+        });
+      });
+
+      const s = computeTrackStats(plansTrack);
+      document.getElementById("plans-summary").textContent = `${s.doneTasks}/${s.totalTasks} tasks (${pct(s.taskFrac)}) · ${s.donePhases}/${s.totalPhases} stages done`;
+    }
+
+    function renderCI() {
+      const z = countZeroGates();
+      document.getElementById("ci-kpis").innerHTML = `
+        <div class="card">
+          <div class="stat-label">Zero-Target Gates</div>
+          <div class="stat-val success mono">PASS (${z.pass}/${z.total} at 0)</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Automated Tests</div>
+          <div class="stat-val mono">${fmt(STATE.metrics.tests)} (${STATE.metrics.testFiles} suites)</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Built-In Presets</div>
+          <div class="stat-val mono">${STATE.metrics.presets} (CLI-replay verified)</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">RTX 4090 CUDA FP64</div>
+          <div class="stat-val success mono">PASS (rel |Zin| ~ 1e-14)</div>
+        </div>
+      `;
+
+      const list = document.getElementById("ci-list");
+      list.innerHTML = CI_CHECKS.map((t, i) => `
+        <div class="ci-row">
+          <div style="min-width:0">
+            <div style="font-weight:600">${escHtml(t.name)}</div>
+            <div class="muted" style="font-size:11.5px">${escHtml(t.desc)}</div>
+            <div class="ci-cmd-preview mono">${escHtml(t.cmd)}</div>
+          </div>
+          <button data-cidx="${i}" class="copy-btn">Copy</button>
+        </div>
+      `).join("");
+
+      list.querySelectorAll("[data-cidx]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const item = CI_CHECKS[Number(btn.dataset.cidx)];
+          copyText(item.cmd);
+          const orig = btn.textContent;
+          btn.textContent = "Copied";
+          setTimeout(() => { btn.textContent = orig; }, 1200);
+        });
+      });
+    }
+
+    function switchTab(tab) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+      document.getElementById("tab-" + tab).classList.remove("hidden");
+      document.querySelectorAll(".tab-btn").forEach(b => {
+        b.classList.toggle("active", b.dataset.tab === tab);
+      });
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+    document.getElementById("jump-metrics").addEventListener("click", () => { switchTab("metrics"); });
+    document.getElementById("jump-v02").addEventListener("click", () => {
+      plansTrack = "v020";
+      plansFilter = "all";
+      openPhases.add("AFB-01");
+      renderPlans();
+      switchTab("plans");
+    });
+    document.getElementById("btn-toggle-all").addEventListener("click", () => {
+      const phases = plansTrack === "all" ? PROJECT.phases : PROJECT.phases.filter(p => p.track === plansTrack);
+      const allOpen = phases.every(p => openPhases.has(p.id));
+      phases.forEach(p => { if (allOpen) openPhases.delete(p.id); else openPhases.add(p.id); });
+      renderPlans();
+    });
+    document.getElementById("theme-toggle").addEventListener("click", () => {
+      const root = document.documentElement;
+      const cur = root.getAttribute("data-theme");
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const next = cur ? (cur === "dark" ? "light" : "dark") : (prefersDark ? "light" : "dark");
+      root.setAttribute("data-theme", next);
+    });
+
+    renderHeader();
+    renderOverview();
+    renderMetrics();
+    renderPlans();
+    renderCI();
+    switchTab("overview");
+  </script>
+</body>
+</html>

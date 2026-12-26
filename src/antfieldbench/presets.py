@@ -24,21 +24,20 @@ from .model import builders
 from .model.document import AntennaDocument
 
 PRESET_GROUPS: tuple[str, ...] = (
-    "Dipoles & fans",
-    "Real-World Applications (Sat / FPV / IoT / Air)",
-    "3D Solid Surfaces & Patch Antennas",
-    "Loops (validated envelope)",
-    "Verticals & ground-plane",
-    "Tilted / low-profile",
-    "Directional beams",
-    "Arrays",
-    "Wideband & 3D Practical",
-    "High-gain & complex arrays",
-    "Theory & Reference Shapes",
-    "Custom User Presets",
+    "Dipoles",
+    "Monopoles & Verticals",
+    "Loops",
+    "Yagi-Uda & Parasitic",
+    "Reflector & Aperture",
+    "Microstrip & Patch",
+    "Helical & Spiral",
+    "Broadband & Traveling-Wave",
+    "Driven Arrays",
+    "Phased Arrays",
+    "User Presets",
 )
 
-USER_GROUP = "Custom User Presets"
+USER_GROUP = "User Presets"
 
 
 def _halfwave(f_mhz: float) -> float:
@@ -247,15 +246,14 @@ _LAM1090 = builders.C_M_PER_S / 1090.0e6
 
 BUILTIN_PRESETS: list[dict[str, Any]] = [
     _builtin(
-        "dipole_20m", "Dipoles & fans", "20 m dipole · 14.05 MHz",
+        "dipole_20m", "Dipoles", "20 m dipole · 14.05 MHz",
         "Half-wave dipole, 20 m band",
         "Resonant by construction",
         "Builder defaults sit at the solver-MEASURED resonance "
         "(0.4745 free-space wavelengths), not a textbook 0.5.",
         {"template": "dipole", "freq_hz": 14.05e6}),
-    # -- Real-World Applications (Sat / FPV / IoT / Air) -----------------
     _builtin(
-        "qfh_noaa_137", "Real-World Applications (Sat / FPV / IoT / Air)",
+        "qfh_noaa_137", "Helical & Spiral",
         "NOAA / Meteor APT QFH (RHCP) · 137.5 MHz",
         "137.5 MHz Weather-Satellite Quadrifilar Helix (RHCP)",
         "Sat · RHCP · AR 0.6 dB",
@@ -269,7 +267,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "wind_sense": "rhcp", "radius_mm": 2.0, "seg": 5}},
         default_pol="rhcp"),
     _builtin(
-        "cloverleaf_5800", "Real-World Applications (Sat / FPV / IoT / Air)",
+        "cloverleaf_5800", "Loops",
         "5.8 GHz FPV Cloverleaf (3-Lobe RHCP)",
         "5.8 GHz FPV Video Transmitter 3-Lobe Cloverleaf (RHCP)",
         "FPV VTX · RHCP omni",
@@ -283,7 +281,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "radius_mm": 0.25, "seg": 3}},
         default_pol="rhcp"),
     _builtin(
-        "spw_5800", "Real-World Applications (Sat / FPV / IoT / Air)",
+        "spw_5800", "Loops",
         "5.8 GHz FPV Skew-Planar Wheel (4-Lobe RHCP)",
         "5.8 GHz FPV Receiver 4-Lobe Skew-Planar Wheel (RHCP)",
         "FPV VRX · RHCP · AR 2.3 dB",
@@ -297,7 +295,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "radius_mm": 0.25, "seg": 3}},
         default_pol="rhcp"),
     _builtin(
-        "gps_l1_helix", "Real-World Applications (Sat / FPV / IoT / Air)",
+        "gps_l1_helix", "Helical & Spiral",
         "1575.4 MHz GPS L1 Axial Helix (RHCP)",
         "GPS L1 (1575.42 MHz) 6-Turn Axial-Mode Helix (RHCP)",
         "GNSS · RHCP · +9.2 dBi",
@@ -312,7 +310,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "zref_ohm": 140.0}},
         default_pol="rhcp"),
     _builtin(
-        "adsb_1090", "Real-World Applications (Sat / FPV / IoT / Air)",
+        "adsb_1090", "Monopoles & Verticals",
         "1090 MHz ADS-B Spider GP (8-Radial, Real Ground)",
         "1090 MHz ADS-B Aircraft Radar 8-Radial Spider Ground-Plane (Real Ground)",
         "Aviation · 1090 MHz · V",
@@ -326,7 +324,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "feed_height_m": 0.4, "radial_tilt_deg": 45.0,
                     "radius_mm": 0.35, "seg": 7}}),
     _builtin(
-        "lora_868", "Real-World Applications (Sat / FPV / IoT / Air)",
+        "lora_868", "Monopoles & Verticals",
         "868 MHz LoRa / Meshtastic GP (Real Ground)",
         "868.1 MHz EU LoRaWAN / Meshtastic Quarter-Wave Ground-Plane (Real Ground)",
         "IoT · 868 MHz · SWR 1.24",
@@ -340,7 +338,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "feed_height_m": 0.5, "radial_tilt_deg": 45.0,
                     "radius_mm": 0.4, "seg": 7}}),
     _builtin(
-        "lpda_uhf", "Real-World Applications (Sat / FPV / IoT / Air)",
+        "lpda_uhf", "Broadband & Traveling-Wave",
         "UHF Log-Periodic Array (LPDA 6-el) · 450 MHz",
         "6-Element Wideband UHF Log-Periodic Dipole Array (Carrel Twin-Boom)",
         "Wideband · +7.0 dBi · SWR 1.25",
@@ -351,9 +349,8 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"n_elements": 6, "tau": 0.87, "sigma": 0.145,
                     "boom_spacing_lambda": 0.02, "lead_lambda": 0.053,
                     "radius_mm": 0.7, "seg": 7}}),
-    # -- Additional practical Dipoles & Verticals ------------------------
     _builtin(
-        "folded_dipole_2m", "Dipoles & fans",
+        "folded_dipole_2m", "Dipoles",
         "FM / 2 m Folded Dipole (300 Ω) · 145 MHz",
         "Balanced 2-wire Half-Wave Folded Dipole (300 Ω), 2 m band",
         "300 Ω · SWR 1.10 · wideband",
@@ -364,7 +361,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"length_lambda": 0.46, "spacing_lambda": 0.018,
                     "radius_mm": 2.0, "seg": 15, "zref_ohm": 300.0}}),
     _builtin(
-        "ocfd_40_20_10m", "Dipoles & fans",
+        "ocfd_40_20_10m", "Dipoles",
         "HF 40/20/10 m OCFD Windom (Real Ground) · 7.1 MHz",
         "Off-Center-Fed Dipole (22/78% Windom, 200 Ω 4:1 balun, Real Ground), 40/20/10 m",
         "Multi-band HF · 200 Ω",
@@ -376,7 +373,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "height_m": 10.0, "ground_mode": "real",
                     "radius_mm": 1.0, "seg": 25, "zref_ohm": 200.0}}),
     _builtin(
-        "jpole_2m", "Verticals & ground-plane",
+        "jpole_2m", "Monopoles & Verticals",
         "2 m J-Pole End-Fed Vertical · 145 MHz",
         "2 m VHF Copper-Pipe J-Pole End-Fed Half-Wave Vertical",
         "VHF FM · SWR 1.28 · +3.5 dBi",
@@ -389,7 +386,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "radiator_height_lambda": 0.74,
                     "radius_mm": 2.0, "seg": 7}}),
     _builtin(
-        "slim_jim_2m", "Verticals & ground-plane",
+        "slim_jim_2m", "Monopoles & Verticals",
         "2 m Slim Jim Folded Vertical · 145 MHz",
         "2 m VHF Folded-Element Slim Jim Vertical · 145 MHz",
         "VHF FM · Folded J · +3.2 dBi",
@@ -402,21 +399,21 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "radiator_height_lambda": 0.755,
                     "radius_mm": 2.0, "seg": 7}}),
     _builtin(
-        "dipole_40m", "Dipoles & fans", "40 m dipole (Real Ground) · 7.05 MHz",
+        "dipole_40m", "Dipoles", "40 m dipole (Real Ground) · 7.05 MHz",
         "Half-wave dipole, 40 m band (Real Ground)", "12 m height · NVIS/HF",
         "Resonant 40 m half-wave dipole elevated 12 m (~0.28 λ) above real "
         "Fresnel ground (εr=13, σ=5 mS/m) showing high-angle NVIS / regional lobes.",
         {"template": "dipole", "freq_hz": 7.05e6,
          "kwargs": {"height_m": 12.0, "ground_mode": "real"}}),
     _builtin(
-        "dipole_10m", "Dipoles & fans", "10 m dipole (Real Ground) · 28.5 MHz",
+        "dipole_10m", "Dipoles", "10 m dipole (Real Ground) · 28.5 MHz",
         "Half-wave dipole, 10 m band (Real Ground)", "10 m height · DX",
         "Resonant 10 m half-wave dipole elevated 10 m (~0.95 λ) above real "
         "Fresnel ground (εr=13, σ=5 mS/m) showing clean low-angle DX lobes.",
         {"template": "dipole", "freq_hz": 28.5e6,
          "kwargs": {"height_m": 10.0, "ground_mode": "real"}}),
     _builtin(
-        "fan_80_20m", "Dipoles & fans", "Fan dipole · 80 m + 20 m (Real Ground)",
+        "fan_80_20m", "Dipoles", "Fan dipole · 80 m + 20 m (Real Ground)",
         "Two-arm horizontal fan (3.7 + 14.05 MHz, Real Ground)",
         "12 m height · all arms real wires",
         "A fan is NOT a trap: every arm is a real wire elevated 12 m above "
@@ -426,7 +423,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
              {"angle_deg": 0.0, "length": round(_halfwave(3.7), 3)},
              {"angle_deg": 25.0, "length": round(_halfwave(14.05), 3)}]}}),
     _builtin(
-        "fan_40_20_10m", "Dipoles & fans", "Tri-band Fan · 40 / 20 / 10 m (Real Ground)",
+        "fan_40_20_10m", "Dipoles", "Tri-band Fan · 40 / 20 / 10 m (Real Ground)",
         "Three-arm coupled HF fan (7.05 + 14.05 + 28.1 MHz, Real Ground)",
         "10 m height · 7 coupled wires",
         "Three real dipole arms sharing a matched center feed bridge 10 m "
@@ -437,7 +434,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
              {"angle_deg": 18.0, "length": round(_halfwave(14.05), 3)},
              {"angle_deg": -18.0, "length": round(_halfwave(28.1), 3)}]}}),
     _builtin(
-        "loop_20m", "Loops (validated envelope)",
+        "loop_20m", "Loops",
         "Small loop · 0.1 λ perimeter",
         "Square small loop, 20 m band", "Validated envelope ≤ 0.3 λ",
         "Small-loop (magnetic dipole) class from bench-003; the "
@@ -446,14 +443,14 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         {"template": "loop", "freq_hz": 14.05e6,
          "kwargs": {"perimeter_lambda": 0.1}}),
     _builtin(
-        "triangle_20m", "Loops (validated envelope)",
+        "triangle_20m", "Loops",
         "Delta loop · 0.1 λ perimeter",
         "Triangular small loop, 20 m band", "Validated envelope",
         "Same validated small-loop class, triangular geometry.",
         {"template": "triangle", "freq_hz": 14.05e6,
          "kwargs": {"perimeter_lambda": 0.1}}),
     _builtin(
-        "vquad_20m", "Loops (validated envelope)",
+        "vquad_20m", "Loops",
         "Vertical loop · 0.1 λ perimeter",
         "Square loop in the vertical plane, 20 m band",
         "Validated envelope",
@@ -462,14 +459,14 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         {"template": "vquad", "freq_hz": 14.05e6,
          "kwargs": {"perimeter_lambda": 0.1}}),
     _builtin(
-        "vertical_20m", "Verticals & ground-plane",
+        "vertical_20m", "Monopoles & Verticals",
         "Quarter vertical · 14.05 MHz",
         "Monopole over perfect ground", "Template default height",
         "Perfect-ground monopole; radials are a modeling choice — "
         "see the GP preset for elevated radials.",
         {"template": "vertical", "freq_hz": 14.05e6}),
     _builtin(
-        "gp_40m", "Verticals & ground-plane",
+        "gp_40m", "Monopoles & Verticals",
         "GP 40 m · 4 elevated radials (Real Ground)",
         "Ground-plane vertical, 40 m band (Real Ground)",
         "Elevated radials only",
@@ -478,7 +475,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         {"template": "gp", "freq_hz": 7.05e6,
          "kwargs": {"n_radials": 4}}),
     _builtin(
-        "invv_20m", "Tilted / low-profile",
+        "invv_20m", "Dipoles",
         "Inverted-V (Real Ground) · 14.05 MHz",
         "Inverted-V dipole, 20 m band (Real Ground)", "10 m apex · Real Ground",
         "Inverted-V apex at 10 m over real Fresnel ground (leg ends at 6.42 m / "
@@ -486,7 +483,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         {"template": "inverted_v", "freq_hz": 14.05e6,
          "kwargs": {"height_m": 10.0, "ground_mode": "real"}}),
     _builtin(
-        "invl_40m", "Tilted / low-profile",
+        "invl_40m", "Monopoles & Verticals",
         "Inverted-L · 40 m (7 + 13 m)",
         "Inverted-L, 40 m band", "≈ 0.47 λ total",
         "7 m riser + 13 m top ≈ 0.47 wavelengths: a starting "
@@ -494,7 +491,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         {"template": "inverted_l", "freq_hz": 7.05e6,
          "kwargs": {"height_m": 7.0, "top_m": 13.0}}),
     _builtin(
-        "yagi_3el_20m", "Arrays", "3-element Yagi · 14.05 MHz",
+        "yagi_3el_20m", "Yagi-Uda & Parasitic", "3-element Yagi · 14.05 MHz",
         "Textbook-spacing 3-element beam", "Model, not optimized",
         "Textbook lengths (reflector +5%, director −5%) at 0.15 λ "
         "/ 0.125 λ spacing: a STARTING model. The M9i array gate "
@@ -512,14 +509,14 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                   "length": 0.95 * builders.RESONANT_HALF_WAVE * _LAM20}]}},
         ),
     _builtin(
-        "moxon_20m", "Directional beams", "Moxon Rectangle · 14.1 MHz",
+        "moxon_20m", "Yagi-Uda & Parasitic", "Moxon Rectangle · 14.1 MHz",
         "2-element folded Moxon beam, 20 m band",
         "Compact ~50 Ω DX beam",
         "Folded driven + parasitic reflector rectangle (~0.36 λ × 0.13 λ) "
         "yielding compact footprint, ~50 Ω feed, and deep F/B null.",
         {"template": "moxon", "freq_hz": 14.1e6}),
     _builtin(
-        "quad_2el_10m", "Directional beams", "2-el Cubical Quad (Real Ground) · 28.5 MHz",
+        "quad_2el_10m", "Yagi-Uda & Parasitic", "2-el Cubical Quad (Real Ground) · 28.5 MHz",
         "2-element full-wave Cubical Quad, 10 m band (Real Ground)",
         "1 λ boom · 3D loop beam",
         "Two vertical full-wave square wire loops (driven + reflector) "
@@ -528,16 +525,15 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"spacing_lambda": 0.16, "height_m": 10.5,
                     "ground_mode": "real"}}),
     _builtin(
-        "biquad_2450", "Directional beams", "2.45 GHz BiQuad + Reflector",
+        "biquad_2450", "Reflector & Aperture", "2.45 GHz BiQuad + Reflector",
         "Double-Quad panel over 7-wire reflector (2.45 GHz)",
         "16 wires · ISM panel",
         "Classic 2.45 GHz Wi-Fi / ISM figure-8 biquad over a 7-wire "
         "reflector plane — ~9.5 dBi forward gain, SWR ~1.16, F/B ~17 dB.",
         {"template": "biquad", "freq_hz": 2450.0e6,
          "kwargs": {"n_ref_wires": 7, "radius_mm": 0.4, "seg": 7}}),
-    # -- Wideband & 3D Practical -----------------------------------------
     _builtin(
-        "circle_loop_2m", "Wideband & 3D Practical",
+        "circle_loop_2m", "Loops",
         "Circular Loop (1λ) · 144.2 MHz",
         "Resonant full-wave 16-gon circular wire loop, 2 m band",
         "16 wires · ~4.2 dBi",
@@ -547,7 +543,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"radius_lambda": 0.169, "sides": 16, "plane": "YZ",
                     "radius_mm": 1.0, "seg": 3}}),
     _builtin(
-        "star_5pt_2m", "Wideband & 3D Practical",
+        "star_5pt_2m", "Dipoles",
         "Radial Multi-Dipole Star (6-Arm) · 144.2 MHz",
         "Open-center radial 3-pair (6-arm) wideband fan-dipole star, 2 m band",
         "7 wires · wideband star",
@@ -559,7 +555,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "r_inner_lambda": 0.018, "plane": "XY",
                     "radius_mm": 1.0, "seg": 9}}),
     _builtin(
-        "turnstile_2m", "Wideband & 3D Practical",
+        "turnstile_2m", "Dipoles",
         "Crossed-Dipole Turnstile (RHCP) · 144.2 MHz",
         "90°-phased crossed half-wave Turnstile (RHCP), 2 m band",
         "RHCP · AR < 0.5 dB",
@@ -572,7 +568,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "phased": True, "radius_mm": 1.0, "seg": 15}},
         default_pol="rhcp"),
     _builtin(
-        "planar_spiral_70cm", "Wideband & 3D Practical",
+        "planar_spiral_70cm", "Helical & Spiral",
         "Planar Archimedean Spiral · 432 MHz",
         "2-arm planar Archimedean wire spiral, 70 cm band",
         "33 wires · broadside CP",
@@ -585,7 +581,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "radius_mm": 0.4, "seg": 2, "zref_ohm": 150.0}},
         default_pol="rhcp"),
     _builtin(
-        "conical_spiral_70cm", "Wideband & 3D Practical",
+        "conical_spiral_70cm", "Helical & Spiral",
         "3D Conical Spiral · 432 MHz",
         "2-arm 3D rising conical wire spiral, 70 cm band",
         "41 wires · 3D cone CP",
@@ -598,7 +594,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "radius_mm": 0.4, "seg": 2, "zref_ohm": 150.0}},
         default_pol="lhcp"),
     _builtin(
-        "helix_6turn_2450", "Wideband & 3D Practical",
+        "helix_6turn_2450", "Helical & Spiral",
         "6-Turn Axial Helix (RHCP) · 2.45 GHz",
         "Kraus 6-turn 3D axial-mode helical beam (2.45 GHz)",
         "RHCP · AR 0.65 dB · +8.7 dBi",
@@ -613,7 +609,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "zref_ohm": 140.0}},
         default_pol="rhcp"),
     _builtin(
-        "parabolic_dish_2450", "Wideband & 3D Practical",
+        "parabolic_dish_2450", "Reflector & Aperture",
         "Parabolic Wire Dish · 2.45 GHz",
         "2λ 3D parabolic wire-grid dish reflector + focus dipole (2.45 GHz)",
         "81 wires · ~10 dBi",
@@ -623,7 +619,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"diameter_lambda": 2.0, "focal_ratio": 0.40,
                     "n_ribs": 10, "n_rings": 4, "radius_mm": 0.4, "seg": 2}}),
     _builtin(
-        "discone_vhf", "Wideband & 3D Practical",
+        "discone_vhf", "Broadband & Traveling-Wave",
         "3D Discone Cage · 144.2 MHz",
         "Wideband 3D wire-cage Discone antenna, 2 m band",
         "33 wires · wideband omni",
@@ -633,7 +629,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"kind": "discone", "n_ribs": 8, "height_lambda": 0.22,
                     "radius_lambda": 0.18, "radius_mm": 1.0, "seg": 5}}),
     _builtin(
-        "biconical_uhf", "Wideband & 3D Practical",
+        "biconical_uhf", "Broadband & Traveling-Wave",
         "3D Biconical Cage · 432 MHz",
         "Symmetric hourglass 3D biconical wire cage, 70 cm band",
         "33 wires · EMC bicone",
@@ -643,7 +639,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"kind": "biconical", "n_ribs": 8, "height_lambda": 0.18,
                     "radius_lambda": 0.14, "radius_mm": 0.6, "seg": 5}}),
     _builtin(
-        "monocone_2m", "Wideband & 3D Practical",
+        "monocone_2m", "Broadband & Traveling-Wave",
         "3D Conus / Monocone · 144.2 MHz",
         "Inverted 3D wire cone (conus) over perfect ground, 2 m band",
         "17 wires · ~5 dBi omni",
@@ -652,9 +648,8 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         {"template": "conical", "freq_hz": 144.2e6,
          "kwargs": {"kind": "cone", "n_ribs": 8, "height_lambda": 0.20,
                     "radius_lambda": 0.16, "radius_mm": 1.0, "seg": 5}}),
-    # -- Real Long-Wire & Stacked Vertical Antennas ----------------------
     _builtin(
-        "vbeam_ground_20m", "Directional beams",
+        "vbeam_ground_20m", "Broadband & Traveling-Wave",
         "2λ V-Beam @ 0.75λ (Real Ground) · 14.15 MHz",
         "2 λ V-Beam elevated 0.75 λ over Real Ground (3D crown)",
         "+12.5 dBi · 3D crown",
@@ -665,7 +660,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "height_lambda": 0.75, "ground_mode": "real",
                     "radius_mm": 1.0, "seg": 61}}),
     _builtin(
-        "rhombic_20m", "Directional beams",
+        "rhombic_20m", "Broadband & Traveling-Wave",
         "Terminated Rhombic (Real Ground) · 14.15 MHz",
         "2 λ/leg terminated traveling-wave Rhombic beam (600 Ω, Real Ground)",
         "+11.8 dBi · F/B 15 dB",
@@ -677,7 +672,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "load_ohm": 600.0, "radius_mm": 1.0, "seg": 25,
                     "zref_ohm": 600.0}}),
     _builtin(
-        "collinear_5bay_2m", "Verticals & ground-plane",
+        "collinear_5bay_2m", "Monopoles & Verticals",
         "5-Bay Franklin Collinear · 144.2 MHz",
         "5-bay stacked vertical Franklin collinear with hairpin stubs",
         "Stacked vertical omni",
@@ -686,9 +681,8 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         {"template": "collinear", "freq_hz": 144.2e6,
          "kwargs": {"n_bays": 5, "stub_lambda": 0.24,
                     "radius_mm": 1.0, "seg": 11}}),
-    # -- Theory & Reference Shapes ---------------------------------
     _builtin(
-        "ellipse_loop_20m", "Theory & Reference Shapes",
+        "ellipse_loop_20m", "Loops",
         "Elliptical Loop · 14.05 MHz",
         "Resonant elliptical wire loop (1.8:1 aspect), 20 m band",
         "Study · elliptic loop",
@@ -698,7 +692,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"rx_lambda": 0.208, "ry_lambda": 0.115, "sides": 16,
                     "plane": "YZ", "radius_mm": 1.0, "seg": 3}}),
     _builtin(
-        "dipole_35wl_20m", "Theory & Reference Shapes",
+        "dipole_35wl_20m", "Dipoles",
         "3.5λ Harmonic Long-Wire · 14.05 MHz",
         "3.5-wavelength center-fed harmonic long-wire dipole",
         "Study · 7-lobe harmonic",
@@ -707,7 +701,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         {"template": "dipole", "freq_hz": 14.05e6,
          "kwargs": {"length_m": round(3.5 * _LAM20, 3), "seg": 105}}),
     _builtin(
-        "circle_2wl_clover_2m", "Theory & Reference Shapes",
+        "circle_2wl_clover_2m", "Loops",
         "2λ Circular Cloverleaf · 144.2 MHz",
         "2-wavelength horizontal circular loop (4-petal cloverleaf)",
         "Study · 4-petal loop",
@@ -717,7 +711,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"radius_lambda": 0.34, "sides": 20, "plane": "XY",
                     "radius_mm": 1.0, "seg": 3}}),
     _builtin(
-        "vbeam_25wl_20m", "Theory & Reference Shapes",
+        "vbeam_25wl_20m", "Broadband & Traveling-Wave",
         "2.5λ V-Beam Rosette · 14.15 MHz",
         "2.5 λ per leg horizontal V-Beam (multi-petal 3D rosette)",
         "Study · multi-lobe rosette",
@@ -728,7 +722,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "height_lambda": 0.0, "ground_mode": "free",
                     "radius_mm": 1.0, "seg": 75}}),
     _builtin(
-        "spherical_cage_2m", "Theory & Reference Shapes",
+        "spherical_cage_2m", "Broadband & Traveling-Wave",
         "3D Spherical Wire Cage · 144.2 MHz",
         "Split-equatorial 3D spherical dipole wire cage, 2 m band",
         "Study · Chu sphere",
@@ -738,7 +732,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"radius_lambda": 0.24, "n_meridians": 6, "n_rings": 2,
                     "radius_mm": 1.0, "seg": 2}}),
     _builtin(
-        "spherical_harmonic_70cm", "Theory & Reference Shapes",
+        "spherical_harmonic_70cm", "Broadband & Traveling-Wave",
         "Harmonic 3D Sphere Cage · 432 MHz",
         "0.9 λ diameter spherical wire cage (multi-lobe harmonic)",
         "Study · 183 segs",
@@ -748,7 +742,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"radius_lambda": 0.45, "n_meridians": 6, "n_rings": 2,
                     "radius_mm": 0.6, "seg": 3}}),
     _builtin(
-        "yagi_5el_20m", "Arrays", "5-element DX Yagi · 14.15 MHz",
+        "yagi_5el_20m", "Yagi-Uda & Parasitic", "5-element DX Yagi · 14.15 MHz",
         "5-element long-boom Yagi-Uda, 20 m band",
         "5 elements · high gain",
         "Reflector + driven + 3 directors spanning 0.95 λ boom: sharp "
@@ -764,7 +758,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                  {"x": 0.72 * _LAM20_DX, "length": 0.428 * _LAM20_DX},
              ]}}),
     _builtin(
-        "yagi_5el_20m_ground", "Arrays",
+        "yagi_5el_20m_ground", "Yagi-Uda & Parasitic",
         "5-el Yagi @ 1λ (Real Ground) · 14.15 MHz",
         "5-element Yagi elevated 1 λ over Real Ground",
         "5 elements · Real Ground",
@@ -783,7 +777,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                  {"x": 0.72 * _LAM20_DX, "length": 0.428 * _LAM20_DX},
              ]}}),
     _builtin(
-        "yagi_7el_2m", "Arrays", "7-element VHF Yagi · 144.2 MHz",
+        "yagi_7el_2m", "Yagi-Uda & Parasitic", "7-element VHF Yagi · 144.2 MHz",
         "7-element 2 m VHF Yagi-Uda beam",
         "7 elements · narrow beam",
         "1.65 λ boom 7-element VHF Yagi producing a narrow main pencil "
@@ -801,7 +795,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                  {"x": 1.35 * _LAM2M, "length": 0.412 * _LAM2M},
              ]}}),
     _builtin(
-        "corner_ref_70cm", "High-gain & complex arrays",
+        "corner_ref_70cm", "Reflector & Aperture",
         "90° Corner Reflector · 432 MHz",
         "14-wire 90° Corner Reflector, 70 cm band",
         "14 wires · 210 segs",
@@ -811,7 +805,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"wing_angle_deg": 90.0, "n_wires_per_wing": 6,
                     "radius_mm": 1.0, "seg": 15}}),
     _builtin(
-        "yagi_10el_70cm", "High-gain & complex arrays",
+        "yagi_10el_70cm", "Yagi-Uda & Parasitic",
         "10-el UHF Long-Boom Yagi · 432.1 MHz",
         "10-element long-boom UHF Yagi-Uda (2.8 λ)",
         "10 elements · 210 segs",
@@ -833,9 +827,9 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                  {"x": 2.55 * _LAM70, "length": 0.394 * _LAM70},
              ]}}),
     # ------------------------------------------------------------------
-    # 3D Solid Surfaces & Patch Antennas (native RWG triangle-mesh MoM)
+    # Native 3D Surface RWG Models (grouped strictly by antenna type)
     # ------------------------------------------------------------------
-    _builtin("surface_patch_2450", "3D Solid Surfaces & Patch Antennas",
+    _builtin("surface_patch_2450", "Microstrip & Patch",
              "Wi-Fi 2.45 GHz Patch over Ground",
              "2.45 GHz Microstrip Patch over Finite 3D Ground Plane",
              "RWG 3D",
@@ -845,7 +839,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
              "3D Surface RWG MoM (~9.1 dBi broadside, ~15 dB F/B).",
              {"template": "surface", "freq_hz": 2450.0e6,
               "kwargs": {"kind": "patch_ground"}}),
-    _builtin("surface_bowtie_2450", "3D Solid Surfaces & Patch Antennas",
+    _builtin("surface_bowtie_2450", "Broadband & Traveling-Wave",
              "2.45 GHz Wideband Bowtie Plate",
              "2.45 GHz Solid Planar Bowtie Plate Antenna",
              "RWG 3D",
@@ -854,7 +848,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
              "impedance across wide bandwidths compared to thin wires.",
              {"template": "surface", "freq_hz": 2450.0e6,
               "kwargs": {"kind": "bowtie"}}),
-    _builtin("surface_strip_2m", "3D Solid Surfaces & Patch Antennas",
+    _builtin("surface_strip_2m", "Dipoles",
              "2 m Solid Strip / Blade Dipole",
              "144 MHz Solid Flat Metal Strip / Blade Dipole",
              "RWG 3D",
@@ -862,7 +856,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
              "true finite-width 3D sheet (73.5 Ω resonant match, 2.14 dBi).",
              {"template": "surface", "freq_hz": 144.0e6,
               "kwargs": {"kind": "strip_dipole"}}),
-    _builtin("surface_corner_70cm", "3D Solid Surfaces & Patch Antennas",
+    _builtin("surface_corner_70cm", "Reflector & Aperture",
              "70 cm Solid 90° Corner Reflector",
              "435 MHz Solid 90° Corner Reflector Sheet + Driven Strip",
              "RWG 3D",
@@ -871,7 +865,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
              "for ~8.7 dBi forward gain and > 10 dB F/B.",
              {"template": "surface", "freq_hz": 435.0e6,
               "kwargs": {"kind": "corner_reflector"}}),
-    _builtin("surface_dish_2450", "3D Solid Surfaces & Patch Antennas",
+    _builtin("surface_dish_2450", "Reflector & Aperture",
              "2.45 GHz Solid Parabolic Dish",
              "2.45 GHz Curved Solid Parabolic Reflector Dish (1.5 λ)",
              "RWG 3D",
@@ -880,9 +874,9 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
              "boresight beam with > 20 dB front-to-back ratio.",
              {"template": "surface", "freq_hz": 2450.0e6,
               "kwargs": {"kind": "parabolic_dish"}}),
-    # -- Real-World Applications (expanded: Satcom / 5G / WISP / ADAS / ISS) -
+    # -- Driven & Phased Arrays ----------------------------------------------
     _builtin(
-        "starlink_ka_array", "Real-World Applications (Sat / FPV / IoT / Air)",
+        "starlink_ka_array", "Phased Arrays",
         "12 GHz LEO Satcom 4×4 Planar AESA",
         "12 GHz Ku-Band LEO Satcom 4×4 Planar AESA (Steered 65° El)",
         "Satcom · AESA · 4×4",
@@ -895,7 +889,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "steer_az_deg": 25.0, "steer_el_deg": 65.0,
                     "taper": "cosine", "radius_mm": 0.10, "seg": 5}}),
     _builtin(
-        "fiveg_mmwave_hybrid", "Real-World Applications (Sat / FPV / IoT / Air)",
+        "fiveg_mmwave_hybrid", "Phased Arrays",
         "28 GHz 5G mmWave Hybrid Subarray (4×2)",
         "28 GHz 5G NR mmWave Hybrid Phased Subarray (4×2, Steered +20°)",
         "5G mmWave · Hybrid",
@@ -907,7 +901,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dx_lambda": 0.5, "dy_lambda": 0.5,
                     "steer_az_deg": 20.0, "radius_mm": 0.04, "seg": 5}}),
     _builtin(
-        "wifi6e_sector_4el", "Real-World Applications (Sat / FPV / IoT / Air)",
+        "wifi6e_sector_4el", "Driven Arrays",
         "5.8 GHz WISP / Wi-Fi 4-El Sector Array",
         "5.8 GHz WISP / Wi-Fi 4-Element Vertical Sector Panel Array",
         "WISP · Sector · 4-El",
@@ -919,7 +913,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dx_lambda": 0.5, "dy_lambda": 0.65,
                     "taper": "cosine", "radius_mm": 0.25, "seg": 5}}),
     _builtin(
-        "radar_77ghz_auto", "Real-World Applications (Sat / FPV / IoT / Air)",
+        "radar_77ghz_auto", "Phased Arrays",
         "77 GHz Automotive ADAS Radar (8-El Taylor)",
         "77 GHz Automotive ADAS 8-Element Linear Phased Array (Taylor Taper)",
         "ADAS · 77 GHz · 8-El",
@@ -931,7 +925,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dx_lambda": 0.5, "steer_az_deg": 15.0,
                     "taper": "taylor", "radius_mm": 0.015, "seg": 5}}),
     _builtin(
-        "iss_cross_yagi_2m", "Real-World Applications (Sat / FPV / IoT / Air)",
+        "iss_cross_yagi_2m", "Yagi-Uda & Parasitic",
         "145.8 MHz ISS / Satcom Crossed-Yagi (RHCP)",
         "145.8 MHz ISS / LEO Satcom Quadrature Crossed-Yagi (RHCP)",
         "Satcom · RHCP · 2×3-El",
@@ -942,9 +936,8 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
          "kwargs": {"architecture": "cross_yagi", "nx": 3, "ny": 2,
                     "radius_mm": 2.0, "seg": 9}},
         default_pol="rhcp"),
-    # -- High-gain & complex arrays (MD architectures) -----------------------
     _builtin(
-        "pesa_linear_8el", "High-gain & complex arrays",
+        "pesa_linear_8el", "Phased Arrays",
         "PESA 1D Linear Phased Array · 8-El (+30°)",
         "PESA 1D Linear Phased Array (8-El Uniform, Steered +30° Az) · 2.45 GHz",
         "PESA · 1D · +30°",
@@ -956,7 +949,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dx_lambda": 0.5, "steer_az_deg": 30.0,
                     "taper": "uniform", "radius_mm": 0.35, "seg": 5}}),
     _builtin(
-        "aesa_planar_4x4", "High-gain & complex arrays",
+        "aesa_planar_4x4", "Phased Arrays",
         "AESA 2D Planar Array · 4×4 (Cosine)",
         "AESA 2D Planar Phased Array (4×4 Cosine Taper, +20°/+15°) · 2.45 GHz",
         "AESA · 2D · 4×4",
@@ -969,7 +962,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "steer_az_deg": 20.0, "steer_el_deg": 15.0,
                     "taper": "cosine", "radius_mm": 0.35, "seg": 5}}),
     _builtin(
-        "dbf_dual_beam_8el", "High-gain & complex arrays",
+        "dbf_dual_beam_8el", "Phased Arrays",
         "DBF Digital Beamforming · Dual-Beam ±25°",
         "DBF Digital Beamforming Array (8-El Simultaneous ±25° Beams) · 2.45 GHz",
         "DBF · Dual-Beam",
@@ -981,7 +974,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dx_lambda": 0.5, "steer_az_deg": 25.0,
                     "radius_mm": 0.35, "seg": 5}}),
     _builtin(
-        "adaptive_null_6el", "High-gain & complex arrays",
+        "adaptive_null_6el", "Phased Arrays",
         "Smart / Adaptive Nulling · 6-El (Null +35°)",
         "Smart / Adaptive Array (6-El Orthogonal Null @ +35° Az) · 2.45 GHz",
         "Adaptive · Null",
@@ -993,7 +986,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dx_lambda": 0.5, "steer_az_deg": 0.0,
                     "null_az_deg": 35.0, "radius_mm": 0.35, "seg": 5}}),
     _builtin(
-        "butler_switched_4el", "High-gain & complex arrays",
+        "butler_switched_4el", "Phased Arrays",
         "Switched-Beam Butler Matrix · 4-El (+14.5°)",
         "Switched-Beam Butler Matrix Array (4-El Port 2R, −45° Step) · 2.45 GHz",
         "Butler · Switched",
@@ -1005,7 +998,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dx_lambda": 0.5, "steer_az_deg": 14.5,
                     "radius_mm": 0.35, "seg": 5}}),
     _builtin(
-        "conformal_circular_8el", "High-gain & complex arrays",
+        "conformal_circular_8el", "Phased Arrays",
         "Conformal 3D Circular Ring · 8-El (360°)",
         "Conformal 3D Circular Ring Array (8-El Full-Azimuth Scan) · 1.0 GHz",
         "Conformal · 360°",
@@ -1017,7 +1010,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dx_lambda": 0.65, "steer_az_deg": 0.0,
                     "reflector": False, "radius_mm": 0.8, "seg": 5}}),
     _builtin(
-        "sparse_thinned_8el", "High-gain & complex arrays",
+        "sparse_thinned_8el", "Phased Arrays",
         "Sparse / Thinned Aperiodic · 8-El (6.5 λ)",
         "Sparse / Thinned Aperiodic Linear Array (8-El over 6.5 λ) · 2.45 GHz",
         "Sparse · Narrow HPBW",
@@ -1029,7 +1022,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dx_lambda": 0.5, "steer_az_deg": 0.0,
                     "radius_mm": 0.35, "seg": 5}}),
     _builtin(
-        "curtain_broadside_4x2", "High-gain & complex arrays",
+        "curtain_broadside_4x2", "Driven Arrays",
         "Broadside Curtain Array · HR 4/2 (14.15 MHz)",
         "Driven Fixed-Phase Curtain Array (HR 4/2 Broadside) · 14.15 MHz",
         "Curtain · HR 4/2",
@@ -1041,7 +1034,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dx_lambda": 0.55, "dy_lambda": 0.5,
                     "taper": "uniform", "radius_mm": 2.0, "seg": 5}}),
     _builtin(
-        "endfire_hansen_6el", "High-gain & complex arrays",
+        "endfire_hansen_6el", "Driven Arrays",
         "End-Fire Hansen-Woodyard · 6-El (432.1 MHz)",
         "Driven Fixed-Phase End-Fire Array (6-El Hansen-Woodyard) · 432.1 MHz",
         "End-Fire · HW-6",
@@ -1053,7 +1046,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dx_lambda": 0.25, "reflector": False,
                     "radius_mm": 1.0, "seg": 5}}),
     _builtin(
-        "tcda_wideband_6el", "High-gain & complex arrays",
+        "tcda_wideband_6el", "Driven Arrays",
         "Tightly Coupled Dipole Array (TCDA) · 6-El",
         "Tightly Coupled Dipole Array (TCDA 6-El Capacitive Gap) · 1.0 GHz",
         "TCDA · Wideband",
@@ -1065,7 +1058,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dx_lambda": 0.45, "element_length_lambda": 0.42,
                     "radius_mm": 0.8, "seg": 5}}),
     _builtin(
-        "phased_yagi_2x4", "High-gain & complex arrays",
+        "phased_yagi_2x4", "Phased Arrays",
         "Hybrid Phased Stacked Yagi · 2×4 (144.2 MHz)",
         "Hybrid Driven-Parasitic Phased Stacked Yagi (2×4-El, +10°) · 144.2 MHz",
         "Phased Yagi · 2×4",
@@ -1077,7 +1070,7 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                     "dy_lambda": 0.65, "steer_az_deg": 10.0,
                     "reflector": False, "radius_mm": 2.0, "seg": 5}}),
     _builtin(
-        "reflectarray_5x5", "High-gain & complex arrays",
+        "reflectarray_5x5", "Reflector & Aperture",
         "Planar Reflectarray · 5×5 (5.8 GHz)",
         "Spatially Fed Planar Reflectarray (5×5 Phase-Loaded Cells) · 5.8 GHz",
         "Reflectarray · 5×5",
@@ -1087,6 +1080,522 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         {"template": "reflectarray", "freq_hz": 5800.0e6,
          "kwargs": {"nx": 5, "ny": 5, "spacing_lambda": 0.5,
                     "focal_lambda": 1.1, "radius_mm": 0.25, "seg": 3}}),
+    # -- Satellite User Terminals & Spacecraft Onboard Antennas --------------
+    _builtin(
+        "leo_ku_hex_aesa_19el", "Phased Arrays",
+        "LEO Ku Hex Patch AESA · 19-El (11.7 GHz)",
+        "LEO Ku-Band Hexagonal Patch AESA (19-El, RHCP/LHCP) · 11.7 GHz",
+        "LEO AESA · 19-El Hex",
+        "2-ring hexagonal-lattice (19-element) dual-feed CP patch AESA over a "
+        "watertight 3D hexagonal metallic ground plane (Starlink / Bureau 1440 "
+        "architecture). Pitch 14.5 mm (0.566 λ) suppresses grating lobes over "
+        "±60° scan with switchable RHCP/LHCP quadrature excitation.",
+        {"template": "surface", "freq_hz": 11.7e9,
+         "kwargs": {"kind": "hex_patch_aesa", "zref_ohm": 100.0,
+                    "params": {
+                        "n_rings": 2.0,
+                        "pitch_m": 0.0145,
+                        "patch_size_m": 0.0114,
+                        "height_m": 0.00095,
+                        "steer_theta_deg": 0.0,
+                        "steer_phi_deg": 0.0,
+                        "beam_sep_deg": 0.0,
+                        "pol_sense": 1.0,
+                        "taper_db": 0.0,
+                        "chassis_depth_m": 0.0,
+                        "mesh_subdiv": 2.0,
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "stacked_satcom_patch_4x4", "Microstrip & Patch",
+        "Stacked Ku Satcom Patch · 4×4 (12.5 GHz)",
+        "Stacked Dual-Layer Ku/Ka Satcom Patch Subarray (4×4) · 12.5 GHz",
+        "3D RWG · Stacked 4×4",
+        "16-element dual-layer electromagnetically coupled wideband satcom "
+        "patch subarray on a continuous solid ground plane: driven lower "
+        "quadrature-fed RHCP patches coupled to floating upper parasitic "
+        "director patches for dual-resonance wideband Ku/Ka Rx+Tx coverage.",
+        {"template": "surface", "freq_hz": 12.5e9,
+         "kwargs": {"kind": "stacked_patch_array", "zref_ohm": 50.0,
+                    "params": {
+                        "nx": 4.0,
+                        "ny": 4.0,
+                        "pitch_m": 0.0150,
+                        "lower_patch_m": 0.0117,
+                        "upper_patch_m": 0.0102,
+                        "h_lower_m": 0.0016,
+                        "h_upper_m": 0.0042,
+                        "pol_sense": 1.0,
+                        "mesh_subdiv": 2.0,
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "ka_sotm_array_tapered", "Phased Arrays",
+        "Ka SOTM Phased Array · Taylor (20 GHz)",
+        "Ka-Band SOTM Phased Array (20/30 GHz, Taylor Tapered)",
+        "Ka SOTM · Taylor -28 dB",
+        "Satcom-on-the-Move (SOTM) Ka-band RHCP planar phased array with "
+        "Balanis Taylor n̄=4 (−28 dB) amplitude weighting to suppress "
+        "off-axis sidelobes (ITU-R S.524 / FCC 25.209) and pre-configured "
+        "AFB-02 Ka-band Rx pass/fail compliance limits.",
+        {"template": "surface", "freq_hz": 20.0e9,
+         "kwargs": {"kind": "sotm_phased_array", "zref_ohm": 50.0,
+                    "params": {
+                        "nx": 6.0,
+                        "ny": 6.0,
+                        "pitch_m": 0.0082,
+                        "patch_size_m": 0.00695,
+                        "height_m": 0.00075,
+                        "taylor_sll_db": 28.0,
+                        "steer_theta_deg": 0.0,
+                        "steer_phi_deg": 0.0,
+                        "pol_sense": 1.0,
+                        "mesh_subdiv": 2.0,
+                    },
+                    "limits": [
+                        {"id": "sotm_ka_rx_swr", "metric": "swr", "op": "<=",
+                         "threshold": 2.2, "f_min_hz": 19.7e9, "f_max_hz": 20.2e9},
+                        {"id": "sotm_ka_rx_gain", "metric": "gain_dbi", "op": ">=",
+                         "threshold": 16.0, "f_min_hz": 19.7e9, "f_max_hz": 20.2e9},
+                        {"id": "sotm_ka_rx_fb", "metric": "fb_db", "op": ">=",
+                         "threshold": 15.0, "f_min_hz": 19.7e9, "f_max_hz": 20.2e9},
+                    ]}},
+        default_pol="rhcp"),
+    _builtin(
+        "spacecraft_leo_dra_37el", "Phased Arrays",
+        "Spacecraft LEO DRA · 37-El Hex (19.7 GHz)",
+        "Spacecraft LEO Ku/Ka Multi-Beam DRA (37-El Hex) · 19.7 GHz",
+        "Spacecraft · 37-El DRA",
+        "3-ring (37-element) hexagonal Direct Radiating Array mounted on a "
+        "conductive spacecraft payload deck skirt, excited with simultaneous "
+        "±18° Digital Beamforming (DBF) RHCP spot beams and −12 dB radial "
+        "edge taper (Starlink V2 / Bureau 1440 Rassvet payload class).",
+        {"template": "surface", "freq_hz": 19.7e9,
+         "kwargs": {"kind": "hex_patch_aesa", "zref_ohm": 100.0,
+                    "params": {
+                        "n_rings": 3.0,
+                        "pitch_m": 0.0086,
+                        "patch_size_m": 0.0068,
+                        "height_m": 0.00058,
+                        "steer_theta_deg": 0.0,
+                        "steer_phi_deg": 0.0,
+                        "beam_sep_deg": 18.0,
+                        "pol_sense": 1.0,
+                        "taper_db": 12.0,
+                        "chassis_depth_m": 0.004,
+                        "mesh_subdiv": 2.0,
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "spacecraft_sband_isoflux_ttc", "Microstrip & Patch",
+        "Spacecraft S-Band Isoflux TT&C · 2.25 GHz",
+        "Spacecraft S-Band Isoflux TT&C Antenna (2.25 GHz, RHCP)",
+        "Spacecraft · Isoflux TT&C",
+        "Choke-rimmed S-band TT&C spacecraft antenna combining a sequential "
+        "conical ring mode with central nadir RHCP fill to produce the "
+        "characteristic Earth-coverage 'batwing' pattern — shallow nadir dip "
+        "and peak gain off-nadir to equalize LEO slant-range path loss.",
+        {"template": "surface", "freq_hz": 2.25e9,
+         "kwargs": {"kind": "isoflux_ttc", "zref_ohm": 50.0,
+                    "params": {
+                        "ground_diam_m": 0.2065,
+                        "rim_height_m": 0.0213,
+                        "ring_radius_m": 0.0586,
+                        "nadir_weight": 0.65,
+                        "pol_sense": 1.0,
+                        "n_az": 16.0,
+                        "n_rings": 4.0,
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "cubesat_3u_uhf_turnstile", "Dipoles",
+        "3U CubeSat UHF Turnstile · 435.5 MHz",
+        "3U/6U CubeSat Deployable UHF Turnstile (435.5 MHz, RHCP)",
+        "CubeSat · 3U Chassis",
+        "Full-wave 3D RWG model of a conductive 3U CubeSat bus (100×100×340.5 "
+        "mm) with 4 canted spring-steel tape-spring monopoles deployed at 45° "
+        "in sequential 0°/−90°/−180°/−270° quadrature — captures real finite "
+        "chassis counterpoise impedance shift and pattern ripple.",
+        {"template": "surface", "freq_hz": 435.5e6,
+         "kwargs": {"kind": "cubesat_turnstile", "zref_ohm": 50.0,
+                    "params": {
+                        "chassis_w_m": 0.100,
+                        "chassis_d_m": 0.100,
+                        "chassis_h_m": 0.3405,
+                        "rod_len_m": 0.1446,
+                        "rod_width_m": 0.012,
+                        "cant_deg": 45.0,
+                        "pol_sense": 1.0,
+                        "n_rod_seg": 8.0,
+                        "n_body_z": 5.0,
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "spacecraft_sband_qfh_2250", "Helical & Spiral",
+        "Spacecraft S-Band QFH · 2.25 GHz (RHCP)",
+        "Spacecraft S-Band Telemetry QFH (2.25 GHz, RHCP)",
+        "Spacecraft · S-Band QFH",
+        "Precision 0.5-turn quadrifilar helix for S-band LEO spacecraft "
+        "telemetry and nadir Earth-disk downlink: broad 130°–150° beamwidth "
+        "with high axial-ratio purity (XPD > 20 dB) requiring no pointing.",
+        {"template": "qfh", "freq_hz": 2.25e9,
+         "kwargs": {"turns": 0.5, "diameter_height_ratio": 0.54,
+                    "loop_length_lambda": 1.095, "segs_per_helix": 8,
+                    "wind_sense": "rhcp", "radius_mm": 0.6, "seg": 5}},
+        default_pol="rhcp"),
+    _builtin(
+        "spacecraft_x_offset_dish_horn", "Reflector & Aperture",
+        "Spacecraft X Offset Dish + Horn · 8.4 GHz",
+        "Spacecraft X/Ka-Band Offset Reflector + Horn Feed (8.4 GHz, RHCP)",
+        "3D RWG · Offset Dish",
+        "Unblocked offset parabolic reflector illuminated by a 3D pyramidal "
+        "metallic feed horn with closed backshort and internal quadrature CP "
+        "probes (feed excites opposite sense so mirror reflection radiates "
+        "pure RHCP along +X with XPD > 25 dB and zero aperture blockage).",
+        {"template": "surface", "freq_hz": 8.4e9,
+         "kwargs": {"kind": "offset_reflector_horn", "zref_ohm": 200.0,
+                    "params": {
+                        "diameter_m": 0.0857,
+                        "focal_m": 0.0642,
+                        "offset_z_m": 0.0557,
+                        "horn_aperture_m": 0.0321,
+                        "horn_len_m": 0.0339,
+                        "pol_sense": 1.0,
+                        "n_rings": 6.0,
+                        "n_az": 20.0,
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "spacecraft_gnss_choke_ring", "Microstrip & Patch",
+        "Spacecraft GNSS POD Choke-Ring · 1575.4 MHz",
+        "Spacecraft GNSS POD Choke-Ring Patch (1575.42 MHz, RHCP)",
+        "Spacecraft · GNSS POD",
+        "Zenith-facing GPS L1 Precise Orbit Determination (POD) quadrature "
+        "RHCP microstrip patch surrounded by two concentric λ/4 metallic "
+        "choke-ring walls suppressing solar-panel multipath and spacecraft "
+        "back-lobe radiation.",
+        {"template": "surface", "freq_hz": 1575.42e6,
+         "kwargs": {"kind": "gnss_choke_patch", "zref_ohm": 50.0,
+                    "params": {
+                        "patch_size_m": 0.0866,
+                        "patch_height_m": 0.0091,
+                        "ground_diam_m": 0.3387,
+                        "n_chokes": 2.0,
+                        "choke_height_m": 0.0476,
+                        "pol_sense": 1.0,
+                        "n_az": 20.0,
+                        "n_patch": 3.0,
+                    }}},
+        default_pol="rhcp"),
+    # -- Driven Arrays & Microstrip/Patch Expansion (+8 Built-In Models) -----
+    _builtin(
+        "phased_verticals_2el_40m", "Driven Arrays",
+        "2-El Phased Vertical Array · 40m (Cardioid)",
+        "2-Element Phased Vertical Array · 40m Cardioid (7.074 MHz)",
+        "Cardioid · F/B > 30 dB",
+        "Two λ/4 vertical monopoles spaced 0.25 λ along X over PEC ground "
+        "driven with Christman mutual-coupling voltage compensation for pure "
+        "quadrature currents — deep cardioid rear null (F/B ~30 dB, +8.3 dBi) "
+        "and canonical 2-port mutual coupling in Multi-Port / MIMO (AFB-05).",
+        {"template": "phased_array", "freq_hz": 7.074e6,
+         "kwargs": {"architecture": "phased_verticals", "dx_lambda": 0.25,
+                    "element_length_lambda": 0.242, "ground_mode": "perfect",
+                    "radius_mm": 15.0, "seg": 21, "zref_ohm": 50.0}}),
+    _builtin(
+        "four_square_20m", "Driven Arrays",
+        "4-Square Vertical Array · 20m (14.15 MHz)",
+        "4-Square Vertical Array · 20m DX (14.15 MHz)",
+        "4-Square · +10.8 dBi",
+        "Classic ON4UN / Comtek 4-Square array of four λ/4 verticals on a "
+        "0.25 λ square rotated 45° firing along +X over PEC ground. Hybrid "
+        "quadrature excitation yields +10.8 dBi low-angle DX gain, >30 dB F/B, "
+        "and negative real active impedance on the rear port in AFB-05.",
+        {"template": "phased_array", "freq_hz": 14.15e6,
+         "kwargs": {"architecture": "four_square", "dx_lambda": 0.25,
+                    "element_length_lambda": 0.242, "ground_mode": "perfect",
+                    "radius_mm": 12.0, "seg": 19, "zref_ohm": 50.0}}),
+    _builtin(
+        "collinear_4el_uhf", "Driven Arrays",
+        "Collinear Dipole Array · 4-El UHF (435 MHz)",
+        "Collinear Dipole Array · 4-El UHF Base Station (435 MHz)",
+        "UHF · Omni · +7.9 dBi",
+        "Four co-phased vertical half-wave dipoles stacked along Z at 0.75 λ "
+        "center spacing in free space: omnidirectional azimuth coverage "
+        "(ΔG < 0.01 dB) with compressed ~16° vertical beamwidth and +7.9 dBi.",
+        {"template": "phased_array", "freq_hz": 435.0e6,
+         "kwargs": {"architecture": "collinear", "ny": 4, "dy_lambda": 0.75,
+                    "element_length_lambda": 0.474, "reflector": False,
+                    "radius_mm": 2.0, "seg": 15, "zref_ohm": 50.0}}),
+    _builtin(
+        "vivaldi_tsa_4el_uwb", "Driven Arrays",
+        "Vivaldi Tapered Slot Array (TSA) · 4-El (6.0 GHz)",
+        "Vivaldi Tapered Slot Array (TSA) · 4-El UWB (6.0 GHz)",
+        "3D RWG · UWB >2.5:1",
+        "Linear 4-element connected metallic exponentially tapered Vivaldi slot "
+        "blade array (pitch 24 mm, L = 65 mm, 100 Ω port Zref): >2.5:1 UWB "
+        "impedance bandwidth (VSWR < 2.2 across 3.5–9.0 GHz) and +9.1 dBi "
+        "end-fire beam with travelling flare-edge currents in 3D Currents.",
+        {"template": "surface", "freq_hz": 6.0e9,
+         "kwargs": {"kind": "vivaldi_tsa", "zref_ohm": 100.0,
+                    "params": {
+                        "n_elements": 4.0,
+                        "pitch_m": 0.024,
+                        "flare_len_m": 0.065,
+                        "mouth_w_m": 0.022,
+                        "throat_w_m": 0.0012,
+                        "back_len_m": 0.016,
+                        "exp_rate": 2.9,
+                        "steer_az_deg": 0.0,
+                        "n_axial": 8.0,
+                        "n_fin": 2.0,
+                    }}}),
+    _builtin(
+        "patch_eshaped_5800", "Microstrip & Patch",
+        "E-Shaped Wideband Patch · 5.8 GHz (C-Band / FPV)",
+        "E-Shaped Wideband Slotted Patch · 5.8 GHz (C-Band / FPV)",
+        "3D RWG · >20% BW",
+        "Air-suspended E-shaped metallic patch (20.5×29 mm at h = 4.2 mm over "
+        "a 60×60 mm finite ground plane) with twin longitudinal slots creating "
+        "a dual-mode coupled resonance (>20% VSWR < 2 bandwidth, 5.2–6.4 GHz, "
+        "SWR ~1.11 at 5.8 GHz, ~9.7 dBi broadside).",
+        {"template": "surface", "freq_hz": 5.8e9,
+         "kwargs": {"kind": "patch_eshaped", "zref_ohm": 50.0,
+                    "params": {
+                        "patch_l_m": 0.0205,
+                        "patch_w_m": 0.029,
+                        "height_m": 0.0042,
+                        "ground_l_m": 0.060,
+                        "ground_w_m": 0.060,
+                        "slot_len_m": 0.014,
+                        "slot_w_m": 0.002,
+                        "slot_spacing_m": 0.009,
+                        "feed_offset_frac": 0.24,
+                    }}}),
+    _builtin(
+        "patch_truncated_cp_915", "Microstrip & Patch",
+        "Truncated-Corner CP Patch · 915 MHz (RFID / LoRa)",
+        "Truncated-Corner Single-Feed CP Patch · 915 MHz (RHCP)",
+        "3D RWG · RHCP · AR 0.5 dB",
+        "Single-feed square air-suspended patch (149×149 mm, h = 9.5 mm over "
+        "260×260 mm ground) with two opposite 22 mm diagonal corner chamfers "
+        "splitting TM10/TM01 into quadrature — pure boresight RHCP (+9.2 dBic, "
+        "AR ~0.5 dB, XPD > 30 dB, SWR ~1.6).",
+        {"template": "surface", "freq_hz": 915.0e6,
+         "kwargs": {"kind": "patch_truncated_cp", "zref_ohm": 50.0,
+                    "params": {
+                        "patch_size_m": 0.149,
+                        "chamfer_m": 0.022,
+                        "height_m": 0.0095,
+                        "ground_size_m": 0.260,
+                        "feed_offset_frac": 0.24,
+                        "pol_sense": 1.0,
+                        "n_patch": 5.0,
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "patch_seq_rot_2x2_5800", "Microstrip & Patch",
+        "2×2 Sequential-Rotation CP Patch Array · 5.8 GHz",
+        "2×2 Sequential-Rotation CP Patch Array · 5.8 GHz (RHCP)",
+        "3D RWG · RHCP · AR < 0.1 dB",
+        "2×2 planar array (34 mm pitch over 95×95 mm finite ground) of "
+        "truncated-corner patches sequentially rotated 0°/90°/180°/270° with "
+        "matching 0°/−90°/−180°/−270° phase steps — broadband cross-pol "
+        "cancellation achieving AR < 0.1 dB across the sweep and +13.8 dBic.",
+        {"template": "surface", "freq_hz": 5.8e9,
+         "kwargs": {"kind": "patch_seq_rot_array", "zref_ohm": 50.0,
+                    "params": {
+                        "pitch_m": 0.034,
+                        "patch_size_m": 0.0238,
+                        "chamfer_m": 0.0035,
+                        "height_m": 0.0022,
+                        "ground_size_m": 0.095,
+                        "feed_offset_frac": 0.22,
+                        "pol_sense": 1.0,
+                        "mesh_subdiv": 3.0,
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "radar_series_patch_1x8_77g", "Microstrip & Patch",
+        "77 GHz Automotive Radar Series-Fed Patch Array (1×8)",
+        "77 GHz Automotive Radar Series-Fed Patch Array (1×8, Tapered)",
+        "3D RWG · 77 GHz · −20 dB SLL",
+        "Linear 8-element standing-wave series-fed microstrip patch comb "
+        "over a finite metallic ground plane (h = 0.13 mm) with Taylor-tapered "
+        "patch widths — +14.9 dBi broadside fan-beam (HPBW ~11°), first "
+        "sidelobes below −20 dB, and SWR ~1.40 at 77 GHz.",
+        {"template": "surface", "freq_hz": 77.0e9,
+         "kwargs": {"kind": "radar_series_patch", "zref_ohm": 50.0,
+                    "params": {
+                        "n_elements": 8.0,
+                        "patch_l_m": 0.00175,
+                        "max_patch_w_m": 0.00230,
+                        "pitch_m": 0.00325,
+                        "line_w_m": 0.00022,
+                        "height_m": 0.00013,
+                        "ground_w_m": 0.0065,
+                        "taper_sll_db": 32.0,
+                    }}}),
+    # ---- Airborne & Radar Phased Array Reference Architectures (3D RWG) ---
+    _builtin(
+        "airborne_wx_radar_xband", "Phased Arrays",
+        "X-Band Weather Radar Circular AESA (9.375 GHz)",
+        "X-Band Airborne Weather Radar Circular AESA (9.375 GHz)",
+        "3D RWG · 37-El Circular Taylor −32 dB",
+        "3-ring circular hexagonal AESA (37 dual-feed RHCP/LHCP patch elements, "
+        "17.5 mm pitch = 0.55λ) with exact 2D circular Taylor illumination "
+        "(SLL = −32 dB, n̄ = 5) for weather-radar ground-clutter suppression — "
+        "+19.8 dBi pencil beam (+19.6 dBic RHCP), SLL ~−26 dB (vs −17.5 dB "
+        "uniform), and SWR ~1.6 at 9.375 GHz.",
+        {"template": "surface", "freq_hz": 9.375e9,
+         "kwargs": {"kind": "hex_patch_aesa", "zref_ohm": 50.0,
+                    "params": {
+                        "n_rings": 3.0,
+                        "pitch_m": 0.0175,
+                        "patch_size_m": 0.0145,
+                        "height_m": 0.00115,
+                        "steer_theta_deg": 0.0,
+                        "steer_phi_deg": 0.0,
+                        "beam_sep_deg": 0.0,
+                        "pol_sense": 1.0,
+                        "taper_db": 0.0,
+                        "taylor_sll_db": 32.0,
+                        "taylor_nbar": 5.0,
+                        "monopulse_mode": 0.0,
+                        "chassis_depth_m": 0.0,
+                        "mesh_subdiv": 2.0,
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "airborne_fuselage_satcom_ku", "Phased Arrays",
+        "Ku-Band Fuselage Satcom AESA · 60° Scan",
+        "Airborne Ku-Band Fuselage Satcom AESA (Low-Profile)",
+        "3D RWG · 37-El · 60° Wide Scan",
+        "Low-profile fuselage-mounted 37-element circular hexagonal CP AESA "
+        "(13.0 mm pitch = 0.52λ) with a 4 mm conductive fuselage skirt, steered "
+        "to θ₀ = 60° off zenith for roll/pitch satcom tracking — grating-lobe-"
+        "free +18.1 dBi scanned beam (vs +20.2 dBi, SWR 1.76 at broadside) "
+        "demonstrating scan-loss roll-off and active scan impedance drift.",
+        {"template": "surface", "freq_hz": 11.95e9,
+         "kwargs": {"kind": "hex_patch_aesa", "zref_ohm": 50.0,
+                    "params": {
+                        "n_rings": 3.0,
+                        "pitch_m": 0.0130,
+                        "patch_size_m": 0.0108,
+                        "height_m": 0.00105,
+                        "steer_theta_deg": 60.0,
+                        "steer_phi_deg": 0.0,
+                        "beam_sep_deg": 0.0,
+                        "pol_sense": 1.0,
+                        "taper_db": 0.0,
+                        "taylor_sll_db": 20.0,
+                        "taylor_nbar": 4.0,
+                        "monopulse_mode": 0.0,
+                        "chassis_depth_m": 0.004,
+                        "mesh_subdiv": 2.0,
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "uav_conformal_cyl_patch_5800", "Microstrip & Patch",
+        "Conformal Cylindrical Patch Array · 4-El (5.8 GHz)",
+        "Conformal Cylindrical Patch Array · 4-El (5.8 GHz, UAV)",
+        "3D RWG · Curved R=120 mm · Phase Comp",
+        "Four curved metallic patches conformed onto a cylindrical UAV fuselage "
+        "shell (R_cyl = 120 mm, Δφ = 21°, air height h = 2.5 mm) with radial "
+        "inset feed probes and geometric curvature path-length phase "
+        "compensation — +13.4 dBi broadside beam (+4.85 dB gain recovery over "
+        "uncompensated phases) and SWR 1.17 at 5.80 GHz.",
+        {"template": "surface", "freq_hz": 5.80e9,
+         "kwargs": {"kind": "conformal_cyl_patch", "zref_ohm": 50.0,
+                    "params": {
+                        "n_elements": 4.0,
+                        "cyl_radius_m": 0.120,
+                        "angular_pitch_deg": 21.0,
+                        "patch_arc_m": 0.0230,
+                        "patch_w_m": 0.0268,
+                        "height_m": 0.0025,
+                        "phase_comp": 1.0,
+                        "steer_theta_deg": 0.0,
+                        "mesh_subdiv": 3.0,
+                    }}}),
+    _builtin(
+        "radar_monopulse_xband_aesa", "Phased Arrays",
+        "X-Band Monopulse Radar AESA (Σ/Δ, 10 GHz)",
+        "X-Band Circular Radar AESA (Monopulse Σ/Δ, Taylor −35 dB)",
+        "3D RWG · 37-El · Σ / Δaz / Δel",
+        "37-element circular hexagonal X-band radar AESA (16.0 mm pitch = "
+        "0.53λ) with ultra-low-sidelobe circular Taylor −35 dB (n̄ = 6) "
+        "illumination and switchable monopulse Sum (Σ, +19.5 dBi, SLL −28 dB, "
+        "SWR 1.40) and Difference modes (Δ_az > 40 dB and Δ_el > 35 dB "
+        "boresight tracking nulls).",
+        {"template": "surface", "freq_hz": 10.0e9,
+         "kwargs": {"kind": "hex_patch_aesa", "zref_ohm": 50.0,
+                    "params": {
+                        "n_rings": 3.0,
+                        "pitch_m": 0.0160,
+                        "patch_size_m": 0.0137,
+                        "height_m": 0.0010,
+                        "steer_theta_deg": 0.0,
+                        "steer_phi_deg": 0.0,
+                        "beam_sep_deg": 0.0,
+                        "pol_sense": 0.0,
+                        "taper_db": 0.0,
+                        "taylor_sll_db": 35.0,
+                        "taylor_nbar": 6.0,
+                        "monopulse_mode": 0.0,
+                        "chassis_depth_m": 0.0,
+                        "mesh_subdiv": 2.0,
+                    }}}),
+    _builtin(
+        "vivaldi_eggcrate_dualpol_uwb", "Driven Arrays",
+        "Dual-Pol Vivaldi Egg-Crate Array (6–18 GHz)",
+        "Dual-Pol Vivaldi Notch Array (Egg-Crate, 6–18 GHz)",
+        "3D RWG · 3×3 Dual-Pol · 3:1 UWB",
+        "Watertight orthogonal intersecting (\"egg-crate\") 3×3 lattice of "
+        "exponentially flared metallic Vivaldi notch blades (11.5 mm pitch = "
+        "0.46λ at 12 GHz) backed by a shorted rear cavity — broadband dual-"
+        "polarized (V / H / ±45° / RHCP / LHCP) operation from 6 to 18 GHz "
+        "with SWR 1.79 (100 Ω) and +14.6 dBi (+30 dB X-pol) at 12 GHz.",
+        {"template": "surface", "freq_hz": 12.0e9,
+         "kwargs": {"kind": "vivaldi_eggcrate", "zref_ohm": 100.0,
+                    "params": {
+                        "nx": 3.0,
+                        "ny": 3.0,
+                        "pitch_m": 0.0115,
+                        "flare_len_m": 0.028,
+                        "mouth_w_m": 0.01035,
+                        "throat_w_m": 0.0006,
+                        "back_len_m": 0.0040,
+                        "exp_rate": 3.6,
+                        "pol_mode": 3.0,
+                        "steer_theta_deg": 0.0,
+                        "steer_phi_deg": 0.0,
+                        "n_axial": 6.0,
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "adaptive_null_steering_array", "Phased Arrays",
+        "Adaptive Null-Steering Array · 8-El (2.45 GHz)",
+        "Adaptive Null-Steering Array (Interference Suppression)",
+        "3D RWG · 8-El LCMV · −48 dB Null",
+        "8-element linear 3D microstrip patch array (68 mm pitch over a "
+        "continuous finite ground plane, 8 integral RWG ports for Multi-Port / "
+        "MIMO) driven with closed-form LCMV complex weights — holds a +16.1 dBi "
+        "broadside beam (only 0.30 dB loss, SWR 1.22) while placing a −48 dB "
+        "spatial interference null at θ_null = +28°.",
+        {"template": "surface", "freq_hz": 2.45e9,
+         "kwargs": {"kind": "adaptive_null_array", "zref_ohm": 50.0,
+                    "params": {
+                        "n_elements": 8.0,
+                        "pitch_m": 0.068,
+                        "patch_l_m": 0.055,
+                        "patch_w_m": 0.064,
+                        "height_m": 0.0050,
+                        "steer_theta_deg": 0.0,
+                        "null_theta_deg": 28.0,
+                        "null_enable": 1.0,
+                        "taper_db": 0.0,
+                        "mesh_subdiv": 3.0,
+                    }}}),
 ]
 
 
@@ -1216,8 +1725,8 @@ def grouped_presets(user_presets_path: str | Path | None = None
     buckets: dict[str, list[dict[str, Any]]] = {
         g: [] for g in PRESET_GROUPS}
     for item in all_presets(user_presets_path):
-        buckets.setdefault(item.get("group", USER_GROUP), []
-                           ).append(item)
+        grp = USER_GROUP if item.get("is_user") else item.get("group", USER_GROUP)
+        buckets.setdefault(grp, []).append(item)
     return [(g, lst) for g, lst in buckets.items() if lst]
 
 

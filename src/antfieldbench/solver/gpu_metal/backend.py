@@ -30,9 +30,13 @@ from ...constants import C0
 from ...discretization.segment import discretize_document
 from ...formulation.pws import FORMULATION_PWS_ID, assemble_pws_impedance
 from ...formulation.rwg import (
-    DEFAULT_MAX_RWG_EDGES,
     FORMULATION_RWG_ID,
     assemble_rwg_impedance,
+    estimate_rwg_dense_ram_gb,
+    extract_surface_ports,
+    get_max_surface_rwg_edges,
+    rwg_port_impedance,
+    surface_port_basis_matrix,
 )
 from ...formulation.rwg_meshes import build_surface_mesh_from_spec
 from ...model.errors import ModelGuardError
@@ -44,10 +48,14 @@ from ..reference_dense.backend import (
     VALIDATED_ENVELOPE_SEGMENTS,
 )
 from .device import metal_status
-from .metal_bridge import metal_pws_far_z2, metal_rwg_far_s0
+from .metal_bridge import (
+    metal_pws_far_z2,
+    metal_rwg_assemble_z,
+    metal_rwg_far_s0,
+)
 
 _SUPPORTED_OUTPUTS = frozenset(("zin", "currents"))
-_MIXED_MIN_DOFS = 128
+_MIXED_MIN_DOFS = 512
 _MAX_IR_STEPS = 5
 _IR_STOP_REL = 1.0e-10
 
@@ -115,7 +123,7 @@ class GpuMetalBackend:
         doc = problem.document
         st = metal_status()
         if doc.has_surface and not any(a.wires for a in doc.antennas):
-            return self._solve_native_surface(problem, st)
+            return self._solve_native_surface(problem, st, options=options)
         return self._solve_wire_pws(problem, st)
 
     def _solve_wire_pws(
@@ -242,6 +250,20 @@ class GpuMetalBackend:
             "z_symmetry_rel": z_symmetry,
             "solve_residual_rel": residual,
             "zin_per_source": zin_per_source,
+            **(
+                {
+                    "y_port": [
+                        [complex(currents[fi.segment, sj] / fj.voltage)
+                         for sj, fj in enumerate(model.feeds)]
+                        for fi in model.feeds
+                    ],
+                    "unit_currents_per_source": np.column_stack(
+                        [currents[:, sj] / fj.voltage for sj, fj in enumerate(model.feeds)]
+                    ),
+                }
+                if len(model.feeds) > 1
+                else {}
+            ),
             "feed_segments": [f.segment for f in model.feeds],
             "wavelength_m": model.wavelength,
             "warnings": list(model.warnings),
@@ -286,7 +308,11 @@ class GpuMetalBackend:
         )
 
     def _solve_native_surface(
-        self, problem: SolveProblem, st: dict[str, Any]
+        self,
+        problem: SolveProblem,
+        st: dict[str, Any],
+        *,
+        options: SolverOptions | None = None,
     ) -> Solution:
         """Solve a solid 3D metallic surface model via Metal RWG + Accelerate."""
         doc = problem.document
@@ -318,7 +344,7 @@ class GpuMetalBackend:
 
         t0 = time.perf_counter()
         try:
-            verts, tris, edges, feeds, _meta = build_surface_mesh_from_spec(
+            verts, tris, edges, feeds, surf_meta = build_surface_mesh_from_spec(
                 spec, doc.meta.freq_hz
             )
         except ValueError as exc:
@@ -328,10 +354,13 @@ class GpuMetalBackend:
         m = len(edges)
         if m == 0:
             raise ModelGuardError("gpu_metal: surface mesh has 0 interior RWG edges")
-        if m > DEFAULT_MAX_RWG_EDGES:
+        max_edges = get_max_surface_rwg_edges()
+        if m > max_edges:
+            ram_gb, peak_gb = estimate_rwg_dense_ram_gb(m)
             raise ModelGuardError(
                 f"gpu_metal: surface mesh has {m} RWG edges (exceeds dense cap "
-                f"{DEFAULT_MAX_RWG_EDGES})"
+                f"{max_edges}; dense matrix ~{ram_gb:.2f} GB [~{peak_gb:.2f} GB peak] "
+                f"— reduce mesh density or raise Max 3D Surface RWG Edges in Settings)"
             )
         if not feeds:
             raise ModelGuardError("gpu_metal: surface mesh has no feed edge")
@@ -353,6 +382,7 @@ class GpuMetalBackend:
 
         use_metal_gpu = bool(st.get("metal_gpu"))
         metal_calls = 0
+        rwg_asm_mode = "accelerate_fallback"
 
         def _far_s0_hook(*args: Any) -> np.ndarray | None:
             nonlocal metal_calls
@@ -362,57 +392,103 @@ class GpuMetalBackend:
             return res
 
         t0 = time.perf_counter()
-        z_mat, z_sym = assemble_rwg_impedance(
-            verts,
-            tris,
-            edges,
-            freq_hz,
-            ground_mode=gmode,
-            sigma_s_per_m=doc.setup.wire_conductivity_s_per_m,
-            far_s0_fn=_far_s0_hook if use_metal_gpu else None,
+        full_gpu_res = (
+            metal_rwg_assemble_z(
+                verts,
+                tris,
+                edges,
+                freq_hz,
+                ground_mode=gmode,
+                sigma_s_per_m=doc.setup.wire_conductivity_s_per_m,
+            )
+            if use_metal_gpu
+            else None
         )
+        if full_gpu_res is not None:
+            z_mat, z_sym = full_gpu_res
+            metal_calls = 2 if gmode in ("perfect", "real") else 1
+            rwg_asm_mode = "metal_full_gpu"
+        else:
+            z_mat, z_sym = assemble_rwg_impedance(
+                verts,
+                tris,
+                edges,
+                freq_hz,
+                ground_mode=gmode,
+                sigma_s_per_m=doc.setup.wire_conductivity_s_per_m,
+                far_s0_fn=_far_s0_hook if use_metal_gpu else None,
+            )
+            if metal_calls > 0:
+                rwg_asm_mode = "metal_far_s0"
         t_assemble = time.perf_counter() - t0
 
-        rhs = np.zeros(m, dtype=np.complex128)
-        for e_idx, v_eff in feeds:
-            rhs[e_idx] += edges[e_idx].length * complex(v_eff)
-
-        t0 = time.perf_counter()
-        try:
-            i_edge, solve_meta = _solve_accelerate_mixed_ir(z_mat, rhs)
-        except np.linalg.LinAlgError as exc:
-            raise ModelGuardError(
-                f"gpu_metal RWG matrix is singular or ill-conditioned ({exc})"
-            ) from exc
-        t_solve = time.perf_counter() - t0
-
-        if not np.all(np.isfinite(i_edge.view(np.float64))):
-            raise ModelGuardError("gpu_metal produced non-finite edge currents")
-
-        scale = float(np.max(np.abs(rhs)))
-        residual = (
-            float(np.max(np.abs(z_mat @ i_edge - rhs))) / scale
-            if scale > 0.0
-            else 0.0
-        )
-        if not (residual <= RESIDUAL_GATE):
-            raise ModelGuardError(
-                f"gpu_metal RWG residual {residual:.3e} exceeds {RESIDUAL_GATE:.1e}"
+        want_mp = bool(options is not None and options.extra.get("multiport_basis"))
+        mp_diag: dict[str, Any] = {}
+        if want_mp:
+            ports = extract_surface_ports(verts, tris, edges, feeds, meta=surf_meta)
+            b_mat, w_nom = surface_port_basis_matrix(m, ports)
+            rhs_solve = np.ascontiguousarray(b_mat, dtype=np.complex128)
+            t0 = time.perf_counter()
+            try:
+                i_unit, solve_meta = _solve_accelerate_mixed_ir(z_mat, rhs_solve)
+                i_unit = np.ascontiguousarray(i_unit)
+            except np.linalg.LinAlgError as exc:
+                raise ModelGuardError(
+                    f"gpu_metal RWG matrix is singular or ill-conditioned ({exc})"
+                ) from exc
+            t_solve = time.perf_counter() - t0
+            if not (np.isfinite(i_unit.real).all() and np.isfinite(i_unit.imag).all()):
+                raise ModelGuardError("gpu_metal produced non-finite edge currents")
+            scale = float(np.max(np.abs(rhs_solve)))
+            residual = (
+                float(np.max(np.abs(z_mat @ i_unit - rhs_solve))) / scale
+                if scale > 0.0
+                else 0.0
             )
+            if not (residual <= RESIDUAL_GATE):
+                raise ModelGuardError(
+                    f"gpu_metal RWG residual {residual:.3e} exceeds {RESIDUAL_GATE:.1e}"
+                )
+            y_port = b_mat.T @ i_unit
+            i_edge = np.ascontiguousarray(i_unit @ w_nom)
+            rhs = np.ascontiguousarray(b_mat @ w_nom)
+            mp_diag = {
+                "y_port": y_port.tolist(),
+                "unit_currents_per_source": i_unit,
+                "port_nominal_weights": [complex(v) for v in w_nom],
+                "surface_mesh": (verts, tris, edges),
+            }
+        else:
+            rhs = np.zeros(m, dtype=np.complex128)
+            for e_idx, v_eff in feeds:
+                rhs[e_idx] += edges[e_idx].length * complex(v_eff)
 
-        v0_ref = complex(feeds[0][1])
-        if abs(v0_ref) <= 0.0:
-            v0_ref = 1.0 + 0.0j
-        p_acc = 0.5 * float(np.real(np.vdot(i_edge, rhs)))
-        i_port = sum(
-            (complex(v_eff) / v0_ref) * edges[e_idx].length * complex(i_edge[e_idx])
-            for e_idx, v_eff in feeds
+            t0 = time.perf_counter()
+            try:
+                i_edge, solve_meta = _solve_accelerate_mixed_ir(z_mat, rhs)
+            except np.linalg.LinAlgError as exc:
+                raise ModelGuardError(
+                    f"gpu_metal RWG matrix is singular or ill-conditioned ({exc})"
+                ) from exc
+            t_solve = time.perf_counter() - t0
+
+            if not np.all(np.isfinite(i_edge.view(np.float64))):
+                raise ModelGuardError("gpu_metal produced non-finite edge currents")
+
+            scale = float(np.max(np.abs(rhs)))
+            residual = (
+                float(np.max(np.abs(z_mat @ i_edge - rhs))) / scale
+                if scale > 0.0
+                else 0.0
+            )
+            if not (residual <= RESIDUAL_GATE):
+                raise ModelGuardError(
+                    f"gpu_metal RWG residual {residual:.3e} exceeds {RESIDUAL_GATE:.1e}"
+                )
+
+        zin, p_acc, zin_per_source, feed_segments = rwg_port_impedance(
+            edges, feeds, i_edge, rhs, meta=surf_meta
         )
-        if i_port == 0.0:
-            raise ModelGuardError("gpu_metal: 3D surface feed current is zero")
-        zin = complex(v0_ref / i_port)
-        if not (math.isfinite(zin.real) and math.isfinite(zin.imag)):
-            raise ModelGuardError(f"gpu_metal produced non-finite Zin ({zin!r})")
 
         eff_mode = (
             "metal_gpu" if (use_metal_gpu and metal_calls > 0) else "accelerate_fallback"
@@ -428,14 +504,14 @@ class GpuMetalBackend:
                 "n_triangles": int(len(tris)),
                 "n_edges": m,
                 "n_wires": 0,
-                "n_sources": 1,
+                "n_sources": len(zin_per_source),
                 "n_loads": 0,
                 "p_acc_w": p_acc,
                 "wire_conductivity_s_per_m": doc.setup.wire_conductivity_s_per_m,
                 "z_symmetry_rel": z_sym,
                 "solve_residual_rel": residual,
-                "zin_per_source": [zin],
-                "feed_segments": [int(feeds[0][0])],
+                "zin_per_source": zin_per_source,
+                "feed_segments": feed_segments,
                 "wavelength_m": float(C0 / freq_hz),
                 "warnings": [],
                 "timings_s": {
@@ -446,11 +522,13 @@ class GpuMetalBackend:
                 },
                 "metal": {
                     "mode": eff_mode,
+                    "rwg_assembly_mode": rwg_asm_mode,
                     "device": st.get("device"),
                     "unified_memory_bytes": st.get("unified_memory_bytes"),
                     "metal_kernel_calls": metal_calls,
                     **solve_meta,
                 },
+                **mp_diag,
             },
             provenance=Provenance(
                 solver="efie_rwg_3d",

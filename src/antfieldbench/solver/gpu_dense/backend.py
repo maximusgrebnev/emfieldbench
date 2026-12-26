@@ -1,41 +1,59 @@
-"""``GpuDenseBackend`` — Strategy B dense FP64 GPU solve (M3).
+"""``GpuDenseBackend`` — NVIDIA CUDA FP64 dense MoM solver (PWS-3.0 + RWG-3D).
 
-Same frozen pipeline and invariants as the CPU reference (residual gate,
-Z-symmetry check, junction KCL reduction, load diagonal insertion), with
-the matrix math on the device via CuPy (cuBLAS/cuSOLVER) and *explicit*
-host<->device transfer accounting. Two assembly modes — ``full`` (one
-block) and ``tiled`` (row tiles, bounded workspace) — measurable against
-each other through ``options.extra``:
+Upgraded to AntFieldBench's primary high-accuracy formulations:
+- **Wire models (`AFB-EFIE-PWS-3.0`):** offloads the ``O(N^2)`` far-field
+  Piecewise-Sinusoidal (PWS) Galerkin Green's matrix assembly onto NVIDIA CUDA
+  in full FP64 (``full`` or ``tiled`` row blocks via ``options.extra``),
+  combines exact cylindrical-surface elliptic-integral near-field + distributed
+  wire skin-effect loss + ground/Sommerfeld terms, and solves the reduced
+  linear system on-device via cuSOLVER FP64 (``xp.linalg.solve``) with
+  on-device residual verification (``<= 1e-6``) and explicit H2D/D2H transfer
+  accounting.
+- **Native 3D solid surfaces (`AFB-EFIE-RWG-3D-1.0`):** offloads the ``O(T^2)``
+  far-field RWG Green's matrix onto CUDA FP64 and solves on-device via cuSOLVER.
 
-    {"assembly": "tiled", "tile_rows": 512}
-
-No CUDA stack on the machine, or a feature outside the M3 envelope
-(fp32/tf32/mixed → M4; Sommerfeld ground → CPU) → honest refusal
-naming the milestone and the CPU fallback.
+No CUDA stack on the machine, or a feature outside the FP64 envelope -> honest
+refusal naming the CPU fallback (never a silent CPU fallback).
 """
 from __future__ import annotations
 
 import math
 import time
+from typing import Any
 
 import numpy as np
 
 from ... import __version__
+from ...constants import C0
 from ...discretization.segment import discretize_document
-from ...formulation.efie import FORMULATION_ID
+from ...formulation.pws import FORMULATION_PWS_ID, assemble_pws_impedance
+from ...formulation.rwg import (
+    FORMULATION_RWG_ID,
+    assemble_rwg_impedance,
+    estimate_rwg_dense_ram_gb,
+    extract_surface_ports,
+    get_max_surface_rwg_edges,
+    rwg_port_impedance,
+    surface_port_basis_matrix,
+)
+from ...formulation.rwg_meshes import build_surface_mesh_from_spec
 from ...model.errors import ModelGuardError
 from ...model.hashing import document_model_hash
 from ..protocol import Provenance, Solution, SolveProblem, SolverOptions
-from .assembly import TransferAccounting, assemble_impedance_device
+from .assembly import (
+    TransferAccounting,
+    assemble_pws_far_z2_device,
+    assemble_rwg_far_s0_device,
+    assemble_rwg_impedance_device,
+)
 from .device import device_report, get_cupy
+from .kernels import has_cuda_raw_kernel
 
 #: post-solve residual gate — the same frozen gate as the CPU reference
 _RESIDUAL_GATE = 1e-6
-#: C @ T = 0 assertion tolerance (frozen prototype value)
-_CONSTRAINT_ATOL = 1e-12
 #: row-tile default (bounded workspace: ~4 * tile_rows * N complex entries)
 _DEFAULT_TILE_ROWS = 512
-#: outputs the M3 GPU backend can produce
+#: outputs the GPU backend can produce
 _GPU_OUTPUTS = frozenset(("zin", "currents"))
 
 
@@ -48,8 +66,19 @@ def _sync_device(xp) -> None:
         null_stream.synchronize()
 
 
+def _to_host(xp, arr) -> np.ndarray:
+    if hasattr(xp, "asnumpy"):
+        return np.ascontiguousarray(xp.asnumpy(arr))
+    return np.ascontiguousarray(np.asarray(arr))
+
+
+def _all_finite_complex(xp, arr) -> bool:
+    """Layout-agnostic finiteness check (safe on Fortran-ordered cuSOLVER output)."""
+    return bool(xp.isfinite(arr.real).all()) and bool(xp.isfinite(arr.imag).all())
+
+
 class GpuDenseBackend:
-    """Dense FP64 GPU solver (Strategy B, CuPy)."""
+    """Dense FP64 NVIDIA CUDA MoM solver (wire PWS-3.0 + 3D surface RWG)."""
 
     name = "gpu_dense"
 
@@ -59,7 +88,7 @@ class GpuDenseBackend:
             raise NotImplementedError(
                 f"gpu_dense backend: outputs {unsupported} not delivered yet "
                 "(far-field/near-field evaluation is backend-agnostic AFB code — "
-                "run it on the reference_dense solution until M4)"
+                "run it on the solved currents)"
             )
         if options.precision != "fp64":
             raise NotImplementedError(
@@ -75,33 +104,17 @@ class GpuDenseBackend:
             raise NotImplementedError(
                 "gpu_dense backend: no CuPy/CUDA stack on this machine — "
                 "install the optional '[gpu]' extra ('cupy-cuda12x', see "
-                "docs/DEPENDENCIES.md) on an NVIDIA host. The CPU reference "
-                "backend ('reference_dense') computes the same frozen "
-                "formulation without a GPU; no silent CPU fallback here — "
-                "this backend exists to measure the GPU, not to imitate it "
+                "docs/DEPENDENCIES.md) on an NVIDIA host. The CPU solver "
+                "('galerkin_pws') computes the same AFB-EFIE-PWS-3.0 "
+                "formulation without a GPU; no silent CPU fallback here "
                 "(docs/GPU_BASELINE.md)"
             )
         report = device_report(xp)
         if "device_error" in report:
             raise ModelGuardError(
                 f"gpu_dense backend: CUDA device unusable ({report['device_error']}) "
-                "— refusing to solve; use the reference_dense backend"
+                "— refusing to solve; use the galerkin_pws backend"
             )
-
-        doc = problem.document
-        t0 = time.perf_counter()
-        model = discretize_document(doc, problem.freq_hz)
-        t_discretize = time.perf_counter() - t0
-
-        if model.ground_mode == "real" and model.ground_impedance_mode == "sommerfeld":
-            raise NotImplementedError(
-                "gpu_dense backend: ground_impedance_mode 'sommerfeld' is CPU-only "
-                "at M3 (the surface-integral remainder is scipy quadrature); a GPU "
-                "port is a post-M3 experiment (docs/GPU_BASELINE.md §4)"
-            )
-
-        n = model.n_segments
-        acc = TransferAccounting()
 
         mode = str(options.extra.get("assembly", "full"))
         if mode not in ("full", "tiled"):
@@ -110,59 +123,96 @@ class GpuDenseBackend:
             )
         tile_rows = int(options.extra.get("tile_rows", _DEFAULT_TILE_ROWS))
         block_rows = None if mode == "full" else max(1, tile_rows)
+
+        doc = problem.document
+        if doc.has_surface and not any(a.wires for a in doc.antennas):
+            return self._solve_native_surface(
+                problem,
+                xp,
+                report,
+                mode=mode,
+                block_rows=block_rows,
+                multiport_basis=bool(options.extra.get("multiport_basis")),
+            )
+        return self._solve_wire_pws(
+            problem, xp, report, mode=mode, block_rows=block_rows
+        )
+
+    def _solve_wire_pws(
+        self,
+        problem: SolveProblem,
+        xp,
+        report: dict[str, Any],
+        *,
+        mode: str,
+        block_rows: int | None,
+    ) -> Solution:
+        doc = problem.document
+        t0 = time.perf_counter()
+        model = discretize_document(doc, problem.freq_hz)
+        t_discretize = time.perf_counter() - t0
+
+        n = model.n_segments
         self._vram_preflight(xp, report, n, mode=mode, tile_rows=block_rows)
 
-        t0 = time.perf_counter()
-        z = assemble_impedance_device(
-            model, xp, block_rows=block_rows, accounting=acc
-        )
-        _sync_device(xp)
-        t_assemble = time.perf_counter() - t0
+        acc = TransferAccounting()
+        cuda_calls = 0
 
-        # lumped loads: diagonal insertion on the device (same values, same
-        # semantics as the CPU reference — NEC2 GL-class, outside the kernel)
-        for load in model.loads:
-            z[load.segment, load.segment] += load.impedance
-
-        # reciprocity invariant (same algebraic check as the CPU reference)
-        t0 = time.perf_counter()
-        z_max = float(xp.max(xp.abs(z)))
-        z_symmetry = float(xp.max(xp.abs(z - z.T))) / z_max if z_max > 0.0 else 0.0
-        acc.d2h_bytes += 8  # the two reduction scalars come back via float()
-
-        rhs = np.zeros((n, len(model.feeds)), dtype=np.complex128)
-        for si, feed in enumerate(model.feeds):
-            rhs[feed.segment, si] = feed.voltage
-
-        # junction KCL reduction: constraints stay host-side (small int
-        # bookkeeping), the elimination operator transfers once (accounted)
-        from ...operators.junction import constraint_t, junction_constraints
-
-        c = junction_constraints(model.los, model.his, model.wire_of)
-        junction_rows = int(c.shape[0])
-        reduced_dofs = n
-        if junction_rows > 0:
-            t_mat = constraint_t(c)
-            residual_c = float(np.max(np.abs(c @ t_mat)))
-            if not (residual_c <= _CONSTRAINT_ATOL):
-                raise ModelGuardError(
-                    f"junction constraint elimination failed: max|C @ T| = "
-                    f"{residual_c:.3e} > {_CONSTRAINT_ATOL:.1e} — internal error, "
-                    "refusing to solve"
-                )
-            acc.h2d_bytes += t_mat.nbytes
-            t_dev = xp.asarray(t_mat)
-            z_op = t_dev.conj().T @ z @ t_dev
-            rhs_op = t_dev.conj().T @ xp.asarray(rhs)
-            reduced_dofs = int(t_mat.shape[1])
-        else:
-            t_dev = None
-            z_op, rhs_op = z, xp.asarray(rhs)
-        acc.h2d_bytes += rhs.nbytes
+        def _cuda_far_z2(*args: Any) -> np.ndarray:
+            nonlocal cuda_calls
+            cuda_calls += 1
+            return assemble_pws_far_z2_device(
+                *args, xp=xp, block_rows=block_rows, accounting=acc
+            )
 
         t0 = time.perf_counter()
         try:
-            j_sol = xp.linalg.solve(z_op, rhs_op)  # cuSOLVER getrf/getrs
+            z_dof_host, basis_b, seg_avg_a, z_symmetry = assemble_pws_impedance(
+                model,
+                far_z2_fn=_cuda_far_z2,
+            )
+        except Exception as exc:
+            raise ModelGuardError(
+                f"gpu_dense PWS assembly failed ({type(exc).__name__}: {exc})"
+            ) from exc
+        _sync_device(xp)
+        t_assemble = time.perf_counter() - t0
+
+        m = int(basis_b.shape[1])
+        if m == 0:
+            raise ModelGuardError(
+                "gpu_dense: model has 0 continuous basis functions "
+                "(e.g. a 1-segment wire with both ends open in free space) — "
+                "use seg >= 3 on isolated open-ended wires"
+            )
+
+        t0 = time.perf_counter()
+        z_host_c = np.ascontiguousarray(z_dof_host, dtype=np.complex128)
+        acc.h2d_bytes += z_host_c.nbytes
+        z_dev = xp.asarray(z_host_c)
+        for load in model.loads:
+            w = np.ascontiguousarray(seg_avg_a[load.segment], dtype=np.float64)
+            acc.h2d_bytes += w.nbytes
+            w_dev = xp.asarray(w)
+            z_dev = z_dev + complex(load.impedance) * xp.outer(w_dev, w_dev)
+        t_loads = time.perf_counter() - t0
+
+        rhs = np.zeros((m, len(model.feeds)), dtype=np.complex128)
+        for si, feed in enumerate(model.feeds):
+            w_f = seg_avg_a[feed.segment]
+            if not np.any(w_f):
+                raise ModelGuardError(
+                    f"gpu_dense: source {si} lies on an isolated 1-segment "
+                    "open-ended wire with zero interior basis functions — "
+                    "increase seg to >= 3"
+                )
+            rhs[:, si] = feed.voltage * w_f
+        acc.h2d_bytes += rhs.nbytes
+        rhs_dev = xp.asarray(rhs)
+
+        t0 = time.perf_counter()
+        try:
+            i_dof_dev = xp.linalg.solve(z_dev, rhs_dev)  # cuSOLVER getrf/getrs
         except Exception as exc:
             raise ModelGuardError(
                 f"GPU dense solve failed ({type(exc).__name__}: {exc}) — check "
@@ -171,27 +221,34 @@ class GpuDenseBackend:
         _sync_device(xp)
         t_solve = time.perf_counter() - t0
 
-        currents = t_dev @ j_sol if t_dev is not None else j_sol
-        if not bool(xp.isfinite(currents.view(xp.float64)).all()):
+        if not _all_finite_complex(xp, i_dof_dev):
             raise ModelGuardError(
-                "GPU solve produced non-finite currents — ill-posed model or "
-                "device failure; refusing to report a plausible-looking answer"
+                "GPU solve produced non-finite basis currents — ill-posed model "
+                "or device failure; refusing to report a plausible-looking answer"
             )
 
-        # residual verification ON DEVICE (same gate as the CPU reference)
-        scale = float(xp.max(xp.abs(rhs_op)))
+        # Residual verification ON DEVICE (same frozen gate as CPU reference)
+        scale = float(xp.max(xp.abs(rhs_dev)))
         residual = (
-            float(xp.max(xp.abs(z_op @ j_sol - rhs_op))) / scale if scale > 0.0 else 0.0
+            float(xp.max(xp.abs(z_dev @ i_dof_dev - rhs_dev))) / scale
+            if scale > 0.0
+            else 0.0
         )
+        acc.d2h_bytes += 8
         if not (residual <= _RESIDUAL_GATE):
             raise ModelGuardError(
                 f"solve residual {residual:.3e} exceeds {_RESIDUAL_GATE:.1e} — "
                 "ill-conditioned system; result refused (not silently reported)"
             )
 
-        currents_host = np.ascontiguousarray(xp.asnumpy(currents))
+        i_dof_host = _to_host(xp, i_dof_dev)
+        acc.d2h_bytes += i_dof_host.nbytes
+        currents_host = np.ascontiguousarray(seg_avg_a @ i_dof_host)
+        if not _all_finite_complex(np, currents_host):
+            raise ModelGuardError(
+                "gpu_dense produced non-finite segment currents — refusing"
+            )
         currents_np = np.ascontiguousarray(currents_host[:, 0])
-        acc.d2h_bytes += currents_host.nbytes
 
         zin_per_source: list[complex] = []
         for si, feed in enumerate(model.feeds):
@@ -209,17 +266,17 @@ class GpuDenseBackend:
             zin_per_source.append(z_s)
         zin = zin_per_source[0]
 
-        free_after, total = xp.cuda.Device().mem_info
-        diagnostics: dict = {
-            "formulation": FORMULATION_ID,
+        free_after, _total = xp.cuda.Device().mem_info
+        diagnostics: dict[str, Any] = {
+            "formulation": FORMULATION_PWS_ID,
             "n_segments": n,
+            "n_dofs": m,
             "n_wires": len(model.wires),
             "n_sources": len(model.feeds),
             "n_loads": len(model.loads),
+            "wire_conductivity_s_per_m": model.wire_conductivity_s_per_m,
             "load_segments": [ld.segment for ld in model.loads],
             "load_impedances_ohm": [ld.impedance for ld in model.loads],
-            "junction_rows": junction_rows,
-            "junction_reduced_dofs": reduced_dofs,
             "z_symmetry_rel": z_symmetry,
             "solve_residual_rel": residual,
             "zin_per_source": zin_per_source,
@@ -229,36 +286,308 @@ class GpuDenseBackend:
             "timings_s": {
                 "discretize": t_discretize,
                 "assemble": t_assemble,
+                "loads": t_loads,
                 "solve": t_solve,
             },
             "gpu": {
                 **report,
                 "assembly_mode": mode,
                 "tile_rows": block_rows,
+                "cuda_kernel_calls": cuda_calls,
                 "transfer_bytes_h2d": acc.h2d_bytes,
                 "transfer_bytes_d2h": acc.d2h_bytes,
                 "vram_free_bytes_after": int(free_after),
-                "z_matrix_bytes": 16 * n * n,
+                "z_matrix_bytes": 16 * m * m,
             },
         }
 
+        if len(model.feeds) > 1:
+            diagnostics["y_port"] = [
+                [complex(currents_host[fi.segment, sj] / fj.voltage)
+                 for sj, fj in enumerate(model.feeds)]
+                for fi in model.feeds
+            ]
+            diagnostics["unit_currents_per_source"] = np.column_stack(
+                [currents_host[:, sj] / fj.voltage for sj, fj in enumerate(model.feeds)]
+            )
+
         cur_total = (
             np.ascontiguousarray(np.sum(currents_host, axis=1))
-            if currents_host.shape[1] > 1 else None
+            if currents_host.shape[1] > 1
+            else None
         )
         return Solution(
             currents=currents_np,
             zin=zin,
             diagnostics=diagnostics,
             provenance=Provenance(
-                solver="efie_mom",
+                solver="efie_pws",
                 precision="fp64",
                 backend=self.name,
                 model_hash=f"sha256:{document_model_hash(doc)}",
                 antfieldbench_version=__version__,
-                formulation=FORMULATION_ID,
+                formulation=FORMULATION_PWS_ID,
             ),
             currents_total=cur_total,
+        )
+
+    def _solve_native_surface(
+        self,
+        problem: SolveProblem,
+        xp,
+        report: dict[str, Any],
+        *,
+        mode: str,
+        block_rows: int | None,
+        multiport_basis: bool = False,
+    ) -> Solution:
+        """Solve a solid 3D metallic surface model via CUDA RWG FP64 + cuSOLVER."""
+        doc = problem.document
+        freq_hz = float(problem.freq_hz)
+        if not math.isfinite(freq_hz) or freq_hz <= 0.0:
+            raise ModelGuardError(
+                f"frequency must be finite and > 0, got {problem.freq_hz!r}"
+            )
+        spec = doc.primary_surface
+        if spec is None:  # pragma: no cover
+            raise ModelGuardError("surface solve called without a SurfaceSpec")
+
+        gmode = doc.ground.mode
+        if gmode == "real" and doc.setup.ground_impedance_mode == "sommerfeld":
+            raise NotImplementedError(
+                "gpu_dense: Sommerfeld real-ground impedance is not yet "
+                "supported for 3D triangle meshes — switch "
+                "ground_impedance_mode to 'pec' or use Free / Perfect ground"
+            )
+        if doc.ground.add_height_m != 0.0:
+            raise NotImplementedError(
+                "gpu_dense: ground.add_height_m != 0 is not supported — "
+                "set physical altitude via geometry offset_m[2]"
+            )
+        if doc.ground.virtual_ground:
+            raise NotImplementedError(
+                "gpu_dense: virtual_ground is not supported"
+            )
+
+        t0 = time.perf_counter()
+        try:
+            verts, tris, edges, feeds, surf_meta = build_surface_mesh_from_spec(
+                spec, doc.meta.freq_hz
+            )
+        except ValueError as exc:
+            raise ModelGuardError(str(exc)) from exc
+        t_discretize = time.perf_counter() - t0
+
+        m = len(edges)
+        if m == 0:
+            raise ModelGuardError("gpu_dense: surface mesh has 0 interior RWG edges")
+        max_edges = get_max_surface_rwg_edges()
+        if m > max_edges:
+            ram_gb, peak_gb = estimate_rwg_dense_ram_gb(m)
+            raise ModelGuardError(
+                f"gpu_dense: surface mesh has {m} RWG edges (exceeds dense cap "
+                f"{max_edges}; dense matrix ~{ram_gb:.2f} GB [~{peak_gb:.2f} GB peak] "
+                f"— reduce mesh density or raise Max 3D Surface RWG Edges in Settings)"
+            )
+        if not feeds:
+            raise ModelGuardError("gpu_dense: surface mesh has no feed edge")
+
+        if gmode in ("perfect", "real"):
+            z_min = float(verts[:, 2].min())
+            if z_min < -1.0e-6:
+                raise ModelGuardError(
+                    "gpu_dense: solid 3D surface extends below the z = 0 ground "
+                    "plane — raise antenna altitude or switch ground to Free space"
+                )
+            tri_z = verts[tris, 2]
+            if bool(np.any(np.max(np.abs(tri_z), axis=1) < 1.0e-6)):
+                raise ModelGuardError(
+                    "gpu_dense: solid 3D surface triangles lie directly on the "
+                    "z = 0 ground plane — raise antenna altitude above z = 0 or "
+                    "switch ground to Free space"
+                )
+
+        self._vram_preflight(xp, report, m, mode=mode, tile_rows=block_rows)
+        acc = TransferAccounting()
+        cuda_calls = 0
+        rwg_asm_mode = "cuda_far_s0"
+
+        t0 = time.perf_counter()
+        if has_cuda_raw_kernel(xp):
+            try:
+                z_dev, z_sym, cuda_calls = assemble_rwg_impedance_device(
+                    verts,
+                    tris,
+                    edges,
+                    freq_hz,
+                    xp,
+                    ground_mode=gmode,
+                    sigma_s_per_m=doc.setup.wire_conductivity_s_per_m,
+                    accounting=acc,
+                )
+                rwg_asm_mode = "cuda_full_gpu_fp64"
+            except Exception as exc:
+                raise ModelGuardError(
+                    f"gpu_dense RWG full-GPU assembly failed ({type(exc).__name__}: {exc})"
+                ) from exc
+            _sync_device(xp)
+            t_assemble = time.perf_counter() - t0
+        else:
+            def _cuda_far_s0(*args: Any) -> np.ndarray:
+                nonlocal cuda_calls
+                cuda_calls += 1
+                return assemble_rwg_far_s0_device(
+                    *args, xp=xp, block_rows=block_rows, accounting=acc
+                )
+
+            z_mat, z_sym = assemble_rwg_impedance(
+                verts,
+                tris,
+                edges,
+                freq_hz,
+                ground_mode=gmode,
+                sigma_s_per_m=doc.setup.wire_conductivity_s_per_m,
+                far_s0_fn=_cuda_far_s0,
+            )
+            _sync_device(xp)
+            t_assemble = time.perf_counter() - t0
+            z_c = np.ascontiguousarray(z_mat, dtype=np.complex128)
+            acc.h2d_bytes += z_c.nbytes
+            z_dev = xp.asarray(z_c)
+
+        mp_diag: dict[str, Any] = {}
+        if multiport_basis:
+            ports = extract_surface_ports(verts, tris, edges, feeds, meta=surf_meta)
+            b_mat, w_nom = surface_port_basis_matrix(m, ports)
+            rhs_host = np.ascontiguousarray(b_mat, dtype=np.complex128)
+            acc.h2d_bytes += rhs_host.nbytes
+            rhs_dev = xp.asarray(rhs_host)
+
+            t0 = time.perf_counter()
+            try:
+                i_unit_dev = xp.linalg.solve(z_dev, rhs_dev)
+            except Exception as exc:
+                raise ModelGuardError(
+                    f"gpu_dense RWG matrix is singular or ill-conditioned ({exc})"
+                ) from exc
+            _sync_device(xp)
+            t_solve = time.perf_counter() - t0
+
+            if not _all_finite_complex(xp, i_unit_dev):
+                raise ModelGuardError("gpu_dense produced non-finite edge currents")
+
+            scale = float(xp.max(xp.abs(rhs_dev)))
+            residual = (
+                float(xp.max(xp.abs(z_dev @ i_unit_dev - rhs_dev))) / scale
+                if scale > 0.0
+                else 0.0
+            )
+            acc.d2h_bytes += 8
+            if not (residual <= _RESIDUAL_GATE):
+                raise ModelGuardError(
+                    f"gpu_dense RWG residual {residual:.3e} exceeds {_RESIDUAL_GATE:.1e}"
+                )
+
+            i_unit = _to_host(xp, i_unit_dev)
+            acc.d2h_bytes += i_unit.nbytes
+            y_port = b_mat.T @ i_unit
+            i_edge = np.ascontiguousarray(i_unit @ w_nom)
+            rhs = np.ascontiguousarray(b_mat @ w_nom)
+            mp_diag = {
+                "y_port": y_port.tolist(),
+                "unit_currents_per_source": i_unit,
+                "port_nominal_weights": [complex(v) for v in w_nom],
+                "surface_mesh": (verts, tris, edges),
+            }
+        else:
+            rhs = np.zeros(m, dtype=np.complex128)
+            for e_idx, v_eff in feeds:
+                rhs[e_idx] += edges[e_idx].length * complex(v_eff)
+            acc.h2d_bytes += rhs.nbytes
+            rhs_dev = xp.asarray(rhs)
+
+            t0 = time.perf_counter()
+            try:
+                i_edge_dev = xp.linalg.solve(z_dev, rhs_dev)
+            except Exception as exc:
+                raise ModelGuardError(
+                    f"gpu_dense RWG matrix is singular or ill-conditioned ({exc})"
+                ) from exc
+            _sync_device(xp)
+            t_solve = time.perf_counter() - t0
+
+            if not _all_finite_complex(xp, i_edge_dev):
+                raise ModelGuardError("gpu_dense produced non-finite edge currents")
+
+            scale = float(xp.max(xp.abs(rhs_dev)))
+            residual = (
+                float(xp.max(xp.abs(z_dev @ i_edge_dev - rhs_dev))) / scale
+                if scale > 0.0
+                else 0.0
+            )
+            acc.d2h_bytes += 8
+            if not (residual <= _RESIDUAL_GATE):
+                raise ModelGuardError(
+                    f"gpu_dense RWG residual {residual:.3e} exceeds {_RESIDUAL_GATE:.1e}"
+                )
+
+            i_edge = _to_host(xp, i_edge_dev)
+            acc.d2h_bytes += i_edge.nbytes
+
+        zin, p_acc, zin_per_source, feed_segments = rwg_port_impedance(
+            edges, feeds, i_edge, rhs, meta=surf_meta
+        )
+
+        free_after, _total = xp.cuda.Device().mem_info
+        return Solution(
+            currents=np.ascontiguousarray(i_edge),
+            zin=zin,
+            diagnostics={
+                "formulation": FORMULATION_RWG_ID,
+                "is_surface": True,
+                "surface_template": spec.template,
+                "n_segments": m,
+                "n_triangles": int(len(tris)),
+                "n_edges": m,
+                "n_wires": 0,
+                "n_sources": len(zin_per_source),
+                "n_loads": 0,
+                "p_acc_w": p_acc,
+                "wire_conductivity_s_per_m": doc.setup.wire_conductivity_s_per_m,
+                "z_symmetry_rel": z_sym,
+                "solve_residual_rel": residual,
+                "zin_per_source": zin_per_source,
+                "feed_segments": feed_segments,
+                "wavelength_m": float(C0 / freq_hz),
+                "warnings": list(acc.notes),
+                "timings_s": {
+                    "discretize": t_discretize,
+                    "assemble": t_assemble,
+                    "loads": 0.0,
+                    "solve": t_solve,
+                },
+                "gpu": {
+                    **report,
+                    "assembly_mode": mode,
+                    "rwg_assembly_mode": rwg_asm_mode,
+                    "tile_rows": block_rows,
+                    "cuda_kernel_calls": cuda_calls,
+                    "transfer_bytes_h2d": acc.h2d_bytes,
+                    "transfer_bytes_d2h": acc.d2h_bytes,
+                    "vram_free_bytes_after": int(free_after),
+                    "z_matrix_bytes": 16 * m * m,
+                },
+                **mp_diag,
+            },
+            provenance=Provenance(
+                solver="efie_rwg_3d",
+                precision="fp64",
+                backend=self.name,
+                model_hash=f"sha256:{document_model_hash(doc)}",
+                antfieldbench_version=__version__,
+                formulation=FORMULATION_RWG_ID,
+            ),
+            currents_total=None,
         )
 
     def _vram_preflight(self, xp, report: dict, n: int, *, mode: str,

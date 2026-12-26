@@ -169,31 +169,30 @@ A common field engine consumes `Solution` and computes far/near fields. A backen
 
 ```text
 antfieldbench/
-  model/                 # document, geometry, sources, loads, ground
+  core/                  # headless design state & revision history (v0.2.0: revisions.py)
+  model/                 # document, geometry, sources, loads, ground, errors, hashing
   discretization/        # segmentation, basis/testing, topology
-  formulation/           # kernels, quadrature, self/near terms, conventions
+  formulation/           # kernels, quadrature, self/near terms, conventions (PWS, RWG, Galerkin)
   operators/             # dense, matrix-free, near/far interaction operators
   solver/
     protocol.py
-    reference_dense/     # small transparent CPU FP64 oracle
-    cpu_iterative/
-    gpu_dense/
-    gpu_iterative/
-    fmm/                 # MLFMA/FMM experiments
-    hierarchical/        # H/ H2 matrices, ACA, low-rank blocks
-    nec_adapter/         # optional external solver
-  preconditioners/
-  solution/
+    galerkin_pws/        # default CPU FP64 exact-kernel wire solver (AFB-EFIE-PWS-3.0)
+    rwg_surface/         # 3D solid surface RWG MoM (AFB-EFIE-RWG-3D-1.0)
+    galerkin_dense/      # linear-rooftop Galerkin wire solver (AFB-EFIE-GALERKIN-2.0)
+    gpu_dense/           # primary NVIDIA CUDA FP64 solver (PWS-3.0 + RWG-3D)
+    gpu_metal/           # primary macOS Apple Silicon Metal / Accelerate GPU solver
+    reference_dense/     # small transparent CPU FP64 oracle (PULSE-1.0)
+    mixed_dense/         # mixed-precision FP32/FP16/BF16 + FP64 refinement
+    matrix_free/         # tiled GMRES operator (PWS-3.0)
+    hmat/                # single-level H-matrix + ACA + GMRES polish (PWS-3.0)
+    nec2c/               # optional external NEC-2 subprocess adapter
   fields/
-  validation/
-  benchmarks/
-  data/
-  io/
-  analysis/
-  visualization/         # PyVista + VTK + PyVistaQt
-  reporting/
+  io/                    # project JSON, .maa, exports, v0.2.0 Touchstone .s1p reader
+  analysis/              # sweep, matching, optimizer, hfcalc, v0.2.0 limits/feedline/hotspots/
+                         # param_scrub/multiport/tolerance/tdr/band_strip/waterfall/alignment/trace_math
+  mcp_server.py          # v0.2.0 optional headless MCP stdio connector ([ai] extra)
   cli.py
-  ui/
+  ui/                    # PySide6 workbench, PyVistaQt 3D viewport, QPainter/Matplotlib charts
 ```
 
 No solver-specific matrix representation, CUDA pointer, CuPy array, or VTK object should leak into the domain document or persisted project model.
@@ -501,8 +500,9 @@ Milestones are gates, not a rigid single-path schedule. Several solver strategie
 | **M7 — Algorithm bake-off and hybrid solver** | Compare dense, mixed precision, matrix-free, FMM, hierarchical, FFT where applicable, and external NEC | Decision report by geometry/frequency/problem class; automatic strategy selection proposal; reproducible benchmark dashboard | **Landed** (frozen `--backend auto` policy; docs/SOLVER_SELECTION.md) |
 | **M8 — Product GUI, editors, interop, optimizer** | PySide6 workbench; PyVista + VTK + PyVistaQt; `.maa` compatibility; editors; sweeps; optimizer; HF components; reports | GUI/CLI parity; field visualization checks; import/round-trip fixtures; packaging smoke tests | **Landed** (workbench, `.maa` interop, optimizer, reports, 3D viewport) |
 | **M9 — Hardening and release** | Cross-platform packaging, docs, performance profiles, stable solver selection, release process | Full verification pyramid; documented validated model classes and operating envelopes; CPU fallback; reproducible release artifacts | **In Progress** (i18n, deep editing, presets, matching, GUI overhaul landed; native installers open) |
-| **M9+ — Shipped solver & workbench expansion** | `galerkin_pws` default FP64 exact-kernel wire solver (`AFB-EFIE-PWS-3.0`); Apple Silicon Metal GPU backend `gpu_metal`; 3D Solid Surface RWG MoM `rwg_surface` (`AFB-EFIE-RWG-3D-1.0`) with 5 solid templates; 73 built-in presets across 11 groups incl. 12 Real-World Applications and 14 High-Gain & Complex Arrays (PESA, AESA, DBF Dual-Beam, Hybrid 5G mmWave, Switched-Beam Butler, Smart/Adaptive Nulling, Conformal 3D Circular Ring, Sparse/Thinned, Curtain HR 4/2, End-Fire Hansen-Woodyard, TCDA, Phased Stacked Yagi, Crossed-Yagi RHCP, Spatially Fed Reflectarray); 10 ITU-R P.527 real-world ground terrains; interactive circuit schematic + lumped-loads table; Hybrid 2D/3D editor; unified Add/Build wizard; Excel/CSV wire-table I/O; Compare Solvers dialog; detachable multi-monitor & full-screen results; Right Context Help sidebar (Shift+F1); 6-tab EN/RU Documentation (F1) | CLI-replay-verified preset hashes; solver cross-comparison vs `nec2c` with literature reference targets; GUI/CLI parity log; EN/RU leak-scan | **Landed** |
-| **M10 — Coherent phased arrays & 2-port matching networks** | Simultaneous multi-source phased excitation (`V_k ∠ φ_k`), total accepted power `Σ ½ Re(V_k I_k*)`, active `Zin` / multi-port `S_ij` matrix, beam-steering array presets; external 2-port L / Pi / T / stub ABCD matching network synthesizer with component Q/loss efficiency and live Smith/SWR overlay | Active-impedance & power-balance gates across multi-port arrays; reciprocity `S_ij = S_ji`; exact ABCD cascade & energy-conservation gates; CLI + GUI parity + EN/RU i18n | **Planned** |
+| **M9+ — Shipped solver & workbench expansion** | `[CPU] galerkin_pws` default FP64 exact-kernel wire solver (`AFB-EFIE-PWS-3.0`, single Settings default); `[GPU] gpu_dense` upgraded to full FP64 `AFB-EFIE-PWS-3.0` + `AFB-EFIE-RWG-3D-1.0` primary NVIDIA CUDA solver (verified live on RTX 4090, `rel \|Zin\| ~ 1e-14`) + `CudaSetupDialog` + `-HostCuda`/`-BundleCuda` Windows portable bundles; `[GPU] gpu_metal` Apple Silicon Metal backend; `[CPU] rwg_surface` 3D Solid Surface RWG MoM (`AFB-EFIE-RWG-3D-1.0`) with 5 solid templates; 73 built-in presets across 11 groups; 10 ITU-R P.527 real-world ground terrains; interactive circuit schematic + lumped-loads table; Hybrid 2D/3D editor; unified Add/Build wizard; Excel/CSV wire-table I/O; Compare Solvers dialog with platform-aware GPU status & literature reference targets; macOS `.dmg` build; Right Context Help sidebar (Shift+F1); 6-tab EN/RU Documentation (F1) with solver complexity guide | CLI-replay-verified preset hashes; RTX 4090 live parity & Windows offscreen GUI verification; solver cross-comparison vs `nec2c`; GUI/CLI parity log; EN/RU leak-scan | **Landed** |
+| **v0.2.0 — Design-iteration workbench (`AFB-01`…`AFB-10`)** | 10-phase agent-ready feature track ([docs/plans/v0.2.0/README.md](docs/plans/v0.2.0/README.md)): in-file Git-like revisions & History tree (`AFB-01`), pass/fail limit masks (`AFB-02`), feedline/balun + 3D phase animation + I/Q hotspots (`AFB-03`), dynamic parameter scrub (`AFB-04`), multi-port `Y`/`Z`/`S` + MIMO ECC/DG/TARC (`AFB-05`, discharges M10 part 1), tolerance tornado & Monte Carlo yield (`AFB-06`), low-pass TDR impedance profile (`AFB-07`), REW interactive legend/band strip/load cards/waterfall (`AFB-08`), NanoVNA `.s1p` live overlay + vector phasing + trace math (`AFB-09`), and headless MCP AI connector (`AFB-10`, 11 tools, stdio) | Per-phase unit/CLI/offscreen GUI/tamper tests, headless-purity grep, `test_m9c_i18n.py`, backward-compatible schema loading, docs sync; version bump `0.1.1 → 0.2.0` after `AFB-10` | **Planned (Specs Audited)** |
+| **M10 — Coherent phased arrays & 2-port matching networks** | **Part 1 (in `v0.2.0` `AFB-05`):** multi-port short-circuit `Y` → open-circuit `Z` → `S_ij` matrix, passivity & radiated power balance, IEEE `Z0`-terminated MIMO ECC/DG/TARC. **Part 2 (post-`v0.2.0`):** external 2-port L / Pi / T / stub ABCD matching network synthesizer with component Q/loss efficiency and live Smith/SWR overlay | Reciprocity `S_ij = S_ji`, passivity `I − SᴴS > 0`, exact ABCD cascade & energy-conservation gates; CLI + GUI parity + EN/RU i18n | **Planned (Part 1 in v0.2.0)** |
 | **M11 — 3D full-wave EM (3D Surface MoM & 3D Volumetric FEM)** | Versioned 3D surface/volume/material schema extension; Track J2 RWG triangular-patch surface MoM (with wire-to-surface junctions); Track J1 external 3D FEM adapter (Palace/MFEM + Gmsh; optional openEMS) with PML/ABC, inhomogeneous dielectrics, lumped/wave ports, Stratton-Chu far-field; Track J3 small-scale native Python Nédélec FEM reference; PyVista 3D slice & volumetric field viewer | Canonical 3D benchmark cards (waveguide cutoff/`S21`, microstrip patch on dielectric substrate, metallic plate/reflector); mesh-refinement convergence & power-balance gates; honest refusal when external solver/mesher is absent; full provenance | **In Progress** (Track J2 RWG surface MoM landed with 5 solid templates; wire-to-surface junctions, Track J1 adapter, MLFMA/FMM large-N acceleration, and RTX-4090 CUDA benchmark publication remain) |
 
 ### Release sequencing note
@@ -634,14 +634,15 @@ These are experiments, not blockers to beginning M0/M1:
 
 ## 14. Immediate next actions
 
-M0–M9 have landed (see [ROADMAP.md](ROADMAP.md)); the current track is M10–M11:
+M0–M9+ have landed (see [ROADMAP.md](ROADMAP.md)); the active implementation track is **`v0.2.0` (`AFB-01`…`AFB-10`)** followed by M10 Part 2 and M11:
 
-1. **M10 — Multi-port active `S_ij` matrix:** reciprocity-gated (`S_ij = S_ji`) multi-port S-parameters and total accepted power `Σ ½ Re(V_k I_k*)` across phased arrays, with CLI + GUI parity and EN/RU i18n.
-2. **M10 — External 2-port ABCD matching networks:** L / Pi / T / stub synthesizer with component Q/loss efficiency, exact cascade & energy-conservation gates, and a live Smith/SWR overlay.
+1. **`v0.2.0` (`AFB-01`…`AFB-10`) — Execute audited agent specs in order** ([docs/plans/v0.2.0/README.md](docs/plans/v0.2.0/README.md)):
+   - `AFB-01` Revisions & History → `AFB-02` Limit Masks → `AFB-03` Post-Processing Trio → `AFB-04` Dynamic Parameter Scrub → `AFB-05` Multi-Port `Y`/`Z`/`S` & MIMO (discharges M10 Part 1) → `AFB-06` Tolerance & Monte Carlo → `AFB-07` TDR Impedance Profile → `AFB-08` REW Interactive UI & Waterfall → `AFB-09` NanoVNA `.s1p` Live Overlay & Vector Phasing → `AFB-10` Headless MCP AI Connector (final `v0.2.0` release gate).
+2. **M10 Part 2 — External 2-port ABCD matching networks:** L / Pi / T / stub synthesizer with component Q/loss efficiency, exact cascade & energy-conservation gates, and a live Smith/SWR overlay.
 3. **M11 / Track J1 — External 3D Volumetric FEM/FDTD adapter:** Palace/MFEM + Gmsh (optional openEMS) as a subprocess-only backend with honest refusal when absent and full provenance.
 4. **M11 — Wire-to-surface junctions:** attachment basis coupling the native RWG surface engine to the wire engine.
 5. **M11 — MLFMA/FMM large-N acceleration:** prototype the thin-wire fast multipole path and benchmark it against dense on overlapping sizes (the remaining open half of M6).
-6. **M3/M4 close-out — RTX 4090 CUDA benchmark publication:** FP64 and mixed-precision measurements on identical matrices, stock vs unlocked profiles reported separately, accuracy always paired with performance.
-7. **M9 close-out — Native desktop installers:** macOS DMG, Windows MSI, Linux AppImage.
+6. **M3/M4 close-out — RTX 4090 CUDA benchmark publication:** full `N`-scaling FP64 and mixed-precision curves on identical matrices, stock vs unlocked profiles reported separately, accuracy always paired with performance.
+7. **M9 close-out — Remaining native desktop installers:** Windows MSI and Linux AppImage (macOS DMG and Windows portable `-HostCuda`/`-BundleCuda` already shipped).
 
 The discipline is unchanged: every promoted capability ships with a validated reference problem, a repeatable experiment harness, and honest capability reporting.

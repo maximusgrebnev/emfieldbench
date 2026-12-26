@@ -490,6 +490,8 @@ def cmd_build(args: argparse.Namespace) -> int:
                 kw["plane"] = args.plane
             if args.element_length_lambda is not None:
                 kw["element_length_lambda"] = args.element_length_lambda
+            if args.ground_mode != "free":
+                kw["ground_mode"] = args.ground_mode
             doc = builders.build_phased_array(
                 args.freq, radius_mm=args.radius_mm, **extra, **kw,
                 zref_ohm=args.zref)
@@ -526,6 +528,56 @@ def cmd_build(args: argparse.Namespace) -> int:
                 zref_ohm=args.zref,
                 wire_conductivity_s_per_m=args.conductivity,
             )
+        elif args.template == "aesa-custom":
+            from .analysis.array_taper import estimate_aesa_footprint
+
+            pitch_m = (
+                float(args.pitch_mm) * 1e-3 if args.pitch_mm is not None else None
+            )
+            rings_val = int(args.rings) if args.rings is not None else 4
+            taper_val = args.taper or "taylor"
+            if taper_val == "cosine":
+                taper_val = "cosine_pedestal"
+            doc = builders.build_custom_aesa(
+                args.freq,
+                lattice=args.lattice,
+                rings=rings_val,
+                pitch_m=pitch_m,
+                element_type=args.element_type,
+                taper_type=taper_val,
+                taylor_sll_db=float(args.sll),
+                taylor_nbar=int(args.nbar),
+                scan_theta_deg=float(args.scan_theta),
+                scan_phi_deg=float(args.scan_phi),
+                pol=args.pol,
+                port_mode=args.port_mode,
+                mesh_subdiv=int(args.subdiv),
+                zref_ohm=args.zref,
+                ground_mode=args.ground_mode,
+            )
+            eff_pitch = (
+                pitch_m
+                if pitch_m is not None
+                else float(doc.primary_surface.params["pitch_m"])
+            )
+            fp = estimate_aesa_footprint(
+                lattice=args.lattice,
+                rings=rings_val,
+                pitch_m=eff_pitch,
+                freq_hz=args.freq,
+                scan_theta_deg=float(args.scan_theta),
+                mesh_subdiv=int(args.subdiv),
+                element_type=args.element_type,
+            )
+            print(
+                f"aesa-custom: {fp['n_elements']} el ({args.lattice}, {rings_val} rings) "
+                f"~{fp['est_rwg_edges']} RWG edges, ~{fp['est_ram_mb']:.1f} MB FP64"
+            )
+            if fp["grating_lobe_warning"]:
+                print(
+                    f"  warning: pitch {eff_pitch * 1e3:.2f} mm exceeds grating-lobe limit "
+                    f"{fp['grating_lobe_limit_m'] * 1e3:.2f} mm at scan {args.scan_theta:g} deg"
+                )
         else:  # yagi
             elements = []
             for raw in args.element:
@@ -742,6 +794,13 @@ def cmd_gui(args: argparse.Namespace) -> int:
     from .ui.main_window import run_gui
 
     return run_gui(args.path, lang=args.lang)
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    """MCP stdio server (AFB-10); exit 2 with install hint if mcp missing."""
+    from .mcp_server import main as mcp_main
+
+    return mcp_main(["--core-only"] if getattr(args, "core_only", False) else [])
 
 
 def cmd_solve(args: argparse.Namespace) -> int:
@@ -1609,7 +1668,7 @@ def build_parser() -> argparse.ArgumentParser:
         "parabolic", "conical", "spherical",
         "vbeam", "rhombic", "collinear",
         "jpole", "folded_dipole", "ocfd", "lpda", "qfh", "cloverleaf",
-        "phased_array", "reflectarray", "surface"))
+        "phased_array", "reflectarray", "surface", "aesa-custom"))
     p_build.add_argument("path")
     p_build.add_argument("--freq", type=float, default=14.05e6,
                          help="design frequency [Hz]")
@@ -1700,7 +1759,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_build.add_argument("--ribs", type=int, default=None,
                          help="parabolic/conical: radial rib count")
     p_build.add_argument("--rings", type=int, default=None,
-                         help="parabolic/spherical: concentric ring count")
+                         help="parabolic/spherical/aesa-custom: concentric ring count (1..12)")
     p_build.add_argument("--kind", default=None,
                          choices=("discone", "biconical", "cone", "jpole", "slim_jim"),
                          help="conical/jpole: variant kind")
@@ -1765,7 +1824,8 @@ def build_parser() -> argparse.ArgumentParser:
                          help="phased_array: architecture code (linear, planar, "
                               "hybrid, dbf_dual, adaptive_null, butler, "
                               "conformal_ring, sparse, curtain, endfire, tcda, "
-                              "phased_yagi, cross_yagi)")
+                              "phased_yagi, cross_yagi, phased_verticals, "
+                              "four_square, collinear)")
     p_build.add_argument("--nx", type=int, default=None,
                          help="phased_array/reflectarray: X/horizontal element count")
     p_build.add_argument("--ny", type=int, default=None,
@@ -1780,25 +1840,84 @@ def build_parser() -> argparse.ArgumentParser:
                          help="phased_array/reflectarray: elevation beam steer [deg]")
     p_build.add_argument("--null-az", type=float, default=None,
                          help="phased_array(adaptive_null): interference null angle [deg]")
-    p_build.add_argument("--taper", default=None,
-                         choices=("uniform", "cosine", "taylor"),
-                         help="phased_array: amplitude taper window")
+    p_build.add_argument(
+        "--taper",
+        default=None,
+        choices=("uniform", "cosine", "taylor", "chebyshev", "cosine_pedestal"),
+        help="phased_array/aesa-custom: amplitude taper window",
+    )
+    p_build.add_argument(
+        "--lattice",
+        default="hex",
+        choices=("hex", "rect", "circular_rings"),
+        help="aesa-custom: array lattice topology (hex|rect|circular_rings)",
+    )
+    p_build.add_argument(
+        "--pitch-mm",
+        type=float,
+        default=None,
+        help="aesa-custom: element center-to-center pitch [mm]",
+    )
+    p_build.add_argument(
+        "--element-type",
+        default="dual_feed_patch",
+        choices=("dual_feed_patch", "truncated_patch", "stacked_patch"),
+        help="aesa-custom: radiating element topology",
+    )
+    p_build.add_argument(
+        "--sll",
+        type=float,
+        default=28.0,
+        help="aesa-custom: target peak sidelobe level [dB] (signed or positive, 15..50)",
+    )
+    p_build.add_argument(
+        "--nbar",
+        type=int,
+        default=4,
+        help="aesa-custom: Taylor n-bar equal-sidelobe parameter (2..10)",
+    )
+    p_build.add_argument(
+        "--scan-theta",
+        type=float,
+        default=0.0,
+        help="aesa-custom: elevation scan angle off boresight [deg] (-75..+75)",
+    )
+    p_build.add_argument(
+        "--scan-phi",
+        type=float,
+        default=0.0,
+        help="aesa-custom: azimuth scan plane angle [deg]",
+    )
+    p_build.add_argument(
+        "--pol",
+        default="rhcp",
+        choices=("rhcp", "lhcp", "lp"),
+        help="aesa-custom: polarization sense (rhcp|lhcp|lp)",
+    )
+    p_build.add_argument(
+        "--port-mode",
+        default="superposed_single",
+        choices=("superposed_single", "multiport_per_element"),
+        help="aesa-custom: superposed single excitation or per-element multi-port mode",
+    )
+    p_build.add_argument(
+        "--subdiv",
+        type=int,
+        default=1,
+        help="aesa-custom: per-patch mesh subdivision level (1..4, default 1)",
+    )
     p_build.add_argument("--no-reflector", action="store_true",
                          help="phased_array: omit rear wire-grid reflector screen")
     p_build.add_argument("--element-length-lambda", type=float, default=None,
                          help="phased_array: element dipole length [lambda]")
     p_build.add_argument("--focal-lambda", type=float, default=None,
                          help="reflectarray: focal feed distance [lambda]")
+    from .model.document import SURFACE_TEMPLATES
+
     p_build.add_argument(
         "--surface-kind",
         default="patch_ground",
-        choices=(
-            "patch_ground",
-            "bowtie",
-            "strip_dipole",
-            "corner_reflector",
-            "parabolic_dish",
-        ),
+        choices=SURFACE_TEMPLATES,
         help="surface: solid 3D metallic surface template (RWG MoM)",
     )
     p_build.add_argument(
@@ -1899,6 +2018,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_gui.add_argument("--lang", default="en", choices=("en", "ru"),
                        help="workbench language (M9c; action log stays English)")
     p_gui.set_defaults(func=cmd_gui)
+
+    p_mcp = sub.add_parser(
+        "mcp", help="run the MCP stdio server (requires the 'ai' extra)"
+    )
+    p_mcp.add_argument(
+        "--core-only",
+        action="store_true",
+        help="expose only the 11 core AFB-10 tools (default: all 19)",
+    )
+    p_mcp.set_defaults(func=cmd_mcp)
 
     p_solve = sub.add_parser(
         "solve", help="dense CPU FP64 reference solve (formulation AFB-EFIE-PULSE-1.0)"
@@ -2171,12 +2300,1500 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_ex.set_defaults(func=cmd_export)
 
+    # -- AFB-01: git-like revisions (rev log/commit/branch/checkout/diff) ----
+    p_rev = sub.add_parser(
+        "rev",
+        help="in-file git-like revisions: log / commit / branch / checkout / diff (AFB-01)",
+    )
+    rev_sub = p_rev.add_subparsers(dest="rev_cmd", metavar="ACTION")
+
+    p_rlog = rev_sub.add_parser("log", help="list revisions (newest first)")
+    p_rlog.add_argument("path")
+    p_rlog.add_argument("--branch", default=None, help="walk only this branch's parent chain")
+    p_rlog.add_argument("--json", action="store_true", help="machine-readable JSON array")
+    p_rlog.set_defaults(func=cmd_rev_log)
+
+    p_rcom = rev_sub.add_parser("commit", help="commit current model state as a new revision")
+    p_rcom.add_argument("path")
+    p_rcom.add_argument("-m", "--message", required=True, help="non-empty commit message")
+    p_rcom.add_argument(
+        "--metrics-json",
+        default=None,
+        help="optional solve/farfield JSON file to populate metrics_summary",
+    )
+    p_rcom.add_argument("--json", action="store_true", help="machine-readable output")
+    p_rcom.set_defaults(func=cmd_rev_commit)
+
+    p_rbr = rev_sub.add_parser("branch", help="create a new branch and switch HEAD to it")
+    p_rbr.add_argument("path")
+    p_rbr.add_argument("name", help="new branch name")
+    p_rbr.add_argument("--from", dest="from_rev", default=None, help="base rev_id (default: HEAD)")
+    p_rbr.add_argument(
+        "--preset",
+        dest="preset_key",
+        default=None,
+        help="apply a preset model as the initial commit on the new branch",
+    )
+    p_rbr.add_argument("--json", action="store_true", help="machine-readable output")
+    p_rbr.set_defaults(func=cmd_rev_branch)
+
+    p_rchk = rev_sub.add_parser("checkout", help="restore a branch or revision into the project")
+    p_rchk.add_argument("path")
+    p_rchk.add_argument("target", help="branch name or rev_id")
+    p_rchk.add_argument("--json", action="store_true", help="machine-readable output")
+    p_rchk.set_defaults(func=cmd_rev_checkout)
+
+    p_rdiff = rev_sub.add_parser("diff", help="structural and metric diff between two revisions")
+    p_rdiff.add_argument("path")
+    p_rdiff.add_argument("rev_a", help="base revision or branch (or WORKTREE)")
+    p_rdiff.add_argument("rev_b", help="target revision or branch (or WORKTREE)")
+    p_rdiff.add_argument("--json", action="store_true", help="machine-readable JSON diff")
+    p_rdiff.set_defaults(func=cmd_rev_diff)
+
+    # -- AFB-02: pass/fail specification limit masks (check-limits) ----------
+    p_lim = sub.add_parser(
+        "check-limits",
+        help="evaluate setup.limits pass/fail specification masks (AFB-02)",
+    )
+    p_lim.add_argument("path")
+    p_lim.add_argument("--json", action="store_true", help="machine-readable LimitReport JSON")
+    p_lim.add_argument(
+        "--backend",
+        default=None,
+        help="solver backend (default: galerkin_pws for wires, rwg_surface for 3D surfaces)",
+    )
+    p_lim.add_argument(
+        "--range",
+        nargs=3,
+        metavar=("F1", "F2", "N"),
+        dest="f_range",
+        default=None,
+        help="optional f1 f2 n linear sweep [Hz] (default: single point at meta.freq_hz)",
+    )
+    p_lim.set_defaults(func=cmd_check_limits)
+
+    # -- AFB-03: feedline / balun post-processing (feedline) -----------------
+    p_fl = sub.add_parser(
+        "feedline",
+        help="transform antenna-terminal Zin through balun + lossy feedline (AFB-03)",
+    )
+    p_fl.add_argument("path")
+    p_fl.add_argument(
+        "--cable",
+        default="ideal_50",
+        help="cable preset (ideal_50, rg58, rg213, lmr400, rg6_75, ladder_450, custom)",
+    )
+    p_fl.add_argument("--length", type=float, default=0.0, help="feedline length [m]")
+    p_fl.add_argument(
+        "--balun",
+        default="1:1",
+        help="ideal balun impedance ratio (1:1, 4:1, 9:1, 1:4)",
+    )
+    p_fl.add_argument(
+        "--freq",
+        type=float,
+        default=None,
+        dest="freq_hz",
+        help="frequency [Hz] (default: document meta.freq_hz)",
+    )
+    p_fl.add_argument(
+        "--zref",
+        type=float,
+        default=None,
+        help="shack-end reference impedance [ohm] (default: setup.zref_ohm)",
+    )
+    p_fl.add_argument(
+        "--backend",
+        default=None,
+        help="solver backend (default: galerkin_pws for wires, rwg_surface for 3D surfaces)",
+    )
+    p_fl.add_argument("--custom-z0", type=float, default=None, help="custom cable Z0 [ohm]")
+    p_fl.add_argument(
+        "--custom-vf",
+        type=float,
+        default=None,
+        help="custom cable velocity factor (0..1]",
+    )
+    p_fl.add_argument(
+        "--custom-alpha",
+        type=float,
+        default=None,
+        help="custom cable attenuation at 100 MHz [dB/100m]",
+    )
+    p_fl.add_argument("--json", action="store_true", help="machine-readable FeedlineResult JSON")
+    p_fl.set_defaults(func=cmd_feedline)
+
+    # -- AFB-05: multi-port S-parameters, isolation & MIMO ECC (s-params) ----
+    p_sp = sub.add_parser(
+        "s-params",
+        help="compute multi-port Z/S matrices, active SWR, MIMO ECC and Touchstone .sNp (AFB-05)",
+    )
+    p_sp.add_argument("path")
+    p_sp.add_argument(
+        "--freq",
+        type=float,
+        default=None,
+        dest="freq_hz",
+        help="single frequency [Hz] (default: document meta.freq_hz)",
+    )
+    p_sp.add_argument(
+        "--range",
+        nargs=3,
+        metavar=("F1", "F2", "N"),
+        dest="f_range",
+        default=None,
+        help="linear frequency sweep f1 f2 n [Hz] (mutually exclusive with --freq)",
+    )
+    p_sp.add_argument(
+        "--backend",
+        default="galerkin_pws",
+        help="wire solver backend (default: galerkin_pws)",
+    )
+    p_sp.add_argument(
+        "--mimo",
+        action="store_true",
+        help="also compute Z0-terminated 3D-pattern MIMO ECC, diversity gain and TARC",
+    )
+    p_sp.add_argument(
+        "--weights",
+        default=None,
+        help='comma-separated port excitation weights (e.g. "1,0.5j" or "1@0,1@90")',
+    )
+    p_sp.add_argument(
+        "--out",
+        default=None,
+        help="write Touchstone .sNp file to this path (refuses overwrite without --force)",
+    )
+    p_sp.add_argument("--force", action="store_true", help="overwrite existing --out file")
+    p_sp.add_argument(
+        "--freq-unit",
+        default="MHz",
+        help="Touchstone frequency unit (Hz, kHz, MHz, GHz; default: MHz)",
+    )
+    p_sp.add_argument(
+        "--format",
+        default="RI",
+        dest="ts_format",
+        help="Touchstone data format (RI, MA, DB; default: RI)",
+    )
+    p_sp.add_argument("--json", action="store_true", help="machine-readable JSON output")
+    p_sp.set_defaults(func=cmd_s_params)
+
+    # -- AFB-07: Time-Domain Reflectometry impedance profile (tdr) -----------
+    p_tdr = sub.add_parser(
+        "tdr",
+        help="compute distance-resolved TDR Z(x) / rho(x) impedance profile (AFB-07)",
+    )
+    p_tdr.add_argument("path")
+    p_tdr.add_argument(
+        "--range",
+        nargs=3,
+        required=True,
+        metavar=("F1", "F2", "N"),
+        dest="f_range",
+        help="uniform linear frequency sweep f1 f2 n [Hz] (n >= 8)",
+    )
+    p_tdr.add_argument(
+        "--vf",
+        type=float,
+        default=1.0,
+        help="velocity factor in (0, 1] (default: 1.0 free space)",
+    )
+    p_tdr.add_argument(
+        "--window",
+        default="hann",
+        choices=("hann", "rectangular", "kaiser"),
+        help="one-sided low-pass spectral window (default: hann)",
+    )
+    p_tdr.add_argument(
+        "--backend",
+        default=None,
+        help="solver backend (default: galerkin_pws for wires, rwg_surface for 3D surfaces)",
+    )
+    p_tdr.add_argument(
+        "--out",
+        default=None,
+        help="write TDR profile CSV to this path (refuses overwrite without --force)",
+    )
+    p_tdr.add_argument("--force", action="store_true", help="overwrite existing --out file")
+    p_tdr.add_argument("--json", action="store_true", help="machine-readable TDRProfile JSON")
+    p_tdr.set_defaults(func=cmd_tdr)
+
+    # -- AFB-04: Dynamic Parameter Scrub / parametric sweep (param-sweep) ----
+    p_ps = sub.add_parser(
+        "param-sweep",
+        help="evaluate a guarded 1D parametric sweep grid (AFB-04)",
+    )
+    p_ps.add_argument("path")
+    p_ps.add_argument(
+        "--target",
+        required=True,
+        help=(
+            "parameter spec: wire:<id>:<p1|p2>:<x|y|z|length>, "
+            "wire:<id>:length, height, load:<idx>:<param>, "
+            "source:<idx>:<voltage_v|phase_deg>, or frequency"
+        ),
+    )
+    p_ps.add_argument("--min", type=float, required=True, dest="v_min", help="grid minimum (SI)")
+    p_ps.add_argument("--max", type=float, required=True, dest="v_max", help="grid maximum (SI)")
+    p_ps.add_argument(
+        "--steps",
+        type=int,
+        default=31,
+        help="odd number of grid points >= 3 (default: 31)",
+    )
+    p_ps.add_argument(
+        "--backend",
+        default="galerkin_pws",
+        help="wire solver backend (default: galerkin_pws)",
+    )
+    p_ps.add_argument(
+        "--include-3d",
+        action="store_true",
+        help="also compute 3D far-field summary per valid frame",
+    )
+    p_ps.add_argument("--json", action="store_true", help="machine-readable JSON summary")
+    p_ps.set_defaults(func=cmd_param_sweep)
+
+    # -- AFB-06: Tolerance Sensitivity (Tornado) & Monte Carlo Yield ---------
+    p_tol = sub.add_parser(
+        "tolerance",
+        help="tolerance sensitivity tornado and seeded Monte Carlo yield (AFB-06)",
+    )
+    p_tol.add_argument("path")
+    p_tol.add_argument(
+        "--spec",
+        action="append",
+        required=True,
+        help=(
+            "repeatable tolerance spec: wire_length:<id>:<tol>[:pct], "
+            "wire_coord:<id>:<p1|p2>:<x|y|z>:<tol>[:pct], "
+            "radius:<id>:<tol_mm>[:pct], height:<tol>[:pct], "
+            "or load:<idx>:<param>:<tol>[:pct]"
+        ),
+    )
+    p_tol.add_argument(
+        "--trials",
+        type=int,
+        default=100,
+        help="number of Monte Carlo trials (default: 100)",
+    )
+    p_tol.add_argument(
+        "--max-trials",
+        type=int,
+        default=10000,
+        help="hard safety ceiling on --trials (default: 10000)",
+    )
+    p_tol.add_argument("--seed", type=int, default=42, help="RNG seed (default: 42)")
+    p_tol.add_argument(
+        "--backend",
+        default=None,
+        help="solver backend (default: gpu_dense when CUDA available, else galerkin_pws)",
+    )
+    p_tol.add_argument(
+        "--target-swr",
+        type=float,
+        default=None,
+        help="fallback SWR pass ceiling when setup.limits is empty (default: 2.0)",
+    )
+    p_tol.add_argument(
+        "--range",
+        nargs=3,
+        default=None,
+        metavar=("F1", "F2", "N"),
+        dest="f_range",
+        help="optional frequency band f1 f2 n [Hz] for envelope percentiles",
+    )
+    p_tol.add_argument("--json", action="store_true", help="machine-readable JSON report")
+    p_tol.set_defaults(func=cmd_tolerance)
+
+    # -- AFB-08: Pattern Waterfall (Angle x Frequency far-field grid) --------
+    p_wf = sub.add_parser(
+        "pattern-waterfall",
+        help="frequency-vs-angle far-field pattern waterfall (AFB-08)",
+    )
+    p_wf.add_argument("path")
+    p_wf.add_argument(
+        "--range",
+        nargs=3,
+        required=True,
+        metavar=("F1", "F2", "N"),
+        dest="f_range",
+        help="linear frequency grid f1 f2 n [Hz] (n >= 2)",
+    )
+    p_wf.add_argument(
+        "--cut",
+        default="az",
+        choices=("az", "E", "H"),
+        help="pattern cut plane: az, E, or H (default: az)",
+    )
+    p_wf.add_argument(
+        "--step",
+        type=float,
+        default=5.0,
+        help="angular step [deg] dividing 360 evenly (default: 5.0)",
+    )
+    p_wf.add_argument(
+        "--backend",
+        default=None,
+        help="solver backend (default: rwg_surface for 3D surfaces, galerkin_pws for wires)",
+    )
+    p_wf.add_argument(
+        "--out",
+        default=None,
+        help="optional CSV output path (freq_hz,angle_deg,gain_dbi,fb_db)",
+    )
+    p_wf.add_argument(
+        "--force",
+        action="store_true",
+        help="overwrite existing --out CSV file",
+    )
+    p_wf.add_argument(
+        "--json",
+        action="store_true",
+        help="machine-readable JSON output",
+    )
+    p_wf.set_defaults(func=cmd_pattern_waterfall)
+
+    # -- AFB-09: NanoVNA .s1p import (vna-import) ---------------------------
+    p_vna = sub.add_parser(
+        "vna-import",
+        help="import a NanoVNA Touchstone 1-port .s1p measurement (AFB-09)",
+    )
+    p_vna.add_argument("path", help="Touchstone .s1p file")
+    p_vna.add_argument(
+        "--zref",
+        type=float,
+        default=50.0,
+        help="reference impedance to renormalize to [ohm] (default: 50)",
+    )
+    p_vna.add_argument("--json", action="store_true", help="machine-readable JSON output")
+    p_vna.set_defaults(func=cmd_vna_import)
+
+    # -- AFB-09: vector phasing / beam steering (align) ----------------------
+    p_align = sub.add_parser(
+        "align",
+        help="superpose cached per-port fields for given weights (AFB-09)",
+    )
+    p_align.add_argument("path")
+    p_align.add_argument(
+        "--weights",
+        required=True,
+        help='comma-separated weights, e.g. "1@0deg,1@90deg" or "1,1j"',
+    )
+    p_align.add_argument(
+        "--freq",
+        type=float,
+        default=None,
+        help="frequency [Hz] (default: document meta.freq_hz)",
+    )
+    p_align.add_argument(
+        "--backend",
+        default=None,
+        help="solver backend (default: galerkin_pws)",
+    )
+    p_align.add_argument(
+        "--step",
+        type=float,
+        default=5.0,
+        help="angular step [deg] for the far-field grid (default: 5)",
+    )
+    p_align.add_argument(
+        "--apply",
+        default=None,
+        metavar="OUT",
+        help="write project with equivalent source phases to OUT "
+        "(refuses overwrite without --force)",
+    )
+    p_align.add_argument(
+        "--force", action="store_true", help="overwrite existing --apply output"
+    )
+    p_align.add_argument("--json", action="store_true", help="machine-readable JSON output")
+    p_align.set_defaults(func=cmd_align)
+
+    # -- AFB-11: External 3D CAD surface mesh import (.stl / .obj) -----------
+    p_imp = sub.add_parser(
+        "import-mesh",
+        help="import an external 3D CAD .stl/.obj surface mesh for RWG MoM (AFB-11)",
+    )
+    p_imp.add_argument("src", help="input .stl (ASCII/binary) or .obj triangle mesh file")
+    p_imp.add_argument("out", help="output .afb.json project path")
+    p_imp.add_argument(
+        "--unit",
+        default="mm",
+        choices=("mm", "cm", "m", "in"),
+        help="input CAD coordinate unit (default: mm)",
+    )
+    p_imp.add_argument(
+        "--freq",
+        type=float,
+        required=True,
+        help="design frequency [Hz] for RWG electrical validation",
+    )
+    p_imp.add_argument(
+        "--feed-xyz",
+        nargs=3,
+        type=float,
+        action="append",
+        default=[],
+        metavar=("X", "Y", "Z"),
+        help="assign delta-gap feed to nearest interior RWG edge to (X,Y,Z) [m] (repeatable)",
+    )
+    p_imp.add_argument(
+        "--feed-edge",
+        type=int,
+        action="append",
+        default=[],
+        help="explicit interior RWG edge index for delta-gap feed (repeatable)",
+    )
+    p_imp.add_argument(
+        "--bridge-groups",
+        nargs=2,
+        default=None,
+        metavar=("GROUP_A", "GROUP_B"),
+        help="detect delta-gap feed edge(s) spanning two named .obj groups",
+    )
+    p_imp.add_argument(
+        "--weld-tol",
+        type=float,
+        default=1e-7,
+        help="spatial vertex welding tolerance [m] (default: 1e-7)",
+    )
+    p_imp.add_argument(
+        "--zref",
+        type=float,
+        default=50.0,
+        help="reference impedance [ohm] (default: 50)",
+    )
+    p_imp.add_argument(
+        "--ground-mode",
+        default="free",
+        choices=("free", "perfect", "real"),
+        help="ground model (default: free)",
+    )
+    p_imp.add_argument(
+        "--name",
+        default=None,
+        help="optional project name (default: stem of input file)",
+    )
+    p_imp.add_argument(
+        "--force", action="store_true", help="overwrite existing output file"
+    )
+    p_imp.add_argument(
+        "--json", action="store_true", help="machine-readable JSON summary"
+    )
+    p_imp.set_defaults(func=cmd_import_mesh)
+
     for command in _PLANNED:
         p = sub.add_parser(command, help=f"not implemented yet — planned: {_PLANNED[command]}")
         p.add_argument("path", nargs="?", default=None)
         p.set_defaults(func=lambda a, c=command: _stub(c, a))
 
     return parser
+
+
+def _load_metrics_json_file(path_str: str) -> dict[str, Any]:
+    """Parse ``--metrics-json FILE`` (from ``solve --json`` or ``farfield --json``)."""
+    raw_path = Path(path_str)
+    try:
+        data = json.loads(raw_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ProjectFileError(f"cannot read --metrics-json {path_str!r}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ProjectFileError("--metrics-json must contain a JSON object")
+    out: dict[str, Any] = {}
+    if "freq_hz" in data and data["freq_hz"] is not None:
+        out["freq_hz"] = float(data["freq_hz"])
+    zin = data.get("zin_ohm")
+    if isinstance(zin, dict):
+        r = zin.get("r_ohm", zin.get("re", zin.get("r")))
+        x = zin.get("x_ohm", zin.get("im", zin.get("x")))
+        if r is not None and x is not None:
+            out["zin_ohm"] = {"r_ohm": float(r), "x_ohm": float(x)}
+    for key in ("swr", "max_gain_dbi", "fb_db"):
+        if key in data and data[key] is not None:
+            out[key] = float(data[key])
+    if "swr" not in out and "zin_ohm" in out:
+        from .analysis.derived import swr_from_zin
+
+        z = complex(out["zin_ohm"]["r_ohm"], out["zin_ohm"]["x_ohm"])
+        zref = float(data.get("zref_ohm", 50.0))
+        out["swr"] = float(swr_from_zin(z, zref))
+    return out
+
+
+def cmd_rev_log(args: argparse.Namespace) -> int:
+    """List in-file revisions newest-first (AFB-01)."""
+    from .core.revisions import list_revisions
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    records = list_revisions(doc, branch=args.branch)
+    if args.json:
+        print(json.dumps(records, indent=2, allow_nan=False))
+        return 0
+    if not records:
+        print("no revisions yet")
+        return 0
+    for rec in records:
+        ms = rec.get("metrics_summary")
+        if isinstance(ms, dict):
+            parts = []
+            if ms.get("swr") is not None:
+                parts.append(f"SWR {ms['swr']:.2f}")
+            if ms.get("max_gain_dbi") is not None:
+                parts.append(f"{ms['max_gain_dbi']:.2f} dBi")
+            pill = " · ".join(parts) if parts else "no solve"
+        else:
+            pill = "no solve"
+        print(
+            f"{rec['rev_id']}  {rec['branch']}  {rec['created']}  "
+            f"{rec['message']}  [{pill}]"
+        )
+    return 0
+
+
+def cmd_rev_commit(args: argparse.Namespace) -> int:
+    """Commit current document state as a new revision (AFB-01)."""
+    from .core.revisions import commit_revision
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    metrics = _load_metrics_json_file(args.metrics_json) if args.metrics_json else None
+    rev_id = commit_revision(doc, args.message, metrics=metrics)
+    save_project(doc, Path(args.path))
+    rec = doc.revisions[rev_id]
+    if args.json:
+        print(json.dumps(rec, indent=2, allow_nan=False))
+        return 0
+    print(f"committed {rev_id} on {rec['branch']}: {rec['message']}")
+    return 0
+
+
+def cmd_rev_branch(args: argparse.Namespace) -> int:
+    """Create a new branch and switch HEAD to it (AFB-01), optionally from a preset."""
+    from .core.revisions import apply_model_on_new_branch, create_branch
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    preset_key = getattr(args, "preset_key", None)
+    if preset_key:
+        from . import presets as P
+
+        entry = P.find_preset(str(preset_key))
+        if entry is None:
+            raise ModelGuardError(f"unknown preset: {preset_key!r}")
+        pdoc = P.preset_document(entry)
+        pdoc.meta.antfieldbench_version = __version__
+        res = apply_model_on_new_branch(
+            doc,
+            pdoc,
+            args.name,
+            message=f"Apply preset: {entry['title']} ({preset_key})",
+            from_rev_id=args.from_rev,
+        )
+        save_project(doc, Path(args.path))
+        if args.json:
+            print(json.dumps(res, indent=2, allow_nan=False))
+            return 0
+        print(
+            f"switched to new branch {res['branch']} with preset {preset_key} "
+            f"(tip: {res['rev_id']})"
+        )
+        return 0
+    name = create_branch(doc, args.name, from_rev_id=args.from_rev)
+    save_project(doc, Path(args.path))
+    if args.json:
+        print(
+            json.dumps(
+                {"branch": name, "rev_id": doc.branches[name], "head": doc.head},
+                indent=2,
+                allow_nan=False,
+            )
+        )
+        return 0
+    tip = doc.branches[name] or "none"
+    print(f"switched to new branch {name} (tip: {tip})")
+    return 0
+
+
+def cmd_rev_checkout(args: argparse.Namespace) -> int:
+    """Checkout a branch or revision and persist updated project (AFB-01)."""
+    from .core.revisions import checkout_revision
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    metrics = checkout_revision(doc, args.target)
+    save_project(doc, Path(args.path))
+    if args.json:
+        print(
+            json.dumps(
+                {"head": doc.head, "metrics_summary": metrics},
+                indent=2,
+                allow_nan=False,
+            )
+        )
+        return 0
+    br = doc.head.get("branch") or "DETACHED"
+    rv = doc.head.get("rev_id") or "none"
+    print(f"checked out {rv} (HEAD: {br})")
+    return 0
+
+
+def cmd_rev_diff(args: argparse.Namespace) -> int:
+    """Print structural + metric diff between two revisions (AFB-01)."""
+    from .core.revisions import diff_revisions
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    diff = diff_revisions(doc, args.rev_a, args.rev_b)
+    if args.json:
+        print(json.dumps(diff, indent=2, allow_nan=False))
+        return 0
+    print(f"diff {diff['rev_a']} -> {diff['rev_b']}")
+    w = diff["wires"]
+    print(
+        f"  wires: +{len(w['added'])} added, -{len(w['removed'])} removed, "
+        f"~{len(w['modified'])} modified"
+    )
+    for mod in w["modified"]:
+        dl = mod.get("delta_length")
+        dl_s = f" dL={dl:+.6g}" if dl is not None else ""
+        print(f"    wire #{mod['wire_id']}{dl_s}")
+    if diff["loads"]:
+        print(f"  loads: {len(diff['loads'])} change(s)")
+    if diff["sources"]:
+        print(f"  sources: {len(diff['sources'])} change(s)")
+    if diff["surface"] is not None:
+        print("  surface/parametric: modified")
+    if diff["ground"]:
+        print(f"  ground: {', '.join(sorted(diff['ground']))}")
+    if diff["setup"]:
+        print(f"  setup: {', '.join(sorted(diff['setup']))}")
+    if diff["metrics"] is not None:
+        parts = []
+        dz = diff["metrics"].get("delta_zin_ohm")
+        if dz is not None:
+            parts.append(f"dZin={dz['r']:+.3g}{dz['x']:+.3g}j ohm")
+        if "delta_swr" in diff["metrics"]:
+            parts.append(f"dSWR={diff['metrics']['delta_swr']:+.3g}")
+        if "delta_max_gain_dbi" in diff["metrics"]:
+            parts.append(f"dGain={diff['metrics']['delta_max_gain_dbi']:+.3g} dBi")
+        if "delta_fb_db" in diff["metrics"]:
+            parts.append(f"dFB={diff['metrics']['delta_fb_db']:+.3g} dB")
+        if parts:
+            print(f"  metrics: {', '.join(parts)}")
+    return 0
+
+
+def cmd_check_limits(args: argparse.Namespace) -> int:
+    """Evaluate setup.limits pass/fail specification masks (AFB-02)."""
+    from .analysis.limits import evaluate_limits, parse_limits
+    from .analysis.sweep import sweep_frequencies
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    rules = parse_limits(doc.setup.limits)
+    if args.f_range is not None:
+        try:
+            f1 = float(args.f_range[0])
+            f2 = float(args.f_range[1])
+            n_pts = int(args.f_range[2])
+        except ValueError as exc:
+            _err(f"--range requires F1 F2 N: {exc}")
+            return 2
+        if n_pts < 1 or f1 <= 0.0 or f2 < f1:
+            _err(f"invalid --range {args.f_range!r}")
+            return 2
+        if n_pts == 1:
+            freqs = [f1]
+        else:
+            step = (f2 - f1) / (n_pts - 1)
+            freqs = [f1 + i * step for i in range(n_pts)]
+    else:
+        freqs = [doc.meta.freq_hz]
+
+    backend_name = args.backend
+    if backend_name is None:
+        backend_name = "rwg_surface" if doc.has_surface else "galerkin_pws"
+    need_ff = any(r.metric in ("gain_dbi", "fb_db") for r in rules)
+
+    try:
+        ds = sweep_frequencies(
+            doc,
+            freqs,
+            backend_name=backend_name,
+            far_field=need_ff,
+        )
+        report = evaluate_limits(rules, ds.points)
+    except ValueError as exc:
+        _err(str(exc))
+        return 2
+
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2, allow_nan=False))
+        return 0 if report.passed else 2
+
+    print(report.summary_text())
+    for rr in report.rules:
+        status = "PASS" if rr.passed else ("UNEVAL" if not rr.evaluable else "FAIL")
+        margin_s = (
+            "n/a" if math.isnan(rr.worst_margin) else f"{rr.worst_margin:+.3g}"
+        )
+        freq_s = (
+            "" if rr.worst_freq_hz is None else f" @ {rr.worst_freq_hz / 1e6:.4f} MHz"
+        )
+        print(
+            f"  [{status}] {rr.rule_id}: {rr.metric} {rr.op} {rr.threshold:g} "
+            f"(margin {margin_s}{freq_s})"
+        )
+    return 0 if report.passed else 2
+
+
+def cmd_feedline(args: argparse.Namespace) -> int:
+    """Transform antenna-terminal Zin through balun + lossy feedline (AFB-03)."""
+    from .analysis.feedline import FeedlineSpec, transform
+    from .solver import SolveProblem, SolverOptions, get_backend
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    freq_hz = float(args.freq_hz) if args.freq_hz is not None else float(doc.meta.freq_hz)
+    zref = float(args.zref) if args.zref is not None else float(doc.setup.zref_ohm)
+    backend_name = args.backend or ("rwg_surface" if doc.has_surface else "galerkin_pws")
+
+    try:
+        spec = FeedlineSpec(
+            cable=str(args.cable),
+            length_m=float(args.length),
+            balun_ratio=str(args.balun),
+            zref_ohm=zref,
+            custom_z0_ohm=args.custom_z0,
+            custom_vf=args.custom_vf,
+            custom_alpha_100mhz_db_per_100m=args.custom_alpha,
+        )
+        backend = get_backend(backend_name)
+        sol = backend.solve(
+            SolveProblem(document=doc, freq_hz=freq_hz),
+            SolverOptions(backend=backend_name),
+        )
+        res = transform(sol.zin, freq_hz, spec)
+    except ValueError as exc:
+        _err(str(exc))
+        return 2
+
+    if args.json:
+        print(json.dumps(res.to_dict(), indent=2, allow_nan=False))
+        return 0
+
+    print(
+        f"feedline ({res.provenance['label']}, L={res.provenance['length_m']:g} m, "
+        f"balun {res.provenance['balun_ratio']}) @ {freq_hz / 1e6:.4f} MHz"
+    )
+    print(f"  Z_ant   = {res.z_ant.real:+.4f}{res.z_ant.imag:+.4f}j ohm")
+    print(
+        f"  Z_shack = {res.z_shack.real:+.4f}{res.z_shack.imag:+.4f}j ohm  "
+        f"(SWR {res.swr_shack:.4f})"
+    )
+    print(
+        f"  Line Loss: {res.line_loss_db:.2f} dB · "
+        f"Power to Antenna: {res.delivered_power_fraction * 100.0:.1f}%"
+    )
+    return 0
+
+
+def cmd_s_params(args: argparse.Namespace) -> int:
+    """Compute multi-port Z/S matrices, active SWR, MIMO ECC and Touchstone .sNp (AFB-05)."""
+    from .analysis.multiport import (
+        compute_mimo_from_doc,
+        compute_s_params,
+        count_document_ports,
+        parse_weights_string,
+        sweep_s_params,
+        write_touchstone_snp,
+    )
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    if args.freq_hz is not None and args.f_range is not None:
+        _err("use either --freq or --range, not both")
+        return 2
+
+    n_sources = count_document_ports(doc)
+    weights = None
+    if args.weights is not None:
+        if n_sources < 2:
+            _err("multi-port analysis needs at least two sources")
+            return 2
+        try:
+            weights = parse_weights_string(str(args.weights), n_sources)
+        except ValueError as exc:
+            _err(str(exc))
+            return 2
+
+    if args.f_range is not None:
+        try:
+            f1 = float(args.f_range[0])
+            f2 = float(args.f_range[1])
+            n_pts = int(args.f_range[2])
+        except ValueError as exc:
+            _err(f"--range requires F1 F2 N: {exc}")
+            return 2
+        if n_pts < 1 or f1 <= 0.0 or f2 < f1:
+            _err(f"invalid --range {args.f_range!r}")
+            return 2
+        if n_pts == 1:
+            freqs = [f1]
+        else:
+            step = (f2 - f1) / (n_pts - 1)
+            freqs = [f1 + i * step for i in range(n_pts)]
+    else:
+        freqs = [float(args.freq_hz) if args.freq_hz is not None else float(doc.meta.freq_hz)]
+
+    try:
+        mimo_rep = None
+        if len(freqs) == 1:
+            if args.mimo:
+                s_res, mimo_rep = compute_mimo_from_doc(
+                    doc, freqs[0], backend_name=args.backend, weights=weights
+                )
+            else:
+                s_res = compute_s_params(
+                    doc, freqs[0], backend_name=args.backend, weights=weights
+                )
+            results = [s_res]
+        else:
+            results = sweep_s_params(
+                doc, freqs, backend_name=args.backend, weights=weights
+            )
+            if args.mimo:
+                mid = len(freqs) // 2
+                _s_mid, mimo_rep = compute_mimo_from_doc(
+                    doc, freqs[mid], backend_name=args.backend, weights=weights
+                )
+        if args.out:
+            write_touchstone_snp(
+                results,
+                Path(args.out),
+                freq_unit=str(args.freq_unit),
+                data_format=str(args.ts_format),
+                force=bool(args.force),
+            )
+    except (ValueError, FileExistsError) as exc:
+        _err(str(exc))
+        return 2
+
+    if args.json:
+        if len(results) == 1:
+            payload: dict[str, Any] = results[0].to_dict()
+        else:
+            payload = {
+                "n_ports": results[0].n_ports,
+                "zref_ohm": results[0].zref_ohm,
+                "points": [r.to_dict() for r in results],
+            }
+        if mimo_rep is not None:
+            payload["mimo"] = mimo_rep.to_dict()
+        if args.out:
+            payload["touchstone_path"] = str(args.out)
+        print(json.dumps(payload, indent=2, allow_nan=False))
+        return 0
+
+    r0 = results[0]
+    sdb = r0.s_db()
+    print(
+        f"s-params ({r0.n_ports}-port, Zref={r0.zref_ohm:g} ohm, "
+        f"{len(results)} freq pt(s)) @ {r0.freq_hz / 1e6:.4f} MHz"
+    )
+    for i in range(r0.n_ports):
+        cells = "  ".join(
+            f"S{i + 1}{j + 1}={sdb[i, j]:+6.2f} dB" for j in range(r0.n_ports)
+        )
+        print(f"  {cells}")
+    if mimo_rep is not None:
+        print(
+            f"  MIMO: ECC[0,1]={mimo_rep.ecc[0, 1]:.4f}  "
+            f"DG[0,1]={mimo_rep.diversity_gain_db[0, 1]:.2f} dB  "
+            f"TARC={mimo_rep.tarc:.4f}"
+        )
+    if args.out:
+        print(f"  wrote Touchstone -> {args.out}")
+    return 0
+
+
+def cmd_tdr(args: argparse.Namespace) -> int:
+    """Compute distance-resolved TDR impedance profile from a frequency sweep (AFB-07)."""
+    from .analysis.derived import reflection_coefficient
+    from .analysis.sweep import sweep_frequencies
+    from .analysis.tdr import compute_tdr_profile, write_tdr_csv
+    from .model.hashing import document_model_hash
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    try:
+        f1 = float(args.f_range[0])
+        f2 = float(args.f_range[1])
+        n_pts = int(args.f_range[2])
+    except ValueError as exc:
+        _err(f"--range requires F1 F2 N: {exc}")
+        return 2
+    if n_pts < 8 or f1 <= 0.0 or f2 <= f1:
+        _err(f"invalid --range {args.f_range!r} (need 0 < F1 < F2 and N >= 8)")
+        return 2
+
+    freqs = np.linspace(f1, f2, n_pts)
+    backend_name = args.backend or ("rwg_surface" if doc.has_surface else "galerkin_pws")
+    zref = float(doc.setup.zref_ohm)
+
+    try:
+        ds = sweep_frequencies(doc, freqs.tolist(), backend_name=backend_name)
+        gammas = np.array(
+            [reflection_coefficient(pt.zin_ohm, zref) for pt in ds.points],
+            dtype=np.complex128,
+        )
+        prof = compute_tdr_profile(
+            freqs,
+            gammas,
+            z0_ohm=zref,
+            vf=float(args.vf),
+            window=str(args.window),
+        )
+        if args.out:
+            write_tdr_csv(prof, Path(args.out), force=bool(args.force))
+    except (ValueError, FileExistsError, OSError) as exc:
+        _err(str(exc))
+        return 2
+
+    if args.json:
+        payload = prof.to_dict()
+        payload["provenance"] = {
+            "backend": backend_name,
+            "model_hash": document_model_hash(doc),
+        }
+        if args.out:
+            payload["csv_path"] = str(args.out)
+        print(json.dumps(payload, indent=2, allow_nan=False))
+        return 0
+
+    print(
+        f"tdr ({prof.window}, Vf={prof.vf:.2f}, Z0={prof.z0_ohm:g} ohm, "
+        f"BW={prof.bandwidth_hz / 1e6:.2f} MHz, dx~{prof.resolution_m:.2f} m)"
+    )
+    if prof.peaks:
+        for i, pk in enumerate(prof.peaks, 1):
+            z_after = pk.get("z_after_ohm")
+            z_s = "inf" if z_after is None else f"{z_after:.2f} ohm"
+            print(
+                f"  peak {i}: x = {pk['distance_m']:.3f} m  "
+                f"rho = {pk['rho']:+.4f}  Z_after = {z_s}"
+            )
+    else:
+        print("  peaks: none above threshold")
+    for warn in prof.warnings:
+        print(f"  warning: {warn}")
+    if args.out:
+        print(f"  wrote CSV -> {args.out}")
+    return 0
+
+
+def cmd_param_sweep(args: argparse.Namespace) -> int:
+    """Run a guarded 1D parametric grid sweep (AFB-04)."""
+    from .analysis.param_scrub import (
+        build_parametric_cache,
+        format_param_target,
+        parse_param_target,
+    )
+    from .model.hashing import document_model_hash
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    try:
+        target = parse_param_target(str(args.target))
+        cache = build_parametric_cache(
+            doc,
+            target,
+            float(args.v_min),
+            float(args.v_max),
+            n_steps=int(args.steps),
+            backend_name=str(args.backend),
+            include_3d_pattern=bool(args.include_3d),
+        )
+    except (ModelGuardError, ValueError) as exc:
+        _err(str(exc))
+        return 2
+
+    summary = cache.to_summary_dict()
+    all_refused = summary["n_ok"] == 0
+    if args.json:
+        summary["provenance"] = {
+            "backend": str(args.backend),
+            "model_hash": document_model_hash(doc),
+        }
+        print(json.dumps(summary, indent=2, allow_nan=False))
+        if all_refused:
+            _err("all parameter sweep frames were refused")
+            return 2
+        return 0
+
+    unit = target.unit()
+    print(
+        f"param-sweep {format_param_target(target)} "
+        f"[{float(args.v_min):g} .. {float(args.v_max):g}] {unit} "
+        f"({len(cache.frames)} steps, ok={summary['n_ok']}, refused={summary['n_refused']})"
+    )
+    print(
+        f"  {'value':>14s}  {'status':<8s}  {'Zin [ohm]':>20s}  "
+        f"{'SWR':>7s}  {'Ga [dBi]':>8s}  {'F/B':>7s}"
+    )
+    for f in cache.frames:
+        if f.status != "ok":
+            print(f"  {f.value:14.6g}  {'refused':<8s}  {f.reason or ''}")
+        else:
+            zin = f.zin_ohm
+            zin_s = f"{zin.real:+.2f}{zin.imag:+.2f}j" if zin is not None else "-"
+            swr_s = f"{f.swr:.3f}" if f.swr is not None and math.isfinite(f.swr) else "-"
+            ga_s = (
+                f"{f.max_gain_dbi:+.2f}"
+                if f.max_gain_dbi is not None and math.isfinite(f.max_gain_dbi)
+                else "-"
+            )
+            fb_s = (
+                f"{f.fb_db:+.2f}"
+                if f.fb_db is not None and math.isfinite(f.fb_db)
+                else "-"
+            )
+            print(
+                f"  {f.value:14.6g}  {'ok':<8s}  {zin_s:>20s}  "
+                f"{swr_s:>7s}  {ga_s:>8s}  {fb_s:>7s}"
+            )
+    if cache.best_swr_idx is not None:
+        bf = cache.frames[cache.best_swr_idx]
+        print(f"  best SWR: {bf.swr:.4f} at {bf.value:g} {unit} (frame #{cache.best_swr_idx})")
+    if all_refused:
+        _err("all parameter sweep frames were refused")
+        return 2
+    return 0
+
+
+def cmd_tolerance(args: argparse.Namespace) -> int:
+    """Run tolerance sensitivity (tornado) and seeded Monte Carlo yield (AFB-06)."""
+    import numpy as np
+
+    from .analysis.tolerance import (
+        parse_tolerance_spec,
+        run_monte_carlo,
+        run_sensitivity,
+    )
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    n_trials = int(args.trials)
+    max_trials = int(args.max_trials)
+    if max_trials < 1:
+        _err("--max-trials must be >= 1")
+        return 2
+    if n_trials < 1 or n_trials > max_trials:
+        _err(f"--trials {n_trials} outside allowed range [1, {max_trials}]")
+        return 2
+
+    freqs_hz: list[float] | None = None
+    if args.f_range is not None:
+        try:
+            f1 = float(args.f_range[0])
+            f2 = float(args.f_range[1])
+            n_f = int(args.f_range[2])
+        except (TypeError, ValueError):
+            _err(f"invalid --range {args.f_range!r} (expected F1 F2 N)")
+            return 2
+        if not (math.isfinite(f1) and math.isfinite(f2) and f1 > 0.0 and f2 >= f1 and n_f >= 1):
+            _err(f"invalid --range {args.f_range!r}: require 0 < F1 <= F2 and N >= 1")
+            return 2
+        freqs_hz = [float(f) for f in np.linspace(f1, f2, n_f)]
+
+    try:
+        params = [parse_tolerance_spec(s) for s in (args.spec or [])]
+        sens_rows = run_sensitivity(
+            doc,
+            params,
+            freqs_hz=freqs_hz,
+            backend_name=args.backend,
+        )
+        mc = run_monte_carlo(
+            doc,
+            params,
+            n_trials=n_trials,
+            seed=int(args.seed),
+            freqs_hz=freqs_hz,
+            backend_name=args.backend,
+            target_swr=args.target_swr,
+        )
+    except (ModelGuardError, NotImplementedError, ValueError) as exc:
+        _err(str(exc))
+        return 2
+
+    if args.json:
+        payload = {
+            **mc.to_dict(),
+            "sensitivity": [r.to_dict() for r in sens_rows],
+            "monte_carlo": mc.to_dict(),
+        }
+        print(json.dumps(payload, indent=2, allow_nan=False))
+        return 0
+
+    print("Sensitivity Ranking (Tornado):")
+    for idx, row in enumerate(sens_rows, 1):
+        lbl = row.param.display_label()
+        if row.status != "ok":
+            print(f"  {idx}. {lbl:38s}  REFUSED ({row.reason})")
+        else:
+            print(
+                f"  {idx}. {lbl:38s}  "
+                f"dSWR={row.span_swr:.4f}  df0={row.span_f0_hz / 1e3:.1f} kHz  "
+                f"dGain={row.span_gain_dbi:.3f} dBi"
+            )
+    print(f"Production Yield: {mc.yield_percent:.1f}% (n={mc.n_trials}, seed={mc.seed})")
+    print(
+        f"  backend={mc.backend}  ok={mc.n_ok}/{mc.n_trials}  "
+        f"pass={mc.n_pass}/{mc.n_trials}  refused={mc.n_refused}"
+    )
+    if mc.freqs_hz is None:
+        p = mc.swr_percentiles
+        if p.get("p50") is not None:
+            print(f"  SWR percentiles: P05={p['p05']:.3f}  P50={p['p50']:.3f}  P95={p['p95']:.3f}")
+    if mc.refusals:
+        print(f"  refusal reasons (first {len(mc.refusals)}):")
+        for r in mc.refusals[:5]:
+            print(f"    - {r}")
+    return 0
+
+
+def cmd_pattern_waterfall(args: argparse.Namespace) -> int:
+    """Compute a frequency-vs-angle far-field pattern waterfall (AFB-08)."""
+    import numpy as np
+
+    from .analysis.waterfall import compute_pattern_waterfall
+
+    doc = load_project(Path(args.path))
+    f1_s, f2_s, n_s = args.f_range
+    try:
+        f1 = float(f1_s)
+        f2 = float(f2_s)
+        n_pts = int(n_s)
+    except ValueError as exc:
+        raise ModelGuardError(
+            f"invalid --range {args.f_range!r}; expected F1 F2 N"
+        ) from exc
+    if n_pts < 2 or not (math.isfinite(f1) and math.isfinite(f2)) or f1 <= 0 or f2 <= f1:
+        raise ModelGuardError(
+            "--range requires finite 0 < F1 < F2 and N >= 2"
+        )
+    freqs = np.linspace(f1, f2, n_pts)
+    res = compute_pattern_waterfall(
+        doc,
+        freqs,
+        cut=str(args.cut),
+        step_deg=float(args.step),
+        backend_name=args.backend,
+    )
+    if args.out:
+        out_path = Path(args.out)
+        if out_path.exists() and not args.force:
+            raise ProjectFileError(
+                f"refusing to overwrite existing file {out_path}; pass --force"
+            )
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(res.to_csv(), encoding="utf-8")
+
+    if args.json:
+        print(json.dumps(res.to_dict(), indent=2))
+        return 0
+
+    g_fin = res.gain_dbi[np.isfinite(res.gain_dbi)]
+    g_max = float(np.max(g_fin)) if g_fin.size else float("nan")
+    print(
+        f"pattern-waterfall: cut={res.cut}  step={res.step_deg:g} deg  "
+        f"grid={res.gain_dbi.shape[0]}x{res.gain_dbi.shape[1]}  "
+        f"backend={res.backend}  Gmax={g_max:+.2f} dBi"
+    )
+    if args.out:
+        print(f"  wrote CSV: {args.out}")
+    return 0
+
+
+def _json_float_or_null(value: float | None) -> float | None:
+    """Finite float or ``None`` (so ``allow_nan=False`` JSON stays valid)."""
+    if value is None:
+        return None
+    v = float(value)
+    return v if math.isfinite(v) else None
+
+
+def cmd_vna_import(args: argparse.Namespace) -> int:
+    """Import a NanoVNA Touchstone 1-port .s1p file (AFB-09)."""
+    from .io.touchstone import read_s1p
+
+    try:
+        ts = read_s1p(args.path, zref_ohm=float(args.zref))
+    except (ProjectFileError, ValueError, OSError) as exc:
+        _err(str(exc))
+        return 2
+    f_min_hz = float(ts.freqs_hz[0])
+    f_max_hz = float(ts.freqs_hz[-1])
+    n_points = len(ts.freqs_hz)
+    min_swr_freq_hz, min_swr = ts.min_swr_point()
+    if args.json:
+        payload: dict[str, Any] = {
+            "source": ts.source,
+            "n_points": n_points,
+            "freq_min_hz": _json_float_or_null(f_min_hz),
+            "freq_max_hz": _json_float_or_null(f_max_hz),
+            "freq_unit": ts.freq_unit,
+            "param": ts.param,
+            "data_format": ts.data_format,
+            "z0_file_ohm": _json_float_or_null(ts.z0_file_ohm),
+            "zref_ohm": _json_float_or_null(ts.zref_ohm),
+            "min_swr_freq_hz": _json_float_or_null(min_swr_freq_hz),
+            "min_swr": _json_float_or_null(min_swr),
+        }
+        print(json.dumps(payload, indent=2, allow_nan=False))
+        return 0
+    print(f"source: {ts.source}")
+    print(
+        f"freq range: {f_min_hz / 1e6:.6g} .. {f_max_hz / 1e6:.6g} MHz "
+        f"({ts.freq_unit}, {ts.param}/{ts.data_format})"
+    )
+    print(f"points: {n_points}")
+    print(f"Z0: file {ts.z0_file_ohm:g} ohm -> target {ts.zref_ohm:g} ohm")
+    print(
+        f"min SWR {min_swr:.4g} @ {min_swr_freq_hz / 1e6:.6g} MHz"
+    )
+    return 0
+
+
+def _normalize_weights_string(spec: str) -> str:
+    """Strip trailing ``deg``/``°`` after ``@`` so ``1@0deg`` parses cleanly."""
+    parts: list[str] = []
+    for part in str(spec).split(","):
+        part = part.strip()
+        if "@" in part:
+            mag, _, deg = part.partition("@")
+            deg = deg.strip()
+            if deg.lower().endswith("deg"):
+                deg = deg[:-3].strip()
+            elif deg.endswith("°"):
+                deg = deg[:-1].strip()
+            part = f"{mag.strip()}@{deg}"
+        parts.append(part)
+    return ",".join(parts)
+
+
+def cmd_align(args: argparse.Namespace) -> int:
+    """Superpose cached per-port fields for given weights (AFB-09)."""
+    from .analysis.alignment import (
+        apply_phases_to_document,
+        build_alignment_basis,
+        phases_from_weights,
+    )
+    from .analysis.multiport import parse_weights_string
+
+    try:
+        doc = load_project(args.path)
+    except ProjectFileError as exc:
+        _err(str(exc))
+        return 2
+    freq_hz = float(args.freq) if args.freq is not None else float(doc.meta.freq_hz)
+    backend = args.backend or "galerkin_pws"
+    # n_ports: count sources (wire) — build_alignment_basis needs >=2 anyway;
+    # use count_document_ports for surface docs too.
+    from .analysis.multiport import count_document_ports
+
+    try:
+        n_ports = count_document_ports(doc)
+    except Exception as exc:  # surface mesh build etc. -> honest rc 2
+        _err(str(exc))
+        return 2
+    try:
+        weights = parse_weights_string(_normalize_weights_string(args.weights), n_ports)
+    except ValueError as exc:
+        _err(str(exc))
+        return 2
+    try:
+        basis = build_alignment_basis(
+            doc, freq_hz, backend_name=backend, step_deg=float(args.step)
+        )
+    except (ModelGuardError, ValueError) as exc:
+        _err(str(exc))
+        return 2
+    try:
+        phases = phases_from_weights(weights, base_weights=basis.base_weights)
+        sup = basis.evaluate(phases)
+    except (ModelGuardError, ValueError) as exc:
+        _err(str(exc))
+        return 2
+
+    applied_out: str | None = None
+    if args.apply:
+        out_path = Path(args.apply)
+        if out_path.exists() and not args.force:
+            _err(f"{out_path} already exists (use --force to overwrite)")
+            return 2
+        try:
+            new_doc = apply_phases_to_document(doc, phases, freq_hz)
+            new_doc.meta.antfieldbench_version = __version__
+            save_project(new_doc, out_path)
+        except (ModelGuardError, ValueError, ProjectFileError, OSError) as exc:
+            _err(str(exc))
+            return 2
+        applied_out = str(args.apply)
+
+    if args.json:
+        payload: dict[str, Any] = {
+            "freq_hz": _json_float_or_null(freq_hz),
+            "backend": backend,
+            "n_ports": basis.n_ports,
+            "weights": [
+                {
+                    "re": _json_float_or_null(w.real),
+                    "im": _json_float_or_null(w.imag),
+                    "mag": _json_float_or_null(abs(w)),
+                    "phase_deg": _json_float_or_null(math.degrees(math.atan2(w.imag, w.real))),
+                }
+                for w in weights
+            ],
+            "max_gain_dbi": _json_float_or_null(sup.max_gain_dbi),
+            "max_zenith_deg": _json_float_or_null(sup.max_zenith_deg),
+            "max_azimuth_deg": _json_float_or_null(sup.max_azimuth_deg),
+            "p_acc_w": _json_float_or_null(sup.p_acc_w),
+            "applied_out": applied_out,
+        }
+        print(json.dumps(payload, indent=2, allow_nan=False))
+        return 0
+
+    print(
+        f"align @ {freq_hz / 1e6:.6g} MHz ({backend}, {basis.n_ports} ports, "
+        f"step {float(args.step):g} deg)"
+    )
+    if sup.max_gain_dbi is not None:
+        print(f"max gain: {sup.max_gain_dbi:.4g} dBi")
+    if sup.max_zenith_deg is not None and sup.max_azimuth_deg is not None:
+        print(
+            f"direction: zenith {sup.max_zenith_deg:.4g} deg, "
+            f"azimuth {sup.max_azimuth_deg:.4g} deg"
+        )
+    if sup.p_acc_w is not None:
+        print(f"P_acc: {sup.p_acc_w:.6g} W")
+    if applied_out is not None:
+        print(f"applied -> {applied_out}")
+    else:
+        print("analysis only: nothing written (use --apply OUT)")
+    return 0
+
+
+def cmd_import_mesh(args: argparse.Namespace) -> int:
+    """Import and RWG-validate an external .stl / .obj 3D CAD mesh (AFB-11)."""
+    from .io.cad_mesh import (
+        find_bridge_feed_edges,
+        find_feed_edge_nearest_xyz,
+        load_cad_mesh,
+        validate_rwg_mesh,
+    )
+    from .model.builders import build_imported_mesh_document
+    from .model.hashing import document_model_hash
+
+    src = Path(args.src)
+    dst = Path(args.out)
+    if not src.is_file():
+        _err(f"input mesh file not found: {src}")
+        return 2
+    if dst.exists() and not args.force:
+        _err(f"{dst} already exists (use --force to overwrite)")
+        return 2
+
+    mesh_data = load_cad_mesh(src, unit=args.unit, weld_tol_m=float(args.weld_tol))
+    edges, report = validate_rwg_mesh(
+        mesh_data.vertices_m, mesh_data.triangles, freq_hz=float(args.freq)
+    )
+
+    feed_specs: list[dict[str, Any]] = []
+    seen_edges: set[int] = set()
+    for xyz in args.feed_xyz or []:
+        ei, _dist = find_feed_edge_nearest_xyz(
+            mesh_data.vertices_m, edges, (float(xyz[0]), float(xyz[1]), float(xyz[2]))
+        )
+        if ei not in seen_edges:
+            seen_edges.add(ei)
+            feed_specs.append({"edge_idx": ei, "voltage_v": 1.0, "phase_deg": 0.0})
+    for ei_raw in args.feed_edge or []:
+        ei = int(ei_raw)
+        if ei not in seen_edges:
+            seen_edges.add(ei)
+            feed_specs.append({"edge_idx": ei, "voltage_v": 1.0, "phase_deg": 0.0})
+    if args.bridge_groups is not None:
+        ga, gb = str(args.bridge_groups[0]), str(args.bridge_groups[1])
+        for ei in find_bridge_feed_edges(
+            mesh_data.triangles, edges, mesh_data.groups, ga, gb
+        ):
+            if ei not in seen_edges:
+                seen_edges.add(ei)
+                feed_specs.append({"edge_idx": ei, "voltage_v": 1.0, "phase_deg": 0.0})
+    if not feed_specs:
+        _err(
+            "import-mesh requires at least one feed specification "
+            "(--feed-xyz X Y Z, --feed-edge IDX, or --bridge-groups A B)"
+        )
+        return 2
+
+    proj_name = str(args.name) if args.name else src.stem
+    doc = build_imported_mesh_document(
+        mesh_data,
+        freq_hz=float(args.freq),
+        feeds=feed_specs,
+        name=proj_name,
+        zref_ohm=float(args.zref),
+        ground_mode=str(args.ground_mode),
+    )
+    save_project(doc, dst)
+    mhash = document_model_hash(doc)
+
+    if args.json:
+        payload = {
+            "out": str(dst),
+            "source_format": mesh_data.source_format,
+            "unit": args.unit,
+            "unit_scale_m": mesh_data.unit_scale_m,
+            "freq_hz": float(args.freq),
+            "n_vertices": report.n_vertices,
+            "n_triangles": report.n_triangles,
+            "n_rwg_edges": report.n_rwg_edges,
+            "matrix_mb": report.matrix_mb,
+            "bbox_min_m": list(report.bbox_min_m),
+            "bbox_max_m": list(report.bbox_max_m),
+            "feeds": feed_specs,
+            "warnings": list(report.warnings),
+            "model_hash": mhash,
+        }
+        print(json.dumps(payload, indent=2, allow_nan=False))
+        return 0
+
+    print(
+        f"imported {mesh_data.source_format.upper()} mesh -> {dst} "
+        f"({report.n_triangles} tris, {report.n_rwg_edges} RWG edges, "
+        f"~{report.matrix_mb:.2f} MB FP64, {len(feed_specs)} feed(s))"
+    )
+    for w in report.warnings:
+        print(f"  warning: {w}")
+    print(f"  model_hash: {mhash}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -4,11 +4,11 @@ Always exits 0 under ``--check-only`` even on non-CUDA hosts (e.g., macOS),
 printing platform, Python version, ``cuda_status()``, and ``device_report()``
 (when CuPy is installed). On an NVIDIA CUDA host without ``--check-only``:
 
-1. Runs live FP64 parity checks against ``reference_dense`` on free-space,
-   perfect-ground, and real-ground (Fresnel) half-wave dipoles
+1. Runs live FP64 parity checks against ``galerkin_pws`` (``AFB-EFIE-PWS-3.0``)
+   on free-space, perfect-ground, and real-ground (Fresnel) half-wave dipoles
    (``rel_zin < 1e-9``, ``rel_currents < 1e-10``).
-2. Benchmarks ``reference_dense``, ``galerkin_pws``, ``gpu_dense`` (``full``),
-   and ``gpu_dense`` (``tiled``) across ``--sizes``.
+2. Benchmarks ``galerkin_pws``, ``gpu_dense`` (``full``), and ``gpu_dense``
+   (``tiled``) across ``--sizes``.
 3. Prints a Markdown summary table and optionally writes JSON (``--out-json``).
 """
 from __future__ import annotations
@@ -41,6 +41,7 @@ def _dipole_doc(
     ground: dict[str, Any],
     z_height: float = 0.0,
     gim: str = "pec",
+    half_len_m: float = 5.0,
 ) -> AntennaDocument:
     project = {
         "schema": "antfieldbench/project@0.1",
@@ -53,16 +54,68 @@ def _dipole_doc(
                 "wires": [
                     {
                         "id": 1,
-                        "p1": {"x": -5.0, "y": 0.0, "z": z_height},
-                        "p2": {"x": 5.0, "y": 0.0, "z": z_height},
+                        "p1": {"x": -float(half_len_m), "y": 0.0, "z": z_height},
+                        "p2": {"x": float(half_len_m), "y": 0.0, "z": z_height},
                         "radius_mm": 1.0,
                         "seg": int(seg),
                     }
                 ],
                 "sources": [
                     {
-                        "wire_id": 1,
-                        "pos": "C0",
+                        "wire": 1,
+                        "pulse": "C0",
+                        "voltage_v": 1.0,
+                        "phase_deg": 0.0,
+                    }
+                ],
+                "loads": [],
+            }
+        ],
+    }
+    return AntennaDocument.from_dict(project)
+
+
+def _scaling_doc(n_seg: int) -> AntennaDocument:
+    """Build a valid multi-wire parallel array totaling ``n_seg`` segments.
+
+    Keeps every segment well inside the segmentation validity envelope
+    (``lambda / 1000 < delta < lambda / 8`` and ``delta >= 4 * a``) for any
+    target ``n_seg`` from 45 up to 16000+.
+    """
+    seg_per_wire = 45 if n_seg >= 90 else n_seg
+    n_wires = max(1, (n_seg + seg_per_wire - 1) // seg_per_wire)
+    rem = n_seg
+    wires = []
+    for wi in range(1, n_wires + 1):
+        seg_i = min(seg_per_wire, rem) if wi < n_wires else max(5, rem)
+        if wi == 1 and seg_i % 2 == 0:
+            seg_i += 1
+        rem = max(0, rem - seg_i)
+        y_off = (wi - 1) * 2.5
+        wires.append(
+            {
+                "id": wi,
+                "p1": {"x": -5.0, "y": y_off, "z": 0.0},
+                "p2": {"x": 5.0, "y": y_off, "z": 0.0},
+                "radius_mm": 1.0,
+                "seg": int(seg_i),
+            }
+        )
+        if rem == 0:
+            break
+    project = {
+        "schema": "antfieldbench/project@0.1",
+        "meta": {"name": f"cuda_scale_n{n_seg}", "unit_mode": "m", "freq_hz": FREQ_HZ},
+        "ground": {"mode": "free", "layers": []},
+        "setup": {"zref_ohm": 50.0, "ground_impedance_mode": "pec"},
+        "antennas": [
+            {
+                "name": "A1",
+                "wires": wires,
+                "sources": [
+                    {
+                        "wire": 1,
+                        "pulse": "C0",
                         "voltage_v": 1.0,
                         "phase_deg": 0.0,
                     }
@@ -78,17 +131,20 @@ def _parity_cases() -> list[tuple[str, AntennaDocument]]:
     return [
         (
             "free_space",
-            _dipole_doc(seg=41, ground={"mode": "free"}, z_height=0.0),
+            _dipole_doc(seg=41, ground={"mode": "free", "layers": []}, z_height=0.0),
         ),
         (
             "perfect_ground",
-            _dipole_doc(seg=41, ground={"mode": "perfect"}, z_height=2.0),
+            _dipole_doc(seg=41, ground={"mode": "perfect", "layers": []}, z_height=2.0),
         ),
         (
             "real_ground_fresnel",
             _dipole_doc(
                 seg=45,
-                ground={"mode": "real", "eps_r": 13.0, "sigma_s_m": 0.005},
+                ground={
+                    "mode": "real",
+                    "layers": [{"eps": 13.0, "sigma_ms_per_m": 5.0}],
+                },
                 z_height=2.0,
                 gim="pec",
             ),
@@ -97,12 +153,12 @@ def _parity_cases() -> list[tuple[str, AntennaDocument]]:
 
 
 def _run_parity() -> list[dict[str, Any]]:
-    ref_b = get_backend("reference_dense")
+    ref_b = get_backend("galerkin_pws")
     gpu_b = get_backend("gpu_dense")
     results: list[dict[str, Any]] = []
     for label, doc in _parity_cases():
         prob = SolveProblem(document=doc, freq_hz=FREQ_HZ, outputs=("zin", "currents"))
-        ref = ref_b.solve(prob, SolverOptions(backend="reference_dense"))
+        ref = ref_b.solve(prob, SolverOptions(backend="galerkin_pws"))
         gpu = gpu_b.solve(prob, SolverOptions(backend="gpu_dense"))
         rel_zin = abs(gpu.zin - ref.zin) / abs(ref.zin)
         scale = float(np.max(np.abs(ref.currents)))
@@ -112,7 +168,7 @@ def _run_parity() -> list[dict[str, Any]]:
         results.append(
             {
                 "case": label,
-                "n_segments": int(doc.antennas[0].wires[0]["seg"]),
+                "n_segments": int(gpu.diagnostics.get("n_segments", 0)),
                 "ref_zin_ohm": [float(ref.zin.real), float(ref.zin.imag)],
                 "gpu_zin_ohm": [float(gpu.zin.real), float(gpu.zin.imag)],
                 "rel_zin": float(rel_zin),
@@ -157,31 +213,31 @@ def _run_one(
 def _run_scaling(sizes: list[int], tile_rows: int) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     specs = [
-        ("reference_dense", None),
         ("galerkin_pws", None),
         ("gpu_dense", {"assembly": "full"}),
         ("gpu_dense", {"assembly": "tiled", "tile_rows": int(tile_rows)}),
     ]
     for n in sizes:
-        doc = _dipole_doc(seg=n, ground={"mode": "free"}, z_height=0.0)
+        doc = _scaling_doc(n)
+        actual_n = sum(w.seg for w in doc.antennas[0].wires)
         ref_total: float | None = None
         for bname, extra in specs:
             mode = (extra or {}).get("assembly", "cpu")
             # Keep CPU reference quick on very large N.
-            if bname in ("reference_dense", "galerkin_pws") and n > 2001:
+            if bname == "galerkin_pws" and actual_n > 2050:
                 rows.append(
                     {
-                        "n_segments": int(n),
+                        "n_segments": int(actual_n),
                         "backend": bname,
                         "mode": mode,
-                        "skipped": "skipped CPU backend for N > 2001",
+                        "skipped": "skipped CPU backend for N > 2050",
                     }
                 )
                 continue
             try:
                 res = _run_one(bname, doc, extra=extra)
-                res["n_segments"] = int(n)
-                if bname == "reference_dense":
+                res["n_segments"] = int(actual_n)
+                if bname == "galerkin_pws":
                     ref_total = res["total_s"]
                 if ref_total and ref_total > 0 and res["total_s"] > 0:
                     res["speedup_vs_ref"] = round(ref_total / res["total_s"], 3)
@@ -236,7 +292,7 @@ def _print_markdown(report: dict[str, Any]) -> None:
     parity = report.get("parity") or []
     if parity:
         print()
-        print("## Parity vs `reference_dense` (FP64)")
+        print("## Parity vs `galerkin_pws` (`AFB-EFIE-PWS-3.0`, FP64)")
         print()
         print("| Case | N | rel |Zin| | rel |I| | Residual | Pass |")
         print("|---|---:|---:|---:|---:|:---:|")

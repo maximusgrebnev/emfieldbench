@@ -62,6 +62,7 @@ import math
 import numpy as np
 
 from ..constants import EPS0, MU0
+from ..core.parallel import parallel_for_ranges, resolved_cpu_workers
 from ..discretization.segment import DiscretizedModel
 from ..formulation.ground import (
     DEFAULT_PHI_MODE,
@@ -373,54 +374,63 @@ def compute_near_field(
     e_xyz = np.zeros((m, 3), dtype=np.complex128)
     h_xyz = np.zeros((m, 3), dtype=np.complex128)
     valid = np.ones(m, dtype=bool)
-    n_zeroed = 0
 
-    for i in range(m):
-        x = pts[i]
-        if model.ground_mode in ("perfect", "real") and x[2] < model.ground_z - _GROUND_TOL:
-            # PEC half-space shields: physical field is identically zero below
-            # the ground plane; the reflection-coefficient model has no meaning
-            # below it either. Zero-filled and masked invalid (never exported
-            # as physical; docs/NUMERICAL_CONVENTIONS.md §8 / PLAN.md §9).
-            valid[i] = False
-            n_zeroed += 1
-            continue
-        if model.ground_mode == "real":
-            # direct + image through INDEPENDENT adaptive refinements — the
-            # bisection criterion is row-independent, so this is equivalent to
-            # one call on the stacked set (and keeps the direct rows in the
-            # frozen global-sum spelling).
-            lo_a, hi_a, tan_a, amp_a, h, _ids = _adaptive_intervals(
-                x, model.los, model.his, model.tangents, currents, lam
-            )
-            a_vec, h_vec = _greens_integrals(x, lo_a, hi_a, tan_a, amp_a, h, k)
-            lo_a, hi_a, tan_a, amp_a, h, ids = _adaptive_intervals(
-                x, img.los, img.his, img.tangents, img.amplitudes, lam
-            )
-            a_by, h_by = _greens_integrals_by_parent(
-                x, lo_a, hi_a, tan_a, amp_a, h, k, ids, img.n_segments
-            )
-            # per-(point, parent-segment) Fresnel dyad on the image A and H —
-            # D constant over a parent segment (NEC IPERF=0 frozen weighting).
-            # H = (r̂ × E)/η₀ is an axial vector with swapped TE/TM planes:
-            # in-plane H transforms with -ρ_h and out-of-plane H (along p̂) with
-            # +ρ_v, i.e. D_H = -ρ_h (I - p̂p̂) + ρ_v p̂p̂ = field_dyad_apply(..., -ρ_h, -ρ_v).
-            cos_th, px, py = specular_ray_tables(x[None, :], ground_z, src_mids)
-            rho_v, rho_h = fresnel_rho(eps_t, cos_th[0])
-            p_hat = np.stack([px[0], py[0], np.zeros_like(px[0])], axis=-1)
-            a_vec = a_vec + field_dyad_apply(a_by, rho_v, rho_h, p_hat).sum(axis=0)
-            h_vec = h_vec + field_dyad_apply(h_by, -rho_h, -rho_v, p_hat).sum(axis=0)
-            grad_phi = _scalar_potential_gradient(x, q_pos_d, q_ch_d, k) + (
-                _scalar_potential_gradient(x, q_pos_i, q_ch_i, k)
-            )
-        else:
-            lo_a, hi_a, tan_a, amp_a, h, _ids = _adaptive_intervals(
-                x, los, his, tans, amps, lam
-            )
-            a_vec, h_vec = _greens_integrals(x, lo_a, hi_a, tan_a, amp_a, h, k)
-            grad_phi = _scalar_potential_gradient(x, q_pos_d, q_ch_d, k)
-        e_xyz[i] = -1j * omega * a_vec - grad_phi
-        h_xyz[i] = h_vec
+    def _eval_pts(i0: int, i1: int) -> None:
+        for i in range(i0, i1):
+            x = pts[i]
+            if (
+                model.ground_mode in ("perfect", "real")
+                and x[2] < model.ground_z - _GROUND_TOL
+            ):
+                # PEC half-space shields: physical field is identically zero below
+                # the ground plane; the reflection-coefficient model has no meaning
+                # below it either. Zero-filled and masked invalid (never exported
+                # as physical; docs/NUMERICAL_CONVENTIONS.md §8 / PLAN.md §9).
+                valid[i] = False
+                continue
+            if model.ground_mode == "real":
+                # direct + image through INDEPENDENT adaptive refinements — the
+                # bisection criterion is row-independent, so this is equivalent to
+                # one call on the stacked set (and keeps the direct rows in the
+                # frozen global-sum spelling).
+                lo_a, hi_a, tan_a, amp_a, h, _ids = _adaptive_intervals(
+                    x, model.los, model.his, model.tangents, currents, lam
+                )
+                a_vec, h_vec = _greens_integrals(x, lo_a, hi_a, tan_a, amp_a, h, k)
+                lo_a, hi_a, tan_a, amp_a, h, ids = _adaptive_intervals(
+                    x, img.los, img.his, img.tangents, img.amplitudes, lam
+                )
+                a_by, h_by = _greens_integrals_by_parent(
+                    x, lo_a, hi_a, tan_a, amp_a, h, k, ids, img.n_segments
+                )
+                # per-(point, parent-segment) Fresnel dyad on the image A and H —
+                # D constant over a parent segment (NEC IPERF=0 frozen weighting).
+                # H = (r̂ × E)/η₀ is an axial vector with swapped TE/TM planes:
+                # in-plane H transforms with -ρ_h and out-of-plane H (along p̂) with
+                # +ρ_v, i.e. D_H = -ρ_h (I - p̂p̂) + ρ_v p̂p̂ = field_dyad_apply(..., -ρ_h, -ρ_v).
+                cos_th, px, py = specular_ray_tables(x[None, :], ground_z, src_mids)
+                rho_v, rho_h = fresnel_rho(eps_t, cos_th[0])
+                p_hat = np.stack([px[0], py[0], np.zeros_like(px[0])], axis=-1)
+                a_vec = a_vec + field_dyad_apply(a_by, rho_v, rho_h, p_hat).sum(axis=0)
+                h_vec = h_vec + field_dyad_apply(h_by, -rho_h, -rho_v, p_hat).sum(
+                    axis=0
+                )
+                grad_phi = _scalar_potential_gradient(x, q_pos_d, q_ch_d, k) + (
+                    _scalar_potential_gradient(x, q_pos_i, q_ch_i, k)
+                )
+            else:
+                lo_a, hi_a, tan_a, amp_a, h, _ids = _adaptive_intervals(
+                    x, los, his, tans, amps, lam
+                )
+                a_vec, h_vec = _greens_integrals(x, lo_a, hi_a, tan_a, amp_a, h, k)
+                grad_phi = _scalar_potential_gradient(x, q_pos_d, q_ch_d, k)
+            e_xyz[i] = -1j * omega * a_vec - grad_phi
+            h_xyz[i] = h_vec
+
+    w_cnt = resolved_cpu_workers()
+    blk = m if m < 16 else max(4, (m + 2 * w_cnt - 1) // (2 * w_cnt))
+    parallel_for_ranges(m, blk, _eval_pts, min_blocks=2)
+    n_zeroed = int(np.sum(~valid))
 
     extras: dict[str, object] = {
         "ground_mode": model.ground_mode,

@@ -17,3 +17,11 @@ from __future__ import annotations
 
 class ModelGuardError(ValueError):
     """Ill-posed model or violation of a frozen validity guard (CLI rc 2)."""
+
+
+class MeshValidationError(ModelGuardError):
+    """Invalid or ill-posed 3D CAD surface mesh for RWG MoM (CLI rc 2)."""
+
+
+class ComputeCancelled(Exception):
+    """Raised cooperatively on a worker thread when a calculation is cancelled."""

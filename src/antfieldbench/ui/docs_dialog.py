@@ -28,18 +28,19 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__
-from ..presets import BUILTIN_PRESETS
+from ..presets import BUILTIN_PRESETS, PRESET_GROUPS
 from .theme import DARK_PALETTE, build_qss
 
 
 def _html_shell(pal: dict[str, Any], body_html: str) -> str:
+    from .theme import MONO_FONT_FAMILY, UI_FONT_FAMILY
+
     return f"""
     <html><head><style>
       body {{
         background-color: {pal['card_bg']};
         color: {pal['text']};
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
-                     Inter, sans-serif;
+        font-family: {UI_FONT_FAMILY};
         font-size: 13px;
         line-height: 1.55;
         margin: 12px 16px;
@@ -65,7 +66,7 @@ def _html_shell(pal: dict[str, Any], body_html: str) -> str:
         background-color: {pal.get('pill_bg', pal['panel_bg'])};
         color: {pal['text']};
         border: 1px solid {pal.get('hairline', pal['border'])};
-        font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+        font-family: {MONO_FONT_FAMILY};
         font-size: 11.5px;
         padding: 1px 5px;
         border-radius: 4px;
@@ -76,7 +77,7 @@ def _html_shell(pal: dict[str, Any], body_html: str) -> str:
         border: 1px solid {pal['border']};
         border-radius: 6px;
         padding: 10px 12px;
-        font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+        font-family: {MONO_FONT_FAMILY};
         font-size: 11.5px;
         white-space: pre-wrap;
       }}
@@ -152,6 +153,9 @@ _CONTENT: dict[str, dict[str, Any]] = {
               sweep launch with live progress.</li>
           <li><b>Presets</b>: grouped built-in and user preset browser with
               <b>+ / −</b> custom preset save/remove actions.</li>
+          <li><b>History</b>: in-file Git-like revision tree (<b>Commit</b>,
+              <b>+ Branch</b>, Checkout, live structural/metric diff card, and
+              dashed Compare Overlays on Pattern/Smith/Sweep charts).</li>
           <li><b>Logs</b>: the bottom transcript records the exact English
               <code>antfieldbench</code> CLI equivalent of every GUI action
               so workflows remain reproducible and scriptable.</li>
@@ -167,7 +171,11 @@ _CONTENT: dict[str, dict[str, Any]] = {
               colormaps, and a live metrics HUD.</li>
           <li><b>Smith</b>: interactive on-chart Smith chart (click/drag
               target, 1-click Resonate, Pad, Ladder, Apply Match).</li>
-          <li><b>Sweep</b>: R / jX / SWR frequency-sweep plots.</li>
+          <li><b>Sweep</b>: R / jX / SWR frequency-sweep plots with optional
+              <b>Limit Masks</b> (<code>setup.limits</code>) threshold lines,
+              red violation shading, and a live banner <b>PASS/FAIL</b> pill.
+              <i>Note: Smith chart does not draw limit shading — R/X impedance
+              masks appear on the Sweep chart.</i></li>
         </ul>
         <p>All charts auto-compute on preset loads and edits at the active
         3D angular step. The <b>Right Context Help sidebar</b>
@@ -353,87 +361,162 @@ _CONTENT: dict[str, dict[str, Any]] = {
         <code>cross_yagi</code> for 3D coverage and polarization.</div>
         """,
         "solvers": """
+        <h2>Choosing the Right Solver (Complexity &amp; Problem Size Guide)</h2>
+        <p>Dense Method of Moments (MoM) builds an <code>N×N</code> complex
+        FP64 impedance matrix <code>Z</code> in <b><code>O(N²)</code></b> time
+        (<code>16·N²</code> bytes of RAM: ~16 MB at <code>N=1000</code>,
+        ~400 MB at <code>N=5000</code>, ~1.6 GB at <code>N=10000</code>) and
+        factors it via direct LU in <b><code>O(N³)</code></b> time. Pick the
+        solver that matches your geometry and segment/edge count:</p>
+        <table>
+          <tr><th>Scenario / Size</th><th>Recommended Solver</th><th>Why</th></tr>
+          <tr>
+            <td><b>Most wire antennas</b><br/>
+                (<code>N ≤ 300</code>: dipoles, Yagis, verticals, loops)</td>
+            <td><code>galerkin_pws</code><br/>
+                <code>[CPU] PWS Exact-Kernel MoM (FP64)</code></td>
+            <td>Fastest wall time (5–30 ms — zero GPU launch/transfer overhead)
+                with exact cylindrical-kernel FP64 reference accuracy.</td>
+          </tr>
+          <tr>
+            <td><b>Medium–large wire arrays</b><br/>
+                (<code>N ≈ 200–4000+</code>: phased arrays, wire-grid dishes)</td>
+            <td><b>NVIDIA:</b> <code>gpu_dense</code> (<code>[GPU] CUDA FP64</code>)<br/>
+                <b>Apple Silicon:</b> <code>gpu_metal</code> (<code>[GPU] Metal</code>)</td>
+            <td>Parallelizes both <code>O(N²)</code> matrix fill and
+                <code>O(N³)</code> LU solve on GPU; beats CPU above
+                <code>N ≈ 200–300</code> with identical PWS-3.0 physics.</td>
+          </tr>
+          <tr>
+            <td><b>3D solid metallic surfaces</b><br/>
+                (patches, bowties, blades, solid dishes/corners)</td>
+            <td><code>rwg_surface</code> (<code>[CPU] RWG FP64</code>)<br/>
+                or <code>gpu_dense</code> / <code>gpu_metal</code>
+                (<code>E ≥ 400</code>)</td>
+            <td>True triangular RWG surface EFIE (<code>O(T²)</code> fill +
+                <code>O(E³)</code> LU on <code>E</code> edges); GPU accelerates
+                large surface meshes automatically.</td>
+          </tr>
+          <tr>
+            <td><b>Very large wire models</b><br/>
+                (<code>N &gt; 2500</code>, RAM or <code>O(N³)</code> LU bound)</td>
+            <td><code>hmat</code> (<code>O(N log N)</code>) or
+                <code>matrix_free</code> (<code>O(N)</code> RAM)<br/>
+                <i>(Experimental toggle in Settings)</i></td>
+            <td>Avoids storing or factoring a dense <code>O(N³)</code> matrix
+                via ACA hierarchical compression or matrix-free GMRES.</td>
+          </tr>
+          <tr>
+            <td><b>Fast rough sweeps / independent check</b></td>
+            <td><code>galerkin_dense</code> (quick linear basis)<br/>
+                <code>nec2c</code> (external NEC-2 cross-check)</td>
+            <td>Cheaper per-segment assembly for quick scans, or independent
+                external engine verification.</td>
+          </tr>
+        </table>
+
         <h2>Grouped Solver Portfolio</h2>
         <h3>Internal Solvers</h3>
         <table>
-          <tr><th>Backend</th><th>Method</th><th>Best For</th></tr>
+          <tr><th>Backend</th><th>Method</th><th>Complexity &amp; RAM</th><th>Best For</th></tr>
           <tr>
             <td><code>galerkin_pws</code> (default)</td>
-            <td>Piecewise-Sinusoidal Galerkin + Exact Cylindrical Kernel (FP64)</td>
-            <td>Default highest-accuracy wire solver (<code>AFB-EFIE-PWS-3.0</code>):
-                exact elliptic-integral cylindrical surface kernel, standing-wave
-                <code>sin(kΔ)</code> basis, Bessel skin-effect wire loss (PEC, Copper,
-                Aluminum, Brass, Steel), exact KCL junctions, and Sommerfeld ground.</td>
+            <td>[CPU] PWS Exact-Kernel MoM (FP64)</td>
+            <td>Fill: <code>O(N²)</code><br/>Solve: <code>O(N³)</code> LU<br/>
+                RAM: <code>O(N²)</code> (16 N² B)</td>
+            <td><b>Recommended default (<code>N ≤ 400</code>).</b> Highest-accuracy
+                wire solver (<code>AFB-EFIE-PWS-3.0</code>): exact elliptic-integral
+                cylindrical surface kernel, <code>sin(kΔ)</code> basis, Bessel
+                skin-effect wire loss, exact KCL junctions, and Sommerfeld ground.</td>
           </tr>
           <tr>
             <td><code>rwg_surface</code></td>
-            <td>Full-Wave 3D Surface MoM — RWG Triangle Mesh (FP64)</td>
-            <td>True 3D triangular surface EFIE (<code>AFB-EFIE-RWG-3D-1.0</code>)
-                with exact Wilton <code>1/R</code> singularity extraction: solves extruded
-                3D wire tubes AND solid 3D metallic surfaces directly in the main
-                workbench (Presets ▸ <b>3D Solid Surfaces &amp; Patch Antennas</b> or
-                the <b>+</b> builder: Air-Dielectric Microstrip Patch over Finite 3D
-                Ground, Bowtie Plate, Strip Dipole, 90° Corner Reflector Sheet, and
-                Solid Parabolic Dish — with full 2D/3D Pattern, <code>|J_s|</code>
-                surface currents, Smith chart, and frequency sweep).</td>
+            <td>[CPU] Full-Wave 3D Surface MoM — RWG (FP64)</td>
+            <td>Fill: <code>O(T²)</code><br/>Solve: <code>O(E³)</code> LU<br/>
+                RAM: <code>O(E²)</code> (16 E² B)</td>
+            <td><b>Required for 3D solid surfaces (<code>E ≤ 500</code> on CPU).</b>
+                True 3D triangular surface EFIE (<code>AFB-EFIE-RWG-3D-1.0</code>)
+                with exact Wilton <code>1/R</code> singularity extraction: patches,
+                bowtie plates, strip dipoles, 90° corners, solid dishes, and 3D wire tubes.</td>
           </tr>
           <tr>
             <td><code>galerkin_dense</code></td>
-            <td>Piecewise-linear Galerkin EFIE (v2, FP64)</td>
-            <td>Fast linear-rooftop Galerkin wire solver (<code>AFB-EFIE-GALERKIN-2.0</code>)
-                with exact KCL junctions, Bessel wire loss, and Sommerfeld ground.</td>
+            <td>[CPU] Galerkin MoM — Linear Rooftop (FP64)</td>
+            <td>Fill: <code>O(N²)</code> (fast)<br/>Solve: <code>O(N³)</code> LU<br/>
+                RAM: <code>O(N²)</code></td>
+            <td><b>Quick wire sweeps &amp; cross-checks (<code>N ≤ 1000</code>).</b>
+                Piecewise-linear rooftop Galerkin wire solver
+                (<code>AFB-EFIE-GALERKIN-2.0</code>) with faster assembly than PWS,
+                exact KCL junctions, wire loss, and Sommerfeld ground.</td>
           </tr>
           <tr>
             <td><code>gpu_metal</code></td>
-            <td>GPU Dense MoM — Metal (MPS / Accelerate)</td>
-            <td>Apple Silicon native hybrid solver: FP32 Metal compute shader
-                for <code>O(N²)</code> matrix fill + exact FP64 near-field +
-                Accelerate mixed-precision LU refinement (clean CPU Accelerate
-                fallback if Metal is unavailable).</td>
+            <td>[GPU] Dense MoM — Metal (MPS / Accelerate)</td>
+            <td>Fill: <code>O(N²)</code> GPU<br/>Solve: <code>O(N³)</code> Accel.<br/>
+                RAM: <code>O(N²)</code></td>
+            <td><b>Recommended on macOS Apple Silicon for <code>N ≥ 300</code>
+                and all 3D surfaces.</b> Full-GPU Metal 3-kernel 3D RWG assembly
+                (centroid-shifted far-field + exact Wilton <code>1/R</code> +
+                edge accumulation, strict IEEE FP32, <code>rel |ΔZin| ≤ 5e-5</code>),
+                coalesced PWS far-field, Accelerate LU/IR solve, and GPU 3D
+                far-field (27×–44× faster than 1T CPU on M5; clean Accelerate
+                CPU fallback if Metal is unavailable).</td>
+          </tr>
+          <tr>
+            <td><code>gpu_dense</code></td>
+            <td>[GPU] Dense MoM — CUDA (FP64)</td>
+            <td>Fill: <code>O(N²)</code> CUDA<br/>Solve: <code>O(N³)</code> cuSOLVER<br/>
+                VRAM: <code>O(N²)</code> (on-device)</td>
+            <td><b>Recommended on Windows / Linux NVIDIA GPUs for
+                <code>N ≥ 200</code> and all 3D surfaces.</b> Native FP64 CUDA
+                <code>RawKernel</code>s for fused <code>AFB-EFIE-PWS-3.0</code>,
+                zero-round-trip on-device <code>AFB-EFIE-RWG-3D-1.0</code>
+                Wilton/assembly + cuSOLVER, and FP64 GPU 3D far-field
+                (56×–89× faster than 1T CPU on RTX 4090, <code>rel |ΔZin| ~ 1.8e-14</code>).</td>
           </tr>
         </table>
         <h3>Experimental Solvers (Settings toggle)</h3>
         <table>
-          <tr><th>Backend</th><th>Method</th><th>Best For</th></tr>
+          <tr><th>Backend</th><th>Method</th><th>Complexity &amp; RAM</th><th>Best For</th></tr>
           <tr>
             <td><code>matrix_free</code> <i>(Experimental)</i></td>
-            <td>PWS Matrix-Free GMRES + RCM band precond</td>
-            <td><code>AFB-EFIE-PWS-3.0</code> iterative solver without dense
-                <code>Z</code>: exact cylindrical kernel, arbitrary KCL junctions,
-                finite wire loss, and PEC / real+PEC ground.</td>
+            <td>[CPU] PWS Matrix-Free MoM — GMRES (Experimental)</td>
+            <td>Solve: <code>O(k·N²)</code><br/>RAM: <code>O(N)</code></td>
+            <td><b>Memory-bound large wire models</b> where dense <code>Z</code>
+                cannot fit in RAM: iterative <code>AFB-EFIE-PWS-3.0</code> GMRES +
+                RCM banded preconditioner (depends on iteration count <code>k</code>).</td>
           </tr>
           <tr>
             <td><code>hmat</code> <i>(Experimental)</i></td>
-            <td>PWS Hierarchical H-Matrix ACA + exact polish</td>
-            <td><code>AFB-EFIE-PWS-3.0</code> single-level H-matrix solver with
-                ACA far-block compression, arbitrary junctions, and exact PWS
-                GMRES polish (<code>≤ 1e-6</code> residual gate).</td>
-          </tr>
-          <tr>
-            <td><code>gpu_dense</code> <i>(Experimental, CUDA)</i></td>
-            <td>Dense GPU MoM via CuPy + NVIDIA CUDA</td>
-            <td>Experimental NVIDIA CUDA GPU solver. Automatically hidden on
-                macOS unless <b>Show experimental solvers</b> is enabled in
-                Settings (where it stays disabled / grayed out without CUDA).</td>
+            <td>[CPU] PWS Hierarchical MoM — H-Matrix ACA (Experimental)</td>
+            <td>Build/Solve: <code>~O(k·N log N)</code><br/>
+                RAM: <code>~O(N log N)</code></td>
+            <td><b>Very large sparse-in-space wire arrays (<code>N &gt; 2000</code>):</b>
+                <code>AFB-EFIE-PWS-3.0</code> single-level H-matrix with ACA
+                far-block compression + exact PWS GMRES polish (<code>≤ 1e-6</code> gate).</td>
           </tr>
         </table>
-        <div class="callout"><b>Windows portable CUDA:</b> build with
-        <code>packaging/build_windows_portable.ps1 -BundleCuda</code> to include
-        CuPy and CUDA 12.9 runtime/math libraries and headers. The target needs
-        an NVIDIA driver, not a host CUDA toolkit. Without this option,
-        <code>gpu_dense</code> refuses honestly when CuPy/CUDA is unavailable.</div>
+        <div class="callout"><b>Multi-core CPU &amp; Windows portable CUDA:</b>
+        All CPU solvers, 3D far-fields, sweeps, S-parameters, and parameter scrubs
+        automatically scale across logical cores (adjust in <b>Settings ▸ CPU
+        Parallel Threads</b> or set <code>AFB_CPU_THREADS</code>). For portable
+        Windows GPU builds, run <code>packaging/build_windows_portable.ps1
+        -BundleCuda</code> (bundles CuPy + CUDA 12.9 runtime) or
+        <code>-HostCuda</code> (uses host CUDA 12); without CUDA,
+        <code>gpu_dense</code> refuses honestly with no silent CPU fallback.</div>
         <h3>External Solvers</h3>
         <table>
-          <tr><th>Backend</th><th>Method</th><th>Best For</th></tr>
+          <tr><th>Backend</th><th>Method</th><th>Complexity &amp; RAM</th><th>Best For</th></tr>
           <tr>
             <td><code>nec2c</code> <i>(External)</i></td>
-            <td>NEC-2 / <code>nec2c</code> (External)</td>
-            <td>Independent external NEC-2 verification engine (grouped under
+            <td>[CPU] NEC-2 / <code>nec2c</code> (External)</td>
+            <td>Fill: <code>O(N²)</code><br/>Solve: <code>O(N³)</code> LU<br/>
+                RAM: <code>O(N²)</code></td>
+            <td><b>Independent thin-wire verification</b> (grouped under
                 <b>External Solvers</b>). One-click compile in Settings on macOS/Linux
                 (or MSYS2 MinGW-w64 on Windows), or point Settings → Custom
                 <code>nec2c</code> Path (plus editable <code>brew</code> /
-                <code>git</code> paths) to any executable. Remove recompiles
-                cleanly from the same panel.</td>
+                <code>git</code> paths) to any executable.</td>
           </tr>
         </table>
 
@@ -534,7 +617,57 @@ antfieldbench convert model.maa model.afb.json
 antfieldbench report model.afb.json --out report.pdf --lang en --fig-format png
 antfieldbench bakeoff model.afb.json --repeat 3 --out dashboard.json
 antfieldbench bench benchmarks/cards/*-v2.json --json
-antfieldbench nec-export model.afb.json -o model.nec</pre>
+antfieldbench nec-export model.afb.json -o model.nec
+
+# In-file revisions (AFB-01) &amp; pass/fail limit masks (AFB-02)
+antfieldbench rev commit model.afb.json -m "baseline"
+antfieldbench rev log model.afb.json --json
+antfieldbench rev branch model.afb.json tuning
+antfieldbench rev checkout model.afb.json main
+antfieldbench rev diff model.afb.json main tuning --json
+antfieldbench check-limits model.afb.json --range 13.8e6 14.3e6 11 --json
+
+# Post-processing feedline/balun transform (AFB-03, zero re-solve override)
+antfieldbench feedline model.afb.json --cable rg58 --length 20 --balun 4:1 --json
+
+# Multi-port S-parameters, MIMO ECC / diversity gain &amp; Touchstone .sNp (AFB-05)
+antfieldbench s-params array.afb.json --mimo --weights "1,1j" --out array.s2p --json
+
+# Time-Domain Reflectometry impedance profile Z(x) / rho(x) (AFB-07)
+antfieldbench tdr model.afb.json --range 10e6 200e6 32 --vf 0.66 --window hann --out tdr.csv --json
+
+# Guarded 1D parametric grid sweep / Dynamic Parameter Scrub (AFB-04)
+antfieldbench param-sweep model.afb.json --target wire:1:length --min 9.5 --max 10.8 --steps 11
+
+# Tolerance sensitivity tornado &amp; seeded Monte Carlo yield (AFB-06)
+antfieldbench tolerance model.afb.json --spec wire:1:length:±1% --trials 100 --seed 42 --json
+
+# Pattern waterfall Gain(Angle, Frequency) grid (AFB-08)
+antfieldbench pattern-waterfall model.afb.json --range 13.8e6 14.5e6 7 --cut az --step 10 --json
+
+# NanoVNA .s1p measurement import & vector beam alignment (AFB-09)
+antfieldbench vna-import bench.s1p --zref 50 --json
+antfieldbench align m.afb.json --weights "1@0deg,1@90deg" --freq 144.2e6 --step 5 --json
+antfieldbench align m.afb.json --weights "1@0,1@45" --backend galerkin_pws --apply o.json --force
+
+# Local MCP stdio server for external AI harnesses (OpenCode / Cursor / Claude, AFB-10)
+antfieldbench mcp
+antfieldbench mcp --core-only
+
+# AFB-11: External 3D CAD mesh import & arbitrary-ring Custom AESA
+antfieldbench import-mesh bus.stl out.afb.json --unit mm --feed-xyz 0 0 0.01 --freq 11.7e9 --force
+antfieldbench build aesa-custom aesa61.afb.json --freq 14.25e9 --lattice hex --rings 4 \
+  --pitch-mm 12.5 --taper taylor --sll -28 --nbar 4 --scan-theta 30 --pol rhcp --force
+</pre>
+        <p><b>Wavelet / Ringing note (AFB-08):</b> In the TDR view, switching to
+        <i>Wavelet / Waterfall</i> applies a pure-NumPy Morlet CWT
+        (<code>ω₀ = 6</code>) to the impulse response; high-Q ringing appears as
+        a persistent horizontal frequency ridge over time.</p>
+        <p><b>TDR note:</b> Distance <code>x = c·vf·t / 2</code> takes the feed
+        reference plane as <code>t = 0</code>; sweeps starting at
+        <code>f_0 &gt; Δf</code> extrapolate missing sub-<code>f_0</code> bins
+        down to DC (flagged in warnings) without synthetic detrending, and
+        resolution is strictly <code>Δx = c·vf / (2·BW)</code>.</p>
         <p>All core operations run completely headlessly without
         <code>PySide6</code> or <code>pyvista</code>. See
         <code>docs/CLI_REFERENCE.md</code> and
@@ -585,6 +718,9 @@ antfieldbench nec-export model.afb.json -o model.nec</pre>
           <li><b>Пресеты</b>: сгруппированный браузер встроенных и
               пользовательских пресетов с кнопками <b>+ / −</b> для
               сохранения и удаления своих пресетов.</li>
+          <li><b>История</b>: встроенное дерево ревизий в стиле Git (<b>Коммит</b>,
+              <b>+ Ветка</b>, Checkout, карточка отличий геометрии/метрик и
+              пунктирные наложения сравнения на ДН/Смите/Развёртке).</li>
           <li><b>Журнал</b>: нижний протокол фиксирует точный эквивалент
               каждого действия в CLI (на английском для воспроизводимости
               и скриптования).</li>
@@ -601,7 +737,11 @@ antfieldbench nec-export model.afb.json -o model.nec</pre>
           <li><b>Смит</b>: интерактивная диаграмма Смита прямо на графике
               (клик/перетаскивание цели, Резонанс, Делитель, Лестница,
               Применить).</li>
-          <li><b>Развёртка</b>: графики R / jX / КСВ по частоте.</li>
+          <li><b>Развёртка</b>: графики R / jX / КСВ по частоте с
+              <b>масками допусков</b> (<code>setup.limits</code>), красной
+              заливкой зон нарушения и индикатором <b>ГОДЕН/БРАК</b> в баннере.
+              <i>Примечание: на диаграмме Смита маски не заштриховываются —
+              допуски по R/X отображаются на графике развёртки.</i></li>
         </ul>
         <p>Все графики автоматически пересчитываются при загрузке пресетов
         и правках с выбранным шагом 3D. <b>Правая панель контекстной
@@ -792,86 +932,161 @@ antfieldbench nec-export model.afb.json -o model.nec</pre>
         покрытия и поляризации.</div>
         """,
         "solvers": """
+        <h2>Выбор решателя по сложности и размеру задачи</h2>
+        <p>Классический плотный метод моментов (MoM) формирует комплексную
+        матрицу импедансов <code>Z</code> размера <code>N×N</code> в FP64 за
+        <b><code>O(N²)</code></b> (память <code>16·N²</code> байт: ~16 МБ при
+        <code>N=1000</code>, ~400 МБ при <code>N=5000</code>, ~1.6 ГБ при
+        <code>N=10000</code>) и решает СЛАУ прямым LU-разложением за
+        <b><code>O(N³)</code></b>. Выбирайте решатель по типу геометрии и
+        числу сегментов/рёбер <code>N</code>:</p>
+        <table>
+          <tr><th>Сценарий / Размер</th><th>Рекомендуемый решатель</th><th>Почему</th></tr>
+          <tr>
+            <td><b>Большинство проволочных антенн</b><br/>
+                (<code>N ≤ 300</code>: диполи, Яги, штыри, рамки)</td>
+            <td><code>galerkin_pws</code><br/>
+                <code>[CPU] PWS Exact-Kernel MoM (FP64)</code></td>
+            <td>Максимальная скорость (5–30 мс без накладных расходов запуска GPU
+                и копирования по PCIe) и эталонная точность FP64.</td>
+          </tr>
+          <tr>
+            <td><b>Средние и крупные решётки / сетки</b><br/>
+                (<code>N ≈ 200–4000+</code>: ФАР, проволочные зеркала)</td>
+            <td><b>NVIDIA:</b> <code>gpu_dense</code> (<code>[GPU] CUDA FP64</code>)<br/>
+                <b>Apple Silicon:</b> <code>gpu_metal</code> (<code>[GPU] Metal</code>)</td>
+            <td>Ускоряет на GPU и сборку <code>O(N²)</code>, и LU-решение
+                <code>O(N³)</code>; обгоняет CPU уже при <code>N ≈ 200–300</code>
+                с той же физикой PWS-3.0.</td>
+          </tr>
+          <tr>
+            <td><b>Сплошные 3D-поверхности</b><br/>
+                (патчи, бабочки, ленты, сплошные зеркала и уголки)</td>
+            <td><code>rwg_surface</code> (<code>[CPU] RWG FP64</code>)<br/>
+                или <code>gpu_dense</code> / <code>gpu_metal</code>
+                (<code>E ≥ 400</code>)</td>
+            <td>Настоящее треугольное поверхностное EFIE (<code>O(T²)</code> сборка
+                + <code>O(E³)</code> LU по <code>E</code> рёбрам); GPU ускоряет
+                крупные 3D-сетки.</td>
+          </tr>
+          <tr>
+            <td><b>Очень большие проволочные модели</b><br/>
+                (<code>N &gt; 2500</code>, упор в память или <code>O(N³)</code>)</td>
+            <td><code>hmat</code> (<code>O(N log N)</code>) или
+                <code>matrix_free</code> (<code>O(N)</code> памяти)<br/>
+                <i>(тумблер «Экспериментальные» в Настройках)</i></td>
+            <td>Позволяет обойти плотную матрицу <code>O(N²)</code> и кубический
+                <code>O(N³)</code> LU за счёт сжатия ACA или безматричного GMRES.</td>
+          </tr>
+          <tr>
+            <td><b>Быстрые прикидочные развёртки / сверка</b></td>
+            <td><code>galerkin_dense</code> (быстрый линейный базис)<br/>
+                <code>nec2c</code> (независимая проверка NEC-2)</td>
+            <td>Меньшая константа сборки для быстрых проходов или сверка с
+                внешним классическим движком.</td>
+          </tr>
+        </table>
+
         <h2>Сгруппированный портфель решателей</h2>
         <h3>Внутренние решатели</h3>
         <table>
-          <tr><th>Метод</th><th>Алгоритм</th><th>Назначение</th></tr>
+          <tr><th>Метод</th><th>Алгоритм</th><th>Сложность и память</th><th>Назначение</th></tr>
           <tr>
             <td><code>galerkin_pws</code> (по умолчанию)</td>
-            <td>Кусочно-синусоидальный Галёркин PWS + точное цилиндрическое ядро (FP64)</td>
-            <td>Основной высокоточный решатель (<code>AFB-EFIE-PWS-3.0</code>):
-                точное ядро через эллиптические интегралы, синусоидальный базис,
-                потери скин-эффекта (PEC, медь, алюминий, латунь, сталь),
+            <td>[CPU] PWS Exact-Kernel MoM (FP64)</td>
+            <td>Сборка: <code>O(N²)</code><br/>СЛАУ: <code>O(N³)</code> LU<br/>
+                Память: <code>O(N²)</code> (16 N² Б)</td>
+            <td><b>Рекомендуется по умолчанию (<code>N ≤ 400</code>).</b> Основной
+                высокоточный проволочный решатель (<code>AFB-EFIE-PWS-3.0</code>):
+                точное цилиндрическое ядро, синусоидальный базис, скин-эффект,
                 точный KCL в узлах и земля Зоммерфельда.</td>
           </tr>
           <tr>
             <td><code>rwg_surface</code></td>
-            <td>Полноволновый 3D поверхностный MoM — RWG (FP64)</td>
-            <td>Настоящее 3D-поверхностное EFIE на треугольной сетке
-                (<code>AFB-EFIE-RWG-3D-1.0</code>) с точным выделением сингулярности
-                Уилтона: решает 3D-трубки проводов и сплошные металлические
-                3D-поверхности прямо в основном окне (пресеты
-                <b>3D Solid Surfaces &amp; Patch Antennas</b> или мастер <b>+</b>:
-                воздушный патч над конечной 3D-землёй, плоская бабочка, ленточный
-                диполь, сплошной уголок 90°, параболическое зеркало — с 2D/3D ДН,
-                поверхностными токами <code>|J_s|</code>, Смитом и развёрткой).</td>
+            <td>[CPU] Full-Wave 3D Surface MoM — RWG (FP64)</td>
+            <td>Сборка: <code>O(T²)</code><br/>СЛАУ: <code>O(E³)</code> LU<br/>
+                Память: <code>O(E²)</code> (16 E² Б)</td>
+            <td><b>Для сплошных 3D-поверхностей (<code>E ≤ 500</code> на CPU).</b>
+                Поверхностное EFIE на треугольной сетке (<code>AFB-EFIE-RWG-3D-1.0</code>)
+                с выделением сингулярности Уилтона: патчи, бабочки, ленточные
+                диполи, уголки 90°, сплошные зеркала и 3D-трубки проводов.</td>
           </tr>
           <tr>
             <td><code>galerkin_dense</code></td>
-            <td>Кусочно-линейный Галёркин EFIE (v2, FP64)</td>
-            <td>Быстрый линейный Галёркин (<code>AFB-EFIE-GALERKIN-2.0</code>)
-                с точным KCL, бесселевым скин-эффектом и землёй Зоммерфельда.</td>
+            <td>[CPU] Galerkin MoM — Linear Rooftop (FP64)</td>
+            <td>Сборка: <code>O(N²)</code> (быстрее)<br/>СЛАУ: <code>O(N³)</code> LU<br/>
+                Память: <code>O(N²)</code></td>
+            <td><b>Быстрые проволочные развёртки (<code>N ≤ 1000</code>).</b>
+                Линейный базис Галёркина (<code>AFB-EFIE-GALERKIN-2.0</code>):
+                меньшая стоимость сборки, точный KCL, скин-эффект и Зоммерфельд.</td>
           </tr>
           <tr>
             <td><code>gpu_metal</code></td>
-            <td>GPU плотный MoM — Metal (MPS / Accelerate)</td>
-            <td>Нативный гибридный решатель для Apple Silicon: вычисление
-                дальней зоны <code>O(N²)</code> в шейдере Metal (FP32) + точная
-                ближняя зона FP64 + смешанный LU/IR на Accelerate (с плавным
-                откатом на CPU Accelerate).</td>
+            <td>[GPU] Dense MoM — Metal (MPS / Accelerate)</td>
+            <td>Сборка: <code>O(N²)</code> GPU<br/>СЛАУ: <code>O(N³)</code> Accel.<br/>
+                Память: <code>O(N²)</code></td>
+            <td><b>Рекомендуется на macOS Apple Silicon при <code>N ≥ 300</code>
+                и для всех 3D-поверхностей.</b> Полная сборка 3D RWG на Metal GPU
+                (дальняя зона + точное ядро Уилтона <code>1/R</code> + накопление
+                матрицы, строгий FP32, <code>rel |ΔZin| ≤ 5e-5</code>), коалесцированный
+                PWS, LU/IR на Accelerate и GPU 3D ДН (ускорение 27×–44× к 1T CPU на M5;
+                чистый откат на Accelerate CPU при отсутствии Metal).</td>
+          </tr>
+          <tr>
+            <td><code>gpu_dense</code></td>
+            <td>[GPU] Dense MoM — CUDA (FP64)</td>
+            <td>Сборка: <code>O(N²)</code> CUDA<br/>СЛАУ: <code>O(N³)</code> cuSOLVER<br/>
+                VRAM: <code>O(N²)</code> (в VRAM)</td>
+            <td><b>Рекомендуется на Windows / Linux с NVIDIA GPU при
+                <code>N ≥ 200</code> и для всех 3D-поверхностей.</b> Нативные FP64
+                CUDA <code>RawKernel</code> для объединённого <code>AFB-EFIE-PWS-3.0</code>,
+                полной сборки <code>AFB-EFIE-RWG-3D-1.0</code> в VRAM без копирования
+                матрицы <code>Z</code> + cuSOLVER и FP64 GPU 3D ДН (ускорение 56×–89×
+                к 1T CPU на RTX 4090, точность <code>~1.8e-14</code>).</td>
           </tr>
         </table>
         <h3>Экспериментальные решатели (тумблер в Настройках)</h3>
         <table>
-          <tr><th>Метод</th><th>Алгоритм</th><th>Назначение</th></tr>
+          <tr><th>Метод</th><th>Алгоритм</th><th>Сложность и память</th><th>Назначение</th></tr>
           <tr>
             <td><code>matrix_free</code> <i>(экспериментальный)</i></td>
-            <td>PWS безматричный GMRES + RCM ленточный предобусл.</td>
-            <td>Итерационный решатель <code>AFB-EFIE-PWS-3.0</code> без плотной
-                матрицы <code>Z</code>: точное цилиндрическое ядро, любые узлы
-                KCL, потери в проводнике и земля PEC / real+PEC.</td>
+            <td>[CPU] PWS Matrix-Free MoM — GMRES (Experimental)</td>
+            <td>СЛАУ: <code>O(k·N²)</code><br/>Память: <code>O(N)</code></td>
+            <td><b>Для задач с нехваткой RAM:</b> итерационный
+                <code>AFB-EFIE-PWS-3.0</code> GMRES + RCM предобуславливатель без
+                хранения плотной <code>Z</code> (зависит от числа итераций
+                <code>k</code>).</td>
           </tr>
           <tr>
             <td><code>hmat</code> <i>(экспериментальный)</i></td>
-            <td>PWS иерархическая H-матрица ACA + точная доводка</td>
-            <td>Одноуровневый H-матричный решатель <code>AFB-EFIE-PWS-3.0</code>
-                со сжатием ACA, поддержкой узлов KCL и точной доводкой GMRES
-                (проверка невязки <code>≤ 1e-6</code>).</td>
-          </tr>
-          <tr>
-            <td><code>gpu_dense</code> <i>(экспериментальный, CUDA)</i></td>
-            <td>Плотный GPU MoM через CuPy + NVIDIA CUDA</td>
-            <td>Экспериментальный CUDA-решатель на GPU NVIDIA. На macOS скрыт
-                по умолчанию, пока не включён параметр <b>Показывать
-                экспериментальные решатели</b> в Настройках.</td>
+            <td>[CPU] PWS Hierarchical MoM — H-Matrix ACA (Experimental)</td>
+            <td>Сборка/СЛАУ: <code>~O(k·N log N)</code><br/>
+                Память: <code>~O(N log N)</code></td>
+            <td><b>Очень крупные разреженные в пространстве решётки
+                (<code>N &gt; 2000</code>):</b> одноуровневая H-матрица ACA для
+                <code>AFB-EFIE-PWS-3.0</code> + точная доводка GMRES
+                (невязка <code>≤ 1e-6</code>).</td>
           </tr>
         </table>
-        <div class="callout"><b>Портативная сборка CUDA для Windows:</b>
-        используйте <code>packaging/build_windows_portable.ps1 -BundleCuda</code>,
-        чтобы включить CuPy и библиотеки времени выполнения CUDA 12.9 и заголовки.
-        На целевом компьютере нужен драйвер NVIDIA, а не toolkit CUDA хоста.
-        Без этой опции <code>gpu_dense</code> честно отклоняет запуск при
-        отсутствии CuPy/CUDA.</div>
+        <div class="callout"><b>Многоядерный CPU и портативная CUDA (Windows):</b>
+        Все CPU-решатели, 3D ДН, развёртки, S-параметры и скраб параметров
+        масштабируются по ядрам автоматически (настройка <b>Настройки ▸ Потоки CPU</b>
+        или переменная <code>AFB_CPU_THREADS</code>). Для портативной сборки под
+        Windows используйте <code>packaging/build_windows_portable.ps1 -BundleCuda</code>
+        или <code>-HostCuda</code>; без CUDA решатель <code>gpu_dense</code>
+        честно отклоняет запуск без скрытого отката на CPU.</div>
         <h3>Внешние решатели</h3>
         <table>
-          <tr><th>Метод</th><th>Алгоритм</th><th>Назначение</th></tr>
+          <tr><th>Метод</th><th>Алгоритм</th><th>Сложность и память</th><th>Назначение</th></tr>
           <tr>
             <td><code>nec2c</code> <i>(внешний)</i></td>
-            <td>NEC-2 / <code>nec2c</code> (внешний)</td>
-            <td>Независимый внешний решатель NEC-2 (в группе <b>Внешние решатели</b>).
-                Установка в один клик в Настройках (на Windows через MSYS2
-                MinGW-w64) или ручной путь к <code>nec2c</code>, <code>brew</code>
-                и <code>git</code>. Удаление и переустановка — из той же панели.</td>
+            <td>[CPU] NEC-2 / <code>nec2c</code> (External)</td>
+            <td>Сборка: <code>O(N²)</code><br/>СЛАУ: <code>O(N³)</code> LU<br/>
+                Память: <code>O(N²)</code></td>
+            <td><b>Независимая проверка проволочных антенн</b> (в группе
+                <b>Внешние решатели</b>). Установка в один клик в Настройках (на
+                Windows через MSYS2 MinGW-w64) или ручной путь к <code>nec2c</code>,
+                <code>brew</code> и <code>git</code>.</td>
           </tr>
         </table>
 
@@ -970,7 +1185,57 @@ antfieldbench convert model.maa model.afb.json
 antfieldbench report model.afb.json --out report.pdf --lang ru --fig-format png
 antfieldbench bakeoff model.afb.json --repeat 3 --out dashboard.json
 antfieldbench bench benchmarks/cards/*-v2.json --json
-antfieldbench nec-export model.afb.json -o model.nec</pre>
+antfieldbench nec-export model.afb.json -o model.nec
+
+# Ревизии внутри проекта (AFB-01) и маски допусков (AFB-02)
+antfieldbench rev commit model.afb.json -m "baseline"
+antfieldbench rev log model.afb.json --json
+antfieldbench rev branch model.afb.json tuning
+antfieldbench rev checkout model.afb.json main
+antfieldbench rev diff model.afb.json main tuning --json
+antfieldbench check-limits model.afb.json --range 13.8e6 14.3e6 11 --json
+
+# Post-processing feedline/balun transform (AFB-03, zero re-solve override)
+antfieldbench feedline model.afb.json --cable rg58 --length 20 --balun 4:1 --json
+
+# Многопортовые S-параметры, MIMO ECC / DG и Touchstone .sNp (AFB-05)
+antfieldbench s-params array.afb.json --mimo --weights "1,1j" --out array.s2p --json
+
+# Профиль импеданса во временной области TDR Z(x) / rho(x) (AFB-07)
+antfieldbench tdr model.afb.json --range 10e6 200e6 32 --vf 0.66 --window hann --out tdr.csv --json
+
+# Ограниченная 1D параметрическая развёртка / Скраб параметров (AFB-04)
+antfieldbench param-sweep model.afb.json --target wire:1:length --min 9.5 --max 10.8 --steps 11
+
+# Анализ чувствительности (Торнадо) и Монте-Карло выход годных (AFB-06)
+antfieldbench tolerance model.afb.json --spec wire:1:length:±1% --trials 100 --seed 42 --json
+
+# Водопад ДН Усиление(Угол, Частота) (AFB-08)
+antfieldbench pattern-waterfall model.afb.json --range 13.8e6 14.5e6 7 --cut az --step 10 --json
+
+# Импорт измерений NanoVNA .s1p и векторное фазирование (AFB-09)
+antfieldbench vna-import bench.s1p --zref 50 --json
+antfieldbench align m.afb.json --weights "1@0deg,1@90deg" --freq 144.2e6 --step 5 --json
+antfieldbench align m.afb.json --weights "1@0,1@45" --backend galerkin_pws --apply o.json --force
+
+# Локальный MCP stdio-сервер для внешних ИИ-агентов (OpenCode / Cursor / Claude, AFB-10)
+antfieldbench mcp
+antfieldbench mcp --core-only
+
+# Импорт внешней 3D CAD-сетки и произвольной АФАР (AFB-11)
+antfieldbench import-mesh bus.stl out.afb.json --unit mm --feed-xyz 0 0 0.01 --freq 11.7e9 --force
+antfieldbench build aesa-custom aesa61.afb.json --freq 14.25e9 --lattice hex --rings 4 \
+  --pitch-mm 12.5 --taper taylor --sll -28 --nbar 4 --scan-theta 30 --pol rhcp --force
+</pre>
+        <p><b>Вейвлет-спектрограмма (AFB-08):</b> В режиме TDR вкладка
+        <i>Вейвлет-спектрограмма</i> строит непрерывное вейвлет-преобразование
+        Морле (<code>ω₀ = 6</code>) импульсной характеристики; добротный звон
+        проявляется как стойкий горизонтальный частотный гребень во времени.</p>
+        <p><b>Примечание по TDR:</b> Дистанция <code>x = c·vf·t / 2</code>
+        отсчитывается от плоскости питания (<code>t = 0</code>); если развёртка
+        начинается с <code>f_0 &gt; Δf</code>, нижние бины до DC экстраполируются
+        с явным предупреждением (без искусственного детрендинга), а разрешение
+        определяется полосой <code>Δx = c·vf / (2·BW)</code>.</p>
         <p>Все вычисления работают без <code>PySide6</code> и
         <code>pyvista</code>. Подробности: <code>docs/CLI_REFERENCE.md</code>
         и <code>docs/FILE_FORMATS.md</code>.</p>
@@ -1053,10 +1318,14 @@ class DocsDialog(QDialog):
         lay.setContentsMargins(6, 6, 10, 6)
         lay.setSpacing(10)
 
-        by_group: dict[str, list[dict[str, Any]]] = {}
+        by_group: dict[str, list[dict[str, Any]]] = {
+            g: [] for g in PRESET_GROUPS
+        }
         for entry in BUILTIN_PRESETS:
             by_group.setdefault(entry["group"], []).append(entry)
         for group, items in by_group.items():
+            if not items:
+                continue
             g_lbl = QLabel(group, inner)
             g_lbl.setObjectName("SettingsSectionTitle")
             lay.addWidget(g_lbl)

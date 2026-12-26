@@ -54,11 +54,17 @@ def test_detached_fullscreen_controls_and_win_id_workaround(monkeypatch):
     from antfieldbench.ui import main_window
 
     app = QApplication.instance() or QApplication([])
+    orig_ensure_border = main_window._ensure_windows_fullscreen_border
     border_calls = []
+
+    def _spy_border(widget):
+        border_calls.append(widget)
+        return orig_ensure_border(widget)
+
     monkeypatch.setattr(
         main_window,
         "_ensure_windows_fullscreen_border",
-        lambda widget: border_calls.append(widget) or True,
+        _spy_border,
     )
     win = main_window.build_main_window(auto_compute=False)
 

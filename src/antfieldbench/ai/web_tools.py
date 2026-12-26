@@ -1,0 +1,534 @@
+"""Permission-gated headless web & filesystem tools for internal AI Copilot.
+
+Pure-stdlib module (zero PySide6 / PyVista / VTK / matplotlib / third-party
+HTTP dependencies). These tools are exposed only to the interactive Copilot
+session where AntFieldBench's inline permission gate enforces ``internet``,
+``local_network``, and ``external_files`` user approvals before execution.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import html
+import json
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+
+__all__ = [
+    "INTERACTIVE_EXTRA_TOOL_NAMES",
+    "INTERACTIVE_EXTRA_TOOL_SCHEMAS",
+    "af_list_folder",
+    "af_open_project",
+    "af_read_text_file",
+    "af_web_fetch",
+    "af_web_search",
+    "dispatch_interactive_tool",
+]
+
+INTERACTIVE_EXTRA_TOOL_NAMES: frozenset[str] = frozenset(
+    {
+        "af_web_search",
+        "af_web_fetch",
+        "af_list_folder",
+        "af_read_text_file",
+        "af_open_project",
+    }
+)
+
+_USER_AGENT = "AntFieldBench/0.3 (+https://github.com/AntFieldBench)"
+_MAX_FETCH_BYTES = 262_144
+
+
+class _TextExtractor(HTMLParser):
+    """Minimal HTML-to-text extractor skipping script/style blocks."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._skip_depth = 0
+        self._in_title = False
+        self.title_parts: list[str] = []
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t in ("script", "style", "noscript", "svg"):
+            self._skip_depth += 1
+        elif t == "title":
+            self._in_title = True
+        elif t in ("p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "section"):
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in ("script", "style", "noscript", "svg"):
+            self._skip_depth = max(0, self._skip_depth - 1)
+        elif t == "title":
+            self._in_title = False
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth > 0:
+            return
+        if self._in_title:
+            self.title_parts.append(data)
+        self.parts.append(data)
+
+    def extracted(self) -> tuple[str, str]:
+        title = " ".join("".join(self.title_parts).split()).strip()
+        raw = "".join(self.parts)
+        lines = [" ".join(ln.split()) for ln in raw.splitlines()]
+        text = "\n".join(ln for ln in lines if ln)
+        return title, text
+
+
+def _http_get_text(url: str, *, timeout_s: float = 15.0) -> tuple[str, str, str]:
+    """Fetch an HTTP(S) resource as ``(final_url, content_type, decoded_text)``."""
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": _USER_AGENT,
+            "Accept": "text/html,application/json,text/plain;q=0.9,*/*;q=0.5",
+        },
+        method="GET",
+    )
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        final_url = str(resp.geturl() or url)
+        ctype = str(resp.headers.get("Content-Type") or "")
+        raw = resp.read(_MAX_FETCH_BYTES)
+    charset = "utf-8"
+    m_cs = re.search(r"charset=([A-Za-z0-9._-]+)", ctype, flags=re.I)
+    if m_cs:
+        charset = m_cs.group(1)
+    try:
+        text = raw.decode(charset, errors="replace")
+    except LookupError:
+        text = raw.decode("utf-8", errors="replace")
+    return final_url, ctype, text
+
+
+def _parse_ddg_html(body: str, limit: int) -> list[dict[str, str]]:
+    """Parse DuckDuckGo HTML search results without external dependencies."""
+    results: list[dict[str, str]] = []
+    # Match result links (<a ... class="result__a" href="...">Title</a>)
+    link_re = re.compile(
+        r'<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
+        flags=re.I | re.S,
+    )
+    snip_re = re.compile(
+        r'<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>|'
+        r'<div[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</div>',
+        flags=re.I | re.S,
+    )
+    links = list(link_re.finditer(body))
+    snips = [
+        re.sub(r"<[^>]+>", "", html.unescape(m.group(1) or m.group(2) or "")).strip()
+        for m in snip_re.finditer(body)
+    ]
+    for idx, m in enumerate(links[:limit]):
+        raw_href = html.unescape(m.group(1))
+        if raw_href.startswith("//"):
+            raw_href = "https:" + raw_href
+        parsed = urllib.parse.urlparse(raw_href)
+        qs = urllib.parse.parse_qs(parsed.query)
+        url = qs["uddg"][0] if "uddg" in qs and qs["uddg"] else raw_href
+        title = re.sub(r"<[^>]+>", "", html.unescape(m.group(2))).strip()
+        title = " ".join(title.split())
+        snippet = " ".join(snips[idx].split()) if idx < len(snips) else ""
+        if title and url:
+            results.append({"title": title, "url": url, "snippet": snippet})
+    return results
+
+
+def _wikipedia_search_fallback(query: str, limit: int) -> list[dict[str, str]]:
+    """Public MediaWiki search API fallback when general HTML search is empty."""
+    enc = urllib.parse.urlencode(
+        {
+            "action": "query",
+            "list": "search",
+            "srsearch": query,
+            "srlimit": max(1, min(limit, 8)),
+            "format": "json",
+            "utf8": "1",
+        }
+    )
+    url = f"https://en.wikipedia.org/w/api.php?{enc}"
+    _final, _ct, body = _http_get_text(url, timeout_s=12.0)
+    data = json.loads(body)
+    hits = ((data.get("query") or {}).get("search") or []) if isinstance(data, dict) else []
+    out: list[dict[str, str]] = []
+    for item in hits[:limit]:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        snip = re.sub(r"<[^>]+>", "", html.unescape(str(item.get("snippet") or "")))
+        snip = " ".join(snip.split())
+        if title:
+            slug = urllib.parse.quote(title.replace(" ", "_"))
+            out.append(
+                {
+                    "title": title,
+                    "url": f"https://en.wikipedia.org/wiki/{slug}",
+                    "snippet": snip,
+                }
+            )
+    return out
+
+
+def af_web_search(query: str, max_results: int = 5) -> dict[str, Any]:
+    """Search the public web for RF/antenna/satellite specs (titles, URLs, snippets)."""
+    q = str(query or "").strip()
+    if not q:
+        return {"ok": False, "error": "query must be non-empty", "error_type": "ValueError"}
+    limit = max(1, min(10, int(max_results or 5)))
+    ddg_url = f"https://html.duckduckgo.com/html/?{urllib.parse.urlencode({'q': q})}"
+    errors: list[str] = []
+    results: list[dict[str, str]] = []
+    source = "duckduckgo"
+    try:
+        _final, _ct, body = _http_get_text(ddg_url, timeout_s=15.0)
+        low = body.lower()
+        if "anomaly-modal" in low or "challenge-form" in low or "captcha" in low:
+            errors.append("search engine presented an anti-bot challenge")
+        else:
+            results = _parse_ddg_html(body, limit)
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        errors.append(f"duckduckgo request failed: {exc}")
+
+    if not results:
+        try:
+            wiki_hits = _wikipedia_search_fallback(q, limit)
+            if wiki_hits:
+                results = wiki_hits
+                source = "wikipedia"
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"wikipedia fallback failed: {exc}")
+
+    if not results and errors:
+        return {
+            "ok": False,
+            "query": q,
+            "error": "; ".join(errors),
+            "error_type": "NetworkError",
+        }
+    return {
+        "ok": True,
+        "query": q,
+        "source": source,
+        "count": len(results),
+        "results": results,
+    }
+
+
+def af_web_fetch(url: str, max_chars: int = 8000) -> dict[str, Any]:
+    """Fetch an HTTP or HTTPS web page / API response and return clean plain text."""
+    raw_url = str(url or "").strip()
+    parsed = urllib.parse.urlparse(raw_url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return {
+            "ok": False,
+            "error": f"url must be a valid http:// or https:// URL, got {url!r}",
+            "error_type": "ValueError",
+        }
+    cap = max(200, min(20_000, int(max_chars or 8000)))
+    try:
+        final_url, ctype, body = _http_get_text(raw_url, timeout_s=15.0)
+    except urllib.error.HTTPError as exc:
+        return {
+            "ok": False,
+            "url": raw_url,
+            "error": f"HTTP {exc.code} fetching {raw_url}",
+            "error_type": "HTTPError",
+        }
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return {
+            "ok": False,
+            "url": raw_url,
+            "error": f"request failed: {exc}",
+            "error_type": "NetworkError",
+        }
+
+    title = ""
+    if "html" in ctype.lower() or "<html" in body[:500].lower():
+        parser = _TextExtractor()
+        parser.feed(body)
+        title, text = parser.extracted()
+    else:
+        text = body.strip()
+    truncated = len(text) > cap
+    return {
+        "ok": True,
+        "url": final_url,
+        "content_type": ctype,
+        "title": title,
+        "content": text[:cap],
+        "truncated": truncated,
+    }
+
+
+def af_list_folder(path: str, max_entries: int = 80) -> dict[str, Any]:
+    """List files and subfolders inside a local directory."""
+    raw = str(path or "").strip()
+    if not raw:
+        return {"ok": False, "error": "path must be non-empty", "error_type": "ValueError"}
+    target = Path(raw).expanduser()
+    if not target.exists():
+        return {
+            "ok": False,
+            "path": str(target),
+            "error": f"folder not found: {target}",
+            "error_type": "FileNotFoundError",
+        }
+    if not target.is_dir():
+        return {
+            "ok": False,
+            "path": str(target),
+            "error": f"not a directory: {target}",
+            "error_type": "NotADirectoryError",
+        }
+    cap = max(1, min(200, int(max_entries or 80)))
+    entries: list[dict[str, Any]] = []
+    try:
+        children = sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+        for child in children[:cap]:
+            info: dict[str, Any] = {
+                "name": child.name,
+                "kind": "dir" if child.is_dir() else "file",
+            }
+            if child.is_file():
+                with contextlib.suppress(OSError):
+                    info["size_bytes"] = int(child.stat().st_size)
+            entries.append(info)
+        truncated = len(children) > cap
+    except OSError as exc:
+        return {"ok": False, "path": str(target), "error": str(exc), "error_type": "OSError"}
+    return {
+        "ok": True,
+        "path": str(target),
+        "count": len(entries),
+        "truncated": truncated,
+        "entries": entries,
+    }
+
+
+def af_read_text_file(path: str, max_chars: int = 8000) -> dict[str, Any]:
+    """Read a UTF-8 text, CSV, JSON, Markdown, Touchstone, or antenna spec file."""
+    raw = str(path or "").strip()
+    if not raw:
+        return {"ok": False, "error": "path must be non-empty", "error_type": "ValueError"}
+    target = Path(raw).expanduser()
+    if not target.is_file():
+        return {
+            "ok": False,
+            "path": str(target),
+            "error": f"file not found: {target}",
+            "error_type": "FileNotFoundError",
+        }
+    cap = max(200, min(24_000, int(max_chars or 8000)))
+    try:
+        raw_bytes = target.read_bytes()[: cap * 4 + 1024]
+    except OSError as exc:
+        return {"ok": False, "path": str(target), "error": str(exc), "error_type": "OSError"}
+    if b"\x00" in raw_bytes[:1024]:
+        return {
+            "ok": False,
+            "path": str(target),
+            "error": "file appears to be binary (contains NUL bytes)",
+            "error_type": "ValueError",
+        }
+    text = raw_bytes.decode("utf-8", errors="replace")
+    truncated = len(text) > cap
+    return {
+        "ok": True,
+        "path": str(target),
+        "content": text[:cap],
+        "truncated": truncated,
+    }
+
+
+def af_open_project(
+    source_path: str,
+    target_path: str | None = None,
+) -> dict[str, Any]:
+    """Load a local AntFieldBench project (.json/.afb.json) into the active workbench."""
+    from ..io.project import load_project, save_project
+    from ..model.hashing import document_model_hash
+
+    src_raw = str(source_path or "").strip()
+    if not src_raw:
+        return {"ok": False, "error": "source_path must be non-empty", "error_type": "ValueError"}
+    dst_raw = str(target_path or "").strip()
+    if not dst_raw:
+        return {
+            "ok": False,
+            "error": "target_path (active workbench project path) is required",
+            "error_type": "ValueError",
+        }
+    src = Path(src_raw).expanduser()
+    if not src.is_file():
+        return {
+            "ok": False,
+            "source_path": str(src),
+            "error": f"project file not found: {src}",
+            "error_type": "FileNotFoundError",
+        }
+    try:
+        doc = load_project(src)
+        saved = save_project(doc, dst_raw)
+        return {
+            "ok": True,
+            "source_path": str(src),
+            "path": str(saved),
+            "model_hash": document_model_hash(doc),
+            "freq_hz": float(doc.meta.freq_hz),
+            "zref_ohm": float(doc.setup.zref_ohm),
+            "n_limits": len(doc.setup.limits),
+            "summary": doc.stats(),
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "ok": False,
+            "source_path": str(src),
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+        }
+
+
+INTERACTIVE_EXTRA_TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "af_web_search",
+            "description": (
+                "Search the Internet for satellite, RF band, or antenna specifications "
+                "(gated by the user's Internet permission policy; automatically asks "
+                "the user inline for approval when set to Ask)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query string."},
+                    "max_results": {
+                        "type": "integer",
+                        "description": "Maximum search results to return (1-10, default 5).",
+                    },
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "af_web_fetch",
+            "description": (
+                "Fetch plain text from an HTTP/HTTPS URL (public Internet or local LAN; "
+                "automatically requests user permission based on Internet / Local Network policy)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "http:// or https:// URL to fetch."},
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Max characters of extracted text (default 8000).",
+                    },
+                },
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "af_list_folder",
+            "description": (
+                "List files and subfolders in a local directory (automatically requests "
+                "External Files permission if outside the active thread folder)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Directory path to list."},
+                    "max_entries": {"type": "integer"},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "af_read_text_file",
+            "description": (
+                "Read a local text/spec/CSV/JSON/Markdown/Touchstone file (automatically "
+                "requests External Files permission if outside the active thread folder)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "File path to read."},
+                    "max_chars": {"type": "integer"},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "af_open_project",
+            "description": (
+                "Load an existing local AntFieldBench project file (.json or .afb.json) "
+                "completely into the active workbench — preserving geometry, frequency, "
+                "Zref, ground, limits, and metadata (do not use af_load_preset for local files)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "source_path": {
+                        "type": "string",
+                        "description": "Path to the local .json / .afb.json antenna project file.",
+                    },
+                    "target_path": {
+                        "type": "string",
+                        "description": "Destination path (defaults to active_project_path).",
+                    },
+                },
+                "required": ["source_path"],
+            },
+        },
+    },
+]
+
+_EXTRA_DISPATCH = {
+    "af_web_search": af_web_search,
+    "af_web_fetch": af_web_fetch,
+    "af_list_folder": af_list_folder,
+    "af_read_text_file": af_read_text_file,
+    "af_open_project": af_open_project,
+}
+
+
+def dispatch_interactive_tool(
+    name: str, arguments: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Execute one of the interactive web/file tools safely."""
+    fn = _EXTRA_DISPATCH.get(str(name or "").strip())
+    if fn is None:
+        return {
+            "ok": False,
+            "error": f"unknown interactive tool {name!r}",
+            "error_type": "KeyError",
+        }
+    try:
+        return fn(**dict(arguments or {}))
+    except TypeError as exc:
+        return {
+            "ok": False,
+            "error": f"invalid arguments for {name}: {exc}",
+            "error_type": "TypeError",
+        }

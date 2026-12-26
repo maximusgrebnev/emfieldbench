@@ -179,4 +179,40 @@ def test_bundle_cuda_build_uses_ignored_isolated_toolkit_target():
     assert '".build\\cuda12"' in script
     assert "--target $Cuda12Root" in script
     assert "ANTFIELDBENCH_CUDA12_ROOT" in script
+    assert "ANTFIELDBENCH_HOST_CUDA" in script
+    assert "[switch]$HostCuda" in script
     assert ".build/" in (ROOT / ".gitignore").read_text(encoding="utf-8")
+
+
+def test_cuda_runtime_hook_discovers_host_cuda12_without_bundled_nvidia(
+    tmp_path, monkeypatch
+):
+    hook = _load_cuda_runtime_hook()
+    monkeypatch.setattr(hook, "_HANDLES", [])
+    dirs: list[str] = []
+
+    def add_directory(path):
+        h = object()
+        dirs.append(path)
+        return h
+
+    monkeypatch.setattr(hook.os, "add_dll_directory", add_directory, raising=False)
+    monkeypatch.delenv("CUDA_PATH", raising=False)
+    monkeypatch.delenv("CUDA_HOME", raising=False)
+
+    meipass = tmp_path / "meipass"
+    (meipass / "cupy_cuda12x.libs").mkdir(parents=True)
+    host_pf = tmp_path / "ProgramFiles"
+    v12_9 = host_pf / "NVIDIA GPU Computing Toolkit" / "CUDA" / "v12.9" / "bin"
+    v12_4 = host_pf / "NVIDIA GPU Computing Toolkit" / "CUDA" / "v12.4" / "bin"
+    v12_9.mkdir(parents=True)
+    v12_4.mkdir(parents=True)
+    (v12_9 / "cudart64_12.dll").write_bytes(b"")
+    (v12_4 / "cudart64_12.dll").write_bytes(b"")
+    monkeypatch.setenv("PROGRAMFILES", str(host_pf))
+
+    found = hook._configure_host_cuda(meipass)
+    assert found == v12_9.parent
+    assert os.environ["CUDA_PATH"] == str(v12_9.parent)
+    assert str(meipass / "cupy_cuda12x.libs") in dirs
+    assert str(v12_9) in dirs

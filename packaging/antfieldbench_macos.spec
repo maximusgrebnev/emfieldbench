@@ -25,7 +25,7 @@ ICON_ICNS = ASSETS / "antfieldbench_icon.icns"
 
 _pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
 _m = re.search(r'^version\s*=\s*"([^"]+)"', _pyproject, re.M)
-APP_VERSION = os.environ.get("ANTFIELDBENCH_VERSION", _m.group(1) if _m else "0.1.0").strip()
+APP_VERSION = os.environ.get("ANTFIELDBENCH_VERSION", _m.group(1) if _m else "0.1.1").strip()
 APP_NAME = "AntFieldBench"
 TARGET_ARCH = os.environ.get("ANTFIELDBENCH_TARGET_ARCH", "").strip() or None
 

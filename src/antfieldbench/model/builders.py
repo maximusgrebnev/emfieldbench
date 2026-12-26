@@ -2123,6 +2123,7 @@ def build_surface(
     wire_conductivity_s_per_m: float | None = None,
     offset_m: tuple[float, float, float] = (0.0, 0.0, 0.0),
     rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    limits: list[dict[str, Any]] | None = None,
 ) -> AntennaDocument:
     """Build a guard-valid solid 3D metallic surface antenna document (RWG MoM)."""
     from ..formulation.rwg_meshes import (
@@ -2145,7 +2146,14 @@ def build_surface(
     merged = default_surface_params(tpl, freq_hz)
     if params:
         for k, v in params.items():
-            merged[str(k)] = float(v)
+            sk = str(k)
+            if isinstance(v, str):
+                try:
+                    merged[sk] = float(v)
+                except ValueError:
+                    merged[sk] = v
+            else:
+                merged[sk] = float(v)
     errs = validate_surface_params(tpl, merged)
     if errs:
         raise ValueError(f"build_surface({tpl!r}): {'; '.join(errs)}")
@@ -2184,6 +2192,8 @@ def build_surface(
     }
     if wire_conductivity_s_per_m is not None:
         setup["wire_conductivity_s_per_m"] = float(wire_conductivity_s_per_m)
+    if limits:
+        setup["limits"] = [dict(r) for r in limits]
 
     dd = {
         "schema": "antfieldbench/project@0.1",
@@ -2196,6 +2206,216 @@ def build_surface(
         },
         "ground": gnd,
         "setup": setup,
+        "antennas": [
+            {
+                "name": "S1",
+                "wires": [],
+                "sources": [],
+                "loads": [],
+                "surface": surf_dict,
+            }
+        ],
+    }
+    return AntennaDocument.from_dict(dd)
+
+
+def build_custom_aesa(
+    freq_hz: float,
+    *,
+    lattice: str = "hex",
+    rings: int = 4,
+    pitch_m: float | None = None,
+    patch_size_m: float | None = None,
+    height_m: float | None = None,
+    element_type: str = "dual_feed_patch",
+    taper_type: str = "taylor",
+    taylor_sll_db: float = 28.0,
+    taylor_nbar: int = 4,
+    scan_theta_deg: float = 0.0,
+    scan_phi_deg: float = 0.0,
+    pol: str = "rhcp",
+    port_mode: str = "superposed_single",
+    mesh_subdiv: int = 1,
+    zref_ohm: float = 50.0,
+    ground_mode: str = "free",
+    name: str | None = None,
+) -> AntennaDocument:
+    """Build a parametric arbitrary-ring (1..12) custom AESA document (AFB-11)."""
+    from ..analysis.array_taper import (
+        AESA_ELEMENT_TYPES,
+        AESA_LATTICES,
+        AESA_PORT_MODES,
+        TAPER_TYPES,
+        normalize_sll_db,
+    )
+
+    freq_hz = _pos_finite("build_custom_aesa", "freq_hz", freq_hz)
+    lat = str(lattice).strip().lower()
+    if lat not in AESA_LATTICES:
+        raise ValueError(f"lattice must be one of {AESA_LATTICES}, got {lattice!r}")
+    et = str(element_type).strip().lower()
+    if et not in AESA_ELEMENT_TYPES:
+        raise ValueError(
+            f"element_type must be one of {AESA_ELEMENT_TYPES}, got {element_type!r}"
+        )
+    tt = str(taper_type).strip().lower()
+    if tt not in TAPER_TYPES:
+        raise ValueError(f"taper_type must be one of {TAPER_TYPES}, got {taper_type!r}")
+    pm = str(port_mode).strip().lower()
+    if pm not in AESA_PORT_MODES:
+        raise ValueError(f"port_mode must be one of {AESA_PORT_MODES}, got {port_mode!r}")
+
+    pol_map = {"rhcp": 1, "lhcp": -1, "lp": 0, "linear": 0}
+    pol_s = str(pol).strip().lower()
+    if pol_s not in pol_map:
+        raise ValueError(f"pol must be rhcp|lhcp|lp, got {pol!r}")
+
+    nr = int(rings)
+    if not (1 <= nr <= 12):
+        raise ValueError(f"rings must be in [1, 12], got {rings!r}")
+    sub = int(mesh_subdiv)
+    if not (1 <= sub <= 4):
+        raise ValueError(f"mesh_subdiv must be in [1, 4], got {mesh_subdiv!r}")
+
+    params: dict[str, float] = {
+        "n_rings": float(nr),
+        "steer_theta_deg": float(scan_theta_deg),
+        "steer_phi_deg": float(scan_phi_deg),
+        "pol_sense": float(pol_map[pol_s]),
+        "taylor_sll_db": (
+            normalize_sll_db(taylor_sll_db, lo=15.0, hi=50.0)
+            if tt != "uniform"
+            else 0.0
+        ),
+        "taylor_nbar": float(max(2, min(10, int(taylor_nbar)))),
+        "mesh_subdiv": float(sub),
+    }
+    if pitch_m is not None:
+        params["pitch_m"] = _pos_finite("build_custom_aesa", "pitch_m", pitch_m)
+    if patch_size_m is not None:
+        params["patch_size_m"] = _pos_finite(
+            "build_custom_aesa", "patch_size_m", patch_size_m
+        )
+    if height_m is not None:
+        params["height_m"] = _pos_finite("build_custom_aesa", "height_m", height_m)
+    lat_idx = AESA_LATTICES.index(lat)
+    if lat_idx != 0:
+        params["lattice_mode"] = float(lat_idx)
+    tt_idx = TAPER_TYPES.index(tt)
+    if tt_idx != 0:
+        params["taper_mode"] = float(tt_idx)
+    et_idx = AESA_ELEMENT_TYPES.index(et)
+    if et_idx != 0:
+        params["element_mode"] = float(et_idx)
+    pm_idx = AESA_PORT_MODES.index(pm)
+    if pm_idx != 0:
+        params["port_mode"] = float(pm_idx)
+
+    doc = build_surface(
+        freq_hz,
+        kind="hex_patch_aesa",
+        params=params,
+        ground_mode=ground_mode,
+        zref_ohm=zref_ohm,
+    )
+    if name:
+        doc.meta.name = str(name)
+    else:
+        doc.meta.name = f"builder-aesa-{lat}-{nr}r"
+    return doc
+
+
+def build_imported_mesh_document(
+    mesh_data: Any,
+    *,
+    freq_hz: float,
+    feeds: list[dict[str, Any]],
+    name: str = "imported-mesh",
+    zref_ohm: float = 50.0,
+    ground_mode: str = "free",
+    compress_threshold_tris: int = 5000,
+) -> AntennaDocument:
+    """Validate and package a :class:`CadMeshData` into an ``AntennaDocument``."""
+    from ..io.cad_mesh import encode_mesh_arrays_b64, validate_rwg_mesh
+    from ..model.errors import MeshValidationError
+
+    freq_hz = _pos_finite("build_imported_mesh_document", "freq_hz", freq_hz)
+    zref_ohm = _pos_finite("build_imported_mesh_document", "zref_ohm", zref_ohm)
+    if not feeds:
+        raise MeshValidationError(
+            "imported_mesh requires at least one excitation feed edge"
+        )
+    edges, _report = validate_rwg_mesh(
+        mesh_data.vertices_m, mesh_data.triangles, freq_hz=freq_hz
+    )
+    norm_feeds: list[dict[str, Any]] = []
+    for fi, f in enumerate(feeds):
+        ei = int(f["edge_idx"])
+        if not (0 <= ei < len(edges)):
+            raise MeshValidationError(
+                f"feed[{fi}].edge_idx={ei} outside [0, {len(edges) - 1}]"
+            )
+        norm_feeds.append(
+            {
+                "edge_idx": ei,
+                "voltage_v": float(f.get("voltage_v", 1.0)),
+                "phase_deg": float(f.get("phase_deg", 0.0)),
+            }
+        )
+
+    surf_dict: dict[str, Any] = {
+        "template": "imported_mesh",
+        "source_format": str(mesh_data.source_format),
+        "unit_scale_m": float(mesh_data.unit_scale_m),
+        "feeds": norm_feeds,
+    }
+    if int(mesh_data.triangles.shape[0]) > int(compress_threshold_tris):
+        vb64, tb64 = encode_mesh_arrays_b64(
+            mesh_data.vertices_m, mesh_data.triangles
+        )
+        surf_dict["vertices_b64"] = vb64
+        surf_dict["triangles_b64"] = tb64
+    else:
+        surf_dict["vertices_m"] = [
+            [float(c) for c in row] for row in mesh_data.vertices_m.tolist()
+        ]
+        surf_dict["triangles"] = [
+            [int(i) for i in row] for row in mesh_data.triangles.tolist()
+        ]
+
+    if ground_mode == "free":
+        gnd: dict[str, Any] = _free_ground()
+    elif ground_mode == "perfect":
+        gnd = {
+            "mode": "perfect",
+            "layers": [],
+            "add_height_m": 0.0,
+            "virtual_ground": False,
+        }
+    else:
+        gnd = {
+            "mode": "real",
+            "layers": [{"eps": 13.0, "sigma_ms_per_m": 5.0}],
+            "add_height_m": 0.0,
+            "virtual_ground": False,
+        }
+
+    dd = {
+        "schema": "antfieldbench/project@0.1",
+        "meta": {
+            "name": str(name or "imported-mesh"),
+            "unit_mode": "m",
+            "freq_hz": float(freq_hz),
+            "created": "",
+            "antfieldbench_version": "",
+        },
+        "ground": gnd,
+        "setup": {
+            "zref_ohm": float(zref_ohm),
+            "fb_rear_sector_deg": 120.0,
+            "seg_defaults": {"mode": "taper"},
+            "ground_impedance_mode": "pec",
+        },
         "antennas": [
             {
                 "name": "S1",
@@ -2247,11 +2467,12 @@ def build_phased_array(
     reflector: bool = True,
     plane: str = "YZ",
     element_length_lambda: float | None = None,
+    ground_mode: str | None = None,
     radius_mm: float = 1.0,
     seg: int = 5,
     zref_ohm: float = 50.0,
 ) -> AntennaDocument:
-    """Parametric multi-architecture antenna array builder (free space).
+    """Parametric multi-architecture antenna array builder.
 
     Supported ``architecture`` values:
     - ``"linear"``: 1D phased array (PESA / ADAS radar) along Y, optional screen
@@ -2267,6 +2488,9 @@ def build_phased_array(
     - ``"tcda"``: Tightly coupled dipole array (ultra-wideband capacitive gap)
     - ``"phased_yagi"``: Hybrid driven-parasitic phased stacked Yagi-Uda bays
     - ``"cross_yagi"``: Quadrature-fed crossed-Yagi (RHCP satellite beam)
+    - ``"phased_verticals"``: 2-el Christman cardioid vertical array over ground
+    - ``"four_square"``: 4-square phased vertical array over ground
+    - ``"collinear"``: Vertically stacked co-phased half-wave dipole collinear
     """
     what = "build_phased_array"
     freq_hz = _pos_finite(what, "freq_hz", freq_hz)
@@ -2277,7 +2501,8 @@ def build_phased_array(
     valid_archs = (
         "linear", "planar", "hybrid", "dbf_dual", "adaptive_null", "butler",
         "conformal_ring", "sparse", "curtain", "endfire", "tcda",
-        "phased_yagi", "cross_yagi",
+        "phased_yagi", "cross_yagi", "phased_verticals", "four_square",
+        "collinear",
     )
     if arch not in valid_archs:
         raise ValueError(
@@ -2307,7 +2532,23 @@ def build_phased_array(
 
     lam = C_M_PER_S / freq_hz
     k = 2.0 * math.pi / lam
-    el_lam_default = 0.42 if arch == "tcda" else 0.47
+    eff_gnd_mode = (
+        str(ground_mode).strip().lower()
+        if ground_mode is not None
+        else ("perfect" if arch in ("phased_verticals", "four_square") else "free")
+    )
+    if eff_gnd_mode not in ("free", "perfect", "real"):
+        raise ValueError(
+            f"{what}: ground_mode must be 'free', 'perfect', or 'real', got {ground_mode!r}"
+        )
+    if arch == "tcda":
+        el_lam_default = 0.42
+    elif arch in ("phased_verticals", "four_square"):
+        el_lam_default = 0.242
+    elif arch == "collinear":
+        el_lam_default = 0.474
+    else:
+        el_lam_default = 0.47
     el_lam = (
         _pos_finite(what, "element_length_lambda", element_length_lambda)
         if element_length_lambda is not None
@@ -2638,14 +2879,102 @@ def build_phased_array(
             s_use = _safe_wire_seg(l_m, radius_mm, lam, el_seg, force_odd=True)
             w_id = _add_dipole_z(x_off + x_shift, 0.0, 0.0, l_m, s_use)
             if idx == 1:
-                # Quadrature phase shift for RHCP along +X
-                _add_source(w_id, 1.0, 90.0)
+                # Quadrature phase shift for IEEE RHCP (e^{+jωt}) along +X
+                _add_source(w_id, 1.0, -90.0)
+
+    elif arch == "phased_verticals":
+        # Two quarter-wave vertical monopoles spaced dx_lambda along X over PEC/real
+        # ground with Christman mutual-coupling voltage compensation for cardioid I=[−j, +1]
+        d_m = dx_lambda * lam
+        z0 = max(0.05, 0.005 * lam) if eff_gnd_mode == "real" else 0.0
+        pulse_id = "B0" if eff_gnd_mode == "perfect" else "B1"
+        c_az, s_az = math.cos(az_rad), math.sin(az_rad)
+        # Wire 1 = front (+d/2, leads current by -90° -> positive ~52 Ω active Z)
+        # Wire 2 = rear (-d/2, Christman compensated voltage for deep cardioid null)
+        v_specs = (
+            (+0.5 * d_m, 0.0, 1.0, 0.0),
+            (-0.5 * d_m, 0.0, 0.4249, 29.91),
+        )
+        m_seg = _safe_wire_seg(el_len, radius_mm, lam, max(int(seg), 7))
+        for x0, y0, v_amp, v_ph in v_specs:
+            xr = x0 * c_az - y0 * s_az
+            yr = x0 * s_az + y0 * c_az
+            wires.append(
+                _wire(wid, (xr, yr, z0), (xr, yr, z0 + el_len), radius_mm, m_seg)
+            )
+            sources.append({
+                "wire": wid,
+                "pulse": pulse_id,
+                "voltage_v": round(float(v_amp), 6),
+                "phase_deg": round(_wrap_deg(v_ph), 4),
+            })
+            wid += 1
+
+    elif arch == "four_square":
+        # Classic ON4UN / Comtek 4-Square: 4 quarter-wave verticals at corners of a
+        # dx_lambda × dx_lambda square rotated 45° to fire along +X (or steer_az_deg).
+        # Voltage weights solve Z·I for textbook hybrid currents I=[−1, −j, −j, +1]
+        # (Front=−180°, Sides=−90°, Rear=0°), yielding F/B > 30 dB and negative Re(Z_act)
+        # on the rear port (Port 4) in Multi-Port / MIMO analysis.
+        r_diag = (dx_lambda * lam) / math.sqrt(2.0)
+        z0 = max(0.05, 0.005 * lam) if eff_gnd_mode == "real" else 0.0
+        pulse_id = "B0" if eff_gnd_mode == "perfect" else "B1"
+        c_az, s_az = math.cos(az_rad), math.sin(az_rad)
+        v_specs = (
+            (+r_diag, 0.0, 1.0, 0.0),         # Port 1: Front (+X)
+            (0.0, +r_diag, 0.4785, 26.62),    # Port 2: Left side (+Y)
+            (0.0, -r_diag, 0.4785, 26.62),    # Port 3: Right side (−Y)
+            (-r_diag, 0.0, 0.1004, 34.35),    # Port 4: Rear (−X, dump-load port)
+        )
+        m_seg = _safe_wire_seg(el_len, radius_mm, lam, max(int(seg), 7))
+        for x0, y0, v_amp, v_ph in v_specs:
+            xr = x0 * c_az - y0 * s_az
+            yr = x0 * s_az + y0 * c_az
+            wires.append(
+                _wire(wid, (xr, yr, z0), (xr, yr, z0 + el_len), radius_mm, m_seg)
+            )
+            sources.append({
+                "wire": wid,
+                "pulse": pulse_id,
+                "voltage_v": round(float(v_amp), 6),
+                "phase_deg": round(_wrap_deg(v_ph), 4),
+            })
+            wid += 1
+
+    elif arch == "collinear":
+        # Vertically stacked co-phased half-wave dipoles along Z with center spacing
+        # dy_lambda (default >= el_lam + 0.05 so adjacent tips stay clear).
+        n_bays = max(ny_i, 2)
+        pitch_lam = max(dy_lambda, el_lam + 0.05)
+        zs = [(m - 0.5 * (n_bays - 1)) * pitch_lam * lam for m in range(n_bays)]
+        t_w = _array_taper_weights(n_bays, tap)
+        for m, zc in enumerate(zs):
+            w_id = _add_dipole_z(0.0, 0.0, zc, el_len, el_seg)
+            ph_deg = -math.degrees(k * zc * u_z)
+            _add_source(w_id, t_w[m], ph_deg)
+
+    if eff_gnd_mode == "perfect":
+        gnd_dict = {
+            "mode": "perfect",
+            "layers": [],
+            "add_height_m": 0.0,
+            "virtual_ground": False,
+        }
+    elif eff_gnd_mode == "real":
+        gnd_dict = {
+            "mode": "real",
+            "layers": [{"eps": 13.0, "sigma_ms_per_m": 5.0}],
+            "add_height_m": 0.0,
+            "virtual_ground": False,
+        }
+    else:
+        gnd_dict = _free_ground()
 
     doc = _template(
         f"phased-{arch}",
         freq_hz,
         zref_ohm,
-        _free_ground(),
+        gnd_dict,
         wires,
         sources,
         loads=loads,
@@ -2667,6 +2996,7 @@ def build_phased_array(
             reflector=bool(reflector),
             plane=pl,
             element_length_lambda=element_length_lambda,
+            ground_mode=ground_mode,
             radius_mm=radius_mm,
             seg=int(seg),
             zref_ohm=zref_ohm,

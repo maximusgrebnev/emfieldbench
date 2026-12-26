@@ -100,10 +100,12 @@ Remove-Item Env:ANTFIELDBENCH_PACKAGING -ErrorAction SilentlyContinue
 if ($PkgRc -ne 0) { throw "Packaging smoke test failed." }
 
 $env:QT_QPA_PLATFORM = "offscreen"
+$env:QT_QPA_FONTDIR = Join-Path $env:WINDIR "Fonts"
 $env:MPLBACKEND = "Agg"
 & $PyExe -m pytest tests/test_gui.py tests/test_gpu_metal_and_ui_stage1.py tests/test_context_help_and_docs.py -q
 $GuiRc = $LASTEXITCODE
 Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue
+Remove-Item Env:QT_QPA_FONTDIR -ErrorAction SilentlyContinue
 Remove-Item Env:MPLBACKEND -ErrorAction SilentlyContinue
 if ($GuiRc -ne 0) { throw "Offscreen GUI smoke tests failed." }
 

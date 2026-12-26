@@ -1,128 +1,171 @@
-# AntFieldBench — Antenna Field Bench
+# AntFieldBench
 
-**Modern, open-source, cross-platform antenna laboratory** — wire-antenna
-modeling and electromagnetic analysis (Method of Moments) with a **GUI + CLI /
-headless core** architecture, designed as a modern replacement for the
-functionality of [MMANA-GAL PRO](http://gal-ana.de/promm/) (GAL-ANA), built on
-the proven engineering patterns of
-[FilterBench](https://github.com/maximusgrebnev/filterbench)
-(read-only reference — FilterBench is never modified).
+**Full-Wave Wire & 3D Surface Electromagnetic Workbench — PWS-3.0, RWG-3D, Multi-Core CPU, Apple Metal & NVIDIA CUDA FP64, TDR, Multi-Port MIMO, NanoVNA Overlay, In-File Revisions & AI Copilot / MCP.**
 
-> **Status:** **M0–M9 landed** — the shipped, verified state at a glance
-> (full detail: [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md)):
->
-> - **Solvers:** `galerkin_pws` — the default FP64 wire solver
->   (formulation `AFB-EFIE-PWS-3.0`: piecewise-sinusoidal Galerkin basis +
->   exact elliptic-integral kernel); `rwg_surface` — 3D solid metallic
->   surface MoM (RWG triangles, `AFB-EFIE-RWG-3D-1.0`) with 5 solid
->   templates; `gpu_metal` — Apple Silicon Metal GPU backend;
->   experimental `matrix_free` / `hmat` / `gpu_dense` (CUDA); external
->   user-installed `nec2c` (subprocess-only); frozen `--backend auto`
->   selection policy with a full audit trail.
-> - **Presets:** 73 built-in designs across 11 groups — every built-in
->   CLI-replay-verified to the same model hash — including 12 Real-World
->   Applications and 14 High-Gain & Complex Arrays (PESA, AESA, DBF
->   Dual-Beam, Hybrid 5G mmWave, Switched-Beam Butler, Smart/Adaptive
->   Nulling, Conformal 3D Circular Ring, Sparse/Thinned, Curtain HR 4/2,
->   End-Fire Hansen-Woodyard, TCDA, Phased Stacked Yagi, Crossed-Yagi
->   RHCP, Spatially Fed Reflectarray).
-> - **Ground:** 10 ITU-R P.527 real-world terrain profiles (Average, Sea,
->   Fresh Water, Farmland, Forest, Suburban, City, Rocky, Desert, Ice)
->   with a dedicated Ground tab (interactive 3D Move/Rotate steppers,
->   Center XY/Z).
-> - **Workbench:** interactive circuit schematic + 9-column lumped-loads
->   table, Hybrid 2D/3D wire editor, unified Add/Build wizard, Excel/CSV
->   wire-table I/O with multi-select scaling, Compare Solvers dialog with
->   literature reference targets, detachable multi-monitor & full-screen
->   results viewport, Right Context Help sidebar (`Shift+F1`), and a
->   6-tab bilingual (EN/RU) Documentation dialog (`F1`).
-> - **Next:** M10–M11 — multi-port active `S_ij` matrix + external 2-port
->   ABCD matching networks; external 3D Volumetric FEM/FDTD adapter
->   (Palace/MFEM + Gmsh / openEMS); wire-to-surface junctions; MLFMA/FMM
->   large-N acceleration; RTX 4090 CUDA benchmark publication; native
->   installers (macOS DMG / Windows MSI / Linux AppImage).
+[![Version](https://img.shields.io/badge/version-0.1.1%20%28v0.2.0%20track%3A%2010%2F10%29-blue.svg)](CHANGELOG.md)
+[![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml)
+[![GPU Backends](https://img.shields.io/badge/GPU-Apple%20Metal%20%7C%20CUDA%20FP64-76b900.svg)](#measured-benchmarks)
+[![UI & CLI](https://img.shields.io/badge/interface-PySide6%20%2B%20VTK%20%7C%20Headless%20CLI%20%2B%20MCP-orange.svg)](#architecture--verification-discipline)
 
-## Reading order
+**AntFieldBench** is an open-source, self-verifying Method-of-Moments (MoM) electromagnetic and antenna engineering workbench — a modern, cross-platform replacement for the functionality of [MMANA-GAL PRO](http://gal-ana.de/promm/) built on the engineering contract of [FilterBench](https://github.com/maximusgrebnev/filterbench). It combines exact thin-wire formulations (**PWS-3.0**) and full-wave 3D solid metallic surface solvers (**RWG-3D**) with multi-core CPU parallelization and full-GPU acceleration (**Apple Silicon Metal** & **NVIDIA CUDA FP64**), Time-Domain Reflectometry (**TDR**), multi-port **S-parameters & MIMO**, feedline/balun cascades, pass/fail limit masks, dynamic parameter scrubbing, and in-file Git-like revision trees — all behind a strict **Headless Core + Identical CLI / Bilingual (EN/RU) Desktop GUI** architecture.
 
-1. **[PLAN.md](PLAN.md)** — master engineering plan
-   (**GPU + Scalable MoM Revision**): solver strategy portfolio (dense CPU FP64
-   reference → GPU baselines → Tensor Core / mixed precision → matrix-free
-   Krylov → FMM/MLFMA → hierarchical low-rank → NEC adapter), benchmark &
-   confirmation program, verification pyramid, roadmap **M0 → M9**.
-2. **[docs/FEATURE_PARITY.md](docs/FEATURE_PARITY.md)** — feature-by-feature
-   mapping of MMANA-GAL basic/PRO → AntFieldBench with milestone tags.
-3. **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — first-round architecture
-   draft (layering, I/O, GUI/CLI layout). **PLAN.md governs** where they differ;
-   module boundaries in PLAN §3.3 supersede the draft's §11 map (reconcile at M0).
-4. **[docs/FILE_FORMATS.md](docs/FILE_FORMATS.md)** — native `.afb.json` project
-   format, `.maa` interoperability, result snapshots, CSV/Touchstone exports.
-5. **[docs/M1_VALIDATION.md](docs/M1_VALIDATION.md)** — M1 gate evidence:
-   fidelity vs the frozen prototype, convergence ladder, power/reciprocity
-   checks, size envelope, refuted-variant highlights.
-6. **[docs/SOLVER_SELECTION.md](docs/SOLVER_SELECTION.md)** — M7 measured
-   bake-off decision table + the frozen `--backend auto` policy (and the
-   4090-input protocol that can change it).
-7. **[docs/VERIFICATION.md](docs/VERIFICATION.md)** — M9 audit of the
-   6-layer verification pyramid, artifact by artifact, gaps included.
-8. **[docs/VALIDATED_MODELS.md](docs/VALIDATED_MODELS.md)** — model classes
-   and operating envelopes AntFieldBench may claim today — and the
-   explicit non-claims.
+---
 
-## Quick start
+## Key Capabilities
+
+* **Hybrid Full-Wave MoM Solvers:**
+  * **Thin Wires (`galerkin_pws`, `AFB-EFIE-PWS-3.0`):** Piecewise-sinusoidal Galerkin basis functions with exact elliptic-integral cylindrical surface kernels, flat metallic end-cap physics, Kelvin/Bessel skin-effect conductor losses, and exact KCL at arbitrary multi-wire junctions.
+  * **3D Solid Metallic Surfaces (`rwg_surface`, `AFB-EFIE-RWG-3D-1.0`):** Rao–Wilton–Glisson triangular-patch EFIE with exact Wilton (1984) `1/R` singularity extraction across **20 parametric solid 3D templates** (patches, stacked apertures, hexagonal AESAs, Taylor-tapered Ka-band SOTM arrays, 37-element DRA, Vivaldi TSAs & egg-crate UWB arrays, 77 GHz series-fed radar arrays, airborne conformal cylindrical & adaptive nulling arrays, GNSS choke-rings, corner reflectors, and parabolic dishes), plus CAD `.stl`/`.obj` import & custom arbitrary-ring AESA core (`AFB-11`), interactive 3D Surface Editor (layer visibility, explode slider, 3D surface current animation), and a hardware-aware configurable RWG dense edge cap (`6,000–20,000`, default `6,500`).
+  * **Real-Ground Physics:** PEC image ground, Fresnel reflection half-space, Sommerfeld composed ground (`NEC-2 gn-2` semantics), and **10 ITU-R P.527 terrain profiles** (Average, Sea, Fresh Water, Farmland, Forest, Suburban, City, Rocky, Desert, Ice).
+  * **Independent Cross-Check & Experimental Solvers:** External user-installed `nec2c` subprocess adapter, fast linear-rooftop `galerkin_dense`, and experimental `hmat` (`~O(N log N)` ACA) & `matrix_free` (`O(N)` RAM GMRES).
+* **Multi-Core CPU & Full-GPU Acceleration:**
+  * **Multi-Core CPU (`core/parallel.py`):** Persistent reentrancy-safe thread pool across RWG/PWS/Galerkin/Sommerfeld assembly, 3D far-field/near-field/radiation power, sweeps, S-parameters, and parameter scrubs (`3.6×–4.1×` on 10-core Apple Silicon with bit-exact parity; configurable in Settings or via `AFB_CPU_THREADS`).
+  * **`gpu_metal` (macOS Apple Silicon):** Full end-to-end Metal GPU 3D RWG assembly (far-field + exact Wilton `1/R` + edge accumulation), PWS far-field offload, Apple Accelerate LU/IR solve, and GPU 3D far-field evaluation.
+  * **`gpu_dense` (Windows / Linux NVIDIA CUDA):** Native IEEE `FP64` CUDA C++ `RawKernel`s + cuSOLVER with zero `(M, M)` host round-trips on RWG surfaces, matching CPU FP64 to `~1e-14`.
+* **RF Post-Processing, Design-Iteration & AI Workbench (`v0.2.0` Track — 10/10 Shipped):**
+  * **Git-Like In-File Revisions (`AFB-01`):** Branching, commits, branch-preset seeding, visual diff cards, and dashed comparison overlays on Pattern, Smith, and Sweep charts stored cleanly inside `.afb.json`.
+  * **Pass/Fail Specification Limit Masks (`AFB-02`):** Declarative `setup.limits` rules with Sweep violation shading and live header `PASS`/`FAIL` badge.
+  * **Feedline, Balun, 3D Phase Animation & Hotspots (`AFB-03`):** Skin-effect coax loss cascades, ideal `1:1`/`4:1`/`9:1`/`1:4` baluns, zero-solve 3D wire & surface current phase animation, and inductive/capacitive hotspot callouts.
+  * **Dynamic Parameter Scrub (`AFB-04`):** Precomputed guarded 1D grids with `Alt+Wheel` tuning over Smith and 3D viewports at zero re-solve latency.
+  * **Multi-Port S-Parameters & MIMO (`AFB-05`):** Full $N \times N$ $Y/Z/S$ extraction, Touchstone `.sNp` export, IEEE `Z0`-terminated ECC, Diversity Gain, TARC, and interactive zero-solve beam-steering weight steppers.
+  * **Tolerance Sensitivity & Monte Carlo Yield (`AFB-06`):** OAT sensitivity tornado ranking (`ΔSWR`, parabolic `Δf₀`) and deterministic seeded multi-core Monte Carlo production yield evaluated strictly against `setup.limits`.
+  * **Time-Domain Reflectometry (`AFB-07`):** Low-pass Hermitian IFFT impedance $Z(x)$ and reflection $\rho(x)$ profiling with discontinuity peak callouts and Morlet CWT ringing spectrogram.
+  * **REW-Grade Interactive Charts & 3D Waterfall (`AFB-08`):** 2-row interactive legend strip with crosshair readouts, amateur/ISM band ribbon, collapsible lumped-load sparkline cards, and GPU/multi-core PyVista/VTK 3D Pattern Waterfall (surface or solid 3D body fill).
+  * **NanoVNA `.s1p` Live Overlay & Vector Beam Alignment (`AFB-09`):** Touchstone 1.0 `.s1p` import & renormalization, live Sweep/Smith measurement overlays, trace math (`|ΔZ|`, `ΔSWR`), and multi-port vector phasing.
+  * **Built-In AI Copilot & Local MCP Server (`AFB-10`):** OpenCode-compatible sidebar AI Copilot (default **Right** sidebar; **Left** = Context Help) with **16 `/` slash commands**, live context usage ring & 80% auto-compaction, per-thread artifact folders, granular file/network permissions, plus local stdio **`antfieldbench mcp`** exposing **19 unified EM tools**, **3 live RF methodology guide resources**, and **7 workflow prompts** ([docs/AI_MCP.md](docs/AI_MCP.md)).
+* **Desktop Workbench & Strict CLI Parity:**
+  * Hybrid 2D/3D wire editor & layered 3D surface editor (explode + animation), interactive circuit schematic, 9-column lumped-loads table, Compare Solvers dialog with literature targets, detachable/full-screen 3D viewport, Left Context Help (`Shift+F1`), Right AI Copilot, bilingual (EN/RU) UI & 6-tab Docs (`F1`), and **30 CLI subcommands** mirroring every GUI action verbatim in the `Logs` tab.
+
+---
+
+## Measured Benchmarks
+
+All benchmarks measure **end-to-end wall time** (discretization, matrix assembly, linear solve, and field evaluation) against verified double-precision (`FP64`) reference solutions. Full methodology and hardware notes: [docs/GPU_BASELINE.md](docs/GPU_BASELINE.md).
+
+### Apple M5 (Metal Full-GPU vs. 10-Core CPU — End-to-End)
+
+| Workload | 1T CPU | 10T CPU | Metal Full-GPU | Speedup vs 1T | Speedup vs 10T | Accuracy vs FP64 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `leo_ku_hex_aesa_19el` ($M = 1{,}600$ RWG) | 2.767 s | 0.694 s | **0.076 s** | **36.5×** | **9.2×** | `6.16e-06` |
+| `ka_sotm_array_tapered` ($M = 2{,}657$ RWG) | 4.878 s | 1.355 s | **0.178 s** | **27.5×** | **7.6×** | `1.17e-06` |
+| `spacecraft_leo_dra_37el` ($M = 3{,}250$ RWG) | 7.614 s | 2.206 s | **0.281 s** | **27.1×** | **7.8×** | `8.23e-06` |
+| `reflectarray_5x5` ($N = 272$ wire) | 0.070 s | 0.043 s | **0.034 s** | **2.1×** | **1.3×** | `7.49e-08` |
+| `1° 3D Far-Field` (37-el DRA, 65k dirs) | 1.608 s | 0.409 s | **0.037 s** | **43.6×** | **11.1×** | `ΔGmax = 0.0000 dB` |
+| `11-pt RWG Sweep` (2×2 CP Array, $M = 1{,}200$) | 16.087 s | 4.221 s | **0.412 s** | **39.0×** | **10.2×** | `1.05e-05` |
+
+### NVIDIA GeForce RTX 4090 (Live CUDA FP64 Full-GPU vs. 32-Thread Desktop CPU — End-to-End)
+
+| Workload | 1T CPU | 32T CPU | RTX 4090 FP64 | Speedup vs 1T | Speedup vs 32T | Accuracy vs FP64 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `leo_ku_hex_aesa_19el` ($M = 1{,}600$ RWG) | 5.809 s | 1.974 s | **0.070 s** | **83.3×** | **28.3×** | `2.59e-14` |
+| `ka_sotm_array_tapered` ($M = 2{,}657$ RWG) | 10.600 s | 3.771 s | **0.139 s** | **76.2×** | **27.1×** | `4.04e-14` |
+| `spacecraft_leo_dra_37el` ($M = 3{,}250$ RWG) | 16.295 s | 5.931 s | **0.183 s** | **89.2×** | **32.5×** | `1.81e-14` |
+| `reflectarray_5x5` ($N = 272$ wire) | 0.243 s | 0.163 s | **0.132 s** | **1.8×** | **1.2×** | `5.73e-15` |
+| `1° 3D Far-Field` (37-el DRA, 65k dirs) | 4.962 s | 1.025 s | **0.089 s** | **55.9×** | **11.5×** | `3.02e-14` |
+| `11-pt RWG Sweep` (2×2 CP Array, $M = 1{,}200$) | — | 11.213 s | **0.344 s** | — | **32.6×** | `1.08e-13` |
+
+> **Honest Scaling Discipline:** For small thin-wire models ($N < 300$), GPU launch overhead dominates and multi-core CPU (`galerkin_pws`) completes in tens of milliseconds. For 3D RWG surfaces, multi-ring phased arrays, sweeps, and fine 1° 3D radiation grids, Apple Metal and NVIDIA CUDA FP64 deliver **7.6×–32.6×** speedups over multi-threaded CPUs (**up to 89.2× vs. 1T**). CPU-only operation remains 100% supported.
+
+---
+
+## Comparison with Classic Wire Solvers
+
+| Feature | MMANA-GAL | 4nec2 / NEC-2 | AntFieldBench (`0.1.1` / `v0.2.0` Track) |
+| :--- | :--- | :--- | :--- |
+| **Thin-Wire Formulation** | MININEC-3 | Point-matching NEC-2 | **PWS-3.0 Galerkin + exact cylindrical kernel & end-caps** |
+| **3D Solid Metallic Surfaces** | Wire grids only | Wire grids only | **Native RWG-3D triangular surface MoM (20 templates + CAD `.stl`/`.obj` import)** |
+| **Real Ground & Terrain** | Fresnel reflection only | Sommerfeld / Norton | **Fresnel + Sommerfeld + 10 ITU-R P.527 profiles** |
+| **Parallel & GPU Compute** | Single-threaded CPU | Single-threaded CPU | **Multi-core CPU + Apple Metal & NVIDIA CUDA FP64** |
+| **Post-Processing & TDR** | Manual CSV export | Limited | **TDR $Z(x)$, Morlet CWT, 3D waterfall, feedline/balun cascade, limit masks, tolerance MC, NanoVNA `.s1p` overlay** |
+| **Multi-Port & MIMO** | Single-feed focus | Basic multi-source | **Full $N \times N$ $S$-matrix, `.sNp`, ECC, Diversity Gain, TARC, beam alignment & weights** |
+| **Workflow & Automation** | Win32 GUI only | Text cards + Win32 GUI | **Cross-platform GUI + 30-command Headless CLI + Git revisions + AI Copilot & MCP server** |
+
+---
+
+## Built-In Parametric Preset Library
+
+AntFieldBench ships with **96 guarded built-in antenna & array presets across 10 engineering categories** (including **20 native 3D RWG solid-surface templates**). Every preset rebuilds cleanly via CLI and is verified against model-hash parity:
+
+* **Phased, Airborne, Radar & Satcom Arrays:** `LEO Ku-Band Hexagonal Patch AESA (19-El, RHCP)`, `Stacked Dual-Layer Ku/Ka Satcom Patch Subarray (4×4)`, `Ka-Band SOTM Phased Array (Taylor -28 dB)`, `Spacecraft LEO Multi-Beam DRA (37-El)`, `Airborne X-Band Fire-Control Fighter AESA (Circular Taylor)`, `Maritime S-Band Planar AESA`, `UAV Conformal Cylindrical Fuselage Patch Array`, `UWB Dual-Pol Vivaldi Egg-Crate AESA`, `Adaptive Nulling AESA`, `Spacecraft S-Band Isoflux TT&C`, `GNSS L1/L2 Choke-Ring POD`, `3U CubeSat Deployable Turnstile`, PESA/AESA/DBF/Hybrid 5G mmWave/Butler/Conformal Ring/TCDA/Reflectarray.
+* **Driven Arrays:** `2-El Phased Vertical Array (40m Cardioid)`, `4-Square Vertical Array (20m)`, `Collinear 4-El UHF`, `Vivaldi Tapered Slot Array (4-El UWB)`, Curtain HR 4/2, End-Fire Hansen-Woodyard, Phased Stacked Yagi, Crossed-Yagi RHCP.
+* **Microstrip & Patch:** `Wi-Fi 2.45 GHz Patch`, `E-Shaped Wideband 5.8 GHz Patch`, `Truncated-Corner 915 MHz CP Patch`, `2×2 Sequential-Rotation CP Patch Array`, `77 GHz Automotive Radar Series-Fed Patch Array (1×8)`, Bowtie & Strip dipoles.
+* **Dipoles, Verticals, Loops, Yagis, Reflectors, Helical & Broadband:** Half-wave & fan dipoles, OCFD Windom, ground-plane & elevated verticals, J-Pole / Slim Jim, Moxon, Cubical Quad, BiQuad, 3–10 el Yagis, 90° Corner Reflector, Parabolic & Offset Dishes, NOAA QFH, GPS L1 Helix, LPDA, FPV Cloverleaf / Skew-Planar Wheel, ADS-B 1090 MHz, LoRa 868 MHz.
+
+---
+
+## Quickstart
+
+### 1. Installation (`uv`)
 
 ```bash
-uv sync --group dev          # Python 3.12 + numpy/scipy/matplotlib + pytest/ruff (CPU-only)
-uv run pytest -q             # hermetic tests + gated skips (each names its enable flag)
-uv run antfieldbench new dipole.afb.json
-uv run antfieldbench check dipole.afb.json
-uv run antfieldbench solve dipole.afb.json --backend galerkin_pws   # default FP64 exact-kernel wire solver
-uv run antfieldbench farfield dipole.afb.json --out out/ant   # pattern + §5 dataset
-uv run antfieldbench sweep dipole.afb.json --range 13e6 15e6 41 --out out/sweep.csv
-uv run antfieldbench nearfield dipole.afb.json --box=-1,-1,0,1,1,2 --samples 5,5,5
-uv run antfieldbench optimize dipole.afb.json --param 1:p2:y:0.3:11.0 --out tuned.afb.json
-uv run antfieldbench convert model.maa project.afb.json      # clean-room .maa interop
-uv run antfieldbench report dipole.afb.json --out report.pdf --figs figs
-uv run antfieldbench bench benchmarks/cards/*-v2.json        # benchmark card gates → rc 0
+# Headless core + dev tools (Python 3.12+, numpy/scipy/matplotlib, CPU-only)
+uv sync --group dev
 
-# Parametric builds (32 wire/array templates + surface; guard-valid by construction)
-uv run antfieldbench build phased_array array.afb.json --architecture linear --nx 8 --freq 5.8e9
-uv run antfieldbench build reflectarray reflectarray.afb.json --nx 10 --ny 10 --freq 10e9
-uv run antfieldbench build surface patch.afb.json --surface-kind patch_ground --freq 2.45e9
+# Add desktop GUI (PySide6 + PyVista/VTK)
+uv sync --group dev --extra gui
 
-uv run antfieldbench gui     # workbench (needs: uv sync --extra gui); --lang en|ru
+# Optional: add NVIDIA CUDA FP64 support on Windows / Linux and AI MCP extra
+uv sync --group dev --extra gui --extra gpu --extra ai
 ```
 
-Engineering rules: [AGENTS.md](AGENTS.md) · CLI: [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) ·
-Physics conventions: [docs/NUMERICAL_CONVENTIONS.md](docs/NUMERICAL_CONVENTIONS.md) ·
-Dependencies/licenses: [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md)
+### 2. Launch Desktop Workbench, Headless CLI, or MCP Server
 
-## One-paragraph pitch
+```bash
+# Launch interactive bilingual desktop workbench (--lang en|ru)
+uv run antfieldbench gui
 
-AntFieldBench models antennas as wires (segments, sources, lumped loads,
-grounds), solves them through a family of interchangeable solver strategies
-behind one canonical `Solution`/`FieldDataset` contract — a trustworthy CPU FP64
-reference, GPU dense/mixed-precision paths, matrix-free iterative solvers, and
-scalable FMM/MLFMA and hierarchical low-rank methods — and presents
-impedance/SWR/gain/F-B characteristics, 2D/3D far-field patterns, near-field
-maps, current distributions, an automatic optimizer, and HF matching-component
-tools in a bilingual (EN/RU) PySide6 + PyVista desktop app and an identical
-headless CLI. Every result carries provenance and is cross-verified against
-analytical oracles, convergence studies, power invariants, and independent
-NEC-family comparisons — the FilterBench engineering contract, extended to
-GPU-scale electromagnetics.
+# Launch local stdio MCP server for OpenCode / Cursor / Claude Desktop
+uv run antfieldbench mcp
 
-## Development platform
+# Build a preset, solve on CPU or GPU, run sweeps/S-params/TDR, and export reports headlessly
+uv run antfieldbench presets build leo_ku_hex_aesa_19el array.afb.json --force
+uv run antfieldbench solve array.afb.json --backend gpu_metal --json     # or gpu_dense / rwg_surface
+uv run antfieldbench farfield array.afb.json --out out/pattern
+uv run antfieldbench sweep array.afb.json --range 11.2e9 12.2e9 11 --out out/sweep.csv
+uv run antfieldbench tdr dipole.afb.json --range 5e6 35e6 121 --vf 0.66 --out out/tdr.csv
+uv run antfieldbench s-params phased.afb.json --mimo --out out/array.s4p
+uv run antfieldbench report array.afb.json --out report.pdf --figs figs
+uv run antfieldbench bench benchmarks/cards/*-v2.json                    # frozen accuracy gates
 
-- **Primary experimental GPU:** NVIDIA RTX 4090 (24 GB), with the user's
-  modified/unlocked configuration treated strictly as an experimental benchmark
-  profile (stock vs unlocked profiles reported separately; the application never
-  requires unlocked firmware).
-- **CPU-only operation remains fully supported** — GPU/CuPy/PyVista/PySide6 are
-  optional layers, never solver dependencies.
+# Run the regression suite (948 tests across 78 suites)
+uv run pytest -q
+```
 
-## License (proposed)
+---
 
-Apache-2.0, with attribution notices for modules adapted from FilterBench
-(Apache-2.0) and references to public-domain MININEC / NEC2 algorithm
-literature. No MMANA-GAL code, binaries, or model-library files are used or
-distributed.
+## Documentation
+
+Browse the complete **[Documentation Bundle Index](docs/README.md)**:
+
+1. **[PLAN.md](PLAN.md)** & **[ROADMAP.md](ROADMAP.md)** — master engineering plan, living roadmap, **[v0.2.0 Agent Plan](docs/plans/v0.2.0/README.md)**, and interactive **[Progress Dashboard](docs/PROGRESS_DASHBOARD.html)**.
+2. **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** & **[docs/MODULES_REFERENCE.md](docs/MODULES_REFERENCE.md)** — layered architecture and complete module catalog.
+3. **[docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)**, **[docs/AI_MCP.md](docs/AI_MCP.md)** & **[docs/BATCH_AND_PRODUCTION.md](docs/BATCH_AND_PRODUCTION.md)** — all 30 CLI subcommands, built-in AI Copilot & MCP server (`antfieldbench mcp`), headless batch pipelines, CUDA runs, and CI gates.
+4. **[docs/FILE_FORMATS.md](docs/FILE_FORMATS.md)** — native `.afb.json`, clean-room `.maa` interop, Excel/CSV wire tables, Touchstone `.s1p`/`.sNp`, and PDF reports.
+5. **[docs/NUMERICAL_CONVENTIONS.md](docs/NUMERICAL_CONVENTIONS.md)**, **[docs/M1_VALIDATION.md](docs/M1_VALIDATION.md)**, **[docs/VERIFICATION.md](docs/VERIFICATION.md)** & **[docs/VALIDATED_MODELS.md](docs/VALIDATED_MODELS.md)** — physics conventions, 6-layer verification pyramid, and operating envelopes.
+6. **[docs/SOLVER_SELECTION.md](docs/SOLVER_SELECTION.md)** & **[docs/GPU_BASELINE.md](docs/GPU_BASELINE.md)** — complexity bake-off, Apple M5 Metal & RTX 4090 CUDA FP64 measured benchmarks, and portable CUDA builds.
+7. **[docs/RELEASE.md](docs/RELEASE.md)**, **[docs/DEPENDENCIES.md](docs/DEPENDENCIES.md)**, **[SECURITY.md](SECURITY.md)** & **[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)** — release gates, licenses, and offline privacy policy.
+
+---
+
+## Architecture & Verification Discipline
+
+1. **Strict Headless Core / Optional GUI Boundary:** All physics, MoM kernels, multi-core/GPU engines, field integrals, TDR, and S-parameter routines depend solely on `numpy`, `scipy`, and `matplotlib`. `PySide6` and `PyVista/VTK` live strictly in `src/antfieldbench/ui/`.
+2. **Honest Refusals Over Silent Approximations:** Ill-posed geometries, thin-wire violations, non-passive loads, missing CUDA stacks, or unsupported ground contacts raise named errors with physical diagnostics rather than silently altering the model.
+3. **6-Layer Verification Pyramid:** Every solver and post-processor is gated by analytical oracles, mesh convergence asymptotics, power-balance & reciprocity invariants, `nec2c` cross-validation, CLI ↔ GUI parity tests, and negative physics tamper gates. See [docs/VERIFICATION.md](docs/VERIFICATION.md) and [docs/VALIDATED_MODELS.md](docs/VALIDATED_MODELS.md).
+
+---
+
+## End-to-End RF Engineering Ecosystem
+
+AntFieldBench is designed as the electromagnetic and antenna counterpart to **[FilterBench](https://github.com/maximusgrebnev/filterbench)** (open-source analog, RF, and digital filter synthesis & analysis workbench — read-only sibling reference):
+
+* **FilterBench:** Circuit-level filter synthesis, LC/active/RF topologies, S-parameter cascades, and component tolerance Monte Carlo.
+* **AntFieldBench:** Full-wave wire & 3D surface antenna modeling, matching networks, feedlines, TDR, MIMO, and 3D radiation patterns.
+
+Together, both workbenches share a unified architecture, CLI ↔ GUI parity doctrine, bilingual (EN/RU) interface, and rigorous verification standards.
+
+---
+
+## License
+
+Apache-2.0, with attribution notices for modules adapted from FilterBench (Apache-2.0) and references to public-domain MININEC / NEC-2 algorithm literature. No MMANA-GAL code, binaries, or model-library files are used or distributed.

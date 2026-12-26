@@ -33,6 +33,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import hashlib
+import io
 import json
 import math
 import os
@@ -66,6 +67,23 @@ def _num(v: float) -> str:
 
 def _deg(v: float) -> str:
     return f"{float(v):.6f}"
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=path.name + ".", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
 
 
 def _prov_comment(provenance: Any | None, freq_hz: float, kind: str) -> list[str]:
@@ -494,13 +512,187 @@ def write_field_dataset(dataset: FieldDataset, prefix: str | Path) -> list[Path]
     return [meta_path, *written]
 
 
+def write_pattern_cut_csv(
+    angles_deg: list[float] | np.ndarray,
+    values: list[float] | np.ndarray,
+    path: str | Path,
+    *,
+    unit: str = "dBi",
+    title: str = "",
+) -> Path:
+    """Export a 2D polar radiation-pattern cut (angle [deg], gain/AR value)."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    ang = np.asarray(angles_deg, dtype=float)
+    val = np.asarray(values, dtype=float)
+    buf = io.StringIO()
+    if title:
+        buf.write(f"# {title}\n")
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["angle_deg", f"value_{unit.replace(' ', '_')}"])
+    for a, g in zip(ang, val, strict=False):
+        w.writerow(
+            [
+                f"{float(a):.6g}",
+                f"{float(g):.8g}" if math.isfinite(float(g)) else "",
+            ]
+        )
+    _atomic_write_text(p, buf.getvalue())
+    return p
+
+
+def write_surface_currents_csv(
+    centroids: np.ndarray,
+    j_mag: np.ndarray,
+    path: str | Path,
+    *,
+    rho_mag: np.ndarray | None = None,
+) -> Path:
+    """Export per-triangle 3D RWG surface current |J_s| [A/m] and charge |rho_s|."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    c = np.asarray(centroids, dtype=float)
+    j = np.asarray(j_mag, dtype=float)
+    r = (
+        np.asarray(rho_mag, dtype=float)
+        if (rho_mag is not None and len(rho_mag) == len(j))
+        else None
+    )
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    hdr = ["tri_index", "cx_m", "cy_m", "cz_m", "abs_js_a_per_m"]
+    if r is not None:
+        hdr.append("abs_rho_s_c_per_m2")
+    w.writerow(hdr)
+    for idx in range(len(j)):
+        cx, cy, cz = (
+            (float(c[idx, 0]), float(c[idx, 1]), float(c[idx, 2]))
+            if idx < len(c)
+            else (0.0, 0.0, 0.0)
+        )
+        row = [
+            idx,
+            f"{cx:.8g}",
+            f"{cy:.8g}",
+            f"{cz:.8g}",
+            f"{float(j[idx]):.10g}",
+        ]
+        if r is not None:
+            row.append(f"{float(r[idx]):.10g}")
+        w.writerow(row)
+    _atomic_write_text(p, buf.getvalue())
+    return p
+
+
+def write_surface_mesh_stl(
+    verts: np.ndarray,
+    tris: np.ndarray,
+    path: str | Path,
+    *,
+    solid_name: str = "antfieldbench_surface",
+) -> Path:
+    """Export a 3D surface triangle mesh as standard ASCII STL (units: meters)."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    v = np.asarray(verts, dtype=float)
+    t = np.asarray(tris, dtype=np.int64)
+    safe_name = "".join(
+        ch if (ch.isalnum() or ch in ("_", "-")) else "_"
+        for ch in str(solid_name or "antfieldbench_surface")
+    )
+    lines = [f"solid {safe_name}"]
+    for tri in t:
+        p0, p1, p2 = v[int(tri[0])], v[int(tri[1])], v[int(tri[2])]
+        n = np.cross(p1 - p0, p2 - p0)
+        nlen = float(np.linalg.norm(n))
+        n = n / nlen if nlen > 1e-18 else np.array([0.0, 0.0, 1.0])
+        lines.append(f"  facet normal {n[0]:.9e} {n[1]:.9e} {n[2]:.9e}")
+        lines.append("    outer loop")
+        lines.append(f"      vertex {p0[0]:.9e} {p0[1]:.9e} {p0[2]:.9e}")
+        lines.append(f"      vertex {p1[0]:.9e} {p1[1]:.9e} {p1[2]:.9e}")
+        lines.append(f"      vertex {p2[0]:.9e} {p2[1]:.9e} {p2[2]:.9e}")
+        lines.append("    endloop")
+        lines.append("  endfacet")
+    lines.append(f"endsolid {safe_name}\n")
+    _atomic_write_text(p, "\n".join(lines))
+    return p
+
+
+def write_multiport_csv(
+    s_result: Any,
+    path: str | Path,
+    *,
+    mimo_report: Any = None,
+) -> Path:
+    """Export multi-port S-matrix (dB, Re, Im) and optional MIMO ECC/DG table."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    raw_s = getattr(s_result, "s_params", None)
+    if raw_s is None:
+        raw_s = s_result.s_matrix
+    s_mat = np.asarray(raw_s, dtype=complex)
+    n = int(s_mat.shape[0])
+    freq_hz = float(getattr(s_result, "freq_hz", 0.0))
+    z0 = float(getattr(s_result, "zref_ohm", getattr(s_result, "z0_ohm", 50.0)))
+    ecc = (
+        np.asarray(mimo_report.ecc, dtype=float)
+        if (mimo_report is not None and getattr(mimo_report, "ecc", None) is not None)
+        else None
+    )
+    dg = (
+        np.asarray(mimo_report.diversity_gain_db, dtype=float)
+        if (
+            mimo_report is not None
+            and getattr(mimo_report, "diversity_gain_db", None) is not None
+        )
+        else None
+    )
+    buf = io.StringIO()
+    buf.write(f"# freq_hz={freq_hz:.12g}, z0_ohm={z0:.6g}, n_ports={n}\n")
+    w = csv.writer(buf, lineterminator="\n")
+    hdr = ["port_i", "port_j", "s_mag_db", "s_re", "s_im", "s_phase_deg"]
+    if ecc is not None:
+        hdr.extend(["ecc", "diversity_gain_db"])
+    w.writerow(hdr)
+    for i in range(n):
+        for j in range(n):
+            sij = complex(s_mat[i, j])
+            mag = abs(sij)
+            db = 20.0 * math.log10(max(mag, 1e-12))
+            ph = math.degrees(math.atan2(sij.imag, sij.real))
+            row: list[Any] = [
+                i + 1,
+                j + 1,
+                f"{db:.6f}",
+                f"{sij.real:.10g}",
+                f"{sij.imag:.10g}",
+                f"{ph:.4f}",
+            ]
+            if ecc is not None:
+                e_val = float(ecc[i, j]) if i < ecc.shape[0] and j < ecc.shape[1] else float("nan")
+                d_val = (
+                    float(dg[i, j])
+                    if (dg is not None and i < dg.shape[0] and j < dg.shape[1])
+                    else float("nan")
+                )
+                row.append(f"{e_val:.6f}" if math.isfinite(e_val) else "")
+                row.append(f"{d_val:.4f}" if math.isfinite(d_val) else "")
+            w.writerow(row)
+    _atomic_write_text(p, buf.getvalue())
+    return p
+
+
 __all__ = [
     "FIELD_DATASET_SCHEMA",
     "json_safe",
     "write_currents_csv",
     "write_farfield_csv",
     "write_field_dataset",
+    "write_multiport_csv",
     "write_nearfield_csv",
+    "write_pattern_cut_csv",
+    "write_surface_currents_csv",
+    "write_surface_mesh_stl",
     "write_sweep_csv",
     "write_touchstone_s1p",
 ]

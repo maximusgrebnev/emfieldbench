@@ -593,6 +593,7 @@ class ElementPreviewWidget(QWidget):
         self.reset_btn.setObjectName("ToolButton")
         self.reset_btn.setFixedHeight(26)
         bar.addWidget(self.reset_btn)
+        self._toolbar_layout = bar
         lay.addLayout(bar)
 
         self.canvas = _PreviewCanvas(self, palette=self._pal, lang=self._lang)
@@ -628,6 +629,9 @@ class ElementPreviewWidget(QWidget):
 
     def set_existing_toggle_visible(self, visible: bool) -> None:
         self.show_existing_chk.setVisible(bool(visible))
+
+    def add_toolbar_widget(self, widget: QWidget) -> None:
+        self._toolbar_layout.addWidget(widget)
 
     def _update_legend(self, *, show_existing: bool, has_feeds: bool) -> None:
         parts = [f"● {self._tr['legend_new']}"]

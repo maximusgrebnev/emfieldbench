@@ -65,6 +65,7 @@ from scipy.special import hankel2, jv, wofz
 
 from ..constants import C0 as _C_LIGHT
 from ..constants import MU0 as _MU0
+from ..core.parallel import parallel_map
 
 # --- lattice / quadrature constants (ported calibration, see the
 # reference's inline notes for the full measurements) ----------------------
@@ -923,8 +924,10 @@ class SommerfeldGrid:
                 (self.r_near, self.r1_max, dr_far, split, 90.0, 10.0),
             ]
 
-        self._regions = []
-        for reg_idx, (r0, r1, dr, th0, th1, dth) in enumerate(layout):
+        def _build_region(
+            reg_idx: int, spec: tuple[float, float, float, float, float, float]
+        ) -> dict:
+            r0, r1, dr, th0, th1, dth = spec
             n_r = max(int(np.ceil((r1 - r0) / dr)) + 1, 4)
             n_th = int(round((th1 - th0) / dth)) + 1
             r_nodes = r0 + dr * np.arange(n_r)  # last row may pad past r1
@@ -945,17 +948,17 @@ class SommerfeldGrid:
                 mu=self.mu,
             )
             vals = np.stack([surf[key] for key in _SURF_KEYS])
-            self._regions.append(
-                {
-                    "r0": r0,
-                    "dr": dr,
-                    "n_r": n_r,
-                    "th0": np.radians(th0),
-                    "dth": np.radians(dth),
-                    "n_th": n_th,
-                    "vals": vals,
-                }
-            )
+            return {
+                "r0": r0,
+                "dr": dr,
+                "n_r": n_r,
+                "th0": np.radians(th0),
+                "dth": np.radians(dth),
+                "n_th": n_th,
+                "vals": vals,
+            }
+
+        self._regions = parallel_map(layout, _build_region, min_items=2)
 
     @staticmethod
     def _lagrange4(u):

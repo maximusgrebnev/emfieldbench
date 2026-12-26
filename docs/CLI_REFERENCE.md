@@ -4,11 +4,7 @@ Headless entry point: `antfieldbench` (console script → `antfieldbench.cli:mai
 The GUI shows the exact reproducible CLI command for every action from M8
  onward (CLI ↔ GUI parity, AGENTS.md §1).
 
-Coverage (through M8): M0 (`new`, `check`, `info`, `gui`),
-M1 (`solve`, `bench`), M2a field commands (`farfield`, `sweep`,
-`export`), M2e (`nec-export`), M8 (`nearfield`, `optimize`, `convert`,
-`report`; `gui` is the M8d workbench). No command is an honest stub
-(rc 3) right now — the mechanism stays for future milestones.
+Coverage (30 subcommands across M0–M9+, `v0.2.0` `AFB-01`…`AFB-10`, and `v0.3.0` `AFB-11` headless core): `new`, `build`, `presets`, `import-mesh`, `check`, `info`, `solve`, `bench`, `bakeoff`, `farfield`, `sweep`, `nearfield`, `match`, `optimize`, `convert`, `export`, `nec-export`, `report`, `rev`, `check-limits`, `feedline`, `s-params`, `tdr`, `param-sweep`, `tolerance`, `pattern-waterfall`, `vna-import`, `align`, `mcp`, and `gui`. No command is an honest stub (rc 3) right now — the mechanism stays for future milestones.
 
 ## Exit codes — FROZEN
 
@@ -107,12 +103,11 @@ built-ins and never deletes unknown keys. Default user store is
 per-user (`~/.config/antfieldbench/presets.json`; macOS
 Application Support; Windows APPDATA); `--store` overrides.
 
-**73 built-in presets across 11 groups:** Dipoles & fans; Real-World
-Applications (Sat / FPV / IoT / Air); 3D Solid Surfaces & Patch
-Antennas; Loops (validated envelope); Verticals & ground-plane;
-Tilted / low-profile; Directional beams; Arrays; Wideband & 3D
-Practical; High-gain & complex arrays; Theory & Reference Shapes
-(user presets live in a 12th group, Custom User Presets).
+**90 built-in presets across 10 engineering categories (including 17 native 3D RWG surface templates):** Dipoles;
+Monopoles & Verticals; Loops; Yagi-Uda & Parasitic; Reflector &
+Aperture; Microstrip & Patch; Helical & Spiral; Broadband &
+Traveling-Wave; Driven Arrays; Phased Arrays (user presets live in
+User Presets).
 
 ## `antfieldbench check <path> [--json]`
 
@@ -211,9 +206,11 @@ Backend portfolio (grouped):
 
 | group | backends |
 |---|---|
-| Internal | `galerkin_pws` (default, PWS exact-kernel MoM, FP64), `rwg_surface` (Full-Wave 3D Surface RWG MoM, FP64), `galerkin_dense` (Galerkin v2, FP64), `gpu_metal` (Apple Silicon Metal / Accelerate) |
-| Experimental | `hmat`, `matrix_free`, `gpu_dense` |
+| Internal | `galerkin_pws` (default, PWS exact-kernel MoM, FP64), `rwg_surface` (Full-Wave 3D Surface RWG MoM, FP64), `galerkin_dense` (Galerkin v2, FP64), `gpu_metal` (macOS Apple Silicon Metal full-GPU RWG/PWS + Accelerate), `gpu_dense` (Windows/Linux NVIDIA CUDA FP64 full-GPU RWG/PWS + cuSOLVER) |
+| Experimental | `hmat`, `matrix_free` |
 | External | `nec2c` (externally installed NEC-2 engine) |
+
+*Environment control:* `AFB_CPU_THREADS=N` overrides the multi-core CPU worker pool (`0` = Auto, capped at 16 on Windows to stay below OpenBLAS's 24-thread metadata ceiling).
 
 Output (default): `Zin`, per-source Zin lines when multiple sources exist,
 segment/wire/junction counts, solve residual, Z-symmetry, warnings,
@@ -426,6 +423,83 @@ PNG/SVG figures. **One-payload contract (gated):** `--json` prints
 exactly the payload the PDF/figures render — the machine answer and
 the printed dossier can never drift. Unknown language is a refusal,
 not a silent fallback. matplotlib (core dependency since M8e).
+
+## `antfieldbench rev <log|commit|branch|checkout|diff> ...` 🆕 (AFB-01)
+
+In-file Git-like revision control stored inside `.afb.json` (zero external VCS):
+- `antfieldbench rev log <path> [--branch NAME] [--json]` — list revisions newest-first (walks `parent_id` chain when `--branch` is set).
+- `antfieldbench rev commit <path> -m "message" [--metrics-json FILE] [--json]` — snapshot `{meta, ground, setup, antennas}` onto the current branch and save atomically. Refuses empty messages or detached HEAD (rc 2, file untouched).
+- `antfieldbench rev branch <path> <name> [--from REV] [--preset KEY] [--json]` — create a new branch at HEAD (or `--from REV`) and switch HEAD to it; when `--preset KEY` is given, snapshots uncommitted work on the previous branch if needed and commits the preset model on the new branch inside the same `.afb.json` project.
+- `antfieldbench rev checkout <path> <branch_or_rev> [--json]` — validate snapshot through `AntennaDocument.from_dict` before mutating; non-tip `rev_id` enters detached HEAD.
+- `antfieldbench rev diff <path> <rev_a> <rev_b> [--json]` — structural diff (wires `ΔL`, loads, sources, 3D surface/parametric, ground, setup/limits) plus metric deltas when both sides carry `metrics_summary`.
+
+## `antfieldbench check-limits <path> [--backend B] [--range F1 F2 N] [--json]` 🆕 (AFB-02)
+
+Evaluates `setup.limits` pass/fail specification masks at `meta.freq_hz` (or over `--range F1 F2 N`), routing 3D solid surfaces through `rwg_surface` automatically and computing far-field metrics when `gain_dbi` or `fb_db` rules are present. Exit `0` on PASS, `2` on FAIL, unevaluable/missing metric, empty band, or invalid rules.
+
+## `antfieldbench feedline <path> --cable PRESET --length M --balun RATIO [--freq HZ] [--zref OHM] [--backend B] [--json]` 🆕 (AFB-03)
+
+Zero-mutation post-processing transform of antenna-terminal `Zin` through an ideal balun (`1:1`, `4:1`, `9:1`, `1:4`) followed by a lossy transmission line (`ideal_50`, `rg58`, `rg213`, `lmr400`, `rg6_75`, `ladder_450`, or `custom` with `--custom-z0/--custom-vf/--custom-alpha`). Uses the frozen `v0.2.0` skin-effect `sqrt(f)` attenuation law and overflow-safe ABCD power-delivery cascade. Works on both wire models and 3D solid surfaces; raw `Solution.zin` is never overwritten.
+
+## `antfieldbench s-params <path> [--freq HZ | --range F1 F2 N] [--backend B] [--mimo] [--weights "1,0.5j,…"] [--out FILE.sNp] [--force] [--freq-unit MHz] [--format RI|MA|DB] [--json]` 🆕 (AFB-05, M10 part 1)
+
+Computes the full complex N×N short-circuit port admittance `Y_port`, open-circuit impedance `Z_port = inv(Y_port)`, and S-parameter matrix `S = (I − Z0·Y_port)(I + Z0·Y_port)^−1` referenced to `setup.zref_ohm` (single multi-RHS solve on native wire backends), active port impedance/SWR under arbitrary `--weights`, optional `--mimo` `Z0`-terminated 3D-pattern ECC / diversity gain / TARC, and Touchstone `.sNp` export via `--out` (refuses overwrite without `--force`). Refuses `< 2` sources or 3D solid surfaces honestly (rc 2).
+
+## `antfieldbench tdr <path> --range F1 F2 N [--vf 1.0] [--window hann|rectangular|kaiser] [--backend B] [--out FILE.csv] [--force] [--json]` 🆕 (AFB-07)
+
+Computes a distance-resolved Time-Domain Reflectometry impedance profile `Z(x)` and step reflection `ρ(x)` from a uniform linear wideband frequency sweep (`N ≥ 8`, passive `|Γ| ≤ 1 + 1e-9`; routes 3D solid surfaces to `rwg_surface` automatically). Uses a low-pass Hermitian IFFT with one-sided DC-normalized spectral windowing (`hann`, `kaiser`, or `rectangular`) and phase-continuous sub-`f_0` DC extrapolation (explicitly flagged in `warnings` when `f_0 > Δf`). Distance `x = c·vf·t / 2` starts at the feed reference plane (`t = 0`); spatial resolution `Δx = c·vf / (2·BW)` is always reported and emits an honest warning when `Δx > 1.0 m`. Discontinuity peaks are detected on `|h(t)|` (>10% of max). `--out` writes `distance_m,time_ns,rho,impulse,z_ohm` CSV; `--json` emits `TDRProfile.to_dict()` (non-finite `Z` as `null` + `z_inf_mask`) plus provenance (`backend`, `model_hash`). Exit 2 on guard errors.
+
+## `antfieldbench param-sweep <path> --target SPEC --min V1 --max V2 [--steps N] [--backend B] [--include-3d] [--json]` 🆕 (AFB-04)
+
+Evaluates a guarded 1D parametric grid (`N` odd ≥ 3, default 31) in SI units over wire documents (`has_surface` refused with rc 2). Supported `--target` specs: `wire:<id>:<p1|p2>:<x|y|z|length>`, `wire:<id>:length`, `height`, `load:<idx>:<r_ohm|l_h|c_f|l_uh|c_pf|q|x_ohm>`, `source:<idx>:<voltage_v|phase_deg>`, or `frequency`. Every grid point passes through `AntennaDocument.from_dict` + `audit()` + gated solve; refused points are recorded with their exact guard reason without aborting valid neighbours. Exit 0 if at least one frame succeeds; exit 2 on invalid target/range or when all frames are refused.
+
+## `antfieldbench tolerance <path> --spec SPEC [--spec SPEC ...] [--trials N] [--max-trials M] [--seed S] [--backend B] [--target-swr V] [--range F1 F2 N] [--json]` 🆕 (AFB-06)
+
+Runs One-At-a-Time (OAT) sensitivity tornado analysis (ranking parameters by worst-case SWR swing and resonant-frequency shift) and deterministic seeded Monte Carlo production-yield simulation (`np.random.default_rng(seed)`). Supported `--spec` tokens: `wire:<id>:length:±<v>[%|m|mm]`, `wire:<id>:radius:±<v>[%|mm]`, `load:<idx>:<r|l|c>:±<v>%`, `height:±<v>[m|mm]` (optional `:normal` or `:uniform` distribution suffix; uniform default). Every trial is evaluated strictly against `setup.limits` via `analysis/limits.py:evaluate_limits` (or an explicit `--target-swr` threshold when no limits are configured); physically invalid perturbed geometries (e.g. wires below ground) are recorded as honest refusals (`n_refused`) without aborting the run. Refuses 3D solid surfaces, explicit `--backend gpu_dense` when CUDA is unavailable (auto mode falls back to `galerkin_pws` and records provenance), invalid specs, or `--trials > --max-trials` (rc 2). Exit 0 on completion even when production yield is below 100%.
+
+## `antfieldbench vna-import <file.s1p> [--zref 50] [--json]` 🆕 (AFB-09)
+
+Imports a NanoVNA / Touchstone 1.0 1-port `.s1p` measurement via the
+headless `io/touchstone.py:read_s1p` reader (docs/FILE_FORMATS.md §4.1):
+`S` or `Z` parameters in `RI`/`MA`/`DB`, units `Hz`/`kHz`/`MHz`/`GHz`,
+renormalized to `--zref` (default 50 Ω). Prints the frequency range,
+point count, file `Z0` vs target `zref`, and the min-SWR summary
+(frequency + SWR). Malformed files — missing header, unknown
+unit/format, non-finite values, ≤ 1 point, non-increasing/duplicate
+frequencies, or non-passive `|Γ| > 1 + 1e-9` — are strict
+`ProjectFileError` refusals (rc 2). `--json` emits the machine-readable
+payload. The `.s1p` writer format (`# Hz Z RI R 1`) is untouched.
+
+## `antfieldbench align <path> --weights "1@0deg,1@90deg" [--freq HZ] [--backend ...] [--step 5] [--apply OUT] [--force] [--json]` 🆕 (AFB-09)
+
+Vector phasing / beam alignment over cached per-port fields
+(`analysis/alignment.py`): superposes the per-source far fields with
+the given complex weights (e.g. `"1@0deg,1@90deg"`, or plain complex
+forms such as `"1,1j"`) at `--freq` (default `meta.freq_hz`) on a
+`--step`-degree grid (default 5) via `--backend` (default
+`galerkin_pws`), and prints the superposed pattern summary (max gain
+and direction, `P_acc`). Analysis-only by default — nothing is written
+unless `--apply OUT` writes a project with the equivalent source
+phases at the design frequency (refuses overwrite without `--force`).
+`--json` emits the machine-readable payload. Refuses `< 2` sources and
+3D solid surfaces honestly (rc 2).
+
+## `antfieldbench pattern-waterfall <path> --range F1 F2 N [--cut az|E|H] [--step 5] [--backend B] [--out FILE.csv] [--force] [--json]` 🆕 (AFB-08)
+
+Computes a full frequency-vs-angle far-field pattern grid `(n_freq, n_angle)` headlessly via `analysis/waterfall.py` (automatically routing wire models through `compute_far_field` and 3D solid surfaces through `rwg_surface` + `compute_surface_far_field`). Outputs gain `gain_dbi`, directional front-to-back `fb_grid_db`, per-frequency `max_gain_dbi` / `fb_db`, and provenance. `--out` writes `freq_hz,angle_deg,gain_dbi,fb_db` CSV (refuses overwrite without `--force`); `--json` prints the JSON-safe matrix payload. Exit 2 on guard errors (invalid `--range`, non-divisor `--step`, or incompatible surface backend).
+
+## `antfieldbench mcp [--core-only]` 🆕 (AFB-10)
+
+Starts the local stdio Model Context Protocol (MCP) server (`antfieldbench.mcp_server`) so external AI harnesses (OpenCode, Cursor, Claude Desktop) can build, edit, solve, sweep, match, optimize, verify limits, and commit revisions on `.afb.json` projects using the same 19 headless tools, 3 live RF methodology guide resources, and 7 RF workflow prompts that power the built-in AI Copilot. Pass `--core-only` to expose only the strict 11-tool AFB-10 profile. Also available as the console script `antfieldbench-mcp`. Requires the optional `[ai]` extra (`uv sync --extra ai`); if `mcp` is not installed, exits with rc 2 and a clear install hint (zero traceback). See `docs/AI_MCP.md`.
+
+## `antfieldbench import-mesh <src> <out> --freq HZ [--unit mm|cm|m|in] [--feed-xyz X Y Z] [--feed-edge IDX] [--bridge-groups A B] [--weld-tol M] [--zref OHM] [--ground-mode free|perfect|real] [--name NAME] [--force] [--json]` 🆕 (AFB-11)
+
+Imports an ASCII/binary `.stl` or `.obj` triangle surface mesh via `io/cad_mesh.py`, applies unit conversion and spatial vertex welding (`--weld-tol`, default `1e-7` m), runs the 4-gate `validate_rwg_mesh` validator (manifold edges, non-degenerate triangles, electrical resolution, active dense RWG edge cap), attaches delta-gap feed ports via `--feed-xyz`, explicit `--feed-edge`, or `.obj` `--bridge-groups`, and writes an `imported_mesh` `.afb.json` project ready for `rwg_surface`, `gpu_metal`, or `gpu_dense`.
+
+## `antfieldbench build aesa-custom <out> [--freq HZ] [--lattice hex|rect|circular_rings] [--rings N] [--pitch-mm MM] [--element-type dual_feed_patch|truncated_patch|stacked_patch] [--taper uniform|cosine|taylor|chebyshev|cosine_pedestal] [--sll DB] [--nbar N] [--scan-theta DEG] [--scan-phi DEG] [--pol rhcp|lhcp|lp] [--port-mode superposed_single|multiport_per_element] [--subdiv 1..4] [--force]` 🆕 (AFB-11)
+
+Builds a parametric arbitrary-ring custom AESA 3D RWG surface project (`rings` 1–12 across hexagonal, rectangular, or circular-ring lattices with unified Taylor/Chebyshev/cosine-on-pedestal amplitude tapers from `analysis/array_taper.py`).
+
 
 ## Planned (honest stubs — rc 3 until delivered)
 

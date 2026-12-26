@@ -40,11 +40,10 @@ def test_parametric_spec_serialization_and_hash_compat() -> None:
 
 
 def test_qfh_and_tuned_presets_galerkin_and_nec2() -> None:
+    from antfieldbench.solver.nec2c.engine import find_engine
+
     gal = get_backend("galerkin_dense")
-    try:
-        nec = get_backend("nec2c")
-    except Exception:
-        nec = None
+    nec = get_backend("nec2c") if find_engine() is not None else None
 
     # QFH 137.5 MHz: >= 150 segs, SWR < 1.5, RHCP, AR < 1.0 dB, F/B > 6 dB
     qfh = preset_document(find_preset("qfh_noaa_137"))

@@ -43,14 +43,17 @@ def document_model_hash(doc: AntennaDocument) -> str:
     """sha256 over everything that changes the solution.
 
     Excluded on purpose: ``meta.name`` / ``meta.created`` /
-    ``meta.antfieldbench_version`` (bookkeeping), ``results``,
-    ``optimizer_history`` (outputs, not inputs).
+    ``meta.antfieldbench_version`` (bookkeeping), ``setup.limits`` (visual
+    pass/fail masks, AFB-02), ``results``, ``optimizer_history``, and
+    ``head``/``branches``/``revisions`` (outputs/history, not physics inputs).
     """
+    setup_dict = doc.setup.to_dict()
+    setup_dict.pop("limits", None)
     payload = {
         "freq_hz": doc.meta.freq_hz,
         "unit_mode": doc.meta.unit_mode,
         "ground": doc.ground.to_dict(),
-        "setup": doc.setup.to_dict(),
+        "setup": setup_dict,
         "antennas": [a.to_dict() for a in doc.antennas],
     }
     return hash_json(payload)

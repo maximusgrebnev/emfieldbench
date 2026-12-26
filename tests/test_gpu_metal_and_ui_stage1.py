@@ -237,12 +237,26 @@ def test_settings_toggle_pinned_project_and_ground_tooltips(tmp_path: Path):
         opt = win.open_optimizer()
         app.processEvents()
 
-        # Default Off: no "(Experimental)" items in any dropdown
+        # Default Off: no EXPERIMENTAL_BACKENDS in any dropdown, and no
+        # "(Experimental)" label appears (CUDA gpu_dense is a main solver when
+        # available).
+        from antfieldbench.solver.gpu_dense import is_cuda_available
+
+        cuda_ok = bool(is_cuda_available())
         for combo in (win.backend_combo, sdlg.cb_backend, opt.backend_combo):
+            codes = combo.backend_codes()
+            assert "hmat" not in codes
+            assert "matrix_free" not in codes
+            assert "reference_dense" not in codes
+            assert "mixed_dense" not in codes
+            assert "auto" not in codes
             labels = combo.backend_labels()
             assert not any("(Experimental)" in lbl for lbl in labels)
+            if cuda_ok:
+                assert "gpu_dense" in codes
+                assert combo.is_backend_enabled("gpu_dense") is True
             if sys.platform == "darwin":
-                assert "gpu_metal" in combo.backend_codes()
+                assert "gpu_metal" in codes
                 assert combo.is_backend_enabled("gpu_metal") is True
 
         # Toggle On live -> Experimental Solvers group appears in all 3 combos
@@ -542,3 +556,192 @@ def test_stage2_preset_ground_audit_and_helix_screens(tmp_path: Path):
         assert cli.main(argv[1:]) == 0, (key, entry["cli"])
         reloaded = load_project(out_p)
         assert document_model_hash(reloaded) == document_model_hash(doc), key
+
+
+def test_compare_platform_subtitle_cuda_main_and_no_clipping(monkeypatch):
+    """Verify platform-aware Compare Solvers subtitle, CUDA gpu_dense main-tier
+    inclusion in comparisons, unclipped Settings combo width, and wrapped
+    CompareSolversDialog row heights."""
+    from PySide6.QtWidgets import QApplication
+
+    from antfieldbench.ui import compare_dialog as cdlg
+    from antfieldbench.ui.compare_dialog import (
+        CompareSolversDialog,
+        format_compare_subtitle,
+        run_solver_comparison,
+    )
+    from antfieldbench.ui.main_window import build_main_window
+    from antfieldbench.ui.settings_dialog import SettingsDialog
+
+    # 1. Platform-aware Compare Solvers subtitle (EN + RU)
+    for lang in ("en", "ru"):
+        sub_mac = format_compare_subtitle(
+            lang, platform="darwin", metal_available=True, cuda_available=False
+        )
+        assert "Metal GPU" in sub_mac
+        assert "CUDA" not in sub_mac
+
+        sub_win_cuda = format_compare_subtitle(
+            lang, platform="win32", metal_available=False, cuda_available=True
+        )
+        assert "CUDA GPU" in sub_win_cuda
+        assert "Metal" not in sub_win_cuda
+
+        sub_win_cpu = format_compare_subtitle(
+            lang, platform="win32", metal_available=False, cuda_available=False
+        )
+        assert "Metal" not in sub_win_cpu
+        assert "CUDA" not in sub_win_cpu
+
+    # 2. run_solver_comparison promotes gpu_dense into main tier when CUDA is
+    #    available even with include_experimental=False.
+    monkeypatch.setattr(cdlg, "is_cuda_available", lambda: True)
+    monkeypatch.setattr(cdlg, "is_metal_available", lambda: False)
+    doc_wire = preset_document(_PRESETS_BY_KEY["dipole_20m"])
+    rows_wire = run_solver_comparison(
+        doc_wire,
+        doc_wire.meta.freq_hz,
+        include_experimental=False,
+        include_refined=False,
+    )
+    backends_wire = [r["backend"] for r in rows_wire]
+    assert "gpu_dense" in backends_wire
+    assert "matrix_free" not in backends_wire
+    assert "hmat" not in backends_wire
+
+    # 3. SettingsDialog cb_backend width prevents clipping long solver names
+    app = QApplication.instance() or QApplication([])
+    sdlg = SettingsDialog(AppSettings(language="ru"))
+    try:
+        sdlg.show()
+        app.processEvents()
+        assert sdlg.cb_backend.width() >= 320
+        assert sdlg.width() >= 760
+    finally:
+        sdlg.close()
+
+    # 4. CompareSolversDialog wraps multi-line col 0 labels without clipping
+    win = build_main_window(
+        settings=AppSettings(language="ru", default_backend="galerkin_pws"),
+        auto_compute=False,
+    )
+    dlg = CompareSolversDialog(win, lang="ru")
+    try:
+        dlg.show()
+        dlg._populate_table(
+            [
+                {
+                    "backend": "galerkin_pws",
+                    "mesh": "1x",
+                    "n_segments": 21,
+                    "status": "ok",
+                    "formulation": "AFB-EFIE-PWS-3.0",
+                    "zin": complex(73.1, 42.5),
+                    "swr": 1.98,
+                    "max_gain_dbi": 2.15,
+                    "fb_db": 0.0,
+                    "wall_ms": 12.0,
+                    "is_ref": True,
+                },
+                {
+                    "backend": "gpu_dense",
+                    "mesh": "1x",
+                    "n_segments": 21,
+                    "status": "ok",
+                    "formulation": "AFB-EFIE-PWS-3.0 · NVIDIA GeForce RTX 4090",
+                    "zin": complex(73.1, 42.5),
+                    "swr": 1.98,
+                    "max_gain_dbi": 2.15,
+                    "fb_db": 0.0,
+                    "wall_ms": 8.0,
+                    "is_ref": False,
+                    "dz": complex(0.0, 0.0),
+                    "dg": 0.0,
+                },
+            ]
+        )
+        app.processEvents()
+        assert dlg.width() >= 1150
+        assert dlg.table.rowHeight(0) >= 40
+        assert dlg.table.rowHeight(1) >= 40
+    finally:
+        dlg.close()
+        win.close()
+
+
+def test_single_default_solver_from_settings_applied_initially(tmp_path):
+    """Verify Settings' single default_backend (factory default: galerkin_pws)
+    is applied on startup, New Project, Preset switch, and unsolved project open."""
+    from PySide6.QtWidgets import QApplication
+
+    from antfieldbench.io.project import save_project
+    from antfieldbench.settings import default_settings, effective_default_backend
+    from antfieldbench.ui.main_window import build_main_window
+
+    # Factory default is always galerkin_pws; retired/experimental/unavailable
+    # values cleanly normalize back to galerkin_pws.
+    assert default_settings().default_backend == "galerkin_pws"
+    assert (
+        effective_default_backend(
+            AppSettings(default_backend="auto", show_experimental_solvers=False)
+        )
+        == "galerkin_pws"
+    )
+    assert (
+        effective_default_backend(
+            AppSettings(default_backend="gpu_dense"),
+            platform_name="darwin",
+            cuda_available=False,
+        )
+        == "galerkin_pws"
+    )
+
+    app = QApplication.instance() or QApplication([])
+    win = build_main_window(
+        settings=AppSettings(default_backend="galerkin_pws"),
+        auto_compute=False,
+    )
+    try:
+        assert win.backend_combo.current_backend() == "galerkin_pws"
+
+        # Temporarily pick another solver -> Preset load resets to Settings default
+        win.backend_combo.set_backend("galerkin_dense")
+        assert win.backend_combo.current_backend() == "galerkin_dense"
+        win._load_preset_by_key("dipole_20m", force_auto=False)
+        assert win.backend_combo.current_backend() == "galerkin_pws"
+
+        # Temporarily pick another solver -> New Project resets to Settings default
+        win.backend_combo.set_backend("galerkin_dense")
+        win.new_project()
+        assert win.backend_combo.current_backend() == "galerkin_pws"
+
+        # Change Settings default to galerkin_dense -> applied immediately & on
+        # Preset load, New Project, and opening an unsolved project.
+        sdlg = win.open_settings()
+        sdlg.cb_backend.set_backend("galerkin_dense")
+        app.processEvents()
+        assert win._settings.default_backend == "galerkin_dense"
+        assert win.backend_combo.current_backend() == "galerkin_dense"
+
+        win.backend_combo.set_backend("galerkin_pws")
+        win._load_preset_by_key("yagi_5el_20m", force_auto=False)
+        assert win.backend_combo.current_backend() == "galerkin_dense"
+
+        win.backend_combo.set_backend("galerkin_pws")
+        win.new_project()
+        assert win.backend_combo.current_backend() == "galerkin_dense"
+
+        unsolved = tmp_path / "unsolved.afb.json"
+        save_project(win.doc, unsolved)
+        win.backend_combo.set_backend("galerkin_pws")
+        assert win.open_project(str(unsolved)) is True
+        assert win.backend_combo.current_backend() == "galerkin_dense"
+
+        # 3D surface uses rwg_surface when default is wire-only, then returns
+        # cleanly to Settings default on next wire preset.
+        win._load_preset_by_key("surface_strip_2m", force_auto=False)
+        assert win.backend_combo.current_backend() == "rwg_surface"
+        win._load_preset_by_key("dipole_20m", force_auto=False)
+        assert win.backend_combo.current_backend() == "galerkin_dense"
+    finally:
+        win.close()

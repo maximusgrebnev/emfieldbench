@@ -5,13 +5,18 @@
     Creates zero-install portable Windows binaries with PyInstaller. User settings,
     custom presets, and Matplotlib font cache are stored next to AntFieldBench.exe
     inside AntFieldBench_Data\ (no installer, no registry writes).
-    Note: CuPy/CUDA is excluded by default to keep bundles lean. Set -BundleCuda to
-    opt in; it bundles CUDA 12.9 runtime/math DLLs and headers. An NVIDIA driver
-    is still required on the target host.
+    Note: CuPy/CUDA is excluded by default to keep bundles lean.
+    Set -HostCuda for a small portable bundle (~+45 MB) with CuPy that uses
+    the host's installed NVIDIA CUDA 12 Toolkit (and prompts to install it on
+    startup if an NVIDIA GPU is detected without CUDA 12).
+    Set -BundleCuda for an offline self-contained bundle with CUDA 12.9 DLLs
+    and headers (only an NVIDIA driver is needed on the target host).
 .PARAMETER Mode
     "both" (default), "onefile" (single .exe), or "onedir" (fast-launch portable .zip).
 .PARAMETER SkipTests
     Skip running pytest before packaging.
+.PARAMETER HostCuda
+    Include CuPy (~45 MB) without CUDA toolkit DLLs; uses host NVIDIA CUDA 12 Toolkit.
 .PARAMETER BundleCuda
     Include CuPy/CUDA and build-only CUDA 12.9 toolkit wheels in the frozen bundle.
 #>
@@ -20,6 +25,7 @@ param(
     [ValidateSet("both", "onefile", "onedir")]
     [string]$Mode = "both",
     [switch]$SkipTests,
+    [switch]$HostCuda,
     [switch]$BundleCuda
 )
 
@@ -32,10 +38,11 @@ Write-Host "Repo root : $RepoRoot"
 Write-Host "Mode      : $Mode"
 
 # 1. Pick Python environment (prefer uv)
+$IncludeCupy = [bool]($BundleCuda -or $HostCuda)
 $UseUv = [bool](Get-Command uv -ErrorAction SilentlyContinue)
 if ($UseUv) {
     Write-Host "[1/4] Syncing dependencies with uv..." -ForegroundColor Yellow
-    if ($BundleCuda) {
+    if ($IncludeCupy) {
         uv sync --group dev --group packaging --extra gui --extra gpu
     } else {
         uv sync --group dev --group packaging --extra gui
@@ -50,7 +57,7 @@ if ($UseUv) {
     }
     Write-Host "[1/4] Installing AntFieldBench + GUI + PyInstaller..." -ForegroundColor Yellow
     & $PyExe -m pip install --upgrade pip
-    $Extras = if ($BundleCuda) { "gui,gpu" } else { "gui" }
+    $Extras = if ($IncludeCupy) { "gui,gpu" } else { "gui" }
     & $PyExe -m pip install -e ".[$Extras]" pyinstaller pytest
 }
 
@@ -81,8 +88,13 @@ if ($BundleCuda) {
 
 if ($BundleCuda) {
     $env:ANTFIELDBENCH_BUNDLE_CUDA = "1"
+    Remove-Item Env:ANTFIELDBENCH_HOST_CUDA -ErrorAction SilentlyContinue
+} elseif ($HostCuda) {
+    Remove-Item Env:ANTFIELDBENCH_BUNDLE_CUDA -ErrorAction SilentlyContinue
+    $env:ANTFIELDBENCH_HOST_CUDA = "1"
 } else {
     Remove-Item Env:ANTFIELDBENCH_BUNDLE_CUDA -ErrorAction SilentlyContinue
+    Remove-Item Env:ANTFIELDBENCH_HOST_CUDA -ErrorAction SilentlyContinue
 }
 
 $Version = (& $PyExe -c "import antfieldbench; print(antfieldbench.__version__)").Trim()

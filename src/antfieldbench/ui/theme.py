@@ -10,9 +10,21 @@ Adapted from FilterBench ``ui/theme.py`` (Apache-2.0).
 """
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 from ..runtime import ui_assets_dir
+
+MONO_FONT_FAMILY: str = (
+    "Menlo"
+    if sys.platform == "darwin"
+    else ("Consolas" if sys.platform == "win32" else "monospace")
+)
+UI_FONT_FAMILY: str = (
+    '".AppleSystemUIFont"'
+    if sys.platform == "darwin"
+    else ('"Segoe UI"' if sys.platform == "win32" else "sans-serif")
+)
 
 _ASSETS_DIR = ui_assets_dir()
 
@@ -25,28 +37,29 @@ DARK_PALETTE: dict[str, Any] = {
     "name": "dark",
     "label": "Dark",
     "is_dark": True,
-    "window_bg": "#141519",
-    "panel_bg": "#1C1D22",
-    "toolbar_top": "#262830",
-    "toolbar_bot": "#1C1D23",
-    "card_bg": "#23252C",
-    "track_bg": "#16171C",
-    "input_bg": "#17181D",
-    "pill_bg": "#2A2D36",
-    "border": "#333640",
-    "hairline": "#2B2E37",
-    "text": "#F5F5F7",
-    "muted": "#9898A2",
-    "accent": "#0A84FF",
-    "accent_hover": "#409CFF",
+    "window_bg": "#111216",
+    "panel_bg": "#111216",
+    "sidebar_bg": "#17181D",
+    "toolbar_top": "#17181D",
+    "toolbar_bot": "#17181D",
+    "card_bg": "#1C1E24",
+    "track_bg": "#1D1F26",
+    "input_bg": "#1C1E24",
+    "pill_bg": "#23252E",
+    "border": "#30333F",
+    "hairline": "#23252E",
+    "text": "#ECEEF2",
+    "muted": "#8E929E",
+    "accent": "#2E8BFF",
+    "accent_hover": "#52A0FF",
     "accent_fg": "#FFFFFF",
-    "scroll_handle": "#484B57",
-    "scroll_hover": "#636776",
-    "plot_bg": "#121318",
-    "axes_bg": "#171920",
-    "grid": "#2B2F3B",
-    "grid_major": "#434857",
-    "spine": "#3A3E4C",
+    "scroll_handle": "#3B3E4B",
+    "scroll_hover": "#555A6B",
+    "plot_bg": "#111216",
+    "axes_bg": "#15161B",
+    "grid": "#242731",
+    "grid_major": "#3C4050",
+    "spine": "#323644",
     "lobe_stroke": "#FF6B5B",
     "lobe_fill": "#FF6B5B",
     "smith_trace": "#5E9EFF",
@@ -58,42 +71,52 @@ DARK_PALETTE: dict[str, Any] = {
     "r_trace": "#5E9EFF",
     "x_trace": "#FF9F0A",
     "swr_trace": "#30D158",
-    "warn_bg": "rgba(255, 159, 10, 0.14)",
+    "warn_bg": "rgba(255, 159, 10, 0.12)",
     "warn_fg": "#FFD60A",
-    "warn_border": "rgba(255, 159, 10, 0.34)",
-    "sync_bg": "rgba(48, 209, 88, 0.12)",
+    "warn_border": "rgba(255, 159, 10, 0.28)",
+    "sync_bg": "rgba(48, 209, 88, 0.10)",
     "sync_fg": "#6EE78F",
-    "sync_border": "rgba(48, 209, 88, 0.28)",
-    "err_color": "#FF453A",
-    "vp_bg": "#141519",
+    "sync_border": "rgba(48, 209, 88, 0.24)",
+    "err_color": "#FF5A52",
+    "vp_bg": "#111216",
+    "table_bg": "#15171D",
+    "table_alt_bg": "#191B22",
+    "table_header_bg": "#1D2028",
+    "table_grid": "#252834",
+    "table_hover_bg": "#1D2028",
+    "table_sel_bg": "#1C3252",
+    "table_sel_inactive_bg": "#19263B",
+    "table_sel_fg": "#ECEEF2",
+    "popup_bg": "#1D1F26",
 }
 
 DARK_GRAY_PALETTE: dict[str, Any] = {
     "name": "dark_gray",
     "label": "Dark Gray",
     "is_dark": True,
-    "window_bg": "#1A1A1A",
-    "panel_bg": "#222224",
-    "toolbar_top": "#2D2D30",
-    "toolbar_bot": "#232326",
-    "card_bg": "#2B2B2E",
-    "track_bg": "#1C1C1E",
-    "input_bg": "#1F1F21",
-    "pill_bg": "#323236",
-    "border": "#3E3E42",
-    "hairline": "#323236",
-    "text": "#F2F2F7",
-    "muted": "#9E9EA6",
+    "window_bg": "#18181A",
+    "panel_bg": "#18181A",
+    "sidebar_bg": "#1F1F22",
+    "toolbar_top": "#1F1F22",
+    "toolbar_bot": "#1F1F22",
+    "card_bg": "#252529",
+    "track_bg": "#242428",
+    "input_bg": "#242428",
+    "pill_bg": "#2C2C31",
+    "border": "#3B3B41",
+    "hairline": "#2D2D33",
+    "text": "#F0F0F4",
+    "muted": "#9696A0",
     "accent": "#2E90FA",
     "accent_hover": "#53B1FD",
     "accent_fg": "#FFFFFF",
-    "scroll_handle": "#525258",
-    "scroll_hover": "#6E6E76",
-    "plot_bg": "#171719",
-    "axes_bg": "#1E1E20",
-    "grid": "#323238",
-    "grid_major": "#4C4C54",
-    "spine": "#48484E",
+    "scroll_handle": "#4A4A52",
+    "scroll_hover": "#666670",
+    "plot_bg": "#18181A",
+    "axes_bg": "#1C1C1F",
+    "grid": "#2E2E34",
+    "grid_major": "#46464F",
+    "spine": "#3E3E46",
     "lobe_stroke": "#FF6B5B",
     "lobe_fill": "#FF6B5B",
     "smith_trace": "#60A5FA",
@@ -105,42 +128,52 @@ DARK_GRAY_PALETTE: dict[str, Any] = {
     "r_trace": "#60A5FA",
     "x_trace": "#FF9F0A",
     "swr_trace": "#30D158",
-    "warn_bg": "rgba(255, 159, 10, 0.14)",
+    "warn_bg": "rgba(255, 159, 10, 0.12)",
     "warn_fg": "#FFD60A",
-    "warn_border": "rgba(255, 159, 10, 0.34)",
-    "sync_bg": "rgba(48, 209, 88, 0.12)",
+    "warn_border": "rgba(255, 159, 10, 0.28)",
+    "sync_bg": "rgba(48, 209, 88, 0.10)",
     "sync_fg": "#6EE78F",
-    "sync_border": "rgba(48, 209, 88, 0.28)",
-    "err_color": "#FF453A",
-    "vp_bg": "#1A1A1A",
+    "sync_border": "rgba(48, 209, 88, 0.24)",
+    "err_color": "#FF5A52",
+    "vp_bg": "#18181A",
+    "table_bg": "#1D1D21",
+    "table_alt_bg": "#212126",
+    "table_header_bg": "#26262C",
+    "table_grid": "#2F2F37",
+    "table_hover_bg": "#25252B",
+    "table_sel_bg": "#223651",
+    "table_sel_inactive_bg": "#202B3C",
+    "table_sel_fg": "#F0F0F4",
+    "popup_bg": "#25252B",
 }
 
 LIGHT_PALETTE: dict[str, Any] = {
     "name": "light",
     "label": "Light",
     "is_dark": False,
-    "window_bg": "#ECEEF2",
-    "panel_bg": "#F5F6F8",
-    "toolbar_top": "#FFFFFF",
-    "toolbar_bot": "#F0F2F5",
-    "card_bg": "#FFFFFF",
-    "track_bg": "#E4E7EC",
+    "window_bg": "#FFFFFF",
+    "panel_bg": "#FFFFFF",
+    "sidebar_bg": "#FBFCFE",
+    "toolbar_top": "#F8F9FB",
+    "toolbar_bot": "#F8F9FB",
+    "card_bg": "#F4F5F8",
+    "track_bg": "#ECEEF2",
     "input_bg": "#FFFFFF",
-    "pill_bg": "#F0F2F6",
-    "border": "#D1D5DC",
-    "hairline": "#DFE2E8",
-    "text": "#1D1D1F",
-    "muted": "#6E6E73",
+    "pill_bg": "#ECEEF3",
+    "border": "#D6DAE2",
+    "hairline": "#E6E8EE",
+    "text": "#18191D",
+    "muted": "#666B75",
     "accent": "#007AFF",
     "accent_hover": "#0062CC",
     "accent_fg": "#FFFFFF",
-    "scroll_handle": "#B8BEC8",
-    "scroll_hover": "#8E96A4",
+    "scroll_handle": "#C2C7D0",
+    "scroll_hover": "#969DA8",
     "plot_bg": "#FFFFFF",
-    "axes_bg": "#F8F9FB",
-    "grid": "#D8DDE6",
-    "grid_major": "#9EA6B4",
-    "spine": "#A3AAB6",
+    "axes_bg": "#FAFBFC",
+    "grid": "#E2E5EC",
+    "grid_major": "#B0B7C4",
+    "spine": "#B4BBC6",
     "lobe_stroke": "#C62828",
     "lobe_fill": "#D70015",
     "smith_trace": "#0055D4",
@@ -152,30 +185,40 @@ LIGHT_PALETTE: dict[str, Any] = {
     "r_trace": "#0055D4",
     "x_trace": "#C2410C",
     "swr_trace": "#14804A",
-    "warn_bg": "rgba(217, 119, 6, 0.11)",
+    "warn_bg": "rgba(217, 119, 6, 0.10)",
     "warn_fg": "#9A5B00",
-    "warn_border": "rgba(217, 119, 6, 0.30)",
-    "sync_bg": "rgba(20, 128, 74, 0.09)",
+    "warn_border": "rgba(217, 119, 6, 0.24)",
+    "sync_bg": "rgba(20, 128, 74, 0.08)",
     "sync_fg": "#116B3A",
-    "sync_border": "rgba(20, 128, 74, 0.24)",
+    "sync_border": "rgba(20, 128, 74, 0.22)",
     "err_color": "#D70015",
-    "vp_bg": "#F4F6F9",
+    "vp_bg": "#FAFBFC",
+    "table_bg": "#FFFFFF",
+    "table_alt_bg": "#F8F9FC",
+    "table_header_bg": "#F1F3F7",
+    "table_grid": "#E4E7EE",
+    "table_hover_bg": "#F3F5F9",
+    "table_sel_bg": "#DFEEFF",
+    "table_sel_inactive_bg": "#EBF3FD",
+    "table_sel_fg": "#18191D",
+    "popup_bg": "#FFFFFF",
 }
 
 LIGHT_GRAY_PALETTE: dict[str, Any] = {
     "name": "light_gray",
     "label": "Light Gray",
     "is_dark": False,
-    "window_bg": "#D5D8DF",
-    "panel_bg": "#E2E5EA",
-    "toolbar_top": "#EEF0F4",
-    "toolbar_bot": "#DFE2E8",
-    "card_bg": "#ECEDF1",
-    "track_bg": "#CFD3DC",
-    "input_bg": "#F6F7F9",
-    "pill_bg": "#E4E7ED",
-    "border": "#BCC1CB",
-    "hairline": "#C9CDD6",
+    "window_bg": "#ECEEF2",
+    "panel_bg": "#ECEEF2",
+    "sidebar_bg": "#F4F6F9",
+    "toolbar_top": "#E6E9EF",
+    "toolbar_bot": "#E6E9EF",
+    "card_bg": "#F4F5F8",
+    "track_bg": "#D8DCE4",
+    "input_bg": "#F8F9FB",
+    "pill_bg": "#DDE1E8",
+    "border": "#C1C6D0",
+    "hairline": "#D1D5DE",
     "text": "#1D1D1F",
     "muted": "#52565E",
     "accent": "#007AFF",
@@ -207,6 +250,15 @@ LIGHT_GRAY_PALETTE: dict[str, Any] = {
     "sync_border": "rgba(15, 118, 67, 0.26)",
     "err_color": "#C41224",
     "vp_bg": "#E4E7ED",
+    "table_bg": "#F9FAFC",
+    "table_alt_bg": "#F1F3F7",
+    "table_header_bg": "#E3E6EE",
+    "table_grid": "#D6DAE3",
+    "table_hover_bg": "#EDF0F5",
+    "table_sel_bg": "#D8E9FC",
+    "table_sel_inactive_bg": "#E6EFFA",
+    "table_sel_fg": "#1D1D1F",
+    "popup_bg": "#FFFFFF",
 }
 
 THEMES: dict[str, dict[str, Any]] = {
@@ -234,13 +286,34 @@ def build_qss(pal: dict[str, Any]) -> str:
     sync_fg = pal.get("sync_fg", "#6EE78F")
     sync_border = pal.get("sync_border", "rgba(48, 209, 88, 0.28)")
     tb_top = pal.get("toolbar_top", pal["panel_bg"])
-    tb_bot = pal.get("toolbar_bot", pal["panel_bg"])
+    sidebar_bg = pal.get("sidebar_bg", pal["panel_bg"])
     track_bg = pal.get("track_bg", pal["input_bg"])
     pill_bg = pal.get("pill_bg", pal["card_bg"])
     hairline = pal.get("hairline", pal["border"])
     scroll_h = pal.get("scroll_handle", pal["border"])
     scroll_hov = pal.get("scroll_hover", pal["muted"])
     is_dark = bool(pal.get("is_dark", True))
+    subtle_surface = (
+        "rgba(255, 255, 255, 0.03)" if is_dark else "rgba(15, 23, 42, 0.03)"
+    )
+    table_bg = pal.get("table_bg", pal["input_bg"])
+    table_alt_bg = pal.get("table_alt_bg", subtle_surface)
+    table_header_bg = pal.get("table_header_bg", pal["card_bg"])
+    table_grid = pal.get("table_grid", hairline)
+    table_hover_bg = pal.get(
+        "table_hover_bg",
+        "#1D2028" if is_dark else "#F3F5F9",
+    )
+    table_sel_bg = pal.get(
+        "table_sel_bg",
+        "#1C3252" if is_dark else "#DFEEFF",
+    )
+    table_sel_inactive_bg = pal.get(
+        "table_sel_inactive_bg",
+        "#19263B" if is_dark else "#EBF3FD",
+    )
+    table_sel_fg = pal.get("table_sel_fg", pal["text"])
+    popup_bg = pal.get("popup_bg", pal["card_bg"])
     err_bg = ("rgba(255, 69, 58, 0.14)" if is_dark
               else "rgba(215, 0, 21, 0.09)")
     err_border = ("rgba(255, 69, 58, 0.38)" if is_dark
@@ -250,12 +323,12 @@ def build_qss(pal: dict[str, Any]) -> str:
                else "rgba(0, 122, 255, 0.10)")
     solv_border = ("rgba(10, 132, 255, 0.38)" if is_dark
                    else "rgba(0, 122, 255, 0.28)")
-    dis_bg = ("rgba(255, 255, 255, 0.03)" if is_dark
-              else "rgba(0, 0, 0, 0.03)")
-    dis_fg = ("rgba(242, 242, 247, 0.32)" if is_dark
-              else "rgba(29, 29, 31, 0.32)")
+    dis_bg = ("rgba(255, 255, 255, 0.04)" if is_dark
+              else "rgba(0, 0, 0, 0.04)")
+    dis_fg = ("rgba(242, 242, 247, 0.34)" if is_dark
+              else "rgba(29, 29, 31, 0.35)")
     dis_bd = ("rgba(255, 255, 255, 0.07)" if is_dark
-              else "rgba(0, 0, 0, 0.08)")
+              else "rgba(0, 0, 0, 0.09)")
     dis_chk_bg = "#4A4E5A" if is_dark else "#B6BCC7"
     suf = "dark" if is_dark else "light"
     up_svg = _asset_url(f"arrow_up_{suf}.svg")
@@ -267,12 +340,16 @@ def build_qss(pal: dict[str, Any]) -> str:
     QMainWindow, QDialog, QWidget {{
         background-color: {pal['window_bg']};
         color: {pal['text']};
-        font-family: -apple-system, "SF Pro Text", BlinkMacSystemFont,
-                     "Segoe UI", Inter, sans-serif;
+        font-family: {UI_FONT_FAMILY};
         font-size: 12px;
     }}
-    QWidget#RowWrap, QWidget#SidebarInner, QWidget#TabPage {{
+    QWidget#RowWrap, QWidget#SidebarInner, QWidget#TabPage,
+    QWidget#AgPopoverHost {{
         background-color: transparent;
+    }}
+    QFrame#ComboPopupContainer {{
+        background-color: transparent;
+        border: none;
     }}
     QMenuBar {{
         background-color: {tb_top};
@@ -290,7 +367,7 @@ def build_qss(pal: dict[str, Any]) -> str:
         color: {pal['accent']};
     }}
     QMenu {{
-        background-color: {pal['card_bg']};
+        background-color: {popup_bg};
         color: {pal['text']};
         border: 1px solid {pal['border']};
         border-radius: 10px;
@@ -301,9 +378,13 @@ def build_qss(pal: dict[str, Any]) -> str:
         padding: 5px 22px 5px 12px;
         border-radius: 6px;
     }}
-    QMenu::item:selected {{
+    QMenu::item:selected:enabled {{
         background-color: {pal['accent']};
         color: {accent_fg};
+    }}
+    QMenu::item:disabled {{
+        color: {dis_fg};
+        background-color: transparent;
     }}
     QMenu::separator {{
         height: 1px;
@@ -311,16 +392,15 @@ def build_qss(pal: dict[str, Any]) -> str:
         margin: 4px 8px;
     }}
 
-    /* Unified Frosted Header Toolbar */
+    /* Unified Flat Header Toolbar (Antigravity aesthetic) */
     QFrame#HeaderBar {{
-        background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                    stop:0 {tb_top}, stop:1 {tb_bot});
-        border-bottom: 1px solid {pal['border']};
+        background-color: {sidebar_bg};
+        border-bottom: 1px solid {hairline};
     }}
     QFrame#ActivityPill {{
-        background-color: {track_bg};
-        border: 1px solid {pal['border']};
-        border-radius: 8px;
+        background-color: {subtle_surface};
+        border: 1px solid {hairline};
+        border-radius: 7px;
     }}
     QFrame#ActivityPill[pending="true"] {{
         background-color: {warn_bg};
@@ -332,13 +412,18 @@ def build_qss(pal: dict[str, Any]) -> str:
     }}
     QFrame#SegTrack {{
         background-color: {track_bg};
-        border: 1px solid {hairline};
-        border-radius: 8px;
+        border: none;
+        border-radius: 7px;
     }}
     QFrame#WorkPane {{
         background-color: {pal['panel_bg']};
-        border: 1px solid {hairline};
-        border-radius: 10px;
+        border: none;
+        border-radius: 0px;
+    }}
+    QFrame#WorkPane[sidebar="true"], QFrame#SidebarPane {{
+        background-color: {sidebar_bg};
+        border: none;
+        border-radius: 0px;
     }}
     QFrame#PendingBanner {{
         background-color: {sync_bg};
@@ -395,7 +480,7 @@ def build_qss(pal: dict[str, Any]) -> str:
     QLabel#BannerMeta {{
         background-color: transparent;
         color: {pal['muted']};
-        font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+        font-family: {MONO_FONT_FAMILY};
         font-size: 10.5px;
         font-weight: 600;
     }}
@@ -460,17 +545,39 @@ def build_qss(pal: dict[str, Any]) -> str:
         font-size: 11.5px;
         font-weight: 600;
     }}
-    QComboBox#PresetCombo:hover {{
+    QComboBox#PresetCombo:enabled:hover {{
         border-color: {pal['accent']};
+    }}
+    QComboBox#PresetCombo:disabled {{
+        background-color: {dis_bg};
+        color: {dis_fg};
+        border-color: {dis_bd};
     }}
     QComboBox#CompactCombo {{
         background-color: {pal['input_bg']};
         color: {pal['text']};
         border: 1px solid {pal['border']};
         border-radius: 6px;
-        padding: 2px 4px 2px 6px;
-        min-height: 20px;
+        padding: 1px 4px 1px 6px;
+        min-height: 22px;
+        max-height: 22px;
         font-size: 11px;
+    }}
+    QSpinBox#CompactSpin, QDoubleSpinBox#CompactSpin, QDoubleSpinBox#vf_spin {{
+        background-color: {pal['input_bg']};
+        color: {pal['text']};
+        border: 1px solid {pal['border']};
+        border-radius: 6px;
+        padding: 1px 20px 1px 6px;
+        min-height: 22px;
+        max-height: 22px;
+        font-size: 11px;
+    }}
+    QSpinBox#CompactSpin:disabled, QDoubleSpinBox#CompactSpin:disabled,
+    QDoubleSpinBox#vf_spin:disabled {{
+        background-color: {dis_bg};
+        color: {dis_fg};
+        border-color: {dis_bd};
     }}
     QComboBox#CompactCombo::drop-down {{
         subcontrol-origin: padding;
@@ -493,7 +600,7 @@ def build_qss(pal: dict[str, Any]) -> str:
         font-size: 14px;
         font-weight: 700;
     }}
-    QPushButton#PresetActionButton:hover {{
+    QPushButton#PresetActionButton:enabled:hover {{
         border-color: {pal['accent']};
         color: {pal['accent']};
     }}
@@ -511,7 +618,7 @@ def build_qss(pal: dict[str, Any]) -> str:
         font-size: 11px;
         font-weight: 600;
     }}
-    QPushButton#PaneActionButton:hover {{
+    QPushButton#PaneActionButton:enabled:hover {{
         border-color: {pal['accent']};
         color: {pal['accent']};
     }}
@@ -520,25 +627,43 @@ def build_qss(pal: dict[str, Any]) -> str:
         color: {accent_fg};
         border-color: {pal['accent']};
     }}
+    QPushButton#PaneActionButton:disabled {{
+        background-color: {dis_bg};
+        color: {dis_fg};
+        border-color: {dis_bd};
+    }}
+    QPushButton#PaneActionButton::menu-indicator {{
+        image: none;
+        width: 0px;
+    }}
     QLabel#HudValue {{
         background-color: transparent;
         color: {pal['text']};
-        font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+        font-family: {MONO_FONT_FAMILY};
         font-size: 11px;
         font-weight: 600;
     }}
-    QFrame#PresetCard, QFrame#KpiCard, QFrame#InfoCard, QFrame#ContextHelpCard {{
-        background-color: {pal['card_bg']};
-        border: 1px solid {hairline};
-        border-radius: 10px;
-    }}
-    QFrame#HelpTipBox {{
-        background-color: {pill_bg};
-        border: 1px solid {hairline};
+    QFrame#PresetCard, QFrame#InfoCard {{
+        background-color: {subtle_surface};
+        border: 1px solid {pal['border']};
         border-radius: 8px;
     }}
+    QFrame#ContextHelpCard {{
+        background-color: transparent;
+        border: none;
+        border-radius: 0px;
+    }}
+    QFrame#HelpTipBox {{
+        background-color: transparent;
+        border: none;
+        border-top: 1px solid {hairline};
+        border-radius: 0px;
+    }}
     QFrame#KpiCard {{
-        border-left: 3px solid {pal['accent']};
+        background-color: {subtle_surface};
+        border: none;
+        border-left: 2px solid {pal['accent']};
+        border-radius: 6px;
     }}
     QScrollArea {{
         background-color: transparent;
@@ -547,18 +672,30 @@ def build_qss(pal: dict[str, Any]) -> str:
     QWidget#TransparentBox, QFrame#InfoCard QWidget#CardBody {{
         background-color: transparent;
     }}
+    QFrame#SectionHeaderBar {{
+        background-color: {pill_bg};
+        border: 1px solid {hairline};
+        border-radius: 7px;
+    }}
+    QFrame#SectionHeaderBar:hover {{
+        border-color: {pal['border']};
+    }}
     QPushButton#SectionToggle {{
         background-color: transparent;
         border: none;
-        color: {pal['muted']};
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.4px;
-        text-align: left;
-        padding: 2px 4px 2px 2px;
-    }}
-    QPushButton#SectionToggle:hover {{
+        border-radius: 5px;
         color: {pal['text']};
+        font-size: 11.5px;
+        font-weight: 700;
+        letter-spacing: 0.25px;
+        text-align: left;
+        padding: 3px 8px 3px 4px;
+    }}
+    QPushButton#SectionToggle:enabled:hover {{
+        color: {pal['accent']};
+    }}
+    QPushButton#SectionToggle:disabled {{
+        color: {dis_fg};
     }}
     QPushButton#ChipBtn {{
         background-color: {pill_bg};
@@ -569,8 +706,13 @@ def build_qss(pal: dict[str, Any]) -> str:
         font-size: 10.5px;
         font-weight: 600;
     }}
-    QPushButton#ChipBtn:hover {{
+    QPushButton#ChipBtn:enabled:hover {{
         border-color: {pal['accent']};
+    }}
+    QPushButton#ChipBtn:disabled {{
+        background-color: {dis_bg};
+        color: {dis_fg};
+        border-color: {dis_bd};
     }}
 
     /* Sleek Thin Pill Scrollbars */
@@ -611,25 +753,26 @@ def build_qss(pal: dict[str, Any]) -> str:
         width: 0px;
     }}
 
-    /* Section GroupBoxes & Labels */
+    /* Section Dividers (Flat — no nested boxes) */
     QGroupBox {{
-        background-color: {pal['card_bg']};
-        border: 1px solid {hairline};
-        border-radius: 10px;
-        margin-top: 14px;
-        padding: 16px 10px 10px 10px;
+        background-color: transparent;
+        border: none;
+        border-top: 1px solid {hairline};
+        border-radius: 0px;
+        margin-top: 12px;
+        padding: 12px 2px 4px 2px;
         font-weight: 600;
         color: {pal['text']};
     }}
     QGroupBox::title {{
         subcontrol-origin: margin;
         subcontrol-position: top left;
-        left: 10px;
-        padding: 0 6px;
+        left: 0px;
+        padding: 0 6px 0 0;
         color: {pal['muted']};
-        font-size: 10.5px;
+        font-size: 10px;
         font-weight: 700;
-        letter-spacing: 0.4px;
+        letter-spacing: 0.5px;
     }}
     QLabel {{
         background-color: transparent;
@@ -670,7 +813,7 @@ def build_qss(pal: dict[str, Any]) -> str:
         font-weight: 600;
     }}
     QLabel#KpiValue {{
-        font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+        font-family: {MONO_FONT_FAMILY};
         font-size: 12.5px;
         font-weight: 700;
         color: {pal['text']};
@@ -681,7 +824,7 @@ def build_qss(pal: dict[str, Any]) -> str:
         border: 1px solid {hairline};
         border-radius: 8px;
         padding: 10px 12px;
-        font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+        font-family: {MONO_FONT_FAMILY};
         font-size: 11px;
     }}
 
@@ -754,7 +897,7 @@ def build_qss(pal: dict[str, Any]) -> str:
         height: 5px;
     }}
     QComboBox QAbstractItemView, QListView#ComboPopupList {{
-        background-color: {pal['card_bg']};
+        background-color: {popup_bg};
         color: {pal['text']};
         border: 1px solid {pal['border']};
         border-radius: 9px;
@@ -815,9 +958,14 @@ def build_qss(pal: dict[str, Any]) -> str:
         font-size: 12px;
         font-weight: 500;
     }}
-    QComboBox#SettingsCombo:hover {{
+    QComboBox#SettingsCombo:enabled:hover {{
         background-color: {pill_bg};
         border-color: {hairline};
+    }}
+    QComboBox#SettingsCombo:disabled {{
+        background-color: transparent;
+        color: {dis_fg};
+        border-color: transparent;
     }}
     QComboBox#SettingsCombo::down-arrow {{
         image: url("{ud_svg}");
@@ -830,7 +978,7 @@ def build_qss(pal: dict[str, Any]) -> str:
         color: {pal['text']};
         border: 1px solid {hairline};
         border-radius: 8px;
-        font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+        font-family: {MONO_FONT_FAMILY};
         font-size: 11px;
         padding: 6px 8px;
     }}
@@ -839,7 +987,7 @@ def build_qss(pal: dict[str, Any]) -> str:
         color: {pal['text']};
         border: 1px solid {hairline};
         border-radius: 6px;
-        font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+        font-family: {MONO_FONT_FAMILY};
         font-size: 11px;
         padding: 3px 8px;
         min-height: 20px;
@@ -893,7 +1041,7 @@ def build_qss(pal: dict[str, Any]) -> str:
         padding: 5px 11px;
         font-weight: 600;
     }}
-    QPushButton:hover {{
+    QPushButton:enabled:hover {{
         border-color: {pal['accent']};
         color: {pal['accent']};
     }}
@@ -911,7 +1059,7 @@ def build_qss(pal: dict[str, Any]) -> str:
         font-size: 11.5px;
         font-weight: 600;
     }}
-    QPushButton#PrimaryButton:hover {{
+    QPushButton#PrimaryButton:enabled:hover {{
         background-color: {pal['accent_hover']};
         border-color: {pal['accent_hover']};
         color: {accent_fg};
@@ -919,7 +1067,7 @@ def build_qss(pal: dict[str, Any]) -> str:
     QPushButton#PrimaryButton:disabled {{
         background-color: {dis_bg};
         border-color: {dis_bd};
-        color: {pal['muted']};
+        color: {dis_fg};
     }}
     QPushButton#RunButton {{
         background-color: {pal['accent']};
@@ -930,27 +1078,44 @@ def build_qss(pal: dict[str, Any]) -> str:
         font-size: 12px;
         font-weight: 700;
     }}
-    QPushButton#RunButton:hover {{
+    QPushButton#RunButton:enabled:hover {{
         background-color: {pal['accent_hover']};
         color: {accent_fg};
     }}
+    QPushButton#RunButton:disabled {{
+        background-color: {dis_bg};
+        color: {dis_fg};
+        border: 1px solid {dis_bd};
+    }}
     QPushButton#ToolButton {{
-        background-color: {pill_bg};
+        background-color: transparent;
         color: {pal['text']};
-        border: 1px solid {hairline};
+        border: 1px solid transparent;
         border-radius: 7px;
-        padding: 4px 10px;
+        padding: 4px 9px;
         font-size: 11.5px;
         font-weight: 600;
     }}
     QPushButton#ToolButton:enabled:hover {{
-        border-color: {pal['accent']};
-        color: {pal['accent']};
+        background-color: {pill_bg};
+        border-color: {hairline};
+        color: {pal['text']};
     }}
     QPushButton#ToolButton:checked {{
         background-color: {pal['accent']};
         color: {accent_fg};
         border-color: {pal['accent']};
+    }}
+    QPushButton#ToolButton:checked:enabled:hover {{
+        background-color: {pal['accent_hover']};
+        color: {accent_fg};
+        border-color: {pal['accent_hover']};
+    }}
+    QPushButton#ToolButton:disabled,
+    QPushButton#ToolButton:checked:disabled {{
+        background-color: transparent;
+        color: {dis_fg};
+        border-color: transparent;
     }}
     QPushButton#SegButton {{
         background-color: transparent;
@@ -961,7 +1126,7 @@ def build_qss(pal: dict[str, Any]) -> str:
         font-size: 11px;
         font-weight: 600;
     }}
-    QPushButton#SegButton:hover {{
+    QPushButton#SegButton:enabled:hover {{
         color: {pal['text']};
         background-color: {pill_bg};
     }}
@@ -970,13 +1135,67 @@ def build_qss(pal: dict[str, Any]) -> str:
         color: {accent_fg};
         border-color: {pal['accent']};
     }}
+    QPushButton#SegButton:disabled,
+    QPushButton#SegButton:checked:disabled {{
+        background-color: transparent;
+        color: {dis_fg};
+        border-color: transparent;
+    }}
 
-    /* Modern Flat Document Tabs */
+    /* Sliders */
+    QSlider {{
+        background-color: transparent;
+        border: none;
+        min-height: 22px;
+    }}
+    QSlider::groove:horizontal {{
+        height: 4px;
+        border-radius: 2px;
+        background-color: {pill_bg};
+        border: 1px solid {pal['border']};
+    }}
+    QSlider::sub-page:horizontal {{
+        height: 4px;
+        border-radius: 2px;
+        background-color: {pal['accent']};
+        border: 1px solid {pal['accent']};
+    }}
+    QSlider::add-page:horizontal {{
+        height: 4px;
+        border-radius: 2px;
+        background-color: {pill_bg};
+        border: 1px solid {pal['border']};
+    }}
+    QSlider::handle:horizontal {{
+        width: 14px;
+        height: 14px;
+        margin: -6px 0;
+        border-radius: 7px;
+        background-color: {pal['accent']};
+        border: 1px solid {pal['accent']};
+    }}
+    QSlider::handle:horizontal:hover {{
+        background-color: {pal['accent_hover']};
+        border-color: {pal['accent_hover']};
+    }}
+    QSlider::groove:horizontal:disabled,
+    QSlider::sub-page:horizontal:disabled,
+    QSlider::add-page:horizontal:disabled {{
+        background-color: {dis_bg};
+        border-color: {dis_bd};
+    }}
+    QSlider::handle:horizontal:disabled {{
+        background-color: {dis_chk_bg};
+        border-color: {dis_bd};
+    }}
+
+    /* Modern Flat Underline Document Tabs (zero nested tab boxes) */
     QTabWidget::pane {{
-        background-color: {pal['card_bg']};
-        border: 1px solid {hairline};
-        border-radius: 8px;
-        top: 2px;
+        background-color: transparent;
+        border: none;
+        border-top: 1px solid {hairline};
+        border-radius: 0px;
+        top: 0px;
     }}
     QTabBar {{
         background: transparent;
@@ -984,68 +1203,165 @@ def build_qss(pal: dict[str, Any]) -> str:
     QTabBar::tab {{
         background-color: transparent;
         color: {pal['muted']};
-        border: 1px solid transparent;
-        border-radius: 6px;
-        padding: 5px 11px;
-        margin-right: 3px;
-        margin-bottom: 2px;
+        border: none;
+        border-bottom: 2px solid transparent;
+        border-radius: 0px;
+        padding: 6px 8px;
+        margin-right: 4px;
+        margin-bottom: 0px;
         font-weight: 600;
         font-size: 11.5px;
     }}
-    QTabBar::tab:hover {{
+    QTabBar::tab:hover:enabled {{
         color: {pal['text']};
-        background-color: {pill_bg};
+        background-color: transparent;
     }}
     QTabBar::tab:selected {{
-        background-color: {pal['card_bg']};
-        color: {pal['accent']};
-        border: 1px solid {hairline};
+        background-color: transparent;
+        color: {pal['text']};
+        border-bottom: 2px solid {pal['accent']};
+    }}
+    QTabBar::tab:disabled {{
+        color: {dis_fg};
+        background-color: transparent;
+        border: none;
     }}
 
-    /* Tables */
-    QTableWidget {{
+    /* Tables & Tree Tables (Unified Antigravity Data Surface) */
+    QTableWidget, QTableView, QTreeWidget, QTreeView {{
+        background-color: {table_bg};
+        alternate-background-color: {table_alt_bg};
+        color: {pal['text']};
+        gridline-color: {table_grid};
+        border: 1px solid {hairline};
+        border-radius: 7px;
+        outline: 0px;
+        selection-background-color: {table_sel_bg};
+        selection-color: {table_sel_fg};
+    }}
+    QTableWidget, QTableView {{
+        font-family: {MONO_FONT_FAMILY};
+        font-size: 11px;
+    }}
+    QTreeWidget, QTreeView {{
+        font-size: 11.5px;
+    }}
+    QTableWidget::item, QTableView::item {{
+        padding: 2px 6px;
+        border: none;
+    }}
+    QTreeWidget::item, QTreeView::item {{
+        padding: 4px 6px;
+        border: none;
+    }}
+    QTableWidget::item:hover, QTableView::item:hover,
+    QTreeWidget::item:hover, QTreeView::item:hover,
+    QTreeWidget::branch:hover, QTreeView::branch:hover {{
+        background-color: {table_hover_bg};
+    }}
+    QTableWidget::item:selected:active, QTableView::item:selected:active,
+    QTreeWidget::item:selected:active, QTreeView::item:selected:active {{
+        background-color: {table_sel_bg};
+        color: {table_sel_fg};
+    }}
+    QTableWidget::item:selected:!active, QTableView::item:selected:!active,
+    QTreeWidget::item:selected:!active, QTreeView::item:selected:!active {{
+        background-color: {table_sel_inactive_bg};
+        color: {table_sel_fg};
+    }}
+    QTreeWidget::branch:selected:active, QTreeView::branch:selected:active {{
+        background-color: {table_sel_bg};
+    }}
+    QTreeWidget::branch:selected:!active, QTreeView::branch:selected:!active {{
+        background-color: {table_sel_inactive_bg};
+    }}
+    QTableWidget QLineEdit, QTableView QLineEdit {{
         background-color: {pal['input_bg']};
         color: {pal['text']};
-        gridline-color: {hairline};
-        border: 1px solid {hairline};
-        border-radius: 8px;
-        font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
-        font-size: 11px;
-        selection-background-color: {pal['accent']};
-        selection-color: {accent_fg};
+        border: 1.5px solid {pal['accent']};
+        border-radius: 0px;
+        padding: 1px 5px;
+        min-height: 18px;
+    }}
+    QTableWidget:disabled, QTableView:disabled,
+    QTreeWidget:disabled, QTreeView:disabled {{
+        background-color: {dis_bg};
+        alternate-background-color: {dis_bg};
+        color: {dis_fg};
+        border-color: {dis_bd};
+        gridline-color: {dis_bd};
+    }}
+    QHeaderView {{
+        background-color: {table_header_bg};
+        border: none;
     }}
     QHeaderView::section {{
-        background-color: {pal['panel_bg']};
+        background-color: {table_header_bg};
         color: {pal['muted']};
         border: none;
-        border-bottom: 1px solid {hairline};
-        border-right: 1px solid {hairline};
-        padding: 5px 5px;
+        border-bottom: 1px solid {pal['border']};
+        border-right: 1px solid {table_grid};
+        padding: 5px 8px;
         font-weight: 600;
+        font-size: 11px;
+    }}
+    QHeaderView::section:horizontal:last {{
+        border-right: none;
+    }}
+    QHeaderView::section:vertical {{
+        background-color: {table_header_bg};
+        color: {pal['muted']};
+        border: none;
+        border-bottom: 1px solid {table_grid};
+        border-right: 1px solid {pal['border']};
+        padding: 2px 6px;
+        font-weight: 500;
         font-size: 10.5px;
     }}
+    QHeaderView::section:disabled {{
+        background-color: {dis_bg};
+        color: {dis_fg};
+        border-bottom: 1px solid {dis_bd};
+        border-right: 1px solid {dis_bd};
+    }}
     QTableCornerButton::section {{
-        background-color: {pal['panel_bg']};
+        background-color: {table_header_bg};
         border: none;
-        border-bottom: 1px solid {hairline};
-        border-right: 1px solid {hairline};
+        border-bottom: 1px solid {pal['border']};
+        border-right: 1px solid {pal['border']};
     }}
 
-    /* Status Bar & Splitters */
+    /* Status Bar & Hairline Splitters */
     QStatusBar {{
-        background-color: {pal['panel_bg']};
+        background-color: {sidebar_bg};
         color: {pal['muted']};
         border-top: 1px solid {hairline};
-        font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+        font-family: {MONO_FONT_FAMILY};
         font-size: 11px;
     }}
     QSplitter::handle {{
-        background-color: transparent;
-        height: 6px;
-        width: 6px;
+        background-color: {hairline};
+        height: 4px;
+        width: 4px;
     }}
     QSplitter::handle:hover {{
         background-color: {pal['accent']};
-        border-radius: 3px;
+        border-radius: 0px;
+    }}
+    QSplitter#HairlineSplitter::handle {{
+        background-color: transparent;
+        width: 6px;
+        height: 6px;
+    }}
+    QSplitter#HairlineSplitter::handle:hover {{
+        background-color: transparent;
+    }}
+    QToolTip {{
+        background-color: {popup_bg};
+        color: {pal['text']};
+        border: 1px solid {pal['border']};
+        border-radius: 7px;
+        padding: 4px 9px;
+        font-size: 11.5px;
     }}
     """

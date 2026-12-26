@@ -513,23 +513,25 @@ def test_elements_tab_collapsible_sections():
     app = QApplication.instance() or QApplication([])
     win = build_main_window(lang="en", persist_settings=False, auto_compute=False)
     try:
+        win._load_preset_by_key("dipole_20m", force_auto=False)
         win.resize(1200, 820)
         win.show()
         win.tabs.setCurrentIndex(1)  # Elements tab
         app.processEvents()
 
         secs = win._el_sections
-        assert set(secs.keys()) == {"schematic", "sources", "loads"}
-        assert all(win.is_el_section_expanded(k) for k in secs)
+        assert set(secs.keys()) == {"schematic", "sources", "loads", "load_cards"}
+        assert all(win.is_el_section_expanded(k) for k in ("schematic", "sources", "loads"))
         assert win.circuit_widget.isVisible()
         assert win.src_table.isVisible()
         assert win.ld_table.isVisible()
         assert not win._el_tail_stretch.isVisible()
 
-        # Collapse schematic + loads via button click and method call
+        # Collapse schematic + loads + load_cards via button click and method call
         secs["schematic"]["toggle_btn"].click()
         app.processEvents()
         win.set_el_section_expanded("loads", False)
+        win.set_el_section_expanded("load_cards", False)
         app.processEvents()
 
         assert not win.is_el_section_expanded("schematic")
@@ -546,7 +548,7 @@ def test_elements_tab_collapsible_sections():
             assert not tb.icon().isNull()
             assert tb.iconSize().width() >= 12
 
-        # Collapse the last remaining section -> tail stretch appears
+        # Collapse the last remaining visible section -> tail stretch appears
         win.set_el_section_expanded("sources", False)
         app.processEvents()
         assert win._el_tail_stretch.isVisible()

@@ -22,6 +22,17 @@ TECHNICAL_TOKENS = frozenset({
     "id", "x1", "y1", "z1", "x2", "y2", "z2", "Zin [Ω]", "jX [Ω]",
     "|Z| [Ω]", "R [Ω]", "AntFieldBench", "—", "λ ↔ f", "k (0.3–0.5)",
     "εr", "σ", "dx", "dy", "dz", "h", "λ", "Q", "Z(f)", "⟲ −90°", "⟳ +90°",
+    "[CPU] PWS Exact-Kernel MoM (FP64)",
+    "[CPU] Full-Wave 3D Surface MoM — RWG (FP64)",
+    "[CPU] Auto — Pulse v1 Policy (Experimental)",
+    "[CPU] Galerkin MoM — Linear Rooftop (FP64)",
+    "[CPU] Dense MoM — Direct LU (Experimental)",
+    "[CPU] Mixed-Precision MoM — FP32+FP64 (Experimental)",
+    "[CPU] PWS Matrix-Free MoM — GMRES (Experimental)",
+    "[CPU] PWS Hierarchical MoM — H-Matrix ACA (Experimental)",
+    "[GPU] Dense MoM — Metal (MPS / Accelerate)",
+    "[GPU] Dense MoM — CUDA (FP64)",
+    "[CPU] NEC-2 / nec2c (External)",
 })
 
 #: by convention the language picker shows native names in BOTH
@@ -83,7 +94,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "m_compare": "Compare Solvers…",
         "btn_compare": "Compare…",
         "btn_compare_tip": (
-            "Compare PWS Exact-Kernel, Metal GPU (macOS), 3D Surface RWG, "
+            "Compare PWS Exact-Kernel, GPU (Metal / CUDA), 3D Surface RWG, "
             "Galerkin v2, and External NEC-2 side by side "
             "(with optional 2× mesh check)"
         ),
@@ -185,12 +196,151 @@ CATALOG: dict[str, dict[str, str]] = {
         "tab_sweep_chart": "Sweep",
         "tab_log": "Logs",
         "tab_presets": "Presets",
+        "tab_history": "History",
+        "m_limits": "Limit Masks…",
+        "btn_limits": "Limits…",
+        "btn_limits_tip": "Edit pass/fail specification limit masks (SWR, gain, F/B, R, X)",
+        "hist_branch_lbl": "Branch:",
+        "hist_detached": "DETACHED",
+        "hist_msg_placeholder": "Commit message (e.g. shorten director 2 cm)…",
+        "hist_btn_commit": "Commit",
+        "hist_btn_branch": "+ Branch",
+        "hist_btn_preset_branch": "+ Preset Branch…",
+        "hist_btn_preset_branch_tip": (
+            "Create a new branch in this project initialized from a preset"
+        ),
+        "hist_preset_dlg_title": "New Branch from Preset",
+        "hist_preset_dlg_preset": "Preset:",
+        "hist_preset_dlg_branch": "Branch name:",
+        "hist_preset_btn_apply": "Apply on New Branch",
+        "hist_preset_btn_replace": "Replace Project",
+        "hist_btn_unpin": "Unpin Overlay",
+        "hist_dirty_vs": "● Unsaved changes vs {rev}",
+        "hist_clean_at": "✓ Clean at {rev}",
+        "hist_no_commits": "No commits yet",
+        "hist_no_solve": "no solve",
+        "hist_col_rev": "Rev / Branch",
+        "hist_col_msg": "Message",
+        "hist_col_metrics": "Metrics",
+        "hist_col_time": "Time",
+        "hist_act_checkout": "Checkout",
+        "hist_act_branch_here": "Create Branch Here…",
+        "hist_act_pin": "Pin as Compare Overlay",
+        "hist_act_unpin": "Unpin Compare Overlay",
+        "hist_diff_empty": "Select a revision to see what changed.",
+        "hist_diff_vs_active": "Diff: {sel} → Active model",
+        "hist_diff_vs_head": "Diff: {sel} → HEAD ({head})",
+        "hist_diff_none": "No structural or metric differences.",
+        "hist_dlg_branch_title": "Create New Branch",
+        "hist_dlg_branch_prompt": "New branch name (from {base}):",
+        "hist_pinned_badge": "Pinned overlay: {rev}",
+        "hist_solve_to_preview": "Solve to preview overlay",
+        "lim_title": "Specification Limit Masks (setup.limits)",
+        "lim_note": (
+            "Pass/fail threshold lines evaluated on Sweep (SWR, Gain, F/B, R, X). "
+            "Smith chart does not draw limit shading (R/X masks appear on the Sweep chart)."
+        ),
+        "lim_col_id": "Rule ID",
+        "lim_col_metric": "Metric",
+        "lim_col_op": "Op",
+        "lim_col_thresh": "Threshold",
+        "lim_col_fmin": "Min [MHz]",
+        "lim_col_fmax": "Max [MHz]",
+        "lim_btn_add": "+ Add Rule",
+        "lim_btn_remove": "Remove",
+        "lim_btn_apply": "Apply Limits",
+        "lim_btn_cancel": "Cancel",
+        "lim_pill_none": "Limits: —",
+        "lim_pill_pass": "PASS ({margin})",
+        "lim_pill_fail": "FAIL ({n} violated)",
+        "lim_metric_swr": "SWR",
+        "lim_metric_gain_dbi": "Gain [dBi]",
+        "lim_metric_fb_db": "F/B [dB]",
+        "lim_metric_r_ohm": "R [Ω]",
+        "lim_metric_x_ohm": "X [Ω]",
+        # AFB-03: Feedline / Balun Reference Plane bar + 3D Phase Animation + Hotspots
+        "fl_plane_lbl": "Plane:",
+        "fl_plane_antenna": "Antenna Terminals",
+        "fl_plane_shack": "Transceiver End",
+        "fl_balun": "Balun:",
+        "fl_cable": "Cable:",
+        "fl_length": "L:",
+        "fl_badge_antenna": "Plane: Antenna Terminals",
+        "fl_badge_shack_idle": "Plane: Transceiver End",
+        "fl_badge_shack": (
+            "Transceiver End · Line Loss: {loss:.2f} dB · Power to Antenna: {pwr:.1f}%"
+        ),
+        "v3d_scalar_lbl": "Scalar",
+        "v3d_scalar_current": "Current |I|",
+        "v3d_scalar_charge": "Charge |Q|",
+        "v3d_hotspots": "Hotspots",
+        "v3d_hotspots_tip": (
+            "Show callout pins on top inductive (|I|) and capacitive (|q|) wire hotspots"
+        ),
+        "v3d_anim_play": "▶ Animate",
+        "v3d_anim_stop": "■ Stop",
+        "v3d_anim_tip": (
+            "Animate instantaneous wire current Re(I·e^{jφ}) from the cached solve (zero re-solves)"
+        ),
+        "v3d_anim_surface_tip": (
+            "Phase animation and wire continuity hotspots apply to wire models only"
+        ),
+        "v3d_chk_sources_surface_tip": (
+            "Wire feed and load markers apply to wire models only"
+        ),
+        "v3d_phase_lbl": "φ:",
+        # AFB-05: Multi-Port / MIMO output tab
+        "tab_multiport": "Multi-Port / MIMO",
+        "mp_compute": "Compute S-Params / MIMO",
+        "mp_export_snp": "Export .sNp…",
+        "mp_include_sweep": "Include Sweep",
+        "mp_btn_from_sources": "From Sources",
+        "mp_btn_uniform": "Uniform",
+        "mp_btn_port1": "P1 Only",
+        "mp_btn_fit": "Fit",
+        "mp_btn_clear_pins": "Clear Pins",
+        "mp_s_matrix": "S-Parameter Matrix",
+        "mp_mimo_matrix": "MIMO ECC / Diversity Gain",
+        "mp_weights": "Excitation Weights (Zero-Solve Active Metrics)",
+        "mp_active_title": "Active Port Impedance & SWR",
+        "mp_sweep_title": "S-Parameter Frequency Sweep",
+        "mp_col_port": "Port",
+        "mp_col_weight": "Weight",
+        "mp_col_active_z": "Active Z [Ω]",
+        "mp_col_active_swr": "Active SWR",
+        "mp_no_sweep": "Run a Sweep or multi-frequency solve to plot S11 / S21 vs frequency",
+        "mp_refusal_default": "Multi-port analysis needs at least two sources.",
+        "mp_refusal_surface": (
+            "Multi-port analysis needs at least two integral 3D RWG feed ports "
+            "(this 3D surface has 1 port)."
+        ),
+        "cap_elements_surface_tip": (
+            "Wire sources and lumped loads apply to wire models only — "
+            "this 3D surface uses integral RWG mesh ports shown below"
+        ),
+        "cap_wire_only_tip": (
+            "Applies to wire models only (not available for 3D solid surfaces)"
+        ),
+        "cap_sweep_required_tip": (
+            "Run a frequency sweep first to enable this export"
+        ),
+        "smith_surface_hint": (
+            "3D surface model — hover/pin impedance points or shift reference "
+            "plane via feedline bar (wire lumped matching disabled)"
+        ),
         "panel_left": "MODEL & SOLVE",
         "panel_right": "RESULTS",
         "panel_help": "CONTEXT HELP",
+        "panel_copilot": "AI COPILOT",
+        "hdr_left_sidebar_tip": "Show / Hide Left Sidebar Panel",
+        "left_btn_hide_tip": "Hide Left Sidebar Panel",
+        "panel_history": "REVISIONS",
         "m_view_context_help": "Context Help Pane",
+        "m_view_history_panel": "Revisions Tree Pane",
         "hdr_context_help_tip": "Show / Hide Right Context Help Pane (Shift+F1)",
+        "hdr_history_tip": "Show / Hide Left Revisions Tree Pane (Ctrl+Shift+H)",
         "ctx_btn_hide_tip": "Hide Context Help Pane (Shift+F1)",
+        "hist_btn_hide_tip": "Hide Revisions Tree Pane (Ctrl+Shift+H)",
         "ctx_btn_open_docs": "Open in Documentation →",
         "ctx_quick_topics": "QUICK TOPICS",
         "log_cli_lbl": "CLI:",
@@ -206,6 +356,17 @@ CATALOG: dict[str, dict[str, str]] = {
                      "your own custom presets. Edits to a loaded preset track as "
                      "an unsaved project until saved (File ▸ Save)."),
         "pre_copy_desc": "Copy description",
+        "pre_btn_new_branch": "Apply on New Branch…",
+        "pre_btn_new_branch_tip": (
+            "Keep the current project, file path, and branches; apply this preset on a new branch"
+        ),
+        "pre_new_branch_title": "Apply Preset on New Branch",
+        "pre_new_branch_label": (
+            "Create a new branch inside the current project and load «{preset}» on it:\n"
+            "Branch name:"
+        ),
+        "preset_btn_new_branch": "New Branch (Keep Project)",
+        "toast_preset_branched": "Applied «{preset}» on new branch «{branch}»",
         "pre_empty_desc": ("No preset selected — pick a preset from the top bar "
                            "to load its defaults, or press + to save the current "
                            "antenna as a custom preset."),
@@ -225,6 +386,14 @@ CATALOG: dict[str, dict[str, str]] = {
         "close_unsaved_text": "Do you want to save changes to “{name}” before closing?",
         "close_unsaved_info": ("Your workspace has unsaved modifications. If you "
                                "don't save, your changes will be lost."),
+        "preset_unsaved_title": "Unsaved Project Changes",
+        "preset_unsaved_text": (
+            "Do you want to save changes to “{name}” before loading “{preset}”?"
+        ),
+        "preset_unsaved_info": (
+            "Loading a new preset will overwrite your current project and "
+            "results. If you don't save, your unsaved changes will be lost."
+        ),
         "pre_custom": "Custom / Manual",
         "geometry_note": (
             "geometry (project units) — click a cell to edit (auto-applies) "
@@ -398,12 +567,18 @@ CATALOG: dict[str, dict[str, str]] = {
         "tr_btn_center_xy_tip": (
             "Center the antenna bounding box at X = 0, Y = 0 (keeps height Z)"
         ),
+        "tr_btn_center_xy_surface_tip": (
+            "3D solid surfaces are centered by their parametric geometry"
+        ),
         "tr_btn_center_z": "Center Z",
         "tr_btn_center_z_tip": (
             "Center antenna vertically at Z = 0 (Free Space only)"
         ),
         "tr_btn_center_z_ground_tip": (
             "Above ground, height is controlled by h in Ground & Terrain above"
+        ),
+        "tr_btn_center_z_surface_tip": (
+            "3D solid surface altitude is controlled by Ground height h above"
         ),
         "tr_btn_yaw_m90": "⟲ −90°",
         "tr_btn_yaw_p90": "⟳ +90°",
@@ -437,6 +612,21 @@ CATALOG: dict[str, dict[str, str]] = {
         "s3d_tpl_strip_dipole": "Solid Metal Strip / Blade Dipole",
         "s3d_tpl_corner_reflector": "Solid 90° Corner Reflector Sheet",
         "s3d_tpl_parabolic_dish": "Solid 3D Parabolic Reflector Dish",
+        "s3d_tpl_hex_patch_aesa": "Hexagonal Patch AESA / Multi-Beam DRA",
+        "s3d_tpl_stacked_patch_array": "Stacked Dual-Layer Satcom Patch Array",
+        "s3d_tpl_sotm_phased_array": "Ka-Band SOTM Phased Array (Taylor Taper)",
+        "s3d_tpl_isoflux_ttc": "Spacecraft Isoflux TT&C Choke Antenna",
+        "s3d_tpl_cubesat_turnstile": "3U/6U CubeSat Chassis + Tape Turnstile",
+        "s3d_tpl_offset_reflector_horn": "Offset Parabolic Reflector + 3D Horn",
+        "s3d_tpl_gnss_choke_patch": "GNSS POD Choke-Ring Cavity Patch",
+        "s3d_tpl_vivaldi_tsa": "Vivaldi Tapered Slot Array (TSA)",
+        "s3d_tpl_patch_eshaped": "E-Shaped Wideband Slotted Patch",
+        "s3d_tpl_patch_truncated_cp": "Truncated-Corner CP Microstrip Patch",
+        "s3d_tpl_patch_seq_rot_array": "2×2 Sequential-Rotation CP Patch Array",
+        "s3d_tpl_radar_series_patch": "Series-Fed Tapered Microstrip Patch Array",
+        "s3d_tpl_conformal_cyl_patch": "Conformal Cylindrical Patch Array",
+        "s3d_tpl_vivaldi_eggcrate": "Dual-Pol Egg-Crate Vivaldi Notch Array",
+        "s3d_tpl_adaptive_null_array": "Adaptive LCMV Null-Steering Patch Array",
         "s3d_btn_defaults": "Reset λ Defaults",
         "s3d_grp_params": "3D Surface Parameters",
         "s3d_note_surface": (
@@ -474,6 +664,65 @@ CATALOG: dict[str, dict[str, str]] = {
         "s3d_p_n_wall_z": "Wall height stripes",
         "s3d_p_n_rings": "Radial rings",
         "s3d_p_n_az": "Azimuth sectors",
+        "s3d_p_hex_rings": "Hex rings (1..3)",
+        "s3d_p_pitch": "Element pitch [mm]",
+        "s3d_p_patch_size": "Patch size [mm]",
+        "s3d_p_steer_th": "Scan θ [°]",
+        "s3d_p_steer_ph": "Scan φ [°]",
+        "s3d_p_beam_sep": "Dual-beam sep [°]",
+        "s3d_p_pol_sense": "Pol (+1 RHCP / -1 LHCP)",
+        "s3d_p_taper_db": "Edge taper [dB]",
+        "s3d_p_chassis_d": "Bus skirt depth [mm]",
+        "s3d_p_mesh_sub": "Patch mesh subdiv",
+        "s3d_p_nx_el": "Elements X",
+        "s3d_p_ny_el": "Elements Y",
+        "s3d_p_lower_l": "Lower patch L1 [mm]",
+        "s3d_p_upper_l": "Upper patch L2 [mm]",
+        "s3d_p_h_lower": "Lower height h1 [mm]",
+        "s3d_p_h_upper": "Upper height h2 [mm]",
+        "s3d_p_taylor_sll": "Taylor SLL [dB]",
+        "s3d_p_gnd_diam": "Ground Ø [mm]",
+        "s3d_p_rim_h": "Choke rim height [mm]",
+        "s3d_p_ring_r": "Ring radius [mm]",
+        "s3d_p_nadir_w": "Nadir fill weight",
+        "s3d_p_bus_w": "Chassis width [mm]",
+        "s3d_p_bus_d": "Chassis depth [mm]",
+        "s3d_p_bus_h": "Chassis length [mm]",
+        "s3d_p_rod_len": "Tape length [mm]",
+        "s3d_p_rod_w": "Tape width [mm]",
+        "s3d_p_cant_deg": "Deploy cant [°]",
+        "s3d_p_n_rod": "Tape sections",
+        "s3d_p_n_body": "Chassis Z sections",
+        "s3d_p_offset_z": "Dish offset Z [mm]",
+        "s3d_p_horn_ap": "Horn aperture [mm]",
+        "s3d_p_horn_len": "Horn length [mm]",
+        "s3d_p_n_chokes": "Choke rings",
+        "s3d_p_choke_h": "Choke height [mm]",
+        "s3d_p_n_patch": "Patch mesh subdiv",
+        "s3d_p_n_elements": "Elements N",
+        "s3d_p_flare_len": "Flare length [mm]",
+        "s3d_p_mouth_w": "Mouth width [mm]",
+        "s3d_p_throat_w": "Throat slot [mm]",
+        "s3d_p_back_len": "Back cavity [mm]",
+        "s3d_p_exp_rate": "Flare rate R",
+        "s3d_p_steer_az": "Scan az [°]",
+        "s3d_p_n_axial": "Axial sections",
+        "s3d_p_n_fin": "Fin stripes",
+        "s3d_p_slot_len": "Slot length [mm]",
+        "s3d_p_slot_w": "Slot width [mm]",
+        "s3d_p_slot_sp": "Slot spacing [mm]",
+        "s3d_p_chamfer": "Corner chamfer [mm]",
+        "s3d_p_gnd_size": "Ground size [mm]",
+        "s3d_p_line_w": "Feed line width [mm]",
+        "s3d_p_taylor_nbar": "Taylor n̄ rings",
+        "s3d_p_monopulse": "Monopulse (0 Σ / 1 Δaz / 2 Δel)",
+        "s3d_p_cyl_r": "Cylinder radius R [mm]",
+        "s3d_p_ang_pitch": "Angular pitch Δφ [°]",
+        "s3d_p_patch_arc": "Patch arc length [mm]",
+        "s3d_p_phase_comp": "Curvature comp (1/0)",
+        "s3d_p_pol_mode": "Pol (0 V / 1 H / 2 Slant / ±3 CP)",
+        "s3d_p_null_th": "Null angle θ [°]",
+        "s3d_p_null_en": "Adaptive null (1/0)",
         "hdr_id": "id", "hdr_x1": "x1", "hdr_y1": "y1", "hdr_z1": "z1",
         "hdr_x2": "x2", "hdr_y2": "y2", "hdr_z2": "z2",
         "hdr_r": "r [mm]", "hdr_seg": "seg",
@@ -483,17 +732,17 @@ CATALOG: dict[str, dict[str, str]] = {
         "backend_grp_internal": "Internal Solvers",
         "backend_grp_experimental": "Experimental Solvers",
         "backend_grp_external": "External Solvers",
-        "backend_galerkin_pws": "PWS Exact-Kernel MoM (FP64)",
-        "backend_rwg_surface": "Full-Wave 3D Surface MoM — RWG (FP64)",
-        "backend_auto": "Auto — Pulse v1 Policy (Experimental)",
-        "backend_galerkin_dense": "Galerkin MoM — Linear Rooftop (FP64)",
-        "backend_reference_dense": "Dense MoM — Direct LU (Experimental)",
-        "backend_mixed_dense": "Mixed-Precision MoM — FP32+FP64 (Experimental)",
-        "backend_matrix_free": "PWS Matrix-Free MoM — GMRES (Experimental)",
-        "backend_hmat": "PWS Hierarchical MoM — H-Matrix ACA (Experimental)",
-        "backend_gpu_metal": "GPU Dense MoM — Metal (MPS / Accelerate)",
-        "backend_gpu_dense": "GPU Dense MoM — CUDA (FP64) (Experimental)",
-        "backend_nec2c": "NEC-2 / nec2c (External)",
+        "backend_galerkin_pws": "[CPU] PWS Exact-Kernel MoM (FP64)",
+        "backend_rwg_surface": "[CPU] Full-Wave 3D Surface MoM — RWG (FP64)",
+        "backend_auto": "[CPU] Auto — Pulse v1 Policy (Experimental)",
+        "backend_galerkin_dense": "[CPU] Galerkin MoM — Linear Rooftop (FP64)",
+        "backend_reference_dense": "[CPU] Dense MoM — Direct LU (Experimental)",
+        "backend_mixed_dense": "[CPU] Mixed-Precision MoM — FP32+FP64 (Experimental)",
+        "backend_matrix_free": "[CPU] PWS Matrix-Free MoM — GMRES (Experimental)",
+        "backend_hmat": "[CPU] PWS Hierarchical MoM — H-Matrix ACA (Experimental)",
+        "backend_gpu_metal": "[GPU] Dense MoM — Metal (MPS / Accelerate)",
+        "backend_gpu_dense": "[GPU] Dense MoM — CUDA (FP64)",
+        "backend_nec2c": "[CPU] NEC-2 / nec2c (External)",
         "backend_not_installed": " — Not installed",
         "backend_not_installed_tip": (
             "Install nec2c or set its executable path in Settings to enable "
@@ -543,6 +792,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "v3d_cmap_grp_uniform": "Perceptually Uniform",
         "v3d_cmap_grp_em": "Classic EM / Rainbow",
         "v3d_cmap_grp_div": "Diverging / Thermal",
+        "v3d_cmap_grp_bipolar": "Bipolar Signed (− 0 +)",
+        "v3d_cmap_grp_bipolar_alt": "High-Contrast Diverging",
         "v3d_lbl_floor": "Floor",
         "v3d_lbl_step": "Step",
         "v3d_chk_axes": "Axes + Net",
@@ -563,6 +814,27 @@ CATALOG: dict[str, dict[str, str]] = {
         "v3d_chk_ortho_tip": (
             "Orthographic (parallel) projection without perspective distortion"
         ),
+        "v3d_surf_by_layer": "Color Layers",
+        "v3d_surf_by_layer_tip": (
+            "Color-code structural layers (radiating patches, probes, walls, "
+            "ground plane) for easier inspection"
+        ),
+        "v3d_surf_edges": "Edges",
+        "v3d_surf_ports": "Ports",
+        "v3d_surf_explode": "Explode",
+        "v3d_surf_explode_tip": (
+            "Separate stacked 3D layers vertically to inspect internal feed "
+            "probes and radiating patches"
+        ),
+        "v3d_lyr_radiating": "Radiating",
+        "v3d_lyr_parasitic": "Upper",
+        "v3d_lyr_ground_plane": "Ground",
+        "v3d_lyr_feed_probes": "Probes",
+        "v3d_lyr_walls": "Walls",
+        "v3d_lyr_cross_fins": "Cross-Fins",
+        "v3d_lyr_curved_shell": "Shell",
+        "v3d_lyr_feed_assembly": "Feed",
+        "v3d_lyr_surface": "Surface",
         "v3d_nav_orbit": "Orbit",
         "v3d_nav_pan": "Pan",
         "v3d_nav_orbit_tip": (
@@ -652,6 +924,21 @@ CATALOG: dict[str, dict[str, str]] = {
         "el_sec_schematic": "Circuit Schematic",
         "el_sec_sources": "Feed Sources (Excitation & Phase)",
         "el_sec_loads": "Lumped Loads (RLC · Traps · R+jX)",
+        "el_sec_surface_ports": "Integral 3D RWG Feed Ports",
+        "el_note_surface_single_port": (
+            "Solid 3D metallic surface — 1 integral RWG feed port built into "
+            "the mesh. Adjust dimensions and feed parameters in Geometry."
+        ),
+        "el_note_surface_ports": (
+            "Solid 3D metallic surface — {n} integral RWG feed ports built "
+            "into the mesh. Adjust steering, polarization, and taper in Geometry, "
+            "or inspect S-parameters and tune port weights in Multi-Port / MIMO."
+        ),
+        "el_hdr_port": "Port",
+        "el_hdr_edge": "RWG Edge",
+        "el_hdr_pos": "Position (x, y, z)",
+        "el_hdr_active_zin": "Active Z [Ω]",
+        "el_hdr_swr": "SWR",
         "el_hdr_wire": "Wire", "el_hdr_pulse": "Pulse",
         "el_hdr_v": "V", "el_hdr_phase": "Phase [°]",
         "el_hdr_kind": "Type", "el_hdr_params": "Parameters",
@@ -775,6 +1062,137 @@ CATALOG: dict[str, dict[str, str]] = {
         "ctx_set_val": "Set Value (=)…",
         "ctx_edit_wire": "Open Modal Editor",
         "ctx_del_wires": "Delete Selected Wire(s)",
+        "ctx_scrub_param": "Scrub this parameter…",
+        "sweep_mode_imp": "Impedance / SWR",
+        "sweep_mode_tdr": "TDR Profile",
+        "sweep_mode_wf": "Pattern Waterfall",
+        "tdr_mode_profile": "Z(x) / ρ(x)",
+        "tdr_mode_spec": "Wavelet",
+        "tdr_spec_note": (
+            "Morlet CWT (ω₀=6) — high-Q ringing appears as a persistent horizontal ridge."
+        ),
+        "rew_leg_unmatched": "Unmatched / Active",
+        "rew_leg_mask": "Target Mask",
+        "rew_leg_matched": "Matched / Feedline",
+        "rew_leg_ref": "Reference Overlay",
+        "rew_leg_bands": "Band Strip",
+        "rew_leg_design": "Design",
+        "rew_leg_no_data": "No trace data",
+        "el_sec_load_cards": "Load Tuning Cards",
+        "lc_bypass": "Bypass",
+        "lc_bypassed": "Bypassed",
+        "lc_laplace_ro": (
+            "Laplace formula load (read-only — edit coefficients in modal editor)"
+        ),
+        "lc_empty": (
+            "No lumped loads — add a coil, capacitor, trap, or R+jX load above."
+        ),
+        "wf_cut_lbl": "Cut",
+        "wf_cut_az": "Azimuth",
+        "wf_cut_e": "E (φ=0°)",
+        "wf_cut_h": "H (φ=90°)",
+        "wf_metric_lbl": "Metric",
+        "wf_metric_gain": "Gain dBi",
+        "wf_metric_fb": "F/B dB",
+        "wf_step_lbl": "Step",
+        "wf_pts_lbl": "Freqs",
+        "wf_btn_run": "Compute Waterfall",
+        "wf_btn_cancel": "Stop",
+        "wf_btn_export": "Export ▾",
+        "wf_btn_export_csv": "Export CSV…",
+        "wf_btn_export_png": "Export PNG…",
+        "res_btn_export": "Export ▾",
+        "res_exp_png": "Export PNG…",
+        "res_exp_pat_cut_csv": "Export Pattern Cut CSV…",
+        "res_exp_farfield_csv": "Export 3D Far-Field CSV…",
+        "res_exp_currents_csv": "Export Currents CSV…",
+        "res_exp_surf_currents_csv": "Export Surface Currents CSV…",
+        "res_exp_wires_table": "Export Wires Table…",
+        "res_exp_mesh_stl": "Export 3D Mesh (.stl)…",
+        "res_exp_sweep_csv": "Export Sweep CSV…",
+        "res_exp_s1p": "Export Touchstone (.s1p)…",
+        "res_exp_tdr_csv": "Export TDR Profile CSV…",
+        "res_exp_wavelet_csv": "Export Wavelet CSV…",
+        "res_exp_snp": "Export Touchstone (.sNp)…",
+        "res_exp_mimo_csv": "Export S-Matrix / MIMO CSV…",
+        "res_exp_sparam_png": "Export S-Param Chart PNG…",
+        "res_exp_tip_ready": "Export active chart image or numerical data",
+        "res_exp_tip_nodata": "Run calculation first to export this chart",
+        "wf_empty": (
+            "Open Pattern Waterfall or adjust parameters to compute Gain(Angle, Frequency)."
+        ),
+        "wf_running": "Computing pattern waterfall…",
+        "wf_angle": "Angle [°]",
+        "wf_freq": "Freq [MHz]",
+        "wf_chk_body": "3D Body",
+        "wf_chk_body_tip": (
+            "Fill a closed 3D solid body down to the floor plane "
+            "(unchecked: thin surface)"
+        ),
+        "tdr_vf_lbl": "Vf",
+        "tdr_win_lbl": "Window",
+        "tdr_log_z": "Log Z",
+        "tdr_distance": "Distance [m]",
+        "tdr_z": "Z(x) [Ω]",
+        "tdr_rho": "ρ(x)",
+        "tdr_vf_free": "Free space (1.00)",
+        "tdr_vf_foam": "Foam coax (0.85)",
+        "tdr_vf_pe": "Solid PE coax (0.66)",
+        "tdr_vf_custom": "Custom",
+        "tdr_win_hann": "Hann",
+        "tdr_win_kaiser": "Kaiser",
+        "tdr_win_rect": "Rectangular",
+        "m_param_scrub": "Dynamic Parameter Scrub…",
+        "m_tolerance": "Tolerance & Monte Carlo…",
+        "m_vna_import": "Import NanoVNA .s1p…",
+        "m_alignment": "Vector Phasing / Beam Alignment…",
+        "cap_alignment_wire_multi_tip": (
+            "Vector phasing applies to multi-source wire arrays (≥ 2 wire sources)"
+        ),
+        "btn_vna_math": "VNA / Math",
+        "btn_vna_math_tip": "Toggle NanoVNA .s1p live overlay and Trace Math bar",
+        "dlg_import_s1p": "Import NanoVNA Touchstone (.s1p)",
+        "tol_title": "Tolerance Sensitivity & Monte Carlo Yield",
+        "tol_subtitle": (
+            "One-at-a-time tornado sensitivity and seeded Monte Carlo yield "
+            "analysis. Read-only — the current antenna document is never modified."
+        ),
+        "tol_btn_add": "+ Add",
+        "tol_btn_remove": "Remove",
+        "tol_btn_run": "Run Analysis",
+        "tol_btn_cancel": "Cancel",
+        "tol_btn_close": "Close",
+        "tol_btn_refusals": "Refusals…",
+        "tol_lbl_trials": "Trials",
+        "tol_lbl_seed": "Seed",
+        "tol_lbl_target_swr": "Target SWR",
+        "tol_chk_band": "5-pt ±2% Band Envelope",
+        "tol_lbl_backend": "Backend",
+        "tol_col_target": "Target",
+        "tol_col_item": "Element / Param",
+        "tol_col_tol": "Tolerance",
+        "tol_col_unit": "Mode",
+        "tol_col_dist": "Distribution",
+        "tol_col_on": "Enabled",
+        "tol_yield_badge": "Production Yield: {yield:.1f}%",
+        "tol_yield_empty": "Production Yield: —",
+        "tol_tornado_title": "Sensitivity Tornado (ΔSWR)",
+        "tol_mc_hist_title": "Monte Carlo SWR Distribution",
+        "tol_mc_env_title": "Monte Carlo SWR Envelope (P05–P95)",
+        "tol_no_params": "Enable at least one tolerance parameter and press Run.",
+        "scrub_param": "Parameter",
+        "scrub_min": "Min",
+        "scrub_max": "Max",
+        "scrub_steps": "Steps",
+        "scrub_precompute": "Precompute Grid",
+        "scrub_cancel": "Cancel",
+        "scrub_apply": "Apply Value",
+        "scrub_best": "Best SWR",
+        "scrub_close_tip": "Close scrub mode",
+        "scrub_refused": "Refused by model guards",
+        "scrub_surface_err": "Dynamic Parameter Scrub is not supported for 3D surface documents.",
+        "scrub_applied": "Applied {spec} = {val:g}",
+        "scrub_cancelled": "Parametric grid computation cancelled (partial cache discarded)",
         "err_tbl_no_sel": "Select one or more editable cells or columns first.",
         "err_tbl_bad_val": "Enter a valid numeric value.",
         "about_title": "About AntFieldBench",
@@ -842,8 +1260,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "m_compare": "Сравнить решатели…",
         "btn_compare": "Сравнить…",
         "btn_compare_tip": (
-            "Сравнить PWS (точное ядро), Metal GPU (macOS), 3D RWG, "
-            "Галёркин v2 и внешний NEC-2 (с проверкой сетки 2×)"
+            "Сравнить PWS Exact-Kernel, GPU (Metal / CUDA), 3D Surface RWG, "
+            "Galerkin v2 и внешний NEC-2 (с проверкой сетки 2×)"
         ),
         "cmp_title": "Сравнение точности решателей",
         "cmp_subtitle": (
@@ -934,19 +1352,158 @@ CATALOG: dict[str, dict[str, str]] = {
         "tab_geometry": "Геометрия",
         "tab_elements": "Элементы",
         "tab_ground": "Земля",
-        "tab_solve": "Расчёт / Развёртка",
+        "tab_solve": "Расчёт",
         "tab_pattern": "ДН",
         "tab_view3d": "3D-вид",
         "tab_smith": "Смит",
         "tab_sweep_chart": "График КСВ",
         "tab_log": "Журнал",
         "tab_presets": "Пресеты",
+        "tab_history": "История",
+        "m_limits": "Маски допусков…",
+        "btn_limits": "Допуски…",
+        "btn_limits_tip": "Редактор масок допусков Годен/Брак (КСВ, усиление, F/B, R, X)",
+        "hist_branch_lbl": "Ветка:",
+        "hist_detached": "ОТСОЕДИНЕНА",
+        "hist_msg_placeholder": "Комментарий к ревизии (напр. укоротить директор на 2 см)…",
+        "hist_btn_commit": "Коммит",
+        "hist_btn_branch": "+ Ветка",
+        "hist_btn_preset_branch": "+ Пресет в ветку…",
+        "hist_btn_preset_branch_tip": (
+            "Создать новую ветку в проекте на основе выбранного пресета"
+        ),
+        "hist_preset_dlg_title": "Новая ветка из пресета",
+        "hist_preset_dlg_preset": "Пресет:",
+        "hist_preset_dlg_branch": "Имя ветки:",
+        "hist_preset_btn_apply": "Применить в новую ветку",
+        "hist_preset_btn_replace": "Заменить проект",
+        "hist_btn_unpin": "Снять сравнение",
+        "hist_dirty_vs": "● Есть несохранённые изменения отн. {rev}",
+        "hist_clean_at": "✓ Совпадает с {rev}",
+        "hist_no_commits": "Коммитов пока нет",
+        "hist_no_solve": "нет расчёта",
+        "hist_col_rev": "Ревизия / Ветка",
+        "hist_col_msg": "Сообщение",
+        "hist_col_metrics": "Метрики",
+        "hist_col_time": "Время",
+        "hist_act_checkout": "Переключиться (Checkout)",
+        "hist_act_branch_here": "Создать ветку отсюда…",
+        "hist_act_pin": "Закрепить для сравнения",
+        "hist_act_unpin": "Снять наложение сравнения",
+        "hist_diff_empty": "Выберите ревизию, чтобы увидеть отличия.",
+        "hist_diff_vs_active": "Отличия: {sel} → Текущая модель",
+        "hist_diff_vs_head": "Отличия: {sel} → HEAD ({head})",
+        "hist_diff_none": "Структурных и метрических отличий нет.",
+        "hist_dlg_branch_title": "Создать новую ветку",
+        "hist_dlg_branch_prompt": "Имя новой ветки (от {base}):",
+        "hist_pinned_badge": "Наложение сравнения: {rev}",
+        "hist_solve_to_preview": "Выполните расчёт для предпросмотра",
+        "lim_title": "Маски допусков спецификации (setup.limits)",
+        "lim_note": (
+            "Пороговые линии Годен/Брак на графике развёртки (КСВ, усиление, F/B, R, X). "
+            "На диаграмме Смита маски не заштриховываются (допуски R/X отображаются на развёртке)."
+        ),
+        "lim_col_id": "ID правила",
+        "lim_col_metric": "Метрика",
+        "lim_col_op": "Условие",
+        "lim_col_thresh": "Порог",
+        "lim_col_fmin": "Мин [МГц]",
+        "lim_col_fmax": "Макс [МГц]",
+        "lim_btn_add": "+ Добавить правило",
+        "lim_btn_remove": "Удалить",
+        "lim_btn_apply": "Применить допуски",
+        "lim_btn_cancel": "Отмена",
+        "lim_pill_none": "Допуски: —",
+        "lim_pill_pass": "ГОДЕН ({margin})",
+        "lim_pill_fail": "БРАК (нарушено: {n})",
+        "lim_metric_swr": "КСВ",
+        "lim_metric_gain_dbi": "Усиление [дБи]",
+        "lim_metric_fb_db": "F/B [дБ]",
+        "lim_metric_r_ohm": "R [Ом]",
+        "lim_metric_x_ohm": "X [Ом]",
+        # AFB-03: Фидер / балун + 3D анимация фазы + горячие точки
+        "fl_plane_lbl": "Сечение:",
+        "fl_plane_antenna": "Зажимы антенны",
+        "fl_plane_shack": "Вход трансивера",
+        "fl_balun": "Балун:",
+        "fl_cable": "Кабель:",
+        "fl_length": "Длина:",
+        "fl_badge_antenna": "Сечение: зажимы антенны",
+        "fl_badge_shack_idle": "Сечение: вход трансивера",
+        "fl_badge_shack": (
+            "Вход трансивера · Потери: {loss:.2f} дБ · К антенне: {pwr:.1f}%"
+        ),
+        "v3d_scalar_lbl": "Величина",
+        "v3d_scalar_current": "Ток |I|",
+        "v3d_scalar_charge": "Заряд |Q|",
+        "v3d_hotspots": "Горячие точки",
+        "v3d_hotspots_tip": (
+            "Показать выноски максимумов тока (|I|) и заряда (|q|) на проводах"
+        ),
+        "v3d_anim_play": "▶ Анимация",
+        "v3d_anim_stop": "■ Стоп",
+        "v3d_anim_tip": (
+            "Анимация мгновенного тока Re(I·e^{jφ}) из кеша расчёта (без пересчёта)"
+        ),
+        "v3d_anim_surface_tip": (
+            "Анимация фазы и горячие точки заряда доступны только для проволочных моделей"
+        ),
+        "v3d_chk_sources_surface_tip": (
+            "Маркеры проволочных источников и нагрузок применимы только к проволочным моделям"
+        ),
+        "v3d_phase_lbl": "Фаза φ:",
+        # AFB-05: Многопортовая матрица S и MIMO
+        "tab_multiport": "Порты / MIMO",
+        "mp_compute": "Рассчитать S-параметры / MIMO",
+        "mp_export_snp": "Экспорт .sNp…",
+        "mp_include_sweep": "С развёрткой",
+        "mp_btn_from_sources": "Из модели",
+        "mp_btn_uniform": "Равномерно",
+        "mp_btn_port1": "Только P1",
+        "mp_btn_fit": "Вписать",
+        "mp_btn_clear_pins": "Сбросить метки",
+        "mp_s_matrix": "Матрица S-параметров",
+        "mp_mimo_matrix": "MIMO ECC / выигрыш разнесения",
+        "mp_weights": "Веса возбуждения (без пересчёта)",
+        "mp_active_title": "Активный импеданс и КСВ портов",
+        "mp_sweep_title": "Частотная развёртка S-параметров",
+        "mp_col_port": "Порт",
+        "mp_col_weight": "Вес",
+        "mp_col_active_z": "Активный Z [Ом]",
+        "mp_col_active_swr": "Активный КСВ",
+        "mp_no_sweep": "Выполните развёртку для построения S11 / S21 по частоте",
+        "mp_refusal_default": "Многопортовый анализ требует не менее двух источников.",
+        "mp_refusal_surface": (
+            "Многопортовый анализ требует не менее двух встроенных RWG-портов "
+            "(у этой 3D-поверхности 1 порт)."
+        ),
+        "cap_elements_surface_tip": (
+            "Проволочные источники и нагрузки относятся только к проволочным "
+            "моделям — эта 3D-поверхность использует встроенные RWG-порты"
+        ),
+        "cap_wire_only_tip": (
+            "Доступно только для проволочных моделей (неприменимо к сплошным 3D-поверхностям)"
+        ),
+        "cap_sweep_required_tip": (
+            "Сначала выполните частотную развёртку для активации экспорта"
+        ),
+        "smith_surface_hint": (
+            "3D-поверхность — наводите/закрепляйте точки или сдвигайте плоскость "
+            "кабелем (проволочное согласование отключено)"
+        ),
         "panel_left": "МОДЕЛЬ И РАСЧЁТ",
         "panel_right": "РЕЗУЛЬТАТЫ",
         "panel_help": "КОНТЕКСТНАЯ СПРАВКА",
+        "panel_copilot": "ИИ-ПОМОЩНИК",
+        "hdr_left_sidebar_tip": "Показать / скрыть левую боковую панель",
+        "left_btn_hide_tip": "Скрыть левую боковую панель",
+        "panel_history": "ИСТОРИЯ",
         "m_view_context_help": "Панель контекстной справки",
+        "m_view_history_panel": "Панель дерева ревизий",
         "hdr_context_help_tip": "Показать / скрыть панель контекстной справки (Shift+F1)",
+        "hdr_history_tip": "Показать / скрыть левую панель дерева ревизий (Ctrl+Shift+H)",
         "ctx_btn_hide_tip": "Скрыть контекстную справку (Shift+F1)",
+        "hist_btn_hide_tip": "Скрыть панель дерева ревизий (Ctrl+Shift+H)",
         "ctx_btn_open_docs": "Открыть в документации →",
         "ctx_quick_topics": "БЫСТРЫЕ ТЕМЫ",
         "log_cli_lbl": "Команда CLI:",
@@ -962,6 +1519,17 @@ CATALOG: dict[str, dict[str, str]] = {
                      "добавления и удаления пользовательских пресетов. Правки "
                      "отслеживаются как новый несохранённый проект (Файл ▸ Сохранить)."),
         "pre_copy_desc": "Копировать описание",
+        "pre_btn_new_branch": "В новую ветку…",
+        "pre_btn_new_branch_tip": (
+            "Сохранить текущий проект, путь к файлу и ветки; применить пресет на новой ветке"
+        ),
+        "pre_new_branch_title": "Пресет в новую ветку",
+        "pre_new_branch_label": (
+            "Создать новую ветку в текущем проекте и загрузить пресет «{preset}»:\n"
+            "Имя ветки:"
+        ),
+        "preset_btn_new_branch": "В новую ветку (сохранить проект)",
+        "toast_preset_branched": "Пресет «{preset}» применён в ветке «{branch}»",
         "pre_empty_desc": ("Пресет не выбран — выберите пресет на верхней панели "
                            "или нажмите +, чтобы сохранить текущую антенну как "
                            "пользовательский пресет."),
@@ -981,6 +1549,15 @@ CATALOG: dict[str, dict[str, str]] = {
         "close_unsaved_text": "Сохранить изменения в проекте «{name}» перед закрытием?",
         "close_unsaved_info": ("В рабочем проекте есть несохранённые изменения. "
                                "Без сохранения они будут потеряны."),
+        "preset_unsaved_title": "Несохранённые изменения проекта",
+        "preset_unsaved_text": (
+            "Сохранить изменения в проекте «{name}» перед загрузкой "
+            "пресета «{preset}»?"
+        ),
+        "preset_unsaved_info": (
+            "Загрузка нового пресета перезапишет текущий проект и результаты "
+            "расчёта. Без сохранения несохранённые изменения будут потеряны."
+        ),
         "pre_custom": "Свой / Вручную",
         "geometry_note": (
             "геометрия (единицы проекта) — кликните ячейку для правки "
@@ -1159,12 +1736,18 @@ CATALOG: dict[str, dict[str, str]] = {
         "tr_btn_center_xy_tip": (
             "Отцентрировать антенну по X = 0, Y = 0 (высота Z сохраняется)"
         ),
+        "tr_btn_center_xy_surface_tip": (
+            "Сплошные 3D-поверхности центрируются параметрической геометрией"
+        ),
         "tr_btn_center_z": "Центр Z",
         "tr_btn_center_z_tip": (
             "Отцентрировать по вертикали Z = 0 (только в свободном пространстве)"
         ),
         "tr_btn_center_z_ground_tip": (
             "Над землёй высота задаётся полем h выше"
+        ),
+        "tr_btn_center_z_surface_tip": (
+            "Высота 3D-поверхности задаётся параметром h над землёй выше"
         ),
         "tr_btn_yaw_m90": "⟲ −90°",
         "tr_btn_yaw_p90": "⟳ +90°",
@@ -1198,6 +1781,21 @@ CATALOG: dict[str, dict[str, str]] = {
         "s3d_tpl_strip_dipole": "Сплошной ленточный диполь",
         "s3d_tpl_corner_reflector": "Сплошной уголковый отражатель 90°",
         "s3d_tpl_parabolic_dish": "Сплошное 3D параболическое зеркало",
+        "s3d_tpl_hex_patch_aesa": "Гексагональная патч-АФАР / многолучевая DRA",
+        "s3d_tpl_stacked_patch_array": "Двухслойная широкополосная патч-решётка",
+        "s3d_tpl_sotm_phased_array": "Ka-диапазонная ФАР SOTM (спад Тейлора)",
+        "s3d_tpl_isoflux_ttc": "Космическая изофлюксная антенна TT&C",
+        "s3d_tpl_cubesat_turnstile": "Корпус CubeSat 3U/6U + турникетные ленты",
+        "s3d_tpl_offset_reflector_horn": "Офсетное зеркало + 3D рупорный облучатель",
+        "s3d_tpl_gnss_choke_patch": "Навигационный патч GNSS с дроссельными кольцами",
+        "s3d_tpl_vivaldi_tsa": "Решётка щелевых антенн Вивальди (TSA)",
+        "s3d_tpl_patch_eshaped": "Широкополосный E-образный патч со щелями",
+        "s3d_tpl_patch_truncated_cp": "Патч круговой поляризации со срезанными углами",
+        "s3d_tpl_patch_seq_rot_array": "Патч-решётка 2×2 с последовательным поворотом",
+        "s3d_tpl_radar_series_patch": "Последовательно питаемая патч-решётка (радар)",
+        "s3d_tpl_conformal_cyl_patch": "Конформная цилиндрическая патч-решётка",
+        "s3d_tpl_vivaldi_eggcrate": "Двухполяризационная решётка Вивальди (Egg-Crate)",
+        "s3d_tpl_adaptive_null_array": "Адаптивная патч-решётка с формированием нуля (LCMV)",
         "s3d_btn_defaults": "Сбросить по λ",
         "s3d_grp_params": "Параметры 3D-поверхности",
         "s3d_note_surface": (
@@ -1235,6 +1833,65 @@ CATALOG: dict[str, dict[str, str]] = {
         "s3d_p_n_wall_z": "Полос высоты стенки",
         "s3d_p_n_rings": "Радиальных колец",
         "s3d_p_n_az": "Секторов по азимуту",
+        "s3d_p_hex_rings": "Колец гекс-сетки (1..3)",
+        "s3d_p_pitch": "Шаг элементов [мм]",
+        "s3d_p_patch_size": "Размер патча [мм]",
+        "s3d_p_steer_th": "Сканирование θ [°]",
+        "s3d_p_steer_ph": "Азимут скана φ [°]",
+        "s3d_p_beam_sep": "Разнос лучей [°]",
+        "s3d_p_pol_sense": "Поляриз. (+1 RHCP / -1 LHCP)",
+        "s3d_p_taper_db": "Спад к краю [дБ]",
+        "s3d_p_chassis_d": "Юбка корпуса [мм]",
+        "s3d_p_mesh_sub": "Сетка патча",
+        "s3d_p_nx_el": "Элементов по X",
+        "s3d_p_ny_el": "Элементов по Y",
+        "s3d_p_lower_l": "Нижний патч L1 [мм]",
+        "s3d_p_upper_l": "Верхний патч L2 [мм]",
+        "s3d_p_h_lower": "Высота h1 [мм]",
+        "s3d_p_h_upper": "Высота h2 [мм]",
+        "s3d_p_taylor_sll": "УБЛ Тейлора [дБ]",
+        "s3d_p_gnd_diam": "Диаметр экрана [мм]",
+        "s3d_p_rim_h": "Высота бортика [мм]",
+        "s3d_p_ring_r": "Радиус кольца [мм]",
+        "s3d_p_nadir_w": "Вес надирного заполн.",
+        "s3d_p_bus_w": "Ширина корпуса [мм]",
+        "s3d_p_bus_d": "Глубина корпуса [мм]",
+        "s3d_p_bus_h": "Длина корпуса [мм]",
+        "s3d_p_rod_len": "Длина ленты [мм]",
+        "s3d_p_rod_w": "Ширина ленты [мм]",
+        "s3d_p_cant_deg": "Угол раскрытия [°]",
+        "s3d_p_n_rod": "Секций на ленте",
+        "s3d_p_n_body": "Секций корпуса по Z",
+        "s3d_p_offset_z": "Вынос зеркала Z [мм]",
+        "s3d_p_horn_ap": "Раскрыв рупора [мм]",
+        "s3d_p_horn_len": "Длина рупора [мм]",
+        "s3d_p_n_chokes": "Дроссельных колец",
+        "s3d_p_choke_h": "Высота колец [мм]",
+        "s3d_p_n_patch": "Сетка патча",
+        "s3d_p_n_elements": "Число элементов N",
+        "s3d_p_flare_len": "Длина раскрыва [мм]",
+        "s3d_p_mouth_w": "Ширина устья [мм]",
+        "s3d_p_throat_w": "Щель горловины [мм]",
+        "s3d_p_back_len": "Задний выступ [мм]",
+        "s3d_p_exp_rate": "Показатель раскрыва R",
+        "s3d_p_steer_az": "Скан по азимуту [°]",
+        "s3d_p_n_axial": "Осевых секций",
+        "s3d_p_n_fin": "Полос лепестка",
+        "s3d_p_slot_len": "Длина щели [мм]",
+        "s3d_p_slot_w": "Ширина щели [мм]",
+        "s3d_p_slot_sp": "Разнос щелей [мм]",
+        "s3d_p_chamfer": "Срез углов [мм]",
+        "s3d_p_gnd_size": "Размер земли [мм]",
+        "s3d_p_line_w": "Ширина линии [мм]",
+        "s3d_p_taylor_nbar": "Порядок Тейлора n̄",
+        "s3d_p_monopulse": "Моноимпульс (0 Σ / 1 Δaz / 2 Δel)",
+        "s3d_p_cyl_r": "Радиус цилиндра R [мм]",
+        "s3d_p_ang_pitch": "Угловой шаг Δφ [°]",
+        "s3d_p_patch_arc": "Дуга патча [мм]",
+        "s3d_p_phase_comp": "Компенс. кривизны (1/0)",
+        "s3d_p_pol_mode": "Поляр. (0 V / 1 H / 2 ±45° / ±3 CP)",
+        "s3d_p_null_th": "Угол нуля θ [°]",
+        "s3d_p_null_en": "Адаптивный нуль (1/0)",
         "hdr_id": "id", "hdr_x1": "x1", "hdr_y1": "y1", "hdr_z1": "z1",
         "hdr_x2": "x2", "hdr_y2": "y2", "hdr_z2": "z2",
         "hdr_r": "r [мм]", "hdr_seg": "сег.",
@@ -1244,17 +1901,17 @@ CATALOG: dict[str, dict[str, str]] = {
         "backend_grp_internal": "Внутренние решатели",
         "backend_grp_experimental": "Экспериментальные решатели",
         "backend_grp_external": "Внешние решатели",
-        "backend_galerkin_pws": "Точный MoM — PWS + цилиндр. ядро (FP64)",
-        "backend_rwg_surface": "3D поверхностный MoM — RWG (FP64)",
-        "backend_auto": "Авто — политика Pulse v1 (экспериментальный)",
-        "backend_galerkin_dense": "MoM Галёркина — линейный базис (FP64)",
-        "backend_reference_dense": "Прямой MoM — LU (экспериментальный)",
-        "backend_mixed_dense": "Смешанная точность MoM — FP32+FP64 (экспериментальный)",
-        "backend_matrix_free": "PWS безматричный MoM — GMRES (экспериментальный)",
-        "backend_hmat": "PWS иерархический MoM — H-матрица ACA (экспериментальный)",
-        "backend_gpu_metal": "GPU плотный MoM — Metal (MPS / Accelerate)",
-        "backend_gpu_dense": "GPU плотный MoM — CUDA (FP64) (экспериментальный)",
-        "backend_nec2c": "NEC-2 / nec2c (внешний)",
+        "backend_galerkin_pws": "[CPU] PWS Exact-Kernel MoM (FP64)",
+        "backend_rwg_surface": "[CPU] Full-Wave 3D Surface MoM — RWG (FP64)",
+        "backend_auto": "[CPU] Auto — Pulse v1 Policy (Experimental)",
+        "backend_galerkin_dense": "[CPU] Galerkin MoM — Linear Rooftop (FP64)",
+        "backend_reference_dense": "[CPU] Dense MoM — Direct LU (Experimental)",
+        "backend_mixed_dense": "[CPU] Mixed-Precision MoM — FP32+FP64 (Experimental)",
+        "backend_matrix_free": "[CPU] PWS Matrix-Free MoM — GMRES (Experimental)",
+        "backend_hmat": "[CPU] PWS Hierarchical MoM — H-Matrix ACA (Experimental)",
+        "backend_gpu_metal": "[GPU] Dense MoM — Metal (MPS / Accelerate)",
+        "backend_gpu_dense": "[GPU] Dense MoM — CUDA (FP64)",
+        "backend_nec2c": "[CPU] NEC-2 / nec2c (External)",
         "backend_not_installed": " — не установлен",
         "backend_not_installed_tip": (
             "Установите nec2c или укажите путь к файлу в Настройках, чтобы "
@@ -1272,7 +1929,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "backend_wire_only": " — только провода",
         "backend_wire_only_tip": (
             "Сплошные металлические 3D-поверхности требуют решатель "
-            "3D поверхностный MoM — RWG"
+            "Full-Wave 3D Surface MoM — RWG (FP64) или GPU (Metal / CUDA)"
         ),
         "grp_results": "Результаты расчёта",
         "lbl_zin": "Zin [Ω]", "lbl_swr": "КСВ",
@@ -1305,6 +1962,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "v3d_cmap_grp_uniform": "Равномерные",
         "v3d_cmap_grp_em": "Классика ЭМ / Радуга",
         "v3d_cmap_grp_div": "Дивергентные / Тепловые",
+        "v3d_cmap_grp_bipolar": "Биполярные (− 0 +)",
+        "v3d_cmap_grp_bipolar_alt": "Контрастные дивергентные",
         "v3d_lbl_floor": "Порог",
         "v3d_lbl_step": "Шаг",
         "v3d_chk_axes": "Оси и сетка",
@@ -1325,6 +1984,27 @@ CATALOG: dict[str, dict[str, str]] = {
         "v3d_chk_ortho_tip": (
             "Ортографическая (параллельная) проекция без искажений перспективы"
         ),
+        "v3d_surf_by_layer": "Цвета слоёв",
+        "v3d_surf_by_layer_tip": (
+            "Подсветить конструктивные слои разными цветами (излучатели, "
+            "штыри питания, стенки, экран)"
+        ),
+        "v3d_surf_edges": "Рёбра",
+        "v3d_surf_ports": "Порты",
+        "v3d_surf_explode": "Разнести",
+        "v3d_surf_explode_tip": (
+            "Разнести 3D-слои по вертикали для осмотра внутренних штырей "
+            "питания и патчей"
+        ),
+        "v3d_lyr_radiating": "Излучатель",
+        "v3d_lyr_parasitic": "Верхний",
+        "v3d_lyr_ground_plane": "Экран",
+        "v3d_lyr_feed_probes": "Штыри",
+        "v3d_lyr_walls": "Стенки",
+        "v3d_lyr_cross_fins": "Ортог. рёбра",
+        "v3d_lyr_curved_shell": "Оболочка",
+        "v3d_lyr_feed_assembly": "Облучатель",
+        "v3d_lyr_surface": "Поверхность",
         "v3d_nav_orbit": "Вращ.",
         "v3d_nav_pan": "Сдвиг",
         "v3d_nav_orbit_tip": (
@@ -1416,6 +2096,22 @@ CATALOG: dict[str, dict[str, str]] = {
         "el_sec_schematic": "Схема элементов",
         "el_sec_sources": "Источники питания (амплитуда и фаза)",
         "el_sec_loads": "Сосредоточенные нагрузки (RLC · Трапы · R+jX)",
+        "el_sec_surface_ports": "Встроенные 3D RWG-порты питания",
+        "el_note_surface_single_port": (
+            "Сплошная металлическая 3D-поверхность — 1 встроенный RWG-порт "
+            "в сетке. Управляйте размерами и параметрами питания во вкладке "
+            "«Геометрия»."
+        ),
+        "el_note_surface_ports": (
+            "Сплошная металлическая 3D-поверхность — {n} встроенных RWG-портов "
+            "в сетке. Управляйте сканированием, поляризацией и амплитудой во "
+            "вкладке «Геометрия», а S-параметрами и весами — в «Порты / MIMO»."
+        ),
+        "el_hdr_port": "Порт",
+        "el_hdr_edge": "Ребро RWG",
+        "el_hdr_pos": "Позиция (x, y, z)",
+        "el_hdr_active_zin": "Актив. Z [Ом]",
+        "el_hdr_swr": "КСВ",
         "el_hdr_wire": "провод", "el_hdr_pulse": "импульс",
         "el_hdr_v": "В", "el_hdr_phase": "фаза [°]",
         "el_hdr_kind": "тип", "el_hdr_params": "параметры",
@@ -1544,6 +2240,138 @@ CATALOG: dict[str, dict[str, str]] = {
         "ctx_set_val": "Задать значение (=)…",
         "ctx_edit_wire": "Открыть редактор",
         "ctx_del_wires": "Удалить выбранные провода",
+        "ctx_scrub_param": "Скраб этого параметра…",
+        "sweep_mode_imp": "Импеданс / КСВ",
+        "sweep_mode_tdr": "Профиль TDR",
+        "sweep_mode_wf": "Водопад ДН",
+        "tdr_mode_profile": "Профиль Z(x)",
+        "tdr_mode_spec": "Вейвлет",
+        "tdr_spec_note": (
+            "Вейвлет Морле (ω₀=6) — добротный звон проявляется как стойкий горизонтальный гребень."
+        ),
+        "rew_leg_unmatched": "Активная трасса",
+        "rew_leg_mask": "Маска допусков",
+        "rew_leg_matched": "Согласовано / Фидер",
+        "rew_leg_ref": "Эталон (ревизия)",
+        "rew_leg_bands": "Диапазоны",
+        "rew_leg_design": "Расчётная",
+        "rew_leg_no_data": "Нет данных",
+        "el_sec_load_cards": "Карточки нагрузок",
+        "lc_bypass": "Обход",
+        "lc_bypassed": "В обходе",
+        "lc_laplace_ro": (
+            "Нагрузка Лапласа (только чтение — ред. коэффициенты в редакторе)"
+        ),
+        "lc_empty": (
+            "Нет сосредоточенных нагрузок — добавьте катушку, конденсатор, трап или R+jX выше."
+        ),
+        "wf_cut_lbl": "Срез",
+        "wf_cut_az": "Азимут",
+        "wf_cut_e": "E-пл. (0°)",
+        "wf_cut_h": "H-пл. (90°)",
+        "wf_metric_lbl": "Метрика",
+        "wf_metric_gain": "Усил. dBi",
+        "wf_metric_fb": "F/B дБ",
+        "wf_step_lbl": "Шаг",
+        "wf_pts_lbl": "Точек",
+        "wf_btn_run": "Рассчитать водопад",
+        "wf_btn_cancel": "Стоп",
+        "wf_btn_export": "Экспорт ▾",
+        "wf_btn_export_csv": "Экспорт CSV…",
+        "wf_btn_export_png": "Экспорт PNG…",
+        "res_btn_export": "Экспорт ▾",
+        "res_exp_png": "Экспорт PNG…",
+        "res_exp_pat_cut_csv": "Экспорт сечения ДН (CSV)…",
+        "res_exp_farfield_csv": "Экспорт 3D ДН (CSV)…",
+        "res_exp_currents_csv": "Экспорт токов (CSV)…",
+        "res_exp_surf_currents_csv": "Экспорт поверхностных токов (CSV)…",
+        "res_exp_wires_table": "Экспорт таблицы проводов…",
+        "res_exp_mesh_stl": "Экспорт 3D-сетки (.stl)…",
+        "res_exp_sweep_csv": "Экспорт развёртки (CSV)…",
+        "res_exp_s1p": "Экспорт Touchstone (.s1p)…",
+        "res_exp_tdr_csv": "Экспорт TDR-профиля (CSV)…",
+        "res_exp_wavelet_csv": "Экспорт вейвлет-спектра (CSV)…",
+        "res_exp_snp": "Экспорт Touchstone (.sNp)…",
+        "res_exp_mimo_csv": "Экспорт S-матрицы / MIMO (CSV)…",
+        "res_exp_sparam_png": "Экспорт графика S-парам. (PNG)…",
+        "res_exp_tip_ready": "Экспорт изображения или числовых данных текущего графика",
+        "res_exp_tip_nodata": "Выполните расчёт, чтобы экспортировать этот график",
+        "wf_empty": (
+            "Откройте «Водопад ДН» или выберите параметры для расчёта Усиление(Угол, Частота)."
+        ),
+        "wf_running": "Расчёт водопада ДН…",
+        "wf_angle": "Угол [°]",
+        "wf_freq": "Частота [МГц]",
+        "wf_chk_body": "3D-тело",
+        "wf_chk_body_tip": (
+            "Заполнить замкнутый 3D-объём под поверхностью до плоскости "
+            "порога (снято: тонкая поверхность)"
+        ),
+        "tdr_vf_lbl": "Кукор (Vf)",
+        "tdr_win_lbl": "Окно",
+        "tdr_log_z": "Лог. Z",
+        "tdr_distance": "Дистанция [м]",
+        "tdr_z": "Z(x) [Ом]",
+        "tdr_rho": "Отражение ρ(x)",
+        "tdr_vf_free": "Свободное пр-во (1.00)",
+        "tdr_vf_foam": "Вспененный коакс. (0.85)",
+        "tdr_vf_pe": "Сплошной ПЭ коакс. (0.66)",
+        "tdr_vf_custom": "Своё значение",
+        "tdr_win_hann": "Окно Ханна",
+        "tdr_win_kaiser": "Окно Кайзера",
+        "tdr_win_rect": "Прямоугольное",
+        "m_param_scrub": "Динамический скраб параметров…",
+        "m_tolerance": "Допуски и Монте-Карло…",
+        "m_vna_import": "Импорт NanoVNA .s1p…",
+        "m_alignment": "Векторное фазирование / ДН…",
+        "cap_alignment_wire_multi_tip": (
+            "Векторное фазирование доступно для многоисточниковых "
+            "проводных решёток (≥ 2 источников)"
+        ),
+        "btn_vna_math": "VNA / Расчёт",
+        "btn_vna_math_tip": "Показать панель наложения NanoVNA .s1p и математики трасс",
+        "dlg_import_s1p": "Импорт файла NanoVNA Touchstone (.s1p)",
+        "tol_title": "Анализ допусков и выход годных (Монте-Карло)",
+        "tol_subtitle": (
+            "Однофакторная чувствительность (торнадо) и статистический выход "
+            "годных Монте-Карло. Только чтение — модель проекта не изменяется."
+        ),
+        "tol_btn_add": "+ Добавить",
+        "tol_btn_remove": "Удалить",
+        "tol_btn_run": "Запустить",
+        "tol_btn_cancel": "Отмена",
+        "tol_btn_close": "Закрыть",
+        "tol_btn_refusals": "Отказы…",
+        "tol_lbl_trials": "Прогонов",
+        "tol_lbl_seed": "Зерно",
+        "tol_lbl_target_swr": "Целевой КСВ",
+        "tol_chk_band": "Полоса ±2% (5 точек)",
+        "tol_lbl_backend": "Решатель",
+        "tol_col_target": "Параметр",
+        "tol_col_item": "Элемент / поле",
+        "tol_col_tol": "Допуск",
+        "tol_col_unit": "Ед.",
+        "tol_col_dist": "Распределение",
+        "tol_col_on": "Вкл.",
+        "tol_yield_badge": "Выход годных: {yield:.1f}%",
+        "tol_yield_empty": "Выход годных: —",
+        "tol_tornado_title": "Чувствительность (торнадо ΔКСВ)",
+        "tol_mc_hist_title": "Распределение КСВ (Монте-Карло)",
+        "tol_mc_env_title": "Огибающая КСВ (P05–P95)",
+        "tol_no_params": "Включите хотя бы один допуск и нажмите «Запустить».",
+        "scrub_param": "Параметр",
+        "scrub_min": "Мин",
+        "scrub_max": "Макс",
+        "scrub_steps": "Шаги",
+        "scrub_precompute": "Предрасчёт сетки",
+        "scrub_cancel": "Отмена",
+        "scrub_apply": "Применить значение",
+        "scrub_best": "Лучший КСВ",
+        "scrub_close_tip": "Закрыть режим скраба",
+        "scrub_refused": "Отклонено проверками модели",
+        "scrub_surface_err": "Динамический скраб параметров не поддерживается для 3D-поверхностей.",
+        "scrub_applied": "Применено {spec} = {val:g}",
+        "scrub_cancelled": "Предрасчёт сетки отменён (частичный кэш отброшен)",
         "err_tbl_no_sel": "Сначала выберите редактируемые ячейки или столбцы.",
         "err_tbl_bad_val": "Введите корректное числовое значение.",
         "about_title": "О программе AntFieldBench",

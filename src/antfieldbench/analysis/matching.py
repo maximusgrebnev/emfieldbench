@@ -41,16 +41,121 @@ def _solve_zin(doc, freq_hz: float, backend: str) -> complex:
     return complex(sol.zin)
 
 
-def _solve_port_zins(doc, freq_hz: float, backend: str) -> list[complex]:
+def _solve_port_state(doc, freq_hz: float, backend: str) -> tuple[list[complex], Any]:
+    import numpy as np
+
     sol = get_backend(backend).solve(
         SolveProblem(document=doc, freq_hz=freq_hz),
         SolverOptions(backend=backend),
     )
     zps = sol.diagnostics.get("zin_per_source")
-    if isinstance(zps, (list, tuple)) \
-            and len(zps) == len(doc.antennas[0].sources):
-        return [complex(z) for z in zps]
-    return [complex(sol.zin)]
+    n_src = len(doc.antennas[0].sources)
+    if isinstance(zps, (list, tuple)) and len(zps) == n_src:
+        z_list = [complex(z) for z in zps]
+    else:
+        z_list = [complex(sol.zin)]
+    yp_raw = sol.diagnostics.get("y_port")
+    y_port = None
+    if isinstance(yp_raw, (list, tuple)) and len(yp_raw) == n_src:
+        try:
+            arr = np.asarray(yp_raw, dtype=np.complex128)
+            if arr.shape == (n_src, n_src) and np.all(
+                np.isfinite(arr.real) & np.isfinite(arr.imag)
+            ):
+                y_port = arr
+        except Exception:
+            y_port = None
+    return z_list, y_port
+
+
+def _solve_port_zins(doc, freq_hz: float, backend: str) -> list[complex]:
+    return _solve_port_state(doc, freq_hz, backend)[0]
+
+
+def _schur_resonate(y_port) -> list[float] | None:
+    """Solve Im(1 / inv(Z_port + diag(j x))[k, k]) = 0 on the KxK port matrix."""
+    import numpy as np
+    from scipy.optimize import least_squares
+
+    try:
+        z_port = np.linalg.inv(y_port)
+    except np.linalg.LinAlgError:
+        return None
+    diag_y = np.diag(y_port)
+    if np.any(diag_y == 0.0):
+        return None
+    x0 = -(1.0 / diag_y).imag
+
+    def _resid(x_vec: np.ndarray) -> np.ndarray:
+        try:
+            y_mat = np.linalg.inv(z_port + np.diag(1j * x_vec))
+        except np.linalg.LinAlgError:
+            return np.full_like(x_vec, 1e6)
+        d = np.diag(y_mat)
+        if np.any(np.abs(d) < 1e-18):
+            return np.full_like(x_vec, 1e6)
+        return (1.0 / d).imag
+
+    sol = least_squares(_resid, x0, xtol=1e-12, ftol=1e-12, gtol=1e-12, max_nfev=400)
+    if float(np.max(np.abs(_resid(sol.x)))) <= 1e-3 and np.all(np.isfinite(sol.x)):
+        return [float(v) for v in sol.x]
+    return None
+
+
+def _schur_target(
+    y_port, z_target: complex
+) -> tuple[list[float], list[float], float, list[complex]] | None:
+    """Solve 1 / inv(Z_port + diag(r + j x))[k, k] = z_target with passive r >= 0."""
+    import numpy as np
+    from scipy.optimize import least_squares
+
+    try:
+        z_port = np.linalg.inv(y_port)
+    except np.linalg.LinAlgError:
+        return None
+    k_n = y_port.shape[0]
+    x_res = _schur_resonate(y_port)
+    if x_res is not None:
+        y_res = np.linalg.inv(z_port + np.diag(1j * np.asarray(x_res)))
+        z_res = 1.0 / np.diag(y_res)
+        r0 = np.maximum(0.0, z_target.real - z_res.real)
+        x0 = np.asarray(x_res, dtype=float) + z_target.imag
+    else:
+        z0 = 1.0 / np.diag(y_port)
+        r0 = np.maximum(0.0, z_target.real - z0.real)
+        x0 = z_target.imag - z0.imag
+
+    def _eval_zin(rx: np.ndarray) -> np.ndarray:
+        z_load = rx[:k_n] + 1j * rx[k_n:]
+        y_mat = np.linalg.inv(z_port + np.diag(z_load))
+        return 1.0 / np.diag(y_mat)
+
+    def _resid(rx: np.ndarray) -> np.ndarray:
+        try:
+            zin = _eval_zin(rx)
+        except np.linalg.LinAlgError:
+            return np.full(2 * k_n, 1e6)
+        return np.concatenate([zin.real - z_target.real, zin.imag - z_target.imag])
+
+    lb = np.concatenate([np.zeros(k_n), np.full(k_n, -np.inf)])
+    ub = np.full(2 * k_n, np.inf)
+    sol = least_squares(
+        _resid,
+        np.concatenate([r0, x0]),
+        bounds=(lb, ub),
+        xtol=1e-12,
+        ftol=1e-12,
+        gtol=1e-12,
+        max_nfev=600,
+    )
+    zin_pred = _eval_zin(sol.x)
+    rel_err = float(np.max(np.abs(zin_pred - z_target))) / max(abs(z_target), 1e-9)
+    return (
+        [float(v) for v in sol.x[:k_n]],
+        [float(v) for v in sol.x[k_n:]],
+        rel_err,
+        [complex(z) for z in zin_pred],
+    )
 
 
 def _prepare_base_doc(doc, *, replace_source_loads: bool, err_msg: str,
@@ -100,6 +205,8 @@ def _check_finite_complex(val: complex, name: str) -> complex:
 
 def _match_symmetric(base_doc, dd, sources, freq_hz, backend, tol_ohm,
                      max_evals, zref_ohm):
+    import numpy as np
+
     from ..model.document import AntennaDocument
 
     zref = (float(zref_ohm) if zref_ohm is not None
@@ -107,7 +214,7 @@ def _match_symmetric(base_doc, dd, sources, freq_hz, backend, tol_ohm,
     if not math.isfinite(zref) or zref <= 0:
         raise MatchError(f"zref_ohm must be > 0, got {zref}")
     n_evals = 1
-    z0_list = _solve_port_zins(base_doc, freq_hz, backend)
+    z0_list, y_port = _solve_port_state(base_doc, freq_hz, backend)
     if len(z0_list) != len(sources):
         raise MatchError(
             f"backend {backend!r} did not report per-source impedances "
@@ -131,25 +238,73 @@ def _match_symmetric(base_doc, dd, sources, freq_hz, backend, tol_ohm,
                 {"r_ohm": z.real, "x_ohm": z.imag} for z in z0_list],
         }
         return base_doc, report
-    x_list = [-z.imag for z in z0_list]
-    zk_list = z0_list
-    while n_evals < max(2, max_evals):
+
+    def _eval_x(x_vec: np.ndarray) -> list[complex]:
+        nonlocal n_evals
         trial = copy.deepcopy(dd)
         trial["antennas"][0]["loads"] = [
             {"kind": "rjx", "wire": s["wire"], "pulse": s["pulse"],
-             "params": {"r_ohm": 0.0, "x_ohm": float(x_list[k])}}
+             "params": {"r_ohm": 0.0, "x_ohm": float(x_vec[k])}}
             for k, s in enumerate(sources)]
-        zk_list = _solve_port_zins(AntennaDocument.from_dict(trial),
-                                   freq_hz, backend)
         n_evals += 1
-        if max(abs(z.imag) for z in zk_list) <= tol_ohm:
-            break
-        for k in range(len(sources)):
-            x_list[k] -= zk_list[k].imag
+        return _solve_port_zins(AntennaDocument.from_dict(trial),
+                                freq_hz, backend)
+
+    k_n = len(sources)
+    budget = max(12, int(max_evals))
+    schur_x = _schur_resonate(y_port) if y_port is not None else None
+    x_cur = np.asarray(schur_x if schur_x is not None else [-z.imag for z in z0_list], dtype=float)
+    x_prev = np.zeros(k_n, dtype=float)
+    f_prev = np.asarray([z.imag for z in z0_list], dtype=float)
+    zk_list = _eval_x(x_cur)
+    f_cur = np.asarray([z.imag for z in zk_list], dtype=float)
+    best_x, best_z, best_err = x_cur.copy(), zk_list, float(np.max(np.abs(f_cur)))
+    b_mat = np.eye(k_n, dtype=float)
+
+    while best_err > tol_ohm and n_evals < budget:
+        dx = x_cur - x_prev
+        df = f_cur - f_prev
+        denom = float(np.dot(dx, dx))
+        if denom > 1e-18:
+            b_mat = b_mat + np.outer(df - b_mat @ dx, dx) / denom
+        try:
+            step = -np.linalg.solve(b_mat, f_cur)
+        except np.linalg.LinAlgError:
+            step = -0.5 * f_cur
+        max_step = float(np.max(np.abs(step)))
+        if max_step > 500.0:
+            step = step * (500.0 / max_step)
+        accepted = False
+        alpha = 1.0
+        while alpha >= 0.25 and n_evals < budget:
+            x_cand = x_cur + alpha * step
+            z_cand = _eval_x(x_cand)
+            f_cand = np.asarray([z.imag for z in z_cand], dtype=float)
+            err_cand = float(np.max(np.abs(f_cand)))
+            if err_cand < best_err:
+                x_prev, f_prev = x_cur, f_cur
+                x_cur, f_cur, zk_list = x_cand, f_cand, z_cand
+                best_x, best_z, best_err = x_cur.copy(), zk_list, err_cand
+                accepted = True
+                break
+            alpha *= 0.5
+        if not accepted and n_evals < budget:
+            x_cand = x_cur - 0.5 * f_cur
+            z_cand = _eval_x(x_cand)
+            f_cand = np.asarray([z.imag for z in z_cand], dtype=float)
+            x_prev, f_prev = x_cur, f_cur
+            x_cur, f_cur, zk_list = x_cand, f_cand, z_cand
+            err_cand = float(np.max(np.abs(f_cand)))
+            if err_cand < best_err:
+                best_x, best_z, best_err = x_cur.copy(), zk_list, err_cand
+
+    x_list = [float(v) for v in best_x]
+    zk_list = best_z
     if max(abs(z.imag) for z in zk_list) > max(tol_ohm, 1.0):
         raise MatchError(
             f"symmetric matching did not converge within "
-            f"{max(2, max_evals)} solves — nothing applied")
+            f"{budget} solves (best max|Im| = {best_err:.3g} Ω) — "
+            "nothing applied")
     x_final = float(x_list[0])
     w = 2.0 * math.pi * float(freq_hz)
     if x_final > 0:
@@ -377,53 +532,93 @@ def series_to_target(doc, freq_hz: float, target_zin_ohm: complex, *,
     return new_doc, report
 
 
-def _series_to_target_symmetric(base_doc, dd, sources, freq_hz, backend,
-                                verify_rel, z_t):
+def _solve_symmetric_rx(base_doc, dd, sources, freq_hz, backend, verify_rel,
+                        z_t: complex, *, refuse_label: str):
+    """Shared Schur-complement + damped Broyden solver for multi-source r+jX."""
     from ..model.document import AntennaDocument
 
     n_evals = 1
-    z0_list = _solve_port_zins(base_doc, freq_hz, backend)
+    z0_list, y_port = _solve_port_state(base_doc, freq_hz, backend)
     if len(z0_list) != len(sources):
         raise MatchError(
             f"backend {backend!r} did not report per-source impedances "
             f"for {len(sources)} sources")
-    if not all(z_t.real >= z.real - 1e-9 for z in z0_list):
-        raise MatchError(
-            f"target {z_t:.6g} needs negative series R on at least one "
-            "source (non-passive); the load guards refuse it: pick a "
-            "target with R >= current R on every source")
-    r_list = [max(0.0, z_t.real - z.real) for z in z0_list]
-    x_list = [z_t.imag - z.imag for z in z0_list]
-    zk_list = z0_list
-    err = 0.0
-    for _ in range(6):
+
+    schur = _schur_target(y_port, z_t) if y_port is not None else None
+    if schur is not None:
+        r_list, x_list, pred_err, z_pred = schur
+        if pred_err > max(verify_rel, 1e-3):
+            re_max = max(z.real for z in z_pred)
+            raise MatchError(
+                f"{refuse_label} {z_t.real:.6g} Ω cannot be reached with passive "
+                f"series r >= 0 on this coupled array (closest passive port Re ≈ "
+                f"{re_max:.4g} Ω > {z_t.real:.6g} Ω): lowering Re(Zin) needs a "
+                "shunt arm (no ground terminal in the wire kernel) or resizing; "
+                "refused, not approximated")
+    else:
+        if not all(z_t.real >= z.real - 1e-9 for z in z0_list):
+            raise MatchError(
+                f"Re(Zin) > {z_t.real:.6g} Ω on at least one source: a SERIES "
+                "element can only raise the real part — lowering it needs a "
+                "shunt arm (no ground terminal in the wire kernel) or resizing; "
+                "refused, not approximated")
+        r_list = [max(0.0, z_t.real - z.real) for z in z0_list]
+        x_list = [z_t.imag - z.imag for z in z0_list]
+
+    def _eval_rx(rv: list[float], xv: list[float]) -> list[complex]:
+        nonlocal n_evals
         trial = copy.deepcopy(dd)
         trial["antennas"][0]["loads"] = [
             {"kind": "rjx", "wire": s["wire"], "pulse": s["pulse"],
-             "params": {"r_ohm": float(r_list[k]),
-                        "x_ohm": float(x_list[k])}}
+             "params": {"r_ohm": float(rv[k]), "x_ohm": float(xv[k])}}
             for k, s in enumerate(sources)]
-        zk_list = _solve_port_zins(AntennaDocument.from_dict(trial),
-                                   freq_hz, backend)
         n_evals += 1
-        err = max(abs(z - z_t) for z in zk_list) / max(abs(z_t), 1e-9)
-        if err <= max(verify_rel, 1e-4):
+        return _solve_port_zins(AntennaDocument.from_dict(trial),
+                                freq_hz, backend)
+
+    denom = max(abs(z_t), 1e-9)
+    zk_list = _eval_rx(r_list, x_list)
+    err = max(abs(z - z_t) for z in zk_list) / denom
+    best_r, best_x, best_z, best_err = list(r_list), list(x_list), zk_list, err
+
+    # Damped polish if backend has residual non-transparency or no y_port
+    damp = 0.65
+    for _ in range(10):
+        if best_err <= max(verify_rel, 1e-4):
             break
-        for k in range(len(sources)):
-            r_list[k] = max(0.0, r_list[k] + (z_t.real - zk_list[k].real))
-            x_list[k] += (z_t.imag - zk_list[k].imag)
-    if err > max(verify_rel, 1e-3):
+        r_try = [max(0.0, best_r[k] + damp * (z_t.real - best_z[k].real))
+                 for k in range(len(sources))]
+        x_try = [best_x[k] + damp * (z_t.imag - best_z[k].imag)
+                 for k in range(len(sources))]
+        z_try = _eval_rx(r_try, x_try)
+        err_try = max(abs(z - z_t) for z in z_try) / denom
+        if err_try < best_err:
+            best_r, best_x, best_z, best_err = r_try, x_try, z_try, err_try
+        else:
+            damp *= 0.5
+            if damp < 0.1:
+                break
+
+    if best_err > max(verify_rel, 1e-3):
         raise MatchError(
             f"verification FAILED: fresh solve gives "
-            f"{zk_list[0]:.6g}, target {z_t:.6g} (rel err {err:.3g}) — "
+            f"{best_z[0]:.6g}, target {z_t:.6g} (rel err {best_err:.3g}) — "
             "nothing applied")
+
     trial = copy.deepcopy(dd)
     trial["antennas"][0]["loads"] = [
         {"kind": "rjx", "wire": s["wire"], "pulse": s["pulse"],
-         "params": {"r_ohm": float(r_list[k]),
-                    "x_ohm": float(x_list[k])}}
+         "params": {"r_ohm": float(best_r[k]), "x_ohm": float(best_x[k])}}
         for k, s in enumerate(sources)]
-    new_doc = AntennaDocument.from_dict(trial)  # guards decide
+    new_doc = AntennaDocument.from_dict(trial)
+    return new_doc, z0_list, best_z, best_r, best_x, best_err, n_evals
+
+
+def _series_to_target_symmetric(base_doc, dd, sources, freq_hz, backend,
+                                verify_rel, z_t):
+    new_doc, z0_list, zk_list, r_list, x_list, err, n_evals = _solve_symmetric_rx(
+        base_doc, dd, sources, freq_hz, backend, verify_rel, z_t,
+        refuse_label="target")
     report = {
         "freq_hz": float(freq_hz), "backend": backend,
         "zin_before": {"r_ohm": z0_list[0].real, "x_ohm": z0_list[0].imag},
@@ -715,53 +910,10 @@ def pad_match(doc, freq_hz: float, *, zref_ohm: float = 50.0,
 
 def _pad_match_symmetric(base_doc, dd, sources, freq_hz, backend,
                          verify_rel, zref_ohm):
-    from ..model.document import AntennaDocument
-
-    n_evals = 1
-    z0_list = _solve_port_zins(base_doc, freq_hz, backend)
-    if len(z0_list) != len(sources):
-        raise MatchError(
-            f"backend {backend!r} did not report per-source impedances "
-            f"for {len(sources)} sources")
-    if not all(z.real <= zref_ohm + 1e-9 for z in z0_list):
-        raise MatchError(
-            f"Re(Zin) > zref = {zref_ohm:.6g} on at least one source: a "
-            "SERIES pad can only raise the real part — lowering it "
-            "needs a shunt arm (no ground terminal in the wire "
-            "kernel) or antenna resizing; refused, not approximated")
-    r_list = [max(0.0, zref_ohm - z.real) for z in z0_list]
-    x_list = [-z.imag for z in z0_list]
-    zk_list = z0_list
-    err = 0.0
-    for _ in range(6):
-        trial = copy.deepcopy(dd)
-        trial["antennas"][0]["loads"] = [
-            {"kind": "rjx", "wire": s["wire"], "pulse": s["pulse"],
-             "params": {"r_ohm": float(r_list[k]),
-                        "x_ohm": float(x_list[k])}}
-            for k, s in enumerate(sources)]
-        zk_list = _solve_port_zins(AntennaDocument.from_dict(trial),
-                                   freq_hz, backend)
-        n_evals += 1
-        err = max(abs(z - zref_ohm) for z in zk_list) / max(zref_ohm, 1e-9)
-        if err <= max(verify_rel, 1e-4):
-            break
-        for k in range(len(sources)):
-            r_list[k] = max(0.0, r_list[k] + (zref_ohm - zk_list[k].real))
-            x_list[k] -= zk_list[k].imag
-    if err > max(verify_rel, 1e-3):
-        raise MatchError(
-            f"verification FAILED: fresh solve gives "
-            f"{zk_list[0]:.6g}, zref {zref_ohm:.6g} (rel err {err:.3g}) "
-            "— nothing applied")
-    trial = copy.deepcopy(dd)
-    trial["antennas"][0]["loads"] = [
-        {"kind": "rjx", "wire": s["wire"], "pulse": s["pulse"],
-         "params": {"r_ohm": float(r_list[k]),
-                    "x_ohm": float(x_list[k])}}
-        for k, s in enumerate(sources)]
-    new_doc = AntennaDocument.from_dict(trial)  # guards decide
-    eff = z0_list[0].real / zref_ohm
+    new_doc, z0_list, zk_list, r_list, x_list, err, n_evals = _solve_symmetric_rx(
+        base_doc, dd, sources, freq_hz, backend, verify_rel, complex(zref_ohm, 0.0),
+        refuse_label="zref")
+    eff = max(0.0, min(1.0, 1.0 - r_list[0] / max(zref_ohm, 1e-9)))
     report = {
         "freq_hz": float(freq_hz), "backend": backend,
         "zref_ohm": float(zref_ohm),
