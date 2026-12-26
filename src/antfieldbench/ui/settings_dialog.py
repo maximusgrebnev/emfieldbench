@@ -207,7 +207,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         ),
         "rwg_note_caution": (
             "⚠ Caution: dense RWG scales as O(N²) memory and O(N³) time. "
-            "Values above 8,000 increase RAM use and solve time per frequency."
+            "Values above 8,500 increase RAM use and solve time per frequency."
         ),
         "rwg_note_high": (
             "⚠ High memory & time warning: above 16,000 edges, dense solves "
@@ -440,7 +440,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         ),
         "rwg_note_caution": (
             "⚠ Осторожно: плотный RWG растёт как O(N²) по памяти и O(N³) по "
-            "времени. Значения выше 8 000 увеличивают расход ОЗУ и время расчёта."
+            "времени. Значения выше 8 500 увеличивают расход ОЗУ и время расчёта."
         ),
         "rwg_note_high": (
             "⚠ Высокая нагрузка на ОЗУ и CPU: выше 16 000 рёбер плотный расчёт "

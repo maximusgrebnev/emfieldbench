@@ -78,7 +78,7 @@ antfieldbench-mcp               # direct console script
 ### Live MCP Resources, Workflow Prompts & Dynamic Solver Cap
 - **Resources (3):** `antfieldbench://guides/methodology`, `antfieldbench://guides/templates`, `antfieldbench://guides/workflows` (also discoverable via `af_list_catalog(kind="guides"|"methodology"|"workflows"|"template_specs")` for clients that only call tools).
 - **Prompts (7):** `design_optimal_antenna`, `tune_match`, `sweep_bw`, `wideband_patch`, `make_cp`, `scale_band`, `design_subarray`.
-- **Configurable 3D Surface RWG Edge Cap:** defaults to **8,000** RWG edges (configurable `6,000–32,000` in **Settings → Solver & Project Defaults** or via `ANTFIELDBENCH_MAX_RWG_EDGES`, auto-scaled to 23% of host RAM: e.g. `22,000` on 32 GB, `31,000` on 64 GB). Running MCP servers hot-reload `settings.json` changes automatically via mtime caching and expose the active cap in `af_list_catalog()["solver_limits"]` and `af_solve()["mesh"]`.
+- **Configurable 3D Surface RWG Edge Cap:** defaults to **8,500** RWG edges (configurable `6,000–32,000` in **Settings → Solver & Project Defaults** or via `ANTFIELDBENCH_MAX_RWG_EDGES`, auto-scaled to 23% of host RAM: e.g. `22,000` on 32 GB, `31,000` on 64 GB). Running MCP servers hot-reload `settings.json` changes automatically via mtime caching and expose the active cap in `af_list_catalog()["solver_limits"]` and `af_solve()["mesh"]`.
 
 ### OpenCode (`~/.config/opencode/opencode.json`)
 

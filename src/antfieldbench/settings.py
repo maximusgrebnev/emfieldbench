@@ -86,7 +86,7 @@ BEST_DEFAULT_BACKEND = "galerkin_pws"
 
 #: Safe floor, default, and hard ceiling for dense 3D surface RWG edge cap.
 MIN_SURFACE_RWG_EDGES = 6000
-DEFAULT_MAX_SURFACE_RWG_EDGES = 8000
+DEFAULT_MAX_SURFACE_RWG_EDGES = 8500
 HARD_MAX_SURFACE_RWG_EDGES = 32000
 
 _MAX_RWG_EDGES_OVERRIDE: int | None = None
@@ -140,7 +140,7 @@ def recommended_max_surface_rwg_edges(ram_gb: float | None = None) -> int:
     With Rust ``O(T)`` scratch assembly (``AFB-12``) and GPU backends, peak
     dense solve memory is ~1.55x the ``complex128`` matrix ``Z``. Budgets ~23%
     of physical RAM for ``Z`` (~35% peak RAM), snapped to 500-edge steps and
-    clamped to ``[10000, HARD_MAX_SURFACE_RWG_EDGES]`` (or ``8000`` on very
+    clamped to ``[10000, HARD_MAX_SURFACE_RWG_EDGES]`` (or ``8500`` on very
     low-RAM systems).
     """
     mem = detect_system_ram_gb() if ram_gb is None else ram_gb
@@ -181,7 +181,7 @@ def get_max_surface_rwg_edges() -> int:
     2. ``ANTFIELDBENCH_MAX_RWG_EDGES`` environment variable.
     3. Persisted ``max_surface_rwg_edges`` in the user's ``settings.json``
        (mtime-cached so live MCP servers pick up GUI settings changes).
-    4. :data:`DEFAULT_MAX_SURFACE_RWG_EDGES` (8000).
+    4. :data:`DEFAULT_MAX_SURFACE_RWG_EDGES` (8500).
     """
     global _SETTINGS_RWG_CACHE
     if _MAX_RWG_EDGES_OVERRIDE is not None:

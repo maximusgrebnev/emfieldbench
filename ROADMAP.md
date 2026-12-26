@@ -46,7 +46,7 @@
   patch, Taylor-tapered Ka-band SOTM array, S-band isoflux TT&C, 3U CubeSat
   turnstile, offset dish+horn, GNSS choke-ring, bowtie, strip dipole, 90° corner
   reflector, and parabolic dish), plus hardware-aware configurable RWG dense
-  edge cap (`6,000–32,000`, default `8,000`).
+  edge cap (`6,000–32,000`, default `8,500`).
 - **`[CPU] Galerkin MoM — Linear Rooftop (FP64)` (`galerkin_dense`)**
   (`AFB-EFIE-GALERKIN-2.0`): fast multi-core linear-rooftop wire solver.
 - **`[GPU] Dense MoM — CUDA (FP64)` (`gpu_dense`) — primary NVIDIA CUDA solver**:

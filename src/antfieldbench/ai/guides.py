@@ -206,9 +206,12 @@ full-wave MoM solvers (`galerkin_pws` for wires, `rwg_surface` for 3D surfaces).
   templates, and verify `polarization.ar_db`, `g_rhcp_dbic`, `g_lhcp_dbic`, and
   `xpd_cp_db` in `af_solve(include_farfield=true)`.
 - **Dense RWG edge budget (active cap = {active_cap} edges; configurable in Settings):**
-  - `sotm_phased_array` up to 8x8 (`mesh_subdiv=2`, ~4,805 edges), 6x6
-    (`mesh_subdiv=3`, ~6,305 edges), and 5x5 (`mesh_subdiv=4`, ~7,720 edges)
-    solve cleanly at the default {DEFAULT_MAX_SURFACE_RWG_EDGES} cap.
+  - `sotm_phased_array` exact counts: 5x5 (`subdiv=2/3/4` = 1,820 / 4,340 / 8,060
+    edges), 6x6 (`subdiv=2/3/4` = 2,657 / 6,305 / 11,681 edges), and 8x8
+    (`subdiv=2/3/4` = 4,805 / 11,333 / 20,933 edges). Up to 5x5 `subdiv=4`,
+    6x6 `subdiv=3`, and 8x8 `subdiv=2` solve cleanly at the default
+    {DEFAULT_MAX_SURFACE_RWG_EDGES} cap; raising Settings to 12,000+ unlocks
+    6x6 `subdiv=4` and 8x8 `subdiv=3`.
   - `hex_patch_aesa`: `mesh_subdiv=1` and `2` both use the minimal 3-cell
     dual-probe patch (~85 edges/element); 1..4 rings (7..61 elements, up to
     ~5,158 edges) fit within the dense cap. Larger rings (e.g., 12 rings = 469
