@@ -85,6 +85,9 @@ include = [
     "/packaging",
     "/pyproject.toml",
 ]
+exclude = [
+    "/docs/PROGRESS_DASHBOARD.html",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

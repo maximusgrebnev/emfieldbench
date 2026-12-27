@@ -17,7 +17,7 @@ With `AFB-12` complete, dense 3D RWG solves are fast up to `~15,000–25,000` ed
 ## 2. Phased Implementation Plan
 
 ### Stage 1 (`afb13-1`) — 3D RWG H-Matrix / ACA Solver Backend
-- Wire [RwgHierarchicalOperator](file:///Users/mgrebnev/EMFieldBench/src/emfieldbench/solver/hmat/rwg_operator.py) into `HmatBackend` (`src/emfieldbench/solver/hmat/backend.py`) so `backend="hmat"` natively supports 3D solid metallic surfaces (`doc.has_surface`) in addition to PWS thin wires.
+- Wire [RwgHierarchicalOperator](../../../../src/emfieldbench/solver/hmat/rwg_operator.py) into `HmatBackend` (`src/emfieldbench/solver/hmat/backend.py`) so `backend="hmat"` natively supports 3D solid metallic surfaces (`doc.has_surface`) in addition to PWS thin wires.
 - Implement a **block-Jacobi / sparse near-block LU preconditioner** reusing the exact near-diagonal blocks already computed by `RwgHierarchicalOperator` (zero extra matrix evaluations) paired with restarted GMRES (`scipy.sparse.linalg.gmres`) and honest relative residual verification (`||Z I - V|| / ||V|| <= 1e-4`).
 - Enforce honest memory estimation & refusal when even compressed H-Matrix memory exceeds host RAM, while lifting the dense `max_surface_rwg_edges` guard specifically for the compressed `hmat` path.
 
@@ -34,4 +34,4 @@ With `AFB-12` complete, dense 3D RWG solves are fast up to `~15,000–25,000` ed
 - Add `tests/test_rwg_hmat_solver.py`:
   - Overlapping dense (`rwg_surface`) vs H-Matrix (`hmat`) parity on `leo_ku_hex_aesa_19el` (`M=1,600`) and `ka_sotm_array_tapered` (`M=2,657`): `rel |ΔZin| < 1e-3`, `|ΔGmax| < 0.02 dB`, power-balance closure, and tamper/non-convergence refusal checks.
   - GPU mixed-precision vs pure FP64 parity `< 1e-12` + sweep-cache invariance test (`0.000e+00` delta).
-- Measure and publish `M = 1,600 .. 40,000` memory & wall-time scaling tables across Mac (Apple M5) and Desktop (`VAULT`, RTX 4090) in `docs/GPU_BASELINE.md` and `docs/HIERARCHICAL.md`.
+- Measure and publish `M = 1,600 .. 40,000` memory & wall-time scaling tables across Mac (Apple M5) and Windows Desktop (RTX 4090) in `docs/GPU_BASELINE.md` and `docs/HIERARCHICAL.md`.

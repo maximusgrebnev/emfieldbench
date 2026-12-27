@@ -82,5 +82,6 @@ rehearsal verifies what was already true.
 
 1. Bump `version` in `pyproject.toml` (+ README artifact examples).
 2. `scripts/release.sh` — copy its output tail (SHA256SUMS) into notes.
-3. `git tag v<version> && git push --tags` (to the future host).
-4. Upload `dist/` with checksums to the package index — human act.
+3. `git tag v<version> && git push --tags` to trigger `.github/workflows/build-*.yml` desktop installers and attach release binaries.
+4. Update `Casks/emfieldbench.rb` in `maximusgrebnev/homebrew-tap` with the new version and final macOS `arm64` / `x86_64` `.dmg` SHA-256 digests (`brew install --cask --no-quarantine maximusgrebnev/tap/emfieldbench`).
+5. Upload `dist/` with checksums to the package index — human act.

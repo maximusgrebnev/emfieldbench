@@ -1098,8 +1098,8 @@ def build_qss(pal: dict[str, Any]) -> str:
         color: {pal['text']};
         border: 1px solid {pal['border']};
         border-radius: 7px;
-        padding: 3px 8px;
-        min-height: 22px;
+        padding: 2px 8px;
+        min-height: 18px;
     }}
     QSpinBox, QDoubleSpinBox, QComboBox {{
         padding-right: 25px;

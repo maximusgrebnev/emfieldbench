@@ -3,7 +3,7 @@
 > **Audited & Synchronized:** 2026-12-24 against live codebase state (`v0.1.1`,
 > 73 built-in presets across 11 groups, 18 CLI subcommands, 11 solver backends,
 > `main_window.py` 10,706 lines).
-> **Governing documents:** [ROADMAP.md](../../../ROADMAP.md) · [PLAN.md](../../../PLAN.md) · [AGENTS.md](../../../AGENTS.md) · [Progress Dashboard](../../PROGRESS_DASHBOARD.html)
+> **Governing documents:** [ROADMAP.md](../../../ROADMAP.md) · [PLAN.md](../../../PLAN.md) · [AGENTS.md](../../../AGENTS.md)
 
 ---
 

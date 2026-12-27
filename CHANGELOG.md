@@ -220,10 +220,9 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     (EN/RU).
 - **Documentation & roadmap:**
   - Added audited `v0.2.0` agent implementation plan (`docs/plans/v0.2.0/`,
-    `AFB-01`…`AFB-10`), cross-project documentation parity bundle
+    `AFB-01`…`AFB-10`) and cross-project documentation parity bundle
     (`SECURITY.md`, `CODE_SIGNING_POLICY.md`, `docs/README.md`,
-    `docs/MODULES_REFERENCE.md`, `docs/BATCH_AND_PRODUCTION.md`), and
-    interactive `docs/PROGRESS_DASHBOARD.html`.
+    `docs/MODULES_REFERENCE.md`, `docs/BATCH_AND_PRODUCTION.md`).
 
 ## Unreleased (M9 in progress)
 

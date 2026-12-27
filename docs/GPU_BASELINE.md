@@ -65,7 +65,7 @@ Windows x86_64 MSVC, `19/19` tests passed on both).
 | `matrix_free` GMRES (`reflectarray_5x5`) | — | 2.195 s | **0.116 s** | — | **19.0×** (vs 10T) | — | `4.49e-15` |
 | `1° 3D Wire FF` (65k+288k, 5×5 RA) | — | 0.281 s | **0.140 s** | — | **2.0×** (vs 10T) | — | `ΔG = 7.11e-15 dB` |
 
-### Windows 11 Desktop (`VAULT`, 32-Thread CPU [16T Auto] + NVIDIA GeForce RTX 4090 24 GB, CuPy 14.3.0 / CUDA 12.9)
+### Windows 11 Desktop (32-Thread CPU [16T Auto] + NVIDIA GeForce RTX 4090 24 GB, CuPy 14.3.0 / CUDA 12.9)
 
 | Workload | 1T Python | 16T Python | 16T Rust (`AFB-12`) | RTX 4090 FP64 | Rust vs 1T / 16T | RTX 4090 vs 1T / 16T | Rust / CUDA Accuracy | PCIe H2D / D2H |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|

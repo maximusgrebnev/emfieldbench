@@ -89,7 +89,7 @@ Using a pure-`std` Rust `cdylib` crate (`native/emfieldbench_native/`) instead o
 | `reflectarray_5x5` ($N=310$) | `matrix_free` | — | 2,192 ms | **118.0 ms** | — | **18.59×** | `4.49e-15` |
 | `ka_sotm_array_tapered` ($M=2{,}657$) | `RwgHierarchicalOperator` | — | — | `1.69×` RAM comp (`588/1024` far, `r̄=12.1`) | — | sub-block `< 1e-12` | `mv_err=6.86e-3` |
 
-### Cross-Platform Windows 11 Desktop Verification (`VAULT`, 32T CPU [16T Auto] + RTX 4090, `2026-12-27`)
+### Cross-Platform Windows 11 Desktop Verification (32T CPU [16T Auto] + RTX 4090, `2026-12-27`)
 
 Compiled cleanly via MSVC (`emfieldbench_native.dll`, `251.0 KiB`, `3.06 s`), `19/19` passed in `tests/test_native_rust.py`, reproducible via `scripts/bench_mac_desktop.py`:
 

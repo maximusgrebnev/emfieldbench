@@ -26,6 +26,31 @@
 
 **EMFieldBench** is an open-source, self-verifying full-wave Method-of-Moments (MoM) electromagnetic and antenna engineering workbench. It combines exact thin-wire formulations (**PWS-3.0**) and full-wave 3D solid metallic surface solvers (**RWG-3D**) with Rust native CPU kernels, multi-core CPU parallelization, and full-GPU acceleration (**Apple Silicon Metal** & **NVIDIA CUDA FP64**), Time-Domain Reflectometry (**TDR**), multi-port **S-parameters & MIMO**, feedline/balun cascades, pass/fail limit masks, dynamic parameter scrubbing, and in-file Git-like revision trees — all behind a strict **Headless Core + Identical CLI / Bilingual (EN/RU) Desktop GUI** architecture.
 
+<p align="center">
+  <img src="docs/images/workbench_ku_aesa.png" alt="EMFieldBench Workbench — LEO Ku-Band 19-Element Hexagonal Patch AESA solved on Apple Metal GPU with 3D RHCP Radiation Pattern and Sweep Table" width="100%" />
+  <br/>
+  <sub><strong>Full-Wave Workbench:</strong> 19-element Ku-band hexagonal patch AESA (<code>leo_ku_hex_aesa_19el</code>, 11.7 GHz RHCP, +17.99 dBic, F/B 30.1 dB) solved on Apple Metal GPU with 3° 3D radiation pattern, antenna overlay, and wideband sweep table.</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/surface_currents_js.png" alt="3D RWG Surface Current Density |J_s| with Inductive and Capacitive Hotspot Callouts" width="100%" /><br/>
+      <sub><strong>3D Surface Currents <code>|J_s|</code> &amp; Hotspots:</strong> RWG triangular-patch current density map with inductive (<code>J#1–J#3</code>) and charge (<code>Q#1–Q#3</code>) hotspot callouts and phase animation.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/pattern_waterfall_3d.png" alt="3D Pattern Waterfall Gain(Angle, Frequency) on 5-Element 20m DX Yagi" width="100%" /><br/>
+      <sub><strong>3D Pattern Waterfall:</strong> Full-wave <code>Gain(Angle, Frequency)</code> 3D solid-body surface across 13.4–14.8 MHz (5-element DX Yagi, PWS-3.0), highlighting in-band back-lobe nulling.</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/cad_editor_4pane.png" alt="4-Viewport Hybrid CAD Editor (3D + XY / XZ / YZ) with Exploded Structural Layers" width="100%" />
+  <br/>
+  <sub><strong>4-Viewport CAD Editor (<code>3D + 3×2D</code>):</strong> Synchronized 3D perspective and XY / XZ / YZ orthographic projections with structural layer visibility, vertical explode slider, feed-port markers, and live parametric sizing.</sub>
+</p>
+
 ---
 
 ## Key Capabilities
@@ -62,29 +87,29 @@ All benchmarks measure **end-to-end wall time** (discretization, matrix assembly
 
 ### Apple M5 (10-Core CPU Python vs. Rust Native vs. Metal Full-GPU — End-to-End)
 
-| Workload | 1T Python | 10T Python | 10T Rust (`AFB-12`) | Metal Full-GPU | Rust vs 1T / 10T | Metal vs 1T / 10T | Rust / Metal Accuracy |
+| <sub>Workload</sub> | <sub>1T&nbsp;Py&nbsp;[s]</sub> | <sub>10T&nbsp;Py&nbsp;[s]</sub> | <sub>10T&nbsp;Rust&nbsp;[s]</sub> | <sub>Metal&nbsp;[s]</sub> | <sub>Rust&nbsp;(1T/10T)</sub> | <sub>Metal&nbsp;(1T/10T)</sub> | <sub>Rel.&nbsp;Err&nbsp;(Rust/Metal)</sub> |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `leo_ku_hex_aesa_19el` ($M = 1{,}600$ RWG) | 2.708 s | 0.692 s | **0.177 s** | **0.075 s** | **15.3× / 3.9×** | **36.3× / 9.3×** | `3.09e-14` / `6.16e-06` |
-| `ka_sotm_array_tapered` ($M = 2{,}657$ RWG) | 4.845 s | 1.377 s | **0.391 s** | **0.183 s** | **12.4× / 3.5×** | **26.4× / 7.5×** | `4.76e-15` / `1.17e-06` |
-| `spacecraft_leo_dra_37el` ($M = 3{,}250$ RWG) | 7.612 s | 2.189 s | **0.625 s** | **0.274 s** | **12.2× / 3.5×** | **27.8× / 8.0×** | `1.26e-14` / `8.23e-06` |
-| `reflectarray_5x5` ($N = 272$ wire) | 0.087 s | 0.043 s | **0.016 s** | 0.034 s | **5.4× / 2.6×** | **2.6× / 1.3×** | `5.78e-15` / `7.49e-08` |
-| `1° 3D Far-Field` (37-el DRA, 65k dirs) | 1.558 s | 0.384 s | **0.175 s** | **0.032 s** | **8.9× / 2.2×** | **48.0× / 11.8×** | `2.80e-15` / `8.07e-06` |
-| `11-pt RWG Sweep` (2×2 CP Array, $M = 1{,}200$) | 15.380 s | 3.826 s | **0.991 s** | **0.383 s** | **15.5× / 3.9×** | **40.1× / 10.0×** | `2.28e-14` / `1.05e-05` |
-| `Sommerfeld Q` (`reflectarray_5x5`, $N = 272$) | 2.640 s | 2.640 s | **0.038 s** | — | **70.1×** | — | `1.22e-16` |
-| `matrix_free` GMRES (`reflectarray_5x5`) | — | 2.195 s | **0.116 s** | — | **19.0×** (vs 10T) | — | `4.49e-15` |
+| <sub>`leo_ku_hex_aesa_19el`</sub><br/><sub>1,600&nbsp;RWG</sub> | <sub>2.708</sub> | <sub>0.692</sub> | <sub>**0.177**</sub> | <sub>**0.075**</sub> | <sub>**15.3×**/3.9×</sub> | <sub>**36.3×**/9.3×</sub> | <sub>`3.09e‑14`/`6.16e‑06`</sub> |
+| <sub>`ka_sotm_array_tapered`</sub><br/><sub>2,657&nbsp;RWG</sub> | <sub>4.845</sub> | <sub>1.377</sub> | <sub>**0.391**</sub> | <sub>**0.183**</sub> | <sub>**12.4×**/3.5×</sub> | <sub>**26.4×**/7.5×</sub> | <sub>`4.76e‑15`/`1.17e‑06`</sub> |
+| <sub>`spacecraft_leo_dra_37el`</sub><br/><sub>3,250&nbsp;RWG</sub> | <sub>7.612</sub> | <sub>2.189</sub> | <sub>**0.625**</sub> | <sub>**0.274**</sub> | <sub>**12.2×**/3.5×</sub> | <sub>**27.8×**/8.0×</sub> | <sub>`1.26e‑14`/`8.23e‑06`</sub> |
+| <sub>`reflectarray_5x5`</sub><br/><sub>272&nbsp;wire</sub> | <sub>0.087</sub> | <sub>0.043</sub> | <sub>**0.016**</sub> | <sub>0.034</sub> | <sub>**5.4×**/2.6×</sub> | <sub>**2.6×**/1.3×</sub> | <sub>`5.78e‑15`/`7.49e‑08`</sub> |
+| <sub>`1° 3D Far-Field`</sub><br/><sub>37‑el&nbsp;DRA,&nbsp;65k&nbsp;dirs</sub> | <sub>1.558</sub> | <sub>0.384</sub> | <sub>**0.175**</sub> | <sub>**0.032**</sub> | <sub>**8.9×**/2.2×</sub> | <sub>**48.0×**/11.8×</sub> | <sub>`2.80e‑15`/`8.07e‑06`</sub> |
+| <sub>`11-pt RWG Sweep`</sub><br/><sub>2×2&nbsp;CP,&nbsp;1,200&nbsp;RWG</sub> | <sub>15.380</sub> | <sub>3.826</sub> | <sub>**0.991**</sub> | <sub>**0.383**</sub> | <sub>**15.5×**/3.9×</sub> | <sub>**40.1×**/10.0×</sub> | <sub>`2.28e‑14`/`1.05e‑05`</sub> |
+| <sub>`Sommerfeld Q`</sub><br/><sub>`reflectarray_5x5`</sub> | <sub>2.640</sub> | <sub>2.640</sub> | <sub>**0.038**</sub> | <sub>—</sub> | <sub>**70.1×**</sub> | <sub>—</sub> | <sub>`1.22e‑16`</sub> |
+| <sub>`matrix_free` GMRES</sub><br/><sub>`reflectarray_5x5`</sub> | <sub>—</sub> | <sub>2.195</sub> | <sub>**0.116**</sub> | <sub>—</sub> | <sub>**19.0×**&nbsp;(10T)</sub> | <sub>—</sub> | <sub>`4.49e‑15`</sub> |
 
 ### Windows 11 Desktop (32-Thread CPU [16T Auto] Python vs. Rust Native vs. RTX 4090 CUDA FP64)
 
-| Workload | 1T Python | 16T Python | 16T Rust (`AFB-12`) | RTX 4090 FP64 | Rust vs 1T / 16T | RTX 4090 vs 1T / 16T | Rust / CUDA Accuracy |
+| <sub>Workload</sub> | <sub>1T&nbsp;Py&nbsp;[s]</sub> | <sub>16T&nbsp;Py&nbsp;[s]</sub> | <sub>16T&nbsp;Rust&nbsp;[s]</sub> | <sub>4090&nbsp;[s]</sub> | <sub>Rust&nbsp;(1T/16T)</sub> | <sub>4090&nbsp;(1T/16T)</sub> | <sub>Rel.&nbsp;Err&nbsp;(Rust/CUDA)</sub> |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `leo_ku_hex_aesa_19el` ($M = 1{,}600$ RWG) | 5.727 s | 2.167 s | **0.253 s** | **0.072 s** | **22.6× / 8.6×** | **79.5× / 30.1×** | `3.33e-14` / `2.59e-14` |
-| `ka_sotm_array_tapered` ($M = 2{,}657$ RWG) | 10.376 s | 3.540 s | **0.529 s** | **0.128 s** | **19.6× / 6.7×** | **81.1× / 27.7×** | `2.11e-14` / `4.04e-14` |
-| `spacecraft_leo_dra_37el` ($M = 3{,}250$ RWG) | 16.003 s | 5.712 s | **0.797 s** | **0.184 s** | **20.1× / 7.2×** | **87.0× / 31.0×** | `4.92e-15` / `1.81e-14` |
-| `reflectarray_5x5` ($N = 272$ wire) | 0.242 s | 0.168 s | **0.110 s** | 0.150 s | **2.2× / 1.5×** | **1.6× / 1.1×** | `3.36e-15` / `5.73e-15` |
-| `1° 3D Far-Field` (37-el DRA, 65k dirs) | 4.879 s | 1.042 s | **0.226 s** | **0.073 s** | **21.6× / 4.6×** | **66.8× / 14.3×** | `2.06e-15` / `3.02e-14` |
-| `11-pt RWG Sweep` (2×2 CP Array, $M = 1{,}200$) | 31.483 s | 10.191 s | **1.538 s** | **0.356 s** | **20.5× / 6.6×** | **88.4× / 28.6×** | `4.41e-14` / `1.08e-13` |
-| `Sommerfeld Q` (`reflectarray_5x5`, $N = 272$) | 5.598 s | 5.598 s | **0.035 s** | — | **161.5×** | — | `1.25e-16` |
-| `matrix_free` GMRES (`reflectarray_5x5`) | — | 5.705 s | **0.250 s** | — | **22.8×** (vs 16T) | — | `4.77e-15` |
+| <sub>`leo_ku_hex_aesa_19el`</sub><br/><sub>1,600&nbsp;RWG</sub> | <sub>5.727</sub> | <sub>2.167</sub> | <sub>**0.253**</sub> | <sub>**0.072**</sub> | <sub>**22.6×**/8.6×</sub> | <sub>**79.5×**/30.1×</sub> | <sub>`3.33e‑14`/`2.59e‑14`</sub> |
+| <sub>`ka_sotm_array_tapered`</sub><br/><sub>2,657&nbsp;RWG</sub> | <sub>10.376</sub> | <sub>3.540</sub> | <sub>**0.529**</sub> | <sub>**0.128**</sub> | <sub>**19.6×**/6.7×</sub> | <sub>**81.1×**/27.7×</sub> | <sub>`2.11e‑14`/`4.04e‑14`</sub> |
+| <sub>`spacecraft_leo_dra_37el`</sub><br/><sub>3,250&nbsp;RWG</sub> | <sub>16.003</sub> | <sub>5.712</sub> | <sub>**0.797**</sub> | <sub>**0.184**</sub> | <sub>**20.1×**/7.2×</sub> | <sub>**87.0×**/31.0×</sub> | <sub>`4.92e‑15`/`1.81e‑14`</sub> |
+| <sub>`reflectarray_5x5`</sub><br/><sub>272&nbsp;wire</sub> | <sub>0.242</sub> | <sub>0.168</sub> | <sub>**0.110**</sub> | <sub>0.150</sub> | <sub>**2.2×**/1.5×</sub> | <sub>**1.6×**/1.1×</sub> | <sub>`3.36e‑15`/`5.73e‑15`</sub> |
+| <sub>`1° 3D Far-Field`</sub><br/><sub>37‑el&nbsp;DRA,&nbsp;65k&nbsp;dirs</sub> | <sub>4.879</sub> | <sub>1.042</sub> | <sub>**0.226**</sub> | <sub>**0.073**</sub> | <sub>**21.6×**/4.6×</sub> | <sub>**66.8×**/14.3×</sub> | <sub>`2.06e‑15`/`3.02e‑14`</sub> |
+| <sub>`11-pt RWG Sweep`</sub><br/><sub>2×2&nbsp;CP,&nbsp;1,200&nbsp;RWG</sub> | <sub>31.483</sub> | <sub>10.191</sub> | <sub>**1.538**</sub> | <sub>**0.356**</sub> | <sub>**20.5×**/6.6×</sub> | <sub>**88.4×**/28.6×</sub> | <sub>`4.41e‑14`/`1.08e‑13`</sub> |
+| <sub>`Sommerfeld Q`</sub><br/><sub>`reflectarray_5x5`</sub> | <sub>5.598</sub> | <sub>5.598</sub> | <sub>**0.035**</sub> | <sub>—</sub> | <sub>**161.5×**</sub> | <sub>—</sub> | <sub>`1.25e‑16`</sub> |
+| <sub>`matrix_free` GMRES</sub><br/><sub>`reflectarray_5x5`</sub> | <sub>—</sub> | <sub>5.705</sub> | <sub>**0.250**</sub> | <sub>—</sub> | <sub>**22.8×**&nbsp;(16T)</sub> | <sub>—</sub> | <sub>`4.77e‑15`</sub> |
 
 > **Honest Scaling Discipline:** Reproducible via `uv run python scripts/bench_mac_desktop.py`. For small thin-wire models ($N < 300$), GPU launch overhead dominates and native Rust CPU (`galerkin_pws` + `emfieldbench_native`) beats both Metal (`16 ms` vs `34 ms`) and RTX 4090 (`110 ms` vs `150 ms`). On CPU-only hosts, Rust delivers **12×–23×** over 1T Python (**3.5×–8.6×** over multi-core Python) on 3D RWG surfaces and sweeps, **19×–23×** on `matrix_free`, and **70×–162×** on Sommerfeld `Q`. For large 3D RWG arrays, 1° far-field grids, and wideband sweeps, Apple Metal (**26×–48× vs. 1T**) and NVIDIA CUDA FP64 (**67×–88× vs. 1T**, `~1e-14` parity) remain fastest. Pure-Python CPU-only operation remains 100% supported.
 
@@ -117,7 +142,15 @@ EMFieldBench ships with **96 guarded built-in antenna & array presets across 10 
 
 ## Quickstart
 
-### 1. Installation (`uv`)
+### 1. Prebuilt Desktop & CLI Releases (macOS · Windows · Linux)
+
+* **macOS (Homebrew — Apple Silicon & Intel):** installs both `/Applications/EMFieldBench.app` and the `emfieldbench` CLI on your `PATH`:
+  ```bash
+  brew install --cask --no-quarantine maximusgrebnev/tap/emfieldbench
+  ```
+* **Direct Downloads:** grab prebuilt `.dmg` (macOS `arm64` / `x86_64`), portable `.exe` / `.zip` (Windows x64), or `.AppImage` / `.tar.gz` (Linux `x86_64`) from **[GitHub Releases](https://github.com/maximusgrebnev/emfieldbench/releases/latest)**. See [First Launch & Unsigned Release Notes](#first-launch--unsigned-release-notes) below if macOS Gatekeeper or Windows SmartScreen prompts on first run.
+
+### 2. From Source (`uv`)
 
 ```bash
 # Headless core + dev tools (Python 3.12+, numpy/scipy/matplotlib, CPU-only)
@@ -130,7 +163,7 @@ uv sync --group dev --extra gui
 uv sync --group dev --extra gui --extra gpu --extra ai
 ```
 
-### 2. Launch Desktop Workbench, Headless CLI, or MCP Server
+### 3. Launch Desktop Workbench, Headless CLI, or MCP Server
 
 ```bash
 # Launch interactive bilingual desktop workbench (--lang en|ru)
@@ -159,7 +192,7 @@ uv run pytest -q
 
 Browse the complete **[Documentation Bundle Index](docs/README.md)**:
 
-1. **[PLAN.md](PLAN.md)** & **[ROADMAP.md](ROADMAP.md)** — master engineering plan, living roadmap, **[v0.2.0 Agent Plan](docs/plans/v0.2.0/README.md)**, and interactive **[Progress Dashboard](docs/PROGRESS_DASHBOARD.html)**.
+1. **[PLAN.md](PLAN.md)** & **[ROADMAP.md](ROADMAP.md)** — master engineering plan, living roadmap, and **[v0.2.0 Agent Plan](docs/plans/v0.2.0/README.md)**.
 2. **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** & **[docs/MODULES_REFERENCE.md](docs/MODULES_REFERENCE.md)** — layered architecture and complete module catalog.
 3. **[docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)**, **[docs/AI_MCP.md](docs/AI_MCP.md)** & **[docs/BATCH_AND_PRODUCTION.md](docs/BATCH_AND_PRODUCTION.md)** — all 30 CLI subcommands, built-in AI Copilot & MCP server (`emfieldbench mcp`), headless batch pipelines, CUDA runs, and CI gates.
 4. **[docs/FILE_FORMATS.md](docs/FILE_FORMATS.md)** — native `.emfb.json`, clean-room `.maa` interop, Excel/CSV wire tables, Touchstone `.s1p`/`.sNp`, and PDF reports.
@@ -174,6 +207,74 @@ Browse the complete **[Documentation Bundle Index](docs/README.md)**:
 1. **Strict Headless Core / Optional GUI Boundary:** All physics, MoM kernels, multi-core/GPU engines, field integrals, TDR, and S-parameter routines depend solely on `numpy`, `scipy`, and `matplotlib`. `PySide6` and `PyVista/VTK` live strictly in `src/emfieldbench/ui/`.
 2. **Honest Refusals Over Silent Approximations:** Ill-posed geometries, thin-wire violations, non-passive loads, missing CUDA stacks, or unsupported ground contacts raise named errors with physical diagnostics rather than silently altering the model.
 3. **6-Layer Verification Pyramid:** Every solver and post-processor is gated by analytical oracles, mesh convergence asymptotics, power-balance & reciprocity invariants, `nec2c` cross-validation, CLI ↔ GUI parity tests, and negative physics tamper gates. See [docs/VERIFICATION.md](docs/VERIFICATION.md) and [docs/VALIDATED_MODELS.md](docs/VALIDATED_MODELS.md).
+
+---
+
+## Desktop Packaging & Local Builds
+
+### macOS Application Bundle (`.app` / `.dmg` — Apple Silicon & Intel)
+
+Install directly via Homebrew (installs both `/Applications/EMFieldBench.app` and the `emfieldbench` CLI):
+
+```bash
+brew install --cask --no-quarantine maximusgrebnev/tap/emfieldbench
+```
+
+To upgrade later: `brew upgrade --cask --no-quarantine maximusgrebnev/tap/emfieldbench`.
+
+Or build native macOS `.app` bundles and compressed drag-to-Applications `.dmg` installers directly on macOS (`arm64`, Intel `x86_64` natively or via Rosetta 2, or `both`):
+
+```bash
+./packaging/build_macos_dmg.sh --arch both
+```
+
+Outputs `dist/release/EMFieldBench-v0.2.0-macos-arm64.dmg` and `dist/release/EMFieldBench-v0.2.0-macos-x86_64.dmg`. Inside a macOS `.app` bundle, settings, custom presets, and AI workspace data persist in `~/.emfieldbench/` and `~/Library/Application Support/emfieldbench/` across upgrades without modifying the `.app` bundle. Automated CI builds for both architectures run via [.github/workflows/build-macos.yml](.github/workflows/build-macos.yml).
+
+### Windows Portable (`.exe` / `.zip` — x64, Optional CUDA)
+
+EMFieldBench supports zero-install portable packaging for Windows 10/11 (x64):
+
+- **Portable storage:** Frozen builds automatically store `settings.json`, custom presets, and caches inside `EMFieldBench_Data\` right beside `EMFieldBench.exe` (falling back to `%LOCALAPPDATA%\EMFieldBench` on read-only media) — no installer and no registry writes.
+- **Build locally on Windows:** double-click [packaging/build_windows_portable.bat](packaging/build_windows_portable.bat) or run:
+  ```powershell
+  .\packaging\build_windows_portable.ps1 -Mode both
+  ```
+  Outputs both a single-file portable executable (`dist\release\EMFieldBench-Portable-v0.2.0-win64.exe`) and a fast-launch portable archive (`dist\release\EMFieldBench-Portable-v0.2.0-win64.zip`) with `SHA256SUMS-windows.txt` (pass `-HostCuda` or `-BundleCuda` to include NVIDIA CUDA FP64 support).
+- **Automated Cloud Build:** [.github/workflows/build-windows-portable.yml](.github/workflows/build-windows-portable.yml) builds and smoke-tests native Windows x64 binaries on `windows-latest`.
+
+### Linux (`.AppImage` & Portable `.tar.gz`)
+
+EMFieldBench supports native Linux packaging (Ubuntu/Debian/Fedora/Arch, X11 & Wayland):
+
+- **Build locally on Linux:**
+  ```bash
+  ./packaging/build_linux.sh --mode both
+  ```
+  Outputs a fast-launch portable archive (`dist/release/EMFieldBench-v0.2.0-linux-<arch>.tar.gz`) and a self-contained `dist/release/EMFieldBench-v0.2.0-linux-<arch>.AppImage` with `SHA256SUMS-linux.txt`.
+- **Desktop launcher & file associations:** Extract the tarball and run `./install_desktop_entry.sh` (no `sudo` needed) to register the application icon, launcher, and `.emfb.json` / `.maa` MIME associations under `~/.local/share/`.
+- **Data persistence:** Extracted portable tarballs store user data inside `EMFieldBench_Data/` beside the binary; `.AppImage` builds persist settings and caches under `~/.emfieldbench/` across upgrades.
+- **Automated Cloud Build:** [.github/workflows/build-linux.yml](.github/workflows/build-linux.yml) builds and smoke-tests Linux x86_64 `.AppImage` and `.tar.gz` artifacts on `ubuntu-24.04`.
+
+---
+
+## First Launch & Unsigned Release Notes
+
+Prebuilt desktop releases are currently **unsigned / ad-hoc signed** (not yet Apple-notarized or Windows Authenticode-signed). Before launching a downloaded binary, verify its integrity against the release checksum files (`SHA256SUMS`, `SHA256SUMS-windows.txt`, `SHA256SUMS-linux.txt`) on the **[GitHub Release](https://github.com/maximusgrebnev/emfieldbench/releases/latest)**:
+
+- **macOS Gatekeeper:** macOS `.dmg` builds are ad-hoc signed. Installing with Homebrew `--no-quarantine` avoids the first-launch quarantine block. If installing manually from a `.dmg`, drag `EMFieldBench.app` to `/Applications` and, if macOS reports the app cannot be opened or is damaged, clear the download quarantine attribute:
+  ```bash
+  xattr -cr /Applications/EMFieldBench.app
+  ```
+- **Windows Defender SmartScreen:** Until Authenticode signing is active, Windows may display *"Windows protected your PC"* / *"Unknown publisher"* on newly downloaded releases. Verify the SHA-256 checksum against `SHA256SUMS-windows.txt`, then click **More info → Run anyway**.
+- **Linux `.AppImage`:** Verify against `SHA256SUMS-linux.txt`, mark executable, and run:
+  ```bash
+  chmod +x EMFieldBench-v0.2.0-linux-x86_64.AppImage
+  ./EMFieldBench-v0.2.0-linux-x86_64.AppImage
+  ```
+
+## Code Signing Policy & Privacy
+
+EMFieldBench runs **100% locally and offline** with zero telemetry or background network calls. See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) and [SECURITY.md](SECURITY.md) for build provenance, checksum verification, team roles, privacy guarantees, and vulnerability reporting.
 
 ---
 

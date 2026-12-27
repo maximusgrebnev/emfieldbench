@@ -26,3 +26,6 @@ src/emfieldbench/_native/*.dylib
 src/emfieldbench/_native/*.so
 src/emfieldbench/_native/*.dll
 src/emfieldbench/_native/*.pdb
+
+# Local engineering dashboard (kept local only; never committed to GitHub)
+docs/PROGRESS_DASHBOARD.html

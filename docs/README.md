@@ -29,7 +29,6 @@ Welcome to the **EMFieldBench** engineering documentation package. Every documen
 | **[RELEASE.md](RELEASE.md)** | Versioning, `scripts/release.sh` gates, macOS `.dmg` / Windows portable (`-HostCuda`/`-BundleCuda`) / Linux `.AppImage` builds, SBOM, and checksums. | Cutting verified releases |
 | **[ROADMAP.md](../ROADMAP.md)** & **[PLAN.md](../PLAN.md)** | Living milestone roadmap (`M0–M9+` shipped, `v0.2.0` Active Track `AFB-01`…`AFB-10`, `M10–M11` next) and master engineering plan. | Planning upcoming features & releases |
 | **[v0.2.0 Agent Implementation Plan](plans/v0.2.0/README.md)** | Audited master plan and 10 agent-ready specs (`AFB-01`…`AFB-10`) with fixed physics oracles, schema rules, and test matrices. | Implementing `v0.2.0` features |
-| **[PROGRESS_DASHBOARD.html](PROGRESS_DASHBOARD.html)** | Interactive 4-tab HTML engineering progress dashboard (Overview, Metrics, Stages & Tasks, CI & Checks) tracking `M0–M9+`, `AFB-01`…`AFB-10`, and `M10–M11`. | Tracking live milestone progress in browser |
 | **[AGENTS.md](../AGENTS.md)** | Mandatory contributor & AI agent engineering rules: headless boundary, honest refusals, EN/RU parity, and doc sync. | Modifying or extending EMFieldBench |
 | **[SECURITY.md](../SECURITY.md)** & **[CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)** | Vulnerability reporting, download SHA-256 verification, offline privacy policy, and build provenance. | Security & compliance review |
 
