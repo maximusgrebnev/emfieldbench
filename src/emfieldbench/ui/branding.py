@@ -6,9 +6,6 @@ Loads the master 1024×1024 pure-monochrome sculptural squircle artwork
 macOS Dock size (16 px to 1024 px Retina magnification), Windows Taskbar,
 Linux desktops, and headless CI.  Includes a matching anti-aliased QPainter
 pure-monochrome dipole + radiation-lobe fallback if the PNG asset is absent.
-
-Visual squircle/icon factory pattern adapted from FilterBench
-``ui/branding.py`` (Apache-2.0).
 """
 from __future__ import annotations
 

@@ -293,7 +293,7 @@ negative-results rule per PLAN.md §7). Highlights relevant to M1:
    *physics*, not end-count semantics: feeding any open-ended wire at its tip
    gives a huge capacitive Zin regardless of what the code means (re-measured
    at M2b: λ/2 dipole E0 → 1444.6 − j5356.5 Ω at N=41). The frozen prototype
-   (`validation/m1_frozen_v3.py`: `E0 → base + nw − 1`) and MMANA's documented
+   (`validation/m1_frozen_v3.py`: `E0 → base + nw − 1`) and legacy `.maa` documented
    "feed at the end" semantics agree on end-counting; M1's "E0 ≡ B0 ≡ segment 0"
    was an envelope restriction (offsets forced to 0), not a validated
    equivalence. M2b restores E = last-segment base with signed offsets
@@ -309,7 +309,7 @@ negative-results rule per PLAN.md §7). Highlights relevant to M1:
 
 - Dense O(N³) solve: envelope documented in §5; scalable solvers are M3+.
 - Real ground: *reflection-coefficient fields delivered at M2d-A* (§10;
-  NUMERICAL_CONVENTIONS §4/§8.7) — Z keeps the PEC image (MMANA semantics),
+  NUMERICAL_CONVENTIONS §4/§8.7) — Z keeps the PEC image (MININEC PEC-image semantics),
   contact / sub-plane / multi-layer ground refuse honestly (rc 3/2). The
   Sommerfeld compose mode (ground loss inside Z, contact-capable) was
   *delivered at M2d-B* (§11); `add_height` / `virtual_ground` remain

@@ -95,7 +95,7 @@ def _render_padded_png_bytes(master: QImage, size: int) -> bytes:
 def _render_fullbleed_png_bytes(master: QImage, crop_rect: QRect, size: int) -> bytes:
     """Render full-bleed (~96% fill) Windows taskbar frame onto a transparent canvas."""
     cropped = master.copy(crop_rect)
-    # Match FilterBench's ~95.5% Windows taskbar fill
+    # Target ~95.5% full-bleed Windows taskbar fill
     pad = max(0, int(round(size * 0.022)))
     inner = max(1, size - 2 * pad)
     scaled = cropped.scaled(

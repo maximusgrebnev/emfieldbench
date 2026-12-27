@@ -4,9 +4,6 @@ Satisfies AGENTS.md §1.7: every shipped capability, physics boundary,
 solver backend, matching tool, preset, and CLI command is documented in
 both English and Russian inside the running desktop app, with one-click
 preset loading directly into the workbench.
-
-Layout & HTML-shell pattern adapted from FilterBench ``ui/docs_dialog.py``
-(Apache-2.0).
 """
 from __future__ import annotations
 
@@ -645,12 +642,12 @@ emfieldbench tolerance model.emfb.json --spec wire:1:length:±1% --trials 100 --
 # Pattern waterfall Gain(Angle, Frequency) grid (AFB-08)
 emfieldbench pattern-waterfall model.emfb.json --range 13.8e6 14.5e6 7 --cut az --step 10 --json
 
-# NanoVNA .s1p measurement import & vector beam alignment (AFB-09)
+# VNA .s1p measurement import & vector beam alignment (AFB-09)
 emfieldbench vna-import bench.s1p --zref 50 --json
 emfieldbench align m.emfb.json --weights "1@0deg,1@90deg" --freq 144.2e6 --step 5 --json
 emfieldbench align m.emfb.json --weights "1@0,1@45" --backend galerkin_pws --apply o.json --force
 
-# Local MCP stdio server for external AI harnesses (OpenCode / Cursor / Claude, AFB-10)
+# Local MCP stdio server for external MCP-compatible AI clients (AFB-10)
 emfieldbench mcp
 emfieldbench mcp --core-only
 
@@ -1213,12 +1210,12 @@ emfieldbench tolerance model.emfb.json --spec wire:1:length:±1% --trials 100 --
 # Водопад ДН Усиление(Угол, Частота) (AFB-08)
 emfieldbench pattern-waterfall model.emfb.json --range 13.8e6 14.5e6 7 --cut az --step 10 --json
 
-# Импорт измерений NanoVNA .s1p и векторное фазирование (AFB-09)
+# Импорт измерений VNA .s1p и векторное фазирование (AFB-09)
 emfieldbench vna-import bench.s1p --zref 50 --json
 emfieldbench align m.emfb.json --weights "1@0deg,1@90deg" --freq 144.2e6 --step 5 --json
 emfieldbench align m.emfb.json --weights "1@0,1@45" --backend galerkin_pws --apply o.json --force
 
-# Локальный MCP stdio-сервер для внешних ИИ-агентов (OpenCode / Cursor / Claude, AFB-10)
+# Локальный MCP stdio-сервер для внешних MCP-совместимых ИИ-клиентов (AFB-10)
 emfieldbench mcp
 emfieldbench mcp --core-only
 

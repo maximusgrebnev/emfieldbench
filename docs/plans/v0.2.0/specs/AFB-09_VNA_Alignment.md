@@ -1,13 +1,13 @@
-# AFB-09 — NanoVNA `.s1p` Live Overlay, Vector Phasing & Trace Arithmetic
+# AFB-09 — VNA `.s1p` Live Overlay, Vector Phasing & Trace Arithmetic
 
-**Source note:** reconstructed from `Add NanoVNA .s1p Live Measurement.md`
+**Status:** Shipped (`v0.2.0`)
 (the `AGENT_EMFIELDBENCH_VNA_ALIGNMENT.md` referenced by the Complete
 Engine plan was **not in the zip**). **Depends on:** AFB-05 (per-source
 fields for phasing). **Effort:** 4–5 days. **Gate:** §7.
 
 ## 1. Goal
 
-Close the loop between simulation and bench: import NanoVNA/Touchstone
+Close the loop between simulation and bench: import VNA/Touchstone
 `.s1p` measurements (with live auto-reload), see simulated-vs-measured
 deltas, steer multi-source arrays by coax delay/phase from cached fields
 (zero solver calls), and do trace arithmetic (`A−B`, XPD, `|Z_A−Z_B|`).
@@ -43,11 +43,11 @@ def gamma_to_z(gamma, z0) -> np.ndarray; def z_to_gamma(z, z0) -> np.ndarray
 - Header: `# <unit> <param> <format> R <z0>` where `unit ∈ {Hz,kHz,MHz,GHz}`,
   `param ∈ {S, Z}` (1-port — supporting `Z` enables round-tripping
   EMFieldBench's own `io/exports.py:write_touchstone_s1p` `# Hz Z RI R 1`
-  exports as well as all NanoVNA `S` files!), `format ∈ {RI, MA, DB}`.
+  exports as well as standard VNA `S` files!), `format ∈ {RI, MA, DB}`.
   Missing header ⇒ `ProjectFileError`. Data lines: `freq  v1  v2`; comments
   start with `!`. Blank lines ignored.
 - Conversion:
-  - When `param == "S"` (standard NanoVNA):
+  - When `param == "S"` (standard VNA):
     - `RI`: **`Γ = v1 + 1j * v2` directly** (real/imag of `S11`, NOT `Z`!).
     - `MA`: `Γ = v1 * exp(1j * deg2rad(v2))` (linear magnitude + phase deg).
     - `DB`: `Γ = (10 ** (v1 / 20)) * exp(1j * deg2rad(v2))`.

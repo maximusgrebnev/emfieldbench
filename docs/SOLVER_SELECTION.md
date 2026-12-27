@@ -91,7 +91,7 @@ audit trail, sweeps).
 - **No band-width / block-size auto-tuning**: band 12 and B=128/eta 2
   are the measured defaults; the band-width ceiling at N=3201 (120
   iterations) says a bw-vs-N policy is needed — M7+ open item.
-- The MMANA-GAL-style "automatic strategy selection" FEATURE_PARITY
+- The "automatic strategy selection" FEATURE_PARITY
   row stays PARTIAL: the proposal here is the policy + evidence;
   making `auto` the default UX (GUI picker showing the reason string)
   lands with the GUI milestone.

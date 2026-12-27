@@ -5,7 +5,7 @@
 # Usage:
 #   ./packaging/build_macos_dmg.sh [--arch arm64|x86_64|both] [--skip-tests]
 #
-# Pattern adapted from FilterBench (Apache-2.0).
+# Build native macOS .app and .dmg bundles for EMFieldBench.
 set -euo pipefail
 
 HOST_ARCH="$(uname -m)"

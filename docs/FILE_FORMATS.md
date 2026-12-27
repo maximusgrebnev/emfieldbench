@@ -1,16 +1,16 @@
 # EMFieldBench — File Formats & Interoperability
 
-Status: **proposal** (M0 delivers schema v0). Native format first; MMANA-GAL
-interoperability is clean-room and best-effort (see PLAN §11 Legal).
+Status: **active** (`emfieldbench/project@0.1`). Native format first; legacy
+`.maa` text-format interoperability is clean-room and best-effort (see PLAN §11).
 
 ---
 
 ## 1. `.emfb.json` — native project format (primary)
 
-Schema-validated JSON (FilterBench `project.py` pattern: strict finite-number
-and schema validation, backward-compatible migrations). Single file replaces
-MMANA's `.maa` + `.mab` + `.mao` trio: model, setup, results snapshots,
-optimizer history.
+Schema-validated JSON (strict finite-number and schema validation with
+backward-compatible migrations). Single file consolidates model geometry,
+setup, results snapshots, revision history, and optimizer history (superseding
+split `.maa` / `.mab` / `.mao` legacy files).
 
 ```jsonc
 {
@@ -23,7 +23,7 @@ optimizer history.
   "setup": { "zref_ohm": 50.0, "fb_rear_sector_deg": 120,
              "seg_defaults": { "mode": "taper", "dm1": 200, "dm2": 20,
                                "sc": 2.0, "ec": 1 },
-             "ground_impedance_mode": "pec" },                 // "pec" = MININEC/MMANA Z-on-PEC-image;
+             "ground_impedance_mode": "pec" },                 // "pec" = MININEC Z-on-PEC-image;
                                                               // "sommerfeld" (M2d-B) = ground loss inside Z, contact-capable
   "antennas": [ {                                              // PRO merge = n entries
       "name": "A1",
@@ -66,8 +66,8 @@ M1 additions (additive within schema major 0 — old files keep loading):
   coefficients, Z stays on the PEC image — docs/NUMERICAL_CONVENTIONS.md
   §4/§8.7); the Sommerfeld compose impedance mode is M2d-B. Multi-layer
   ground, contact and sub-plane geometries refuse honestly until then.
-- `Wire.seg`: **full MMANA set delivered M2c** — **positive int = explicit
-  uniform segment count** (M1); `0` = MMANA automatic uniform (segments
+- `Wire.seg`: **full SEG code set delivered M2c** — **positive int = explicit
+  uniform segment count** (M1); `0` = automatic uniform (segments
   ≤ λ/DM2); `-1`/`-2`/`-3` = tapering at both ends / start end / end end
   (frozen OK1M recipe, docs/NUMERICAL_CONVENTIONS.md §7); `seg < -3` =
   malformed (rc 2). `seg_expr` = per-wire taper parameters (DM1/DM2/SC/EC),
@@ -104,12 +104,12 @@ M1 additions (additive within schema major 0 — old files keep loading):
   real-ground validity window, so `ground.mode: "real"` with one layer
   solves from the template as-is.
 
-## 2. `.maa` — MMANA-GAL model interoperability (clean-room)
+## 2. `.maa` — legacy wire-geometry text format (clean-room)
 
 **Shipped M8c** (`io/maa.py`, CLI `convert`), built exclusively from
-public format descriptions — the OpenNEC project's survey of 935 real
-files (two structural variants) and MMANA manual feature semantics.
-No MMANA code, assets or help text consulted (PLAN §11). The M0-era
+public format descriptions — the OpenNEC project's survey of 935 public
+files (two structural variants) and publicly documented wire-table semantics.
+No proprietary third-party code, assets or help text consulted (PLAN §11). The M0-era
 precaution "importer behind `--best-effort` until review" is retired:
 the clean-room provenance is now established and recorded in the
 module docstring itself.
@@ -146,8 +146,8 @@ converted.
 
 **v1 scope honesty (follow-on):** λ-mode files (dimensions in
 wavelengths) are NOT detected — import assumes metres like every
-surveyed-variant tool; non-rjx loads; MMANA's combined one-line
-count+entry layout was not among the surveyed structures and is not
+surveyed-variant tool; non-rjx loads; combined one-line
+count+entry layouts were not among the surveyed structures and are not
 parsed. Round-trip parity is gated harder than the M0 promise
 ("re-solve to identical Z"): the gates pin **identical model hashes**
 across `in.maa → .emfb.json → out.maa → .emfb.json`.
@@ -160,28 +160,28 @@ verification pyramid, PLAN §6) + users' existing workflows + the optional
 external NEC adapter backend (PLAN §4 Strategy H). Not a guaranteed bit-exact
 NEC dialect — a documented subset with a conformance test suite.
 
-## 4. Result & data exports (mirror MMANA's CSV set + modern additions)
+## 4. Result & data exports (CSV, Touchstone & vector reports)
 
 Implementation: `src/emfieldbench/io/exports.py` (live at M2a). Every file
 carries `#` (CSV) / `!` (Touchstone) provenance comment headers: freq,
 backend, formulation id, `model_hash`, normalization/gain-reference lines.
 Non-finite tokens: `inf` / `-inf` / `nan` in CSV, `null` in JSON.
 
-| File | Content (exact columns) | MMANA analogue |
+| File | Content (exact columns) | Category |
 |---|---|---|
-| `*_currents.csv` | wire, pulse, X, Y, Z, Re(I), Im(I), \|I\|, phase° | currents CSV (same columns) |
-| `*_farfield.csv` | zenith_deg, azimuth_deg, V_dBi, H_dBi, Total_dBi (V+H = power-sum total polarization; null-pattern samples → `-inf`) | far-field CSV (same columns) |
-| `*_nf.csv` | X, Y, Z, component, Re, Im, magnitude, phase_deg | near-field CSV (same columns) |
-| `*_sweep.csv` | freq_hz, r_ohm, x_ohm, swr, ga_dbi, fb_db (Ga/F-B empty without `--far-field`) | frequency characteristics CSV |
-| `*.s1p` | Touchstone 1.0/2.0 1-port: `# Hz Z RI R 1` (unnormalized Z in ohms; `! zref_ohm=...` header comment) | 🆕 (FilterBench `exports.py` pattern) |
-| `*.sNp` (`N ≥ 2`) | Touchstone multi-port S-parameters (`analysis/multiport.py`, CLI `s-params --out`): `# <Hz\|kHz\|MHz\|GHz> S <RI\|MA\|DB> R <zref>` with `!` provenance comments and column-major order `S11, S21, …, SN1, S12, …, SNN` per frequency | 🆕 (AFB-05, M10 part 1) |
-| `report.pdf` | bilingual vector dossier (model, setup, curves, patterns, diffs) — **delivered M8e** (`io/report.py`, CLI `report`); diff pages pending | 🆕 (FilterBench `pdf_report.py` pattern, Apache-2.0, attribution-cited — independent implementation) |
-| `*.png` / `*.svg` | figures (2D cuts, 3D views, geometry) — sweep + pattern cuts **delivered M8e** (`report --figs STEM --fig-format`); 3D/geometry figures pending with the 3D viewport | replaces bitmap copy |
+| `*_currents.csv` | wire, pulse, X, Y, Z, Re(I), Im(I), \|I\|, phase° | Segment currents CSV |
+| `*_farfield.csv` | zenith_deg, azimuth_deg, V_dBi, H_dBi, Total_dBi (V+H = power-sum total polarization; null-pattern samples → `-inf`) | Far-field CSV |
+| `*_nf.csv` | X, Y, Z, component, Re, Im, magnitude, phase_deg | Near-field CSV |
+| `*_sweep.csv` | freq_hz, r_ohm, x_ohm, swr, ga_dbi, fb_db (Ga/F-B empty without `--far-field`) | Frequency sweep CSV |
+| `*.s1p` | Touchstone 1.0/2.0 1-port: `# Hz Z RI R 1` (unnormalized Z in ohms; `! zref_ohm=...` header comment) | 1-port Touchstone |
+| `*.sNp` (`N ≥ 2`) | Touchstone multi-port S-parameters (`analysis/multiport.py`, CLI `s-params --out`): `# <Hz\|kHz\|MHz\|GHz> S <RI\|MA\|DB> R <zref>` with `!` provenance comments and column-major order `S11, S21, …, SN1, S12, …, SNN` per frequency | Multi-port Touchstone (`AFB-05`) |
+| `report.pdf` | bilingual vector dossier (model, setup, curves, patterns, diffs) — **delivered M8e** (`io/report.py`, CLI `report`) | Vector PDF report |
+| `*.png` / `*.svg` | figures (2D cuts, 3D views, geometry) — sweep + pattern cuts **delivered M8e** (`report --figs STEM --fig-format`) | Publication figures |
 
 ### 4.1 Touchstone 1-port `.s1p` reader (AFB-09) — headless
 
 `io/touchstone.py:read_s1p(path, *, zref_ohm=50.0) -> Touchstone1Port`
-parses a Touchstone 1.0 1-port file (NanoVNA exports and EMFieldBench's
+parses a Touchstone 1.0 1-port file (bench VNA exports and EMFieldBench's
 own exports) into `freqs_hz` / `gamma` renormalized to `zref_ohm`, plus
 `z0_file_ohm`, `data_format`, `param`, `freq_unit`, and `source`.
 Companion helpers: `gamma_to_z` / `z_to_gamma` and the text-level
@@ -196,7 +196,7 @@ Header: `# <unit> <param> <format> R <z0>` where `unit ∈ {Hz, kHz, MHz,
 GHz}`, `param ∈ {S, Z}`, `format ∈ {RI, MA, DB}`. Data lines are
 `freq v1 v2`; `!` starts a comment and blank lines are ignored.
 
-- `S` (standard NanoVNA): `RI` is `Γ = v1 + 1j·v2` directly (real/imag
+- `S` (standard VNA): `RI` is `Γ = v1 + 1j·v2` directly (real/imag
   of `S11`, not `Z`); `MA` is `Γ = v1·exp(1j·deg2rad(v2))` (linear
   magnitude + phase in degrees); `DB` is
   `Γ = (10 ** (v1 / 20))·exp(1j·deg2rad(v2))`.
@@ -251,11 +251,11 @@ Schema id: `emfieldbench/field-dataset@0.1`. Written by
   `~/.config/emfieldbench/settings.json`), written atomically with fsync.
 - `presets.json` / built-in presets (`src/emfieldbench/presets.py`) —
   starter models rebuilt through guarded builders + user-saved validated
-  documents. Own designs only — no MMANA library files.
+  documents. Own original designs only — no third-party library files.
 
 ## 7. Versioning & migration
 
 - `schema` field semver; loader supports N and N−1 with automatic migration
-  hooks; unknown-major → honest refusal (FilterBench contract).
+  hooks; unknown-major → honest refusal.
 - `.emfb.json` is git-friendly: stable key order, no timestamps in model
   sections (timestamps live only in results/history).

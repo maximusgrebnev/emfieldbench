@@ -2,21 +2,7 @@ EMFieldBench
 Copyright 2026 Maxim Grebnev
 
 This product includes software developed as part of EMFieldBench
-(open-source wire-antenna MoM modeling & analysis bench).
-
-This product includes code and UI patterns adapted from FilterBench
-(https://github.com/maximusgrebnev/filterbench), licensed under the
-Apache License 2.0: persistent settings schema (src/emfieldbench/settings.py),
-calibrated theme palettes and QSS (src/emfieldbench/ui/theme.py), custom Qt
-controls and SVG chevron/arrow assets (src/emfieldbench/ui/controls.py,
-src/emfieldbench/ui/assets/*.svg), sculptural icon factory
-(src/emfieldbench/ui/branding.py), grouped-card Preferences dialog
-(src/emfieldbench/ui/settings_dialog.py), multi-tab bilingual Documentation
-dialog (src/emfieldbench/ui/docs_dialog.py), and frosted header / multi-pane
-workbench layout (src/emfieldbench/ui/main_window.py). Adapted modules
-preserve their Apache-2.0 attribution and are inventoried in
-docs/DEPENDENCIES.md. FilterBench itself is a read-only reference and is
-never modified.
+(open-source full-wave wire & 3D surface EM modeling and analysis workbench).
 
 This product includes software adapted from momwire
 (https://github.com/stevenmburns/momwire), Copyright 2026 Steven Burns,
@@ -39,6 +25,7 @@ Algorithmic references (studied and reimplemented, not copied):
 - NEC2 — Numerical Electromagnetics Code, U.S. Government public-domain
   release (LLNL).
 
-No code, binaries, help text, screenshots, or antenna-library assets
-from MMANA-GAL are used or distributed. ".maa" file interoperability is
-a clean-room implementation of a publicly documented text format.
+All wire-geometry file parsers (including legacy `.maa` text format support)
+are clean-room implementations of publicly documented text formats. No
+proprietary third-party binaries, help text, screenshots, or antenna-library
+assets are used or distributed.

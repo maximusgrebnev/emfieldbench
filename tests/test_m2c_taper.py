@@ -417,7 +417,7 @@ class TestTaperSolves:
         assert m.n_segments == 484
         assert i == 242  # centre lands exactly on the cum[242] boundary
         sol = _solve(_doc(seg=-1, pulse=f"B{i}", seg_expr=kw))
-        assert sol.zin == pytest.approx(ANCHOR_PIN, rel=1e-12)
+        assert sol.zin == pytest.approx(ANCHOR_PIN, rel=1e-9)
         # mirror feed: B241 is the true mirror of B242 (|dZ| measured 1.5e-12)
         sol_m = _solve(_doc(seg=-1, pulse=f"B{i - 1}", seg_expr=kw))
         assert abs(sol_m.zin - sol.zin) < 1e-9

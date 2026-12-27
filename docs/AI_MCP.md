@@ -143,7 +143,7 @@ All tools return JSON-safe dicts containing `"ok": true|false` (never `NaN`/`Inf
 | `em_s_params` | Multi-port `Y`/`Z`/`S` matrix, reciprocity/passivity checks, and MIMO ECC/DG/TARC (`AFB-05`) |
 | `em_tolerance` | OAT sensitivity tornado + seeded Monte Carlo yield (`AFB-06`) |
 | `em_tdr` | Wideband Time-Domain Reflectometry impedance profile `Z(x)` / `ρ(x)` (`AFB-07`) |
-| `em_vna_import` | Import NanoVNA Touchstone `.s1p` measurement (`AFB-09`) |
+| `em_vna_import` | Import VNA Touchstone `.s1p` measurement (`AFB-09`) |
 | `em_align` | Multi-port vector phasing / beam alignment (`AFB-09`) |
 
 ---

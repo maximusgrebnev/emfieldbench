@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Full-Wave Wire &amp; 3D Surface Electromagnetic Workbench</strong><br/>
-  PWS-3.0 · RWG-3D · Rust Native Kernels · Multi-Core CPU · Apple Metal &amp; NVIDIA CUDA FP64 · TDR · Multi-Port MIMO · NanoVNA Overlay · In-File Revisions · AI Copilot &amp; MCP
+  PWS-3.0 · RWG-3D · Rust Native Kernels · Multi-Core CPU · Apple Metal &amp; NVIDIA CUDA FP64 · TDR · Multi-Port MIMO · VNA `.s1p` Overlay · In-File Revisions · AI Copilot &amp; MCP
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
   <a href="#architecture--verification-discipline"><img src="https://img.shields.io/badge/interface-PySide6%20%2B%20VTK%20%7C%20Headless%20CLI%20%2B%20MCP-555555.svg" alt="Interface" /></a>
 </p>
 
-**EMFieldBench** is an open-source, self-verifying Method-of-Moments (MoM) electromagnetic and antenna engineering workbench — a modern, cross-platform replacement for the functionality of [MMANA-GAL PRO](http://gal-ana.de/promm/) built on the engineering contract of [FilterBench](https://github.com/maximusgrebnev/filterbench). It combines exact thin-wire formulations (**PWS-3.0**) and full-wave 3D solid metallic surface solvers (**RWG-3D**) with multi-core CPU parallelization and full-GPU acceleration (**Apple Silicon Metal** & **NVIDIA CUDA FP64**), Time-Domain Reflectometry (**TDR**), multi-port **S-parameters & MIMO**, feedline/balun cascades, pass/fail limit masks, dynamic parameter scrubbing, and in-file Git-like revision trees — all behind a strict **Headless Core + Identical CLI / Bilingual (EN/RU) Desktop GUI** architecture.
+**EMFieldBench** is an open-source, self-verifying full-wave Method-of-Moments (MoM) electromagnetic and antenna engineering workbench. It combines exact thin-wire formulations (**PWS-3.0**) and full-wave 3D solid metallic surface solvers (**RWG-3D**) with Rust native CPU kernels, multi-core CPU parallelization, and full-GPU acceleration (**Apple Silicon Metal** & **NVIDIA CUDA FP64**), Time-Domain Reflectometry (**TDR**), multi-port **S-parameters & MIMO**, feedline/balun cascades, pass/fail limit masks, dynamic parameter scrubbing, and in-file Git-like revision trees — all behind a strict **Headless Core + Identical CLI / Bilingual (EN/RU) Desktop GUI** architecture.
 
 ---
 
@@ -48,9 +48,9 @@
   * **Multi-Port S-Parameters & MIMO (`AFB-05`):** Full $N \times N$ $Y/Z/S$ extraction, Touchstone `.sNp` export, IEEE `Z0`-terminated ECC, Diversity Gain, TARC, and interactive zero-solve beam-steering weight steppers.
   * **Tolerance Sensitivity & Monte Carlo Yield (`AFB-06`):** OAT sensitivity tornado ranking (`ΔSWR`, parabolic `Δf₀`) and deterministic seeded multi-core Monte Carlo production yield evaluated strictly against `setup.limits`.
   * **Time-Domain Reflectometry (`AFB-07`):** Low-pass Hermitian IFFT impedance $Z(x)$ and reflection $\rho(x)$ profiling with discontinuity peak callouts and Morlet CWT ringing spectrogram.
-  * **REW-Grade Interactive Charts & 3D Waterfall (`AFB-08`):** 2-row interactive legend strip with crosshair readouts, amateur/ISM band ribbon, collapsible lumped-load sparkline cards, and GPU/multi-core PyVista/VTK 3D Pattern Waterfall (surface or solid 3D body fill).
-  * **NanoVNA `.s1p` Live Overlay & Vector Beam Alignment (`AFB-09`):** Touchstone 1.0 `.s1p` import & renormalization, live Sweep/Smith measurement overlays, trace math (`|ΔZ|`, `ΔSWR`), and multi-port vector phasing.
-  * **Built-In AI Copilot & Local MCP Server (`AFB-10`):** OpenCode-compatible sidebar AI Copilot (default **Right** sidebar; **Left** = Context Help) with **16 `/` slash commands**, live context usage ring & 80% auto-compaction, per-thread artifact folders, granular file/network permissions, plus local stdio **`emfieldbench mcp`** exposing **19 unified EM tools**, **3 live RF methodology guide resources**, and **7 workflow prompts** ([docs/AI_MCP.md](docs/AI_MCP.md)).
+  * **Interactive Charts & 3D Waterfall (`AFB-08`):** 2-row interactive legend strip with crosshair readouts, amateur/ISM band ribbon, collapsible lumped-load sparkline cards, and GPU/multi-core PyVista/VTK 3D Pattern Waterfall (surface or solid 3D body fill).
+  * **VNA `.s1p` Live Overlay & Vector Beam Alignment (`AFB-09`):** Touchstone 1.0 `.s1p` import & renormalization, live Sweep/Smith measurement overlays, trace math (`|ΔZ|`, `ΔSWR`), and multi-port vector phasing.
+  * **Built-In AI Copilot & Local MCP Server (`AFB-10`):** OpenAI-compatible sidebar AI Copilot (default **Right** sidebar; **Left** = Context Help) with **16 `/` slash commands**, live context usage ring & 80% auto-compaction, per-thread artifact folders, granular file/network permissions, plus local stdio **`emfieldbench mcp`** exposing **19 unified EM tools**, **3 live RF methodology guide resources**, and **7 workflow prompts** ([docs/AI_MCP.md](docs/AI_MCP.md)).
 * **Desktop Workbench & Strict CLI Parity:**
   * Hybrid 2D/3D wire editor & layered 3D surface editor (explode + animation), interactive circuit schematic, 9-column lumped-loads table, Compare Solvers dialog with literature targets, detachable/full-screen 3D viewport, Left Context Help (`Shift+F1`), Right AI Copilot, bilingual (EN/RU) UI & 6-tab Docs (`F1`), and **30 CLI subcommands** mirroring every GUI action verbatim in the `Logs` tab.
 
@@ -90,17 +90,17 @@ All benchmarks measure **end-to-end wall time** (discretization, matrix assembly
 
 ---
 
-## Comparison with Classic Wire Solvers
+## Engineering Capability Matrix
 
-| Feature | MMANA-GAL | 4nec2 / NEC-2 | EMFieldBench (`v0.2.0`) |
-| :--- | :--- | :--- | :--- |
-| **Thin-Wire Formulation** | MININEC-3 | Point-matching NEC-2 | **PWS-3.0 Galerkin + exact cylindrical kernel & end-caps** |
-| **3D Solid Metallic Surfaces** | Wire grids only | Wire grids only | **Native RWG-3D triangular surface MoM (20 templates + CAD `.stl`/`.obj` import)** |
-| **Real Ground & Terrain** | Fresnel reflection only | Sommerfeld / Norton | **Fresnel + Sommerfeld + 10 ITU-R P.527 profiles** |
-| **Parallel & GPU Compute** | Single-threaded CPU | Single-threaded CPU | **Multi-core CPU + Apple Metal & NVIDIA CUDA FP64** |
-| **Post-Processing & TDR** | Manual CSV export | Limited | **TDR $Z(x)$, Morlet CWT, 3D waterfall, feedline/balun cascade, limit masks, tolerance MC, NanoVNA `.s1p` overlay** |
-| **Multi-Port & MIMO** | Single-feed focus | Basic multi-source | **Full $N \times N$ $S$-matrix, `.sNp`, ECC, Diversity Gain, TARC, beam alignment & weights** |
-| **Workflow & Automation** | Win32 GUI only | Text cards + Win32 GUI | **Cross-platform GUI + 30-command Headless CLI + Git revisions + AI Copilot & MCP server** |
+| Area | Classical Thin-Wire MoM | EMFieldBench (`v0.2.0`) |
+| :--- | :--- | :--- |
+| **Thin-Wire Formulation** | Pulse / point-matching | **PWS-3.0 Galerkin + exact cylindrical kernel & end-caps** |
+| **3D Solid Metallic Surfaces** | Wire-grid approximations | **Native RWG-3D triangular surface MoM (20 templates + CAD `.stl`/`.obj` import)** |
+| **Real Ground & Terrain** | Single reflection or deck-only Sommerfeld | **Fresnel + Sommerfeld + 10 ITU-R P.527 profiles** |
+| **Parallel & GPU Compute** | Single-threaded CPU | **Rust Native CPU + Multi-core CPU + Apple Metal & NVIDIA CUDA FP64** |
+| **Post-Processing & TDR** | Basic tabular exports | **TDR $Z(x)$, Morlet CWT, 3D waterfall, feedline/balun cascade, limit masks, tolerance MC, VNA `.s1p` overlay** |
+| **Multi-Port & MIMO** | Single-feed or basic multi-source | **Full $N \times N$ $S$-matrix, `.sNp`, ECC, Diversity Gain, TARC, beam alignment & weights** |
+| **Workflow & Automation** | Legacy desktop UI or text decks | **Cross-platform GUI + 30-command Headless CLI + Git revisions + AI Copilot & MCP server** |
 
 ---
 
@@ -136,7 +136,7 @@ uv sync --group dev --extra gui --extra gpu --extra ai
 # Launch interactive bilingual desktop workbench (--lang en|ru)
 uv run emfieldbench gui
 
-# Launch local stdio MCP server for OpenCode / Cursor / Claude Desktop
+# Launch local stdio MCP server for MCP-compatible AI clients
 uv run emfieldbench mcp
 
 # Build a preset, solve on CPU or GPU, run sweeps/S-params/TDR, and export reports headlessly
@@ -149,7 +149,7 @@ uv run emfieldbench s-params phased.emfb.json --mimo --out out/array.s4p
 uv run emfieldbench report array.emfb.json --out report.pdf --figs figs
 uv run emfieldbench bench benchmarks/cards/*-v2.json                    # frozen accuracy gates
 
-# Run the regression suite (948 tests across 78 suites)
+# Run the regression suite (969 tests across 79 suites)
 uv run pytest -q
 ```
 
@@ -177,17 +177,6 @@ Browse the complete **[Documentation Bundle Index](docs/README.md)**:
 
 ---
 
-## End-to-End RF Engineering Ecosystem
-
-EMFieldBench is designed as the electromagnetic and antenna counterpart to **[FilterBench](https://github.com/maximusgrebnev/filterbench)** (open-source analog, RF, and digital filter synthesis & analysis workbench — read-only sibling reference):
-
-* **FilterBench:** Circuit-level filter synthesis, LC/active/RF topologies, S-parameter cascades, and component tolerance Monte Carlo.
-* **EMFieldBench:** Full-wave wire & 3D surface antenna modeling, matching networks, feedlines, TDR, MIMO, and 3D radiation patterns.
-
-Together, both workbenches share a unified architecture, CLI ↔ GUI parity doctrine, bilingual (EN/RU) interface, and rigorous verification standards.
-
----
-
 ## License
 
-Apache-2.0, with attribution notices for modules adapted from FilterBench (Apache-2.0) and references to public-domain MININEC / NEC-2 algorithm literature. No MMANA-GAL code, binaries, or model-library files are used or distributed.
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for full third-party attribution and algorithm literature references. All file-format parsers are clean-room implementations; no proprietary third-party code, binaries, or antenna-library assets are used or distributed.

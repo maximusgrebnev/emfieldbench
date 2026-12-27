@@ -1144,14 +1144,14 @@ CATALOG: dict[str, dict[str, str]] = {
         "tdr_win_rect": "Rectangular",
         "m_param_scrub": "Dynamic Parameter Scrub…",
         "m_tolerance": "Tolerance & Monte Carlo…",
-        "m_vna_import": "Import NanoVNA .s1p…",
+        "m_vna_import": "Import VNA .s1p…",
         "m_alignment": "Vector Phasing / Beam Alignment…",
         "cap_alignment_wire_multi_tip": (
             "Vector phasing applies to multi-source wire arrays (≥ 2 wire sources)"
         ),
         "btn_vna_math": "VNA / Math",
-        "btn_vna_math_tip": "Toggle NanoVNA .s1p live overlay and Trace Math bar",
-        "dlg_import_s1p": "Import NanoVNA Touchstone (.s1p)",
+        "btn_vna_math_tip": "Toggle VNA .s1p live overlay and Trace Math bar",
+        "dlg_import_s1p": "Import VNA Touchstone (.s1p)",
         "tol_title": "Tolerance Sensitivity & Monte Carlo Yield",
         "tol_subtitle": (
             "One-at-a-time tornado sensitivity and seeded Monte Carlo yield "
@@ -2322,15 +2322,15 @@ CATALOG: dict[str, dict[str, str]] = {
         "tdr_win_rect": "Прямоугольное",
         "m_param_scrub": "Динамический скраб параметров…",
         "m_tolerance": "Допуски и Монте-Карло…",
-        "m_vna_import": "Импорт NanoVNA .s1p…",
+        "m_vna_import": "Импорт VNA .s1p…",
         "m_alignment": "Векторное фазирование / ДН…",
         "cap_alignment_wire_multi_tip": (
             "Векторное фазирование доступно для многоисточниковых "
             "проводных решёток (≥ 2 источников)"
         ),
         "btn_vna_math": "VNA / Расчёт",
-        "btn_vna_math_tip": "Показать панель наложения NanoVNA .s1p и математики трасс",
-        "dlg_import_s1p": "Импорт файла NanoVNA Touchstone (.s1p)",
+        "btn_vna_math_tip": "Показать панель наложения VNA .s1p и математики трасс",
+        "dlg_import_s1p": "Импорт файла VNA Touchstone (.s1p)",
         "tol_title": "Анализ допусков и выход годных (Монте-Карло)",
         "tol_subtitle": (
             "Однофакторная чувствительность (торнадо) и статистический выход "

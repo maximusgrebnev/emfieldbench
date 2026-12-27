@@ -28,10 +28,10 @@ EMFieldBench is a desktop + CLI antenna laboratory for wire-antenna modeling, el
 5. **Honest capability reporting.** Never advertise a segment count based solely on memory arithmetic or a successful unverified run.
 6. **Reproducibility.** Record solver version, formulation, precision, backend, GPU/driver information, convergence history, and model hash with every result.
 
-### MMANA-GAL feature target
-The feature inventory in `docs/FEATURE_PARITY.md` remains the product-parity reference: geometry and wire editing, sources and loads, ground models, impedance/SWR, currents, sweeps, far/near fields, optimization, HF matching tools, project comparison, import/export, and reporting.
+### Core feature scope
+The feature inventory in `docs/FEATURE_PARITY.md` defines the core workbench capability matrix: geometry and wire editing, sources and loads, ground models, impedance/SWR, currents, sweeps, far/near fields, optimization, HF matching tools, project comparison, import/export, and reporting.
 
-MMANA-GAL compatibility is a product target, not a license to copy its implementation or proprietary assets. Each supported model class must be validated independently.
+Every supported model class and legacy file-format parser is implemented clean-room and validated independently against analytical oracles and reference solvers.
 
 ---
 
@@ -501,7 +501,7 @@ Milestones are gates, not a rigid single-path schedule. Several solver strategie
 | **M8 — Product GUI, editors, interop, optimizer** | PySide6 workbench; PyVista + VTK + PyVistaQt; `.maa` compatibility; editors; sweeps; optimizer; HF components; reports | GUI/CLI parity; field visualization checks; import/round-trip fixtures; packaging smoke tests | **Landed** (workbench, `.maa` interop, optimizer, reports, 3D viewport) |
 | **M9 — Hardening and release** | Cross-platform packaging, docs, performance profiles, stable solver selection, release process | Full verification pyramid; documented validated model classes and operating envelopes; CPU fallback; reproducible release artifacts | **In Progress** (i18n, deep editing, presets, matching, GUI overhaul landed; native installers open) |
 | **M9+ — Shipped solver & workbench expansion** | `[CPU] galerkin_pws` default FP64 exact-kernel wire solver (`AFB-EFIE-PWS-3.0`, single Settings default); `[GPU] gpu_dense` upgraded to full FP64 `AFB-EFIE-PWS-3.0` + `AFB-EFIE-RWG-3D-1.0` primary NVIDIA CUDA solver (verified live on RTX 4090, `rel \|Zin\| ~ 1e-14`) + `CudaSetupDialog` + `-HostCuda`/`-BundleCuda` Windows portable bundles; `[GPU] gpu_metal` Apple Silicon Metal backend; `[CPU] rwg_surface` 3D Solid Surface RWG MoM (`AFB-EFIE-RWG-3D-1.0`) with 5 solid templates; 73 built-in presets across 11 groups; 10 ITU-R P.527 real-world ground terrains; interactive circuit schematic + lumped-loads table; Hybrid 2D/3D editor; unified Add/Build wizard; Excel/CSV wire-table I/O; Compare Solvers dialog with platform-aware GPU status & literature reference targets; macOS `.dmg` build; Right Context Help sidebar (Shift+F1); 6-tab EN/RU Documentation (F1) with solver complexity guide | CLI-replay-verified preset hashes; RTX 4090 live parity & Windows offscreen GUI verification; solver cross-comparison vs `nec2c`; GUI/CLI parity log; EN/RU leak-scan | **Landed** |
-| **v0.2.0 — Design-iteration workbench (`AFB-01`…`AFB-10`)** | 10-phase agent-ready feature track ([docs/plans/v0.2.0/README.md](docs/plans/v0.2.0/README.md)): in-file Git-like revisions & History tree (`AFB-01`), pass/fail limit masks (`AFB-02`), feedline/balun + 3D phase animation + I/Q hotspots (`AFB-03`), dynamic parameter scrub (`AFB-04`), multi-port `Y`/`Z`/`S` + MIMO ECC/DG/TARC (`AFB-05`, discharges M10 part 1), tolerance tornado & Monte Carlo yield (`AFB-06`), low-pass TDR impedance profile (`AFB-07`), REW interactive legend/band strip/load cards/waterfall (`AFB-08`), NanoVNA `.s1p` live overlay + vector phasing + trace math (`AFB-09`), and headless MCP AI connector (`AFB-10`, 11 tools, stdio) | Per-phase unit/CLI/offscreen GUI/tamper tests, headless-purity grep, `test_m9c_i18n.py`, backward-compatible schema loading, docs sync; version bump `0.1.1 → 0.2.0` after `AFB-10` | **Planned (Specs Audited)** |
+| **v0.2.0 — Design-iteration workbench (`AFB-01`…`AFB-10`)** | 10-phase agent-ready feature track ([docs/plans/v0.2.0/README.md](docs/plans/v0.2.0/README.md)): in-file Git-like revisions & History tree (`AFB-01`), pass/fail limit masks (`AFB-02`), feedline/balun + 3D phase animation + I/Q hotspots (`AFB-03`), dynamic parameter scrub (`AFB-04`), multi-port `Y`/`Z`/`S` + MIMO ECC/DG/TARC (`AFB-05`, discharges M10 part 1), tolerance tornado & Monte Carlo yield (`AFB-06`), low-pass TDR impedance profile (`AFB-07`), interactive chart legend/band strip/load cards/waterfall (`AFB-08`), VNA `.s1p` live overlay + vector phasing + trace math (`AFB-09`), and headless MCP AI connector (`AFB-10`, 19 tools, stdio) | Per-phase unit/CLI/offscreen GUI/tamper tests, headless-purity grep, `test_m9c_i18n.py`, backward-compatible schema loading, docs sync; version bump `0.1.1 → 0.2.0` after `AFB-10` | **Shipped (`v0.2.0`)** |
 | **M10 — Coherent phased arrays & 2-port matching networks** | **Part 1 (in `v0.2.0` `AFB-05`):** multi-port short-circuit `Y` → open-circuit `Z` → `S_ij` matrix, passivity & radiated power balance, IEEE `Z0`-terminated MIMO ECC/DG/TARC. **Part 2 (post-`v0.2.0`):** external 2-port L / Pi / T / stub ABCD matching network synthesizer with component Q/loss efficiency and live Smith/SWR overlay | Reciprocity `S_ij = S_ji`, passivity `I − SᴴS > 0`, exact ABCD cascade & energy-conservation gates; CLI + GUI parity + EN/RU i18n | **Planned (Part 1 in v0.2.0)** |
 | **M11 — 3D full-wave EM (3D Surface MoM & 3D Volumetric FEM)** | Versioned 3D surface/volume/material schema extension; Track J2 RWG triangular-patch surface MoM (with wire-to-surface junctions); Track J1 external 3D FEM adapter (Palace/MFEM + Gmsh; optional openEMS) with PML/ABC, inhomogeneous dielectrics, lumped/wave ports, Stratton-Chu far-field; Track J3 small-scale native Python Nédélec FEM reference; PyVista 3D slice & volumetric field viewer | Canonical 3D benchmark cards (waveguide cutoff/`S21`, microstrip patch on dielectric substrate, metallic plate/reflector); mesh-refinement convergence & power-balance gates; honest refusal when external solver/mesher is absent; full provenance | **In Progress** (Track J2 RWG surface MoM landed with 5 solid templates; wire-to-surface junctions, Track J1 adapter, MLFMA/FMM large-N acceleration, and RTX-4090 CUDA benchmark publication remain) |
 
@@ -563,35 +563,32 @@ Use **PyVista + VTK + PyVistaQt**:
 
 ---
 
-## 10. FilterBench reuse boundary
+## 10. Modularity and shared workbench boundary
 
-FilterBench remains unchanged and is a read-only reference. Reuse proven infrastructure and selected RF utilities only after inspecting each module and its tests.
+EMFieldBench is completely self-contained with zero runtime dependencies on any external desktop EDA application. Reusable infrastructure and EM-specific engines are separated cleanly across modules:
 
-Strong candidates/patterns:
+Shared workbench infrastructure:
 - Settings/runtime paths, project validation/migrations, CLI patterns.
-- i18n/theme/docs dialog, PDF report infrastructure.
-- CI/test layout, packaging, logging and diagnostics.
-- Smith chart, E-series utilities, selected matching and Monte Carlo helpers.
-- Touchstone mechanics after validating impedance/reference-impedance semantics.
+- Bilingual i18n/theme/docs dialog and vector PDF report generation.
+- CI/test layout, packaging, logging, and provenance diagnostics.
+- Smith chart, E-series utilities, matching, and Monte Carlo helpers.
+- Touchstone `.s1p`/`.sNp` I/O with strict impedance and passivity checks.
 
-New EMFieldBench code:
+EM-core domain modules:
 - Antenna geometry/connectivity and segmentation.
 - EFIE/MoM formulation and interaction kernels.
 - CPU/GPU operators, solvers, preconditioners, FMM/hierarchical methods.
 - Ground, source/load, far-field and near-field physics.
-- Antenna optimizer and NEC/MMANA adapters.
-
-Preserve Apache-2.0 notices and provenance for copied FilterBench code. Avoid a runtime dependency on the FilterBench application package unless a deliberate shared-library project is created.
+- Antenna optimizer and external NEC / legacy `.maa` adapters.
 
 ---
 
 ## 11. Legal, licensing, and scientific provenance
 
-- Do not copy MMANA-GAL code, binaries, help text, screenshots, or proprietary antenna library assets.
+- Do not copy proprietary third-party code, binaries, help text, screenshots, or antenna library assets.
 - Reimplement behavior from permissible public descriptions and independently documented algorithms.
 - Verify the license and provenance of every external NEC/FMM library before integrating or redistributing it.
 - Record source papers, algorithm references, and implementation choices for numerical kernels.
-- FilterBench is Apache-2.0; preserve required notices for reused code.
 - Keep third-party dependencies and GPU library redistribution obligations in the software bill of materials.
 
 ---
@@ -637,7 +634,7 @@ These are experiments, not blockers to beginning M0/M1:
 M0–M9+ have landed (see [ROADMAP.md](ROADMAP.md)); the active implementation track is **`v0.2.0` (`AFB-01`…`AFB-10`)** followed by M10 Part 2 and M11:
 
 1. **`v0.2.0` (`AFB-01`…`AFB-10`) — Execute audited agent specs in order** ([docs/plans/v0.2.0/README.md](docs/plans/v0.2.0/README.md)):
-   - `AFB-01` Revisions & History → `AFB-02` Limit Masks → `AFB-03` Post-Processing Trio → `AFB-04` Dynamic Parameter Scrub → `AFB-05` Multi-Port `Y`/`Z`/`S` & MIMO (discharges M10 Part 1) → `AFB-06` Tolerance & Monte Carlo → `AFB-07` TDR Impedance Profile → `AFB-08` REW Interactive UI & Waterfall → `AFB-09` NanoVNA `.s1p` Live Overlay & Vector Phasing → `AFB-10` Headless MCP AI Connector (final `v0.2.0` release gate).
+   - `AFB-01` Revisions & History → `AFB-02` Limit Masks → `AFB-03` Post-Processing Trio → `AFB-04` Dynamic Parameter Scrub → `AFB-05` Multi-Port `Y`/`Z`/`S` & MIMO (discharges M10 Part 1) → `AFB-06` Tolerance & Monte Carlo → `AFB-07` TDR Impedance Profile → `AFB-08` Interactive Chart UI & Waterfall → `AFB-09` VNA `.s1p` Live Overlay & Vector Phasing → `AFB-10` Headless MCP AI Connector (final `v0.2.0` release gate).
 2. **M10 Part 2 — External 2-port ABCD matching networks:** L / Pi / T / stub synthesizer with component Q/loss efficiency, exact cascade & energy-conservation gates, and a live Smith/SWR overlay.
 3. **M11 / Track J1 — External 3D Volumetric FEM/FDTD adapter:** Palace/MFEM + Gmsh (optional openEMS) as a subprocess-only backend with honest refusal when absent and full provenance.
 4. **M11 — Wire-to-surface junctions:** attachment basis coupling the native RWG surface engine to the wire engine.

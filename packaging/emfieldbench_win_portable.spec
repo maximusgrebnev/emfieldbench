@@ -11,7 +11,6 @@ Environment variables:
     EMFIELDBENCH_BUNDLE_CUDA  Set to "1" to include CuPy + CUDA 12.9 DLLs (large)
     EMFIELDBENCH_CUDA12_ROOT  Isolated CUDA 12 wheel directory for -BundleCuda
 
-Pattern adapted from FilterBench (Apache-2.0).
 """
 from __future__ import annotations
 

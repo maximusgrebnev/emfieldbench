@@ -2469,7 +2469,8 @@ def test_mcp_harness_installer_all_harnesses_stdio_http_symlinks_and_toml(
     # Verify sibling entries, symlink, comments, and 0600 permissions preserved
     assert "other" in json.loads(oc_path.read_text(encoding="utf-8"))["mcp"]
     assert json.loads(cc_path.read_text(encoding="utf-8"))["theme"] == "dark"
-    assert stat.S_IMODE(cc_path.stat().st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(cc_path.stat().st_mode) == 0o600
     assert json.loads(cd_path.read_text(encoding="utf-8"))["preferences"]["quickEntry"] is True
     assert ag_link.is_symlink() and ag_link.resolve() == ag_real.resolve()
     ag_data = json.loads(ag_real.read_text(encoding="utf-8"))
@@ -2477,7 +2478,8 @@ def test_mcp_harness_installer_all_harnesses_stdio_http_symlinks_and_toml(
 
     codex_text = codex_path.read_text(encoding="utf-8")
     assert "# Keep user comment" in codex_text
-    assert stat.S_IMODE(codex_path.stat().st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(codex_path.stat().st_mode) == 0o600
     codex_parsed = tomllib.loads(codex_text)
     assert "node_repl" in codex_parsed["mcp_servers"]
     assert codex_parsed["mcp_servers"]["emfieldbench"]["enabled"] is True

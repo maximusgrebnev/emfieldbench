@@ -8,7 +8,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 - **EMFieldBench Rebrand, Monochrome Studio Icon & Appearance System:**
   - Renamed the project, Python package, CLI (`emfieldbench`, `emfieldbench-gui`, `emfieldbench-mcp`), native Rust crate (`emfieldbench_native`), MCP server key, 25 `em_*` AI tools, and `.emfb.json` project extension from `AntFieldBench` to **EMFieldBench**, with seamless backward compatibility for legacy `.afb.json` projects, `antfieldbench/project@*` & `benchmark-card@0.1` schemas, `af_*` tool aliases, `ANTFIELDBENCH_*` / `AFB_*` env vars, and existing user settings / managed `nec2c`.
-  - Replaced the application icon with a new FilterBench-matched pure-monochrome 3D sculptural dipole-torus squircle (`1024×1024` master PNG, Retina `.icns`, full-bleed Windows `.ico`, and updated `ui/branding.py` / `packaging/generate_icons.py`).
+  - Replaced the application icon with a new studio pure-monochrome 3D sculptural dipole-torus squircle (`1024×1024` master PNG, Retina `.icns`, full-bleed Windows `.ico`, and updated `ui/branding.py` / `packaging/generate_icons.py`).
   - Added dedicated **Appearance** settings (8 curated Dark + Light studio color schemes + custom Accent / Primary Text / Muted swatch pickers with live preview and macOS `NSColorPanel` protection), borderless seamless chart & 3D viewports, crisp uniform disclosure/dropdown arrows, and full non-truncated table column autosizing.
   - Added one-click **External MCP Harness Installer** (`ai/mcp_install.py`, `emfieldbench-mcp --install` + Settings cards for OpenCode, Claude Code, Claude Desktop, Codex CLI, Antigravity, Cursor), generic OpenAI-compatible provider import (`ui/model_import_dialog.py`), dynamic cascading per-model **Thinking Effort** picker, binary 1024-based context formatting (`8K..2M`), and a 3-dot thread context menu with folder actions.
 - **AFB-12 — Rust Native Solver Kernels (`emfieldbench_native`, ABI v2 — Complete 5/5):**
@@ -24,13 +24,13 @@ immutability rules in PLAN/AGENTS and not rewritten here).
   - Added OpenCode-compatible built-in **AI Copilot** (`ui/copilot_panel.py`, `ui/copilot_popovers.py`, `ai/config.py`, `ai/client.py`, `ai/context.py`, `ai/commands.py`) with **16 `/` slash commands** (`/new`, `/compact`, `/fork`, `/undo`, `/clear`, `/export`, `/cd`, `/model`, `/tune-match`, `/sweep-bw`, `/wideband`, `/make-cp`, `/scale-band`, `/array-2x2`, `/design`, `/help`), read-only live context usage pill with progress ring, **80% auto-compaction**, per-thread persistent artifact folders (`AI_Projects`), granular workspace/external/LAN/Internet permissions, and saved-file adoption.
   - Set factory default side panels to **Left = Context Help** and **Right = AI Copilot** (`settings.py`, `settings_dialog.py`, `main_window.py`) with automatic side swap, honest `Custom / Manual` preset sync, and clean wire-table selection/batch reset on project loads.
   - Added hardware-aware configurable RWG dense edge cap (`max_surface_rwg_edges`: `6,000–32,000`, default `8,500`, `EMFIELDBENCH_MAX_RWG_EDGES` override, 23% RAM estimator, linear slider + caution banner in Settings, live mtime-cached sync to running MCP servers).
-- **AFB-09 — NanoVNA `.s1p` Live Overlay, Trace Math & Vector Beam Alignment:**
+- **AFB-09 — VNA `.s1p` Live Overlay, Trace Math & Vector Beam Alignment:**
   - Added strict headless Touchstone 1.0 `.s1p` reader (`io/touchstone.py:read_s1p` supporting `S`/`Z` in `RI`/`MA`/`DB`, renormalization, and passivity guards), vector beam phasing (`analysis/alignment.py`), and trace difference math (`analysis/trace_math.py`).
   - Added CLI `emfieldbench vna-import` & `emfieldbench align` plus live Sweep/Smith `.s1p` measurement overlay (`ui/vna_overlay.py`) and interactive vector alignment dialog (`ui/alignment_dialog.py`).
 - **Airborne & Radar AESA Presets (90 → 96 built-ins, 17 → 20 3D RWG templates) & 3D Surface Workbench Upgrades:**
   - Added 6 airborne/maritime/radar AESA presets & 3 new 3D RWG templates (`formulation/rwg_airborne.py`: `conformal_cyl_patch`, `vivaldi_eggcrate`, `adaptive_null_array`) plus multi-port surface feed ports (`surf_ports_table`) and surface conductor support.
   - Added interactive **3D Surface Editor** (`ui/surface_viewport.py`, `formulation/surface_layers.py`) with layer visibility toggles, explode slider, 3D surface current phase animation (`tests/test_surface_current_animation.py`), multi-core/GPU PyVista 3D Pattern Waterfall with surface / solid-body fill (`ui/waterfall_view.py`), unified chart export dropdown, and full-screen editors.
-- **AFB-08 — REW-Inspired Interactive Chart UI (Legend Strip, Band Ribbon, Load Cards, Pattern Waterfall & Morlet CWT Spectrogram):**
+- **AFB-08 — Interactive Chart UI (Legend Strip, Band Ribbon, Load Cards, Pattern Waterfall & Morlet CWT Spectrogram):**
   - Added pure headless `analysis/band_strip.py` (frozen 12-band amateur & ISM
     table `160m..ISM 5.8G`, inclusive `overlaps()` with 4% label-suppression
     threshold, and un-clamped linear crosshair interpolation) and
@@ -237,11 +237,11 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     steppers and Center XY/Z.
   - **GUI:** fixed `_AutoHeightCard` summary clipping; added Interactive
     Circuit Schematic with scrolling/Fit Width and a 9-column Lumped Loads
-    table; added FilterBench-style Right Context Help sidebar (Shift+F1).
+    table; added studio Right Context Help sidebar (Shift+F1).
   - **Presets:** 73 built-in presets (+17 new: 5 Real-World Applications and
     12 High-Gain/Phased/Smart/Reflectarray architectures).
   - **Docs:** comprehensive Docs/ROADMAP/PLAN overhaul.
-- Full codebase audit + FilterBench-grade GUI overhaul:
+- Full codebase audit + studio GUI overhaul:
   - **Physics, fields & ground:** fixed real-ground near-field H reflection
     dyad (`D_H = -ρ_h(I - p̂p̂) + ρ_v p̂p̂`) and below-ground boundary tolerance;
     guarded lossless real-ground grazing (`eps_t=1`) and lower-hemisphere
@@ -270,7 +270,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     `.s1p` header to compliant `# Hz Z RI R 1`; fixed `cli.py` `--json`
     complex serialization, added `--freq` to `solve`/`farfield`, fixed
     `export` defaults, and enforced atomic writes across presets/settings/exports.
-  - **GUI bug fixes & FilterBench-grade redesign:** fixed Smith chart
+  - **GUI bug fixes & studio redesign:** fixed Smith chart
     constant-X circle centers `(1, ±1/x)`, `"0"` label, and marker cross;
     fixed `PatternPlot` open elevation-cut closure and NaN gap handling;
     fixed `view3d` pattern scalar wrap shear; fixed `viewport_qt` VTK Y-axis
@@ -279,7 +279,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     crashes, stale candidate guards, and non-sequential wire IDs in ladder
     defaults; fixed `wire_editor` split refusal message and multi-antenna lookup;
     added `optimizer_dlg` parameter add/remove buttons. Redesigned the desktop
-    workbench with 4 calibrated FilterBench-inspired themes (`Dark`, `Dark Gray`,
+    workbench with 4 calibrated studio themes (`Dark`, `Dark Gray`,
     `Light`, `Light Gray`), frosted HeaderBar, sync/pending/error banner,
     ground quick-editor, live embedded `Smith` and `Sweep` (R/jX/SWR) tabs,
     File ▸ Export menu, persistent `settings.py` + grouped-card `SettingsDialog`,
@@ -291,7 +291,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     fan, Moxon rectangle, 2-el Cubical Quad, 2.45 GHz BiQuad + 7-wire
     reflector, 5-el & 7-el Yagis, elevated 5-el Yagi over real ground, 14-wire
     90° Corner Reflector, and 10-el long-boom UHF Yagi). Placed a grouped
-    FilterBench-style `PresetCombo` + `+`/`−` controls in the top HeaderBar;
+    grouped `PresetCombo` + `+`/`−` controls in the top HeaderBar;
     selecting a preset or pressing `▶ Solve` automatically computes solve,
     2D/3D patterns, Smith chart, and sweep in one pass, while heavy models
     (≥ 180 segments or ≥ 90 segments over real ground) compute a fast solve +
@@ -346,7 +346,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     tab, 3D sub-mode, zoom, rotation, and pan, and upgraded the always-visible
     top state banner with color-coded live state badges (`READY` / `PENDING` /
     `SOLVING` / `SYNCED` / `HEAVY` / `ERROR`) and model metadata; upgraded
-    preset combos with FilterBench-style `PresetComboBox`/`PresetItemDelegate`
+    preset combos with grouped `PresetComboBox`/`PresetItemDelegate`
     highlighting the last applied preset (`✓`) and auto-centering the popup on
     it; tightened Pattern cut selector width, unified `Editor` `ToolButton`
     styling across Geometry and 3D Wires (without hint text), replaced
@@ -354,7 +354,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     `−` buttons, set modal title to `Editor`, ordered bottom modal buttons as
     `Reset / Cancel / Apply`, added modal Undo/Redo (`Ctrl+Z` / `Ctrl+Shift+Z`)
     for both pending and structural edits, moved the Transcript into a
-    FilterBench-style `Logs` tab (CLI bar + Copy CLI, entry count, Copy Log,
+    unified `Logs` tab (CLI bar + Copy CLI, entry count, Copy Log,
     Save Log…, Clear) giving full height to Model & Results, and converted the
     `Presets` tab into a clean active-preset description readout driven by the
     single top HeaderBar preset picker.
@@ -374,7 +374,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     clean 10° net lines over smooth 1° surfaces; moved `Apply elements` into
     the source buttons row on the `Elements` tab for uniform single-row parity
     with `Geometry`.
-  - **2D chart 4-way panning, FilterBench non-overlapping plates & 3D
+  - **2D chart 4-way panning, non-overlapping chart plates & 3D
     translucent stability:** added shared curve- and obstacle-aware
     `FreeSpacePlacer` ([chart_plates.py](src/emfieldbench/ui/chart_plates.py))
     and upgraded `PatternPlot`, `SmithPlot`, and `SweepPlotCanvas` with full
@@ -682,7 +682,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     rear-tail offset on thick UHF Yagi rods (`yagi_10el_70cm` now agrees within
     `0.19 Ω` and `0.13 dB` on the `180°` tail across `nec2c`, `galerkin_pws`,
     `galerkin_dense`, and `rwg_surface`).
-  - **Preset defaults, custom `+`/`−` presets, FilterBench Documents project
+  - **Preset defaults, custom `+`/`−` presets, Documents-folder project
     workflow, grouped Internal/External solvers, CUDA gating & editable tool
     paths:** kept the HeaderBar `+`/`−` custom preset add/remove controls (plus
     `File ▸ Save current as custom preset…` and delete confirmation for user
@@ -693,7 +693,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     a new unsaved `Untitled Project*` (with `*` dirty indicator, synced live
     freq/`Zref` on save, and Save/Discard/Cancel close prompt on interactive
     launches) while keeping the top preset selector showing the last selected
-    preset; aligned project `New`/`Open`/`Save`/`Save as…` with FilterBench's
+    preset; aligned project `New`/`Open`/`Save`/`Save as…` with default Documents-folder
     `Documents` folder convention (`default_documents_dir()`, keeping project
     paths separate from `last_export_dir`, smart default `.emfb.json` names, and
     `.maa` import via Open); fixed macOS `Settings` `Browse…` cancel focus
@@ -743,7 +743,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
   seg/radius<2 warning (we hard-guard ≥8), and the λ/10 coarse
   advisory (we already warn at Δ>λ/4 with pinned gates and frozen
   §7 constants — threshold philosophy, not a missing feature).
-- M9s: preset library + filterbench-style side panels. Core
+- M9s: preset library + dual side-panel workbench layout. Core
   presets.py (headless): 12 grouped built-in designs that REBUILD
   through the guarded builders at the solver-measured physics
   anchors (never dead JSON), and user presets storing FULL
@@ -756,7 +756,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
   combo + honesty card (badge/summary/specs/$cli), Load/Save/
   Delete (built-ins protected). Layout: work area is now a
   left-work / right-charts QSplitter with captioned WorkPanes
-  (layout pattern follows FilterBench, Apache-2.0 reference) and
+  (split left-work / right-charts layout) and
   the transcript as a bottom panel — log semantics unchanged.
 - M9r: lossy-pad match — one series r+jX lands Zin EXACTLY on zref
   (fresh-solve verified, rel err ~3e-13 measured on the 2 m deck),
@@ -985,7 +985,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 ## M2d-A/B — Ground models
 
 - Real ground with Fresnel reflection-coefficient fields + PEC-image
-  Z (MMANA semantics); Sommerfeld composed ground (NEC2 gn-2
+  Z (PEC-image semantics); Sommerfeld composed ground (NEC2 gn-2
   semantics) with its own composition inside Z.
 - Fix: near-field adaptive bisection mis-pairing (latent since M2a).
 
@@ -994,7 +994,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 - Far/near field engine on the canonical `FieldDataset`, derived
   analysis, sweeps, CSV/Touchstone/JSON exports (cards 004–005).
 - Signed pulse offsets + rjx/LC/S loads, passivity enforced (card 006).
-- MMANA tapering segmentation, frozen OK1M recipe, full SEG code set
+- Tapered wire segmentation, frozen OK1M recipe, full SEG code set
   (card 007).
 
 ## M1 — Formulation frozen

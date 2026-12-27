@@ -8,9 +8,9 @@
     <glob pattern="*.afb.json"/>
     <icon name="org.emfieldbench.workbench"/>
   </mime-type>
-  <mime-type type="application/x-mmana-antenna">
-    <comment>MMANA-GAL Antenna Geometry</comment>
-    <comment xml:lang="ru">Файл геометрии антенны MMANA-GAL</comment>
+  <mime-type type="application/x-wire-antenna-maa">
+    <comment>Wire Antenna Geometry (.maa)</comment>
+    <comment xml:lang="ru">Файл геометрии проволочной антенны (.maa)</comment>
     <sub-class-of type="text/plain"/>
     <glob pattern="*.maa"/>
     <icon name="org.emfieldbench.workbench"/>

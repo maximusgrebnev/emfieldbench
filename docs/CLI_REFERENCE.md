@@ -221,10 +221,10 @@ formulation + model_hash provenance. `--json` emits
 Guarantees (frozen): residual gate ‖Zr·Jr−Vr‖/‖Vr‖ ≤ 1e-6 enforced inside the
 backend; singular matrices / LinAlgError → `ModelGuardError` (rc 2), never a
 silent answer; memory preflight refuses Z above 4 GiB (rc 2) and warns above
-N = 2561. Sources accept MMANA signed pulse offsets (`C/B/E` + offset, §5)
+N = 2561. Sources accept signed pulse offsets (`C/B/E` + offset, §5)
 and all four lumped-load kinds (`rlc`/`trap`/`rjx`/`laplace`, §6) as of M2b;
 resolved loads appear in `diagnostics` (`n_loads`, `load_segments`,
-`load_impedances_ohm`). As of M2c the full MMANA SEG set solves (`>0` manual
+`load_impedances_ohm`). As of M2c the full SEG code set solves (`>0` manual
 uniform, `0` auto uniform, `−1/−2/−3` tapering via the frozen recipe, §7);
 malformed codes (`seg < -3`), SC ≤ 1 and C0-on-even-N-taper are hard
 refusals (rc 2). As of M2d-A real ground (single homogeneous half-space,
@@ -459,7 +459,7 @@ Runs One-At-a-Time (OAT) sensitivity tornado analysis (ranking parameters by wor
 
 ## `emfieldbench vna-import <file.s1p> [--zref 50] [--json]` 🆕 (AFB-09)
 
-Imports a NanoVNA / Touchstone 1.0 1-port `.s1p` measurement via the
+Imports a VNA / Touchstone 1.0 1-port `.s1p` measurement via the
 headless `io/touchstone.py:read_s1p` reader (docs/FILE_FORMATS.md §4.1):
 `S` or `Z` parameters in `RI`/`MA`/`DB`, units `Hz`/`kHz`/`MHz`/`GHz`,
 renormalized to `--zref` (default 50 Ω). Prints the frequency range,
@@ -490,7 +490,7 @@ Computes a full frequency-vs-angle far-field pattern grid `(n_freq, n_angle)` he
 
 ## `emfieldbench mcp [--core-only]` 🆕 (AFB-10)
 
-Starts the local stdio Model Context Protocol (MCP) server (`emfieldbench.mcp_server`) so external AI harnesses (OpenCode, Cursor, Claude Desktop) can build, edit, solve, sweep, match, optimize, verify limits, and commit revisions on `.emfb.json` projects using the same 19 headless tools, 3 live RF methodology guide resources, and 7 RF workflow prompts that power the built-in AI Copilot. Pass `--core-only` to expose only the strict 11-tool AFB-10 profile. Also available as the console script `emfieldbench-mcp`. Requires the optional `[ai]` extra (`uv sync --extra ai`); if `mcp` is not installed, exits with rc 2 and a clear install hint (zero traceback). See `docs/AI_MCP.md`.
+Starts the local stdio Model Context Protocol (MCP) server (`emfieldbench.mcp_server`) so external MCP-compatible AI clients can build, edit, solve, sweep, match, optimize, verify limits, and commit revisions on `.emfb.json` projects using the same 19 headless tools, 3 live RF methodology guide resources, and 7 RF workflow prompts that power the built-in AI Copilot. Pass `--core-only` to expose only the strict 11-tool AFB-10 profile. Also available as the console script `emfieldbench-mcp`. Requires the optional `[ai]` extra (`uv sync --extra ai`); if `mcp` is not installed, exits with rc 2 and a clear install hint (zero traceback). See `docs/AI_MCP.md`.
 
 ## `emfieldbench import-mesh <src> <out> --freq HZ [--unit mm|cm|m|in] [--feed-xyz X Y Z] [--feed-edge IDX] [--bridge-groups A B] [--weld-tol M] [--zref OHM] [--ground-mode free|perfect|real] [--name NAME] [--force] [--json]` 🆕 (AFB-11)
 

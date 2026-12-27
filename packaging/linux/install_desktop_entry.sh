@@ -5,7 +5,7 @@
 # Usage:
 #   ./install_desktop_entry.sh [--uninstall]
 #
-# Pattern adapted from FilterBench (Apache-2.0).
+# Install Freedesktop desktop entry and MIME definitions for EMFieldBench.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

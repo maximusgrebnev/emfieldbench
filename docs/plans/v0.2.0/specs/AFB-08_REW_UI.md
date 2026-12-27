@@ -1,14 +1,14 @@
-# AFB-08 — REW-Inspired Interactive Chart UI (Legend, Band Strip, Load Cards, Waterfall)
+# AFB-08 — Interactive Chart UI (Legend, Band Strip, Load Cards, Waterfall)
 
-**Source note:** reconstructed from `Add REW-Inspired Interactive Chart.md`
+**Status:** Shipped (`v0.2.0`)
 (the `AGENT_EMFIELDBENCH_REW_UI.md` referenced by the Complete Engine plan
 was **not in the zip**). **Depends on:** AFB-01 (compare overlay), AFB-02
 (mask rendering). **Effort:** 4–5 days. **Gate:** §7.
 
 ## 1. Goal
 
-Bring REW/miniDSP interaction patterns to the Sweep/Smith/Pattern views:
-a live crosshair legend strip, an amateur-band ribbon, miniDSP-style load
+Bring studio interactive chart controls to the Sweep/Smith/Pattern views:
+a live crosshair legend strip, an amateur-band ribbon, compact load
 tuning cards, and a frequency-pattern waterfall — all on existing data,
 no solver changes.
 
@@ -73,7 +73,7 @@ Label only when the band is ≥ 4% of the axis width (else colour only).
 
 ## 5. §3.3 Lumped load / trap tuning cards (Elements + Sweep views)
 
-Vertical cards for each active load, miniDSP/REW style:
+Vertical cards for each active load:
 - Colour tag (by kind, theme token), bypass toggle (removes the load from
   the *next* solve via the pending-edit path — bypass is an edit, not a
   display flag), miniature `X(f)` preview curve around the design

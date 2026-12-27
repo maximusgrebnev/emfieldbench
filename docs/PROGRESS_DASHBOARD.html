@@ -613,7 +613,7 @@
           id: "M0-M2", track: "shipped", title: "Core EFIE, Ground & NEC-2 Adapter", when: "M0–M2", risk: "Verified", spec: "PLAN.md",
           tasks: [
             ["afb-m0", "Frozen <code>AFB-EFIE-PULSE-1.0</code> formulation, dense FP64 CPU reference, far-field & sweep engines"],
-            ["afb-m1", "MMANA tapering, signed pulse offsets, 4 load kinds (<code>rlc</code>, <code>trap</code>, <code>rjx</code>, distributed), real Fresnel & Sommerfeld ground"],
+            ["afb-m1", "Tapered wire segmentation, signed pulse offsets, 4 load kinds (<code>rlc</code>, <code>trap</code>, <code>rjx</code>, distributed), real Fresnel & Sommerfeld ground"],
             ["afb-m2", "External user-installed <code>nec2c</code> subprocess adapter + cross-verification cards"]
           ]
         },
@@ -700,7 +700,7 @@
           ]
         },
         {
-          id: "AFB-08", track: "v020", title: "REW-Grade UI: Crosshair, Band Strip, Load Cards & Waterfall", when: "4–5 d", risk: "Medium", spec: "docs/plans/v0.2.0/specs/AFB-08_REW_UI.md",
+          id: "AFB-08", track: "v020", title: "Interactive Chart UI: Crosshair, Band Strip, Load Cards & Waterfall", when: "4–5 d", risk: "Medium", spec: "docs/plans/v0.2.0/specs/AFB-08_REW_UI.md",
           tasks: [
             ["afb08-1", "Add <code>analysis/band_strip.py</code> (amateur/ISM/cellular band status strip) & <code>analysis/waterfall.py</code> + CLI <code>pattern-waterfall</code>"],
             ["afb08-2", "Upgrade QPainter <code>pattern_view.py</code> & <code>smith_view.py</code> + Matplotlib sweep with synced crosshair legends & pinned compare traces"],
@@ -709,7 +709,7 @@
           ]
         },
         {
-          id: "AFB-09", track: "v020", title: "NanoVNA .s1p Overlay, Vector Phasing & Trace Math", when: "4–5 d", risk: "Low", spec: "docs/plans/v0.2.0/specs/AFB-09_VNA_Alignment.md",
+          id: "AFB-09", track: "v020", title: "VNA .s1p Overlay, Vector Phasing & Trace Math", when: "4–5 d", risk: "Low", spec: "docs/plans/v0.2.0/specs/AFB-09_VNA_Alignment.md",
           tasks: [
             ["afb09-1", "Add <code>io/touchstone.py</code> reader supporting <code>S</code> (<code>RI</code>=<code>Γ</code>, <code>MA</code>, <code>DB</code>) & <code>Z</code> (round-tripping <code>write_touchstone_s1p</code>) with passive guard"],
             ["afb09-2", "Add <code>analysis/alignment.py</code> (vector phasing / delay alignment) & <code>analysis/trace_math.py</code> (diff/ratio/measured-vs-model delta)"],
@@ -794,7 +794,7 @@
         files1000: 30,
         files600: 57
       },
-      note: "Dec 27, 2026 (v0.2.0 release): Renamed AntFieldBench → EMFieldBench with full backward compatibility (.afb.json / af_* / ANTFIELDBENCH_*), shipped FilterBench-matched monochrome 3D sculptural icon, Appearance color schemes, one-click MCP harness installer (6 harnesses), generic OpenAI provider import, per-model Thinking Effort picker, and completed AFB-01..10 (v0.2.0 10/10) + AFB-12 Rust native kernels (ABI v2). 969 tests across 79 suites; 0 ruff / headless / EN-RU leaks.",
+      note: "Dec 27, 2026 (v0.2.0 release): Renamed AntFieldBench → EMFieldBench with full backward compatibility (.afb.json / af_* / ANTFIELDBENCH_*), shipped pure-monochrome 3D dipole-torus studio icon, Appearance color schemes, one-click MCP harness installer (6 harnesses), generic OpenAI provider import, per-model Thinking Effort picker, and completed AFB-01..10 (v0.2.0 10/10) + AFB-12 Rust native kernels (ABI v2). 969 tests across 79 suites; 0 ruff / headless / EN-RU leaks.",
       doneByDate: {
         "2026-12-20": ["afb-m0", "afb-m1", "afb-m2", "afb-m3", "afb-m6", "afb-m7"],
         "2026-12-22": ["afb-pws", "afb-ui"],

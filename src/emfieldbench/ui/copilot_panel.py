@@ -4,7 +4,7 @@ Design language:
 - Bright crisp Light-theme chat feed (`#FFFFFF` / `#F7F8FA`) and obsidian Dark feed
 - Antigravity-style custom floating popovers for Model selection, Thread switching
   (with inline Pin / Rename / Delete inside the list), and `+` Add Context
-- File/folder/NanoVNA attachment chips inside the composer capsule
+- File/folder/VNA `.s1p` attachment chips inside the composer capsule
 - Right-aligned rounded user pills & left-aligned borderless assistant responses
 - Collapsible ``Worked for Xs · N steps ›`` work-trace groups
 - Clean accent-blue circular `↑` Send button
@@ -2402,7 +2402,7 @@ class CopilotPanelWidget(QWidget):
             for p in paths:
                 self.attach_file(p)
         elif action == "vna_s1p":
-            title = "Выбрать файл NanoVNA (.s1p)" if self._ru() else "Select NanoVNA Touchstone"
+            title = "Выбрать файл VNA (.s1p)" if self._ru() else "Select VNA Touchstone (.s1p)"
             paths, _ = QFileDialog.getOpenFileNames(
                 self, title, str(Path.home()), "Touchstone (*.s1p *.s2p *.s3p *.s4p);;All Files (*)"
             )

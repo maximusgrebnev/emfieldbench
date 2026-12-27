@@ -10,13 +10,13 @@
 > Still authoritative here: the layering principles (§1), CLI command surface
 > (§8), and the I/O boundary rules (§6).
 
-Mirrors the FilterBench architecture contract (strict headless core / optional
-GUI / CLI parity / self-verifying pipelines), specialized for MoM antenna
-analysis. FilterBench itself is a read-only reference and is never modified.
+Built around a strict headless core / optional GUI / CLI parity /
+self-verifying pipeline contract specialized for full-wave MoM antenna
+and electromagnetic analysis.
 
 ---
 
-## 1. Architectural principles (inherited from FilterBench)
+## 1. Architectural principles
 
 1. **Strict Headless Core / Optional GUI Boundary** — all physics, solving,
    field integration, optimization, I/O depend only on `numpy`, `scipy`,
@@ -97,7 +97,7 @@ AntennaDocument:            # single source of truth, JSON-serializable
                                     # voltage_v, phase_deg
   loads:       list[Load]           # kind: RLC | TRAP(L,C,Q) | RjX | LAPLACE(A[],B[])
                                     # + wire/pulse placement
-  # Wire geometry keeps MMANA semantics:
+  # Wire geometry semantics:
   #   equal-endpoint XYZ  => connected junction
   #   radius == 0         => insulated link
   #   radius < 0          => taper marker (absolute value used)
@@ -110,8 +110,8 @@ AntennaDocument:            # single source of truth, JSON-serializable
   segment–segment intersection (cKDTree/BVH), duplicate wires, source on
   disconnected end, wires below ground-proximity threshold, radius/segment
   ratio guards (segment < λ/1000, segment/radius > 4:1 warnings).
-- `segment.py`: tapering segmentation implementing MMANA DM1/DM2/SC/EC exactly
-  (so `.maa` imports reproduce identically) + modern auto mode
+- `segment.py`: tapering segmentation implementing DM1/DM2/SC/EC exactly
+  (so legacy `.maa` imports reproduce identically) + modern auto mode
   (default λ/10, refinement near junctions/bends/feeds).
 
 ## 4. Solver layer (Layer 2)
@@ -122,9 +122,9 @@ AntennaDocument:            # single source of truth, JSON-serializable
   (MININEC/NEC2 algorithm family; public-domain references only).
 - **Assembly:** vectorized pairwise segment-pair integrals → complex sparse
   `Z` (CSR); loads added to diagonal; delta-gap excitation vector at pulse.
-- **Ground:** perfect ground = PEC image theory (MMANA Z semantics). Real
+- **Ground:** perfect ground = PEC image theory. Real
   ground has two Z semantics selected by `setup.ground_impedance_mode`:
-  `"pec"` (default, M2d-A) = reflection-coefficient model (MININEC/MMANA
+  `"pec"` (default, M2d-A) = reflection-coefficient model (MININEC PEC-image
   semantics): Z keeps the perfect-ground PEC image, the half-space (εr, σ)
   enters the fields only through Fresnel coefficients of direct + image
   rays (`formulation/ground.py`; single homogeneous half-space, wires
@@ -171,8 +171,8 @@ observable-specific, not a single global threshold.
 ### 4.3 Field integration (`fields.py`, Layer 3)
 
 - Far field: radiation integral over solved currents on user grids —
-  2D cuts default az 1° / el 0.1° (MMANA parity), 3D grid step configurable
-  (PRO parity, 0.5°…); polarization decomposition Eθ/Eφ → V/H/Total/Superposed;
+  2D cuts default az 1° / el 0.1°, 3D grid step configurable
+  (0.5°…); polarization decomposition Eθ/Eφ → V/H/Total/Superposed;
   gain dBi & dBd, F/B (configurable rear sector), HPBW, sidelobe table.
 - Near field: Cartesian grid (start/stop/step × X/Y/Z), E and H vectors from
   vector/magnetic potential integrals of segment currents; scales dB /
@@ -180,16 +180,16 @@ observable-specific, not a single global threshold.
 
 ## 5. Analysis layer (Layer 3)
 
-- `sweep.py`: frequency-characteristics engine with MMANA modes —
+- `sweep.py`: frequency-characteristics engine with standard sweep modes —
   **Speculation** (linear R/Ga/F-B approx + series-resonance jX/SWR approx),
   **All-points** (5), **Detail** (21), **Resonance** (fo search), plus modern
   arbitrary-grid mode; results cached per (model-hash, f-grid).
-- `optimizer.py`: variable table (MMANA taxonomy: wire coords/radius, polar
+- `optimizer.py`: variable table (wire coords/radius, polar
   len/az/el, element params, loads, height, frequency, source V/phase, stack
   spacing), **association** expressions (±link, `1*1.05`-style formulas),
   weighted goals (jX, SWR, gain, F/B, elevation, current, matching, arbitrary
   Z target with `*` ignore markers), multi-band, pitch/min/max with `#var`
-  bounds; engine = coordinate descent (MMANA-like, predictable) with optional
+  bounds; engine = predictable coordinate descent with optional
   `scipy.optimize` polish; full history log with restore; runs in a worker
   thread (non-blocking GUI), cancellable.
 - `compare.py`: snapshot registry; overlay of 2D cuts / 3D surfaces / Z-SWR
@@ -198,31 +198,31 @@ observable-specific, not a single global threshold.
   Wheeler/Nagaoka closed forms), LC/hairpin/capacitive match, stub match
   (shorted/open + line library Vf/Z0), series-section line match, Q-match —
   each design **re-simulated as loads on the antenna model** through the same
-  solver (self-verifying, a modern upgrade over MMANA's standalone formulas).
+  solver (self-verifying, beyond standalone analytical formulas).
 
 ## 6. I/O & persistence (Layer 4) — see also FILE_FORMATS.md
 
 - `io/project.py`: `.emfb.json` schema-validated project (model + setup +
-  results snapshots + optimizer history) — FilterBench `project.py` pattern.
+  results snapshots + optimizer history).
 - `io/maa.py`: clean-room `.maa` reader/writer (sections `***Wires***`,
   `***Source***`, `***Load***`, `Segmentation`, `G/H/M/R/AzEl/X`, comments).
 - `io/nec_cards.py`: NEC2-style card export for cross-validation.
 - `io/exports.py`: CSVs (currents / near field / far-field gain / freq
-  characteristics — MMANA column layouts), Touchstone `.s1p`, PNG/SVG.
+  characteristics), Touchstone `.s1p`/`.sNp`, PNG/SVG.
 - `io/nf.py`: near-field file format (own documented format; `.nfd`
   best-effort writer later).
-- `settings.py` / `runtime.py`: adapted from FilterBench (frozen/portable data
-  dirs, theme, language, defaults).
+- `settings.py` / `runtime.py`: portable & per-user data dirs, theme,
+  language, and solver defaults.
 
 ## 7. GUI (Layer 5, `ui/`)
 
-PySide6 workbench, dark/light EDA theme, EN/RU (`i18n.py` adapted), wired
-in-app help (`docs_dialog.py` pattern). Layout keeps MMANA-GAL's mental model:
+PySide6 workbench, dark/light studio themes, bilingual EN/RU (`i18n.py`), and
+wired in-app help (`docs_dialog.py`):
 
 | Panel | Contents |
 |---|---|
 | **Geometry** tab | wire table (auto-complete rows, equation bar, λ toggle), source/load sub-tables, toolbar: wire scale, S&R, round, stack, auto-check |
-| **View** tab | 3D viewport: wires, segments, current arrows/colors (vertical red / horizontal blue MMANA convention), zoom/rotate, wire pick → table sync |
+| **View** tab | 3D viewport: wires, segments, current arrows/colors (vertical red / horizontal blue convention), zoom/rotate, wire pick → table sync |
 | **Calculate** tab | frequency, ground panel (mode, layers, add height), Zref, Start; result readout Z/SWR/Ga/F-B; Plots button |
 | **Plots** window | Z (R, jX), SWR, Gain/F-B tabs; bandwidth box; Speculation/All/Detail/Resonance buttons; print/export |
 | **Far Field** window | 2D az/el cuts + measurement vectors; **3D** window (PRO parity: scales, slices, grid step, antenna overlay) |
@@ -251,12 +251,12 @@ emfieldbench convert    in.maa out.emfb.json | in.emfb.json out.maa
 emfieldbench gui        [model.emfb.json]
 ```
 
-Rules inherited from FilterBench CLI contract: upfront validation (NaN/inf,
+CLI contract rules: upfront validation (NaN/inf,
 negative radii, unknown pulse refs → `rc=2` + `error:` on stderr), no early
 returns bypassing post-processing, machine-readable `--json`, exit codes
 documented, every flag mapped to a GUI control (parity test).
 
-## 9. Verification pyramid (adapted FilterBench 6-layer)
+## 9. Verification pyramid (6-layer)
 
 1. **Analytical oracles:** λ/2 dipole, λ/4 monopole (perfect ground), small
    loop closed forms, transmission-line references.
@@ -270,7 +270,7 @@ documented, every flag mapped to a GUI control (parity test).
    offscreen GUI renders.
 6. **Tamper suite:** every oracle paired with a broken variant that must fail.
 
-## 10. Packaging & CI (adapted from FilterBench)
+## 10. Packaging & CI
 
 - uv + hatchling, `src/emfieldbench` layout, `[gui]` extra (PySide6).
 - PyInstaller: Windows portable `.exe` (+zip, SHA256SUMS), macOS `.app`/`.dmg`

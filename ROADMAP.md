@@ -14,7 +14,7 @@
 
 - **M0–M2** — Project foundation, frozen EFIE formulation
   (`AFB-EFIE-PULSE-1.0`), dense CPU FP64 reference solver, field engine,
-  frequency sweeps, MMANA tapering, signed pulse offsets + four load kinds,
+  frequency sweeps, tapered wire segmentation, signed pulse offsets + four load kinds,
   real-ground (Fresnel) and Sommerfeld compose ground (NEC-2 gn-2 semantics),
   external **nec2c** adapter (subprocess-only, user-installed).
 - **M3–M5** — GPU baselines and scalable strategies: `gpu_dense`
@@ -128,8 +128,8 @@
 | **AFB-05** | N-port `Y`/`Z`/`S` matrix, isolation, MIMO ECC/DG/TARC (**M10 pt 1** ✅) | [AFB-05](docs/plans/v0.2.0/specs/AFB-05_Multiport_MIMO.md) | — | `analysis/multiport.py`, `ui/multiport_tab.py` | `s-params` | 5–7 d |
 | **AFB-06** | Tolerance sensitivity tornado + Monte Carlo yield ✅ | [AFB-06](docs/plans/v0.2.0/specs/AFB-06_Tolerance_MonteCarlo.md) | **AFB-02** | `analysis/tolerance.py`, `ui/tolerance_dialog.py` | `tolerance` | 4–5 d |
 | **AFB-07** | TDR impedance profile from wideband sweep ✅ | [AFB-07](docs/plans/v0.2.0/specs/AFB-07_TDR.md) | — | `analysis/tdr.py`, `ui/tdr_view.py` | `tdr` | 2–3 d |
-| **AFB-08** | REW UI: crosshair legend, band strip, load cards, waterfall ✅ | [AFB-08](docs/plans/v0.2.0/specs/AFB-08_REW_UI.md) | AFB-01, AFB-02 | `analysis/band_strip.py`, `analysis/waterfall.py`, `ui/chart_legend_strip.py`, `ui/load_cards.py`, `ui/waterfall_view.py` | `pattern-waterfall` | 4–5 d |
-| **AFB-09** | NanoVNA `.s1p` live overlay, vector phasing, trace math ✅ | [AFB-09](docs/plans/v0.2.0/specs/AFB-09_VNA_Alignment.md) | **AFB-05** | `io/touchstone.py`, `analysis/alignment.py`, `analysis/trace_math.py` | `vna-import`, `align` | 4–5 d |
+| **AFB-08** | Interactive chart UI: crosshair legend, band strip, load cards, waterfall ✅ | [AFB-08](docs/plans/v0.2.0/specs/AFB-08_REW_UI.md) | AFB-01, AFB-02 | `analysis/band_strip.py`, `analysis/waterfall.py`, `ui/chart_legend_strip.py`, `ui/load_cards.py`, `ui/waterfall_view.py` | `pattern-waterfall` | 4–5 d |
+| **AFB-09** | VNA `.s1p` live overlay, vector phasing, trace math ✅ | [AFB-09](docs/plans/v0.2.0/specs/AFB-09_VNA_Alignment.md) | **AFB-05** | `io/touchstone.py`, `analysis/alignment.py`, `analysis/trace_math.py` | `vna-import`, `align` | 4–5 d |
 | **AFB-10** | AI Copilot sidebar (slash commands, live context meter, auto-compaction, permissions) + MCP AI connector (`emfieldbench mcp`, 19 tools, 3 live guides, 7 prompts) ✅ | [AFB-10](docs/plans/v0.2.0/specs/AFB-10_MCP_AI_Connector.md) | **AFB-01, AFB-02, AFB-04** (LAST) | `ai/*`, `mcp_server.py`, `ui/copilot_panel.py` (`[ai]` extra) | `mcp` | 3–4 d |
 
 - **Schema evolution (additive at major 0, legacy-compatible):** `AFB-01` adds

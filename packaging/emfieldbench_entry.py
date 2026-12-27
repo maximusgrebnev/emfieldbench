@@ -8,7 +8,6 @@ presets, and Matplotlib cache stored next to the executable inside
 CLI dispatch: when invoked with an EMFieldBench CLI subcommand or ``--cli``,
 forwards cleanly to :func:`emfieldbench.cli.main`.
 
-Pattern adapted from FilterBench ``packaging/filterbench_entry.py`` (Apache-2.0).
 """
 from __future__ import annotations
 

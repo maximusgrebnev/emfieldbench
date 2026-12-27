@@ -98,11 +98,11 @@ patched in `specs/AFB-01`…`AFB-10`:
 
 ```text
 AFB-01 Revisions ──┬──▶ AFB-04 Dynamic Scrub (Apply → Commit)
-                   ├──▶ AFB-08 REW UI (pinned compare overlays)
+                   ├──▶ AFB-08 Interactive Chart UI (pinned compare overlays)
                    └──▶ AFB-10 MCP (em_rev_branch, em_rev_commit)
 
 AFB-02 Limits ─────┬──▶ AFB-06 Tolerance & Monte Carlo (yield vs limits)
-                   ├──▶ AFB-08 REW UI (mask overlay & strip)
+                   ├──▶ AFB-08 Interactive Chart UI (mask overlay & strip)
                    └──▶ AFB-10 MCP (em_check_limits)
 
 AFB-03 Postproc Trio ── independent (after AFB-01 for schema discipline)

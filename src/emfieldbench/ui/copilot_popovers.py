@@ -6,7 +6,7 @@ Provides three frameless floating popovers calibrated to ``ui/theme.py``:
 - :class:`ThreadPickerPopup`: Conversation switcher grouped into Pinned and
   Recent sections with inline Pin / Rename / Delete actions inside each row.
 - :class:`AddContextPopup`: ``+`` Add Context menu for attaching files,
-  folders, NanoVNA ``.s1p`` measurements, or the active ``.emfb.json`` project.
+  folders, VNA ``.s1p`` measurements, or the active ``.emfb.json`` project.
 """
 
 from __future__ import annotations
@@ -1888,7 +1888,7 @@ class AddContextPopup(_FloatingPopover):
             (
                 "vna_s1p",
                 make_wave_icon(fg, 14),
-                "Измерение NanoVNA (.s1p)" if ru else "NanoVNA .s1p",
+                "Измерение VNA (.s1p)" if ru else "VNA .s1p",
             ),
             (
                 "active_project",

@@ -58,7 +58,7 @@ rehearsal verifies what was already true.
 - Benchmark cards, docs, `ROADMAP.md`, `PLAN.md`, and `packaging/` ship inside
   the sdist (scientific artifacts; immutability rule preserved — retired
   generations stay retired).
-- No MMANA assets, no nec2c binary, no momwire code redistributed —
+- No proprietary third-party assets, no nec2c binary, no momwire code redistributed —
   NOTICE + DEPENDENCIES carry the attribution obligations.
 
 ## Provenance & reproducibility

@@ -9,7 +9,6 @@ Environment variables:
     EMFIELDBENCH_EXE_NAME     Override output executable name ("EMFieldBench")
     EMFIELDBENCH_BUNDLE_CUDA  Set to "1" to include CuPy/CUDA (large bundle)
 
-Pattern adapted from FilterBench (Apache-2.0).
 """
 from __future__ import annotations
 

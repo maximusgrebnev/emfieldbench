@@ -51,7 +51,7 @@ frozen physics: [docs/NUMERICAL_CONVENTIONS.md](docs/NUMERICAL_CONVENTIONS.md).
 9. **Never leave temporary files in the repository**, and **never `git
    commit` or push** unless explicitly requested by the user.
 10. **License hygiene:** see [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
-    No MMANA-GAL code/assets; FilterBench reuse keeps Apache-2.0 attribution;
+    Clean-room implementation only (no proprietary third-party code or assets);
     external NEC/FMM libraries are license-verified before integration.
 
 ## 2. Development Environment & Commands

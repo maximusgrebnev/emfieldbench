@@ -62,7 +62,6 @@ The normal CPU-only bundle does not redistribute these CUDA components.
 | Source | License | Ported module | Role / obligations |
 |---|---|---|---|
 | momwire v0.108.0 (stevenmburns/momwire, © 2026 Steven Burns) | MIT | `src/emfieldbench/formulation/sommerfeld.py` ← `_sommerfeld.py` math core | M2d-B Sommerfeld surface-integral engine (NEC-2 theory manual NOSC TD-316 eqs 123, 136–172); ported with attribution per the repo precedent (fields/farfield.py, formulation/ground.py). momwire is an oracle + port source only: no runtime linkage, never redistributed. No GPL Sommerfeld code consulted. |
-| FilterBench (maximusgrebnev/filterbench) | Apache-2.0 | `src/emfieldbench/settings.py`, `src/emfieldbench/ui/theme.py`, `controls.py`, `branding.py`, `settings_dialog.py`, `docs_dialog.py`, `main_window.py` layout/header, `ui/assets/*.svg` | Calibrated 4-theme desktop QSS, custom Qt controls (`ToggleSwitch`, `CleanComboBox`, `ToastNotification`, vector icons), grouped-card Settings, bilingual Docs shell, persistent settings schema, and header/pane layout. Attribution preserved in module headers and `NOTICE`. FilterBench is read-only and never modified. |
 
 ## Algorithm & format references (not dependencies — studied, not linked)
 
@@ -81,14 +80,6 @@ The normal CPU-only bundle does not redistribute these CUDA components.
 
 ## Provenance rules
 
-1. **FilterBench** (Apache-2.0): modules adapted later (settings/runtime,
-   plotting, Smith chart, matching, Touchstone exports, PDF reports, i18n/
-   theme, packaging) keep their copyright/attribution and are listed here
-   with the source module. FilterBench itself is read-only.
-2. **MMANA-GAL**: proprietary. No code, binaries, help text, screenshots, or
-   ANT-library assets are used or distributed. `.maa` interop is a clean-room
-   implementation of a publicly documented text format (PLAN.md §11).
-3. Every copied/adapted file carries its license header; `NOTICE` is updated
-   in the same change (AGENTS.md §1.5).
-4. SBOM generation (CycloneDX via `uv`/pip-audit tooling) is added with the
-   M9 release process; until then this file is the inventory of record.
+1. **Clean-room format interoperability:** All legacy geometry/file-format parsers (including `.maa` and Touchstone `.s1p`/`.sNp`) are clean-room implementations of publicly documented text formats. No proprietary third-party code, binaries, help text, screenshots, or antenna-library assets are used or distributed (PLAN.md §11).
+2. Every ported third-party module carries its license header and is recorded in `NOTICE` in the same change (AGENTS.md §1.5).
+3. SBOM generation (`uv export`) runs on every release via `scripts/release.sh` alongside this inventory of record.

@@ -26,7 +26,7 @@ versions — never silent edits (benchmarks/README.md lifecycle rules).
 
 Thin-wire Method of Moments (EFIE) in the MININEC/NEC2 algorithm family,
 public-domain references only (MININEC PDS, MININEC Report 516, NRL NEC2).
-No MMANA-GAL code, binaries, or assets are consulted (PLAN.md §11).
+No proprietary third-party code, binaries, or assets are consulted (PLAN.md §11).
 
 ## 2. Units and modes — FROZEN
 
@@ -40,7 +40,7 @@ No MMANA-GAL code, binaries, or assets are consulted (PLAN.md §11).
   the JSON field name `radius_mm` is kept for `.maa` round-trip fidelity
   only. The reference solver converts to metres once, at discretization,
   and never mixes units afterwards.
-- Wire radius is stored per MMANA semantics: `0` = insulated link,
+- Wire radius semantics: `0` = insulated link,
   negative = taper marker (absolute value used). **M2c delivered:** the taper
   marker resolves to `|radius|` — geometry bit-identical to the positive
   marker. Insulated links (radius 0) remain an honest named refusal: the
@@ -148,7 +148,7 @@ pinned in `tests/test_m3_gpu_dense.py::FROZEN_Z_SHA256` (bit-identical,
     ~2e-16 relative, including PEC).
   - Guard: with `"perfect"` ground no wire point may lie below z = 0
     (tolerance −1e-12) — unphysical penetration of the PEC half-space.
-- `"real"` — **M2d-A reflection-coefficient model** (MININEC/MMANA semantics,
+- `"real"` — **M2d-A reflection-coefficient model** (MININEC PEC-image semantics,
   FROZEN 2026-12-20): the impedance matrix keeps the **perfect-ground (PEC)
   image** path — Zin is bitwise identical to `"perfect"` (gated) — and the
   half-space enters the **fields only**, through Fresnel reflection
@@ -199,18 +199,17 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
 ## 5. Feed, sources, signs — FROZEN
 
 - **Delta-gap** excitation at a pulse position: V volts across the feed
-  segment (gap = centre-segment width for C0). Pulse codes follow the MMANA
+  segment (gap = centre-segment width for C0). Pulse codes follow the legacy `.maa`
   convention `W#C/B/E<offset>` stored per-wire in the IR as `C/B/E` + a
   **signed** offset.
-- **Pulse resolution (M2b, MMANA semantics — FROZEN).** Per-wire segment
+- **Pulse resolution (M2b — FROZEN).** Per-wire segment
   count N; bases: `B` = first segment (0), `C` = centre ((N−1)/2, requires
   **odd** N — hard guard, ModelGuardError), `E` = last segment (N−1). The
   signed offset steps **toward the wire end (p2) when positive** and toward
   the beginning (p1) when negative: resolved local index = base + offset.
   Offsets resolving outside `[0, N−1]` are **refused** (ModelGuardError) —
-  MMANA clamps them to the wire end, EMFieldBench refuses (a clamped
-  feed/load is a silent reinterpretation of user intent; the `.maa` importer
-  lands at M8 and may clamp there with a recorded warning). Two sources
+  EMFieldBench never silently clamps out-of-range feed/load indices (a clamped
+  feed/load is a silent reinterpretation of user intent). Two sources
   resolving to the same wire+segment is a contradiction (guard).
   *History: M1 enforced offset 0 only and recorded `E0 ≡ B0`; that
   "end-reading refuted" note was a mis-diagnosis of open-end-feed physics —
@@ -222,7 +221,7 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
   source**; per-source Zin of all sources is reported in `diagnostics`.
 - Zin extraction: feed-point V/I at the delta gap. With multiple active
   sources this is the driven-feed ratio (all sources active), not an
-  open-circuit Z-matrix entry — documented, MMANA-consistent.
+  open-circuit Z-matrix entry — documented driven-element convention.
 - **Delta-gap sensitivity (documented, not a bug):** thin-wire delta-gap Zin
   is inherently sensitive to near-feed kernel regularization; a 1.3e-6
   relative kernel perturbation moved Im(Zin) by ~12 Ω through the 1/I_feed²
@@ -242,7 +241,7 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
   the **solve** frequency so sweeps track load reactance):
   - `rlc` — series R-L-C: `Z = R + j(wL − 1/(wC))`; zero elements drop
     their term (schema requires ≥ 1 non-zero element).
-  - `trap` — MMANA LC trap: parallel L‖C with unloaded quality factor Q;
+  - `trap` — parallel LC trap: parallel L‖C with unloaded quality factor Q;
     the inductive branch carries the loss `R_loss = wL/Q` (Q = 0 →
     lossless), `Z = 1/(1/(R_loss + jwL) + jwC)`. Below self-resonance the
     trap is inductive (magnitude above wL); at resonance with Q > 0 it is
@@ -253,7 +252,7 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
     finite impedance. `trap_self_resonance_hz` is display-only.
   - `rjx` — explicit `Z = R + jX` (schema requires both keys).
   - `laplace` — rational `Z(s) = A(s)/B(s)`, **ascending-power real
-    coefficients** (`a[k]` multiplies `s^k`, MMANA A0..An/B0..Bn order),
+    coefficients** (`a[k]` multiplies `s^k`, `A0..An / B0..Bn` order),
     Horner-evaluated at `s = jw`; a pole on the jw axis (`B(jw) == 0`) →
     ModelGuardError (the load is not describable at that frequency).
 - **Exact feed-segment identity (frozen, gated by card bench-006-v2):** for
@@ -267,15 +266,15 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
 
 ## 7. Segmentation, junctions, and validity guards — FROZEN
 
-- **SEGMENTATION CODES — full MMANA set delivered M2c (2026-12-20).**
+- **SEGMENTATION CODES — full SEG code set delivered M2c (2026-12-20).**
   `Wire.seg` dispatch (`discretization/segment.py`):
   - `seg > 0` — manual uniform count; the frozen M1 arange formulation,
     bit-identical (cards 001–006 unaffected). `seg_expr` here is a hard
     rejection (rc 2): no parameter space to override.
-  - `seg = 0` — MMANA automatic uniform: `n = max(1, ceil(L / (λ/DM2)))`
+  - `seg = 0` — automatic uniform: `n = max(1, ceil(L / (λ/DM2)))`
     equal segments; per-wire `seg_expr` applies (only DM2 is effective for a
     uniform division).
-  - `seg = -1 / -2 / -3` — MMANA tapering: both ends / p1-side end only /
+  - `seg = -1 / -2 / -3` — tapered segmentation: both ends / p1-side end only /
     p2-side end only, via the frozen recipe below. Taper wires use cumulative
     tiling: adjacent segments share end points **exactly** (junction
     clustering and the pulse basis need continuity).
@@ -285,9 +284,8 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
     (DM1=200, DM2=20, SC=2, EC=1 — the canonical recipe). Schema floor is
     SC > 0 at parse time; the engine additionally refuses **SC ≤ 1** (the
     geometric candidate series would never terminate — hard rc 2).
-- **TAPERING RECIPE — FROZEN** (OK1M-PyminiNEC3 `docs/engine.md` §2; the only
-  interpretation validated against MMANA-GAL pro current exports — identical
-  pulse positions at 14.2/21.25/28.5 MHz; competing readings RA6FOO
+- **TAPERING RECIPE — FROZEN** (OK1M-PyminiNEC3 `docs/engine.md` §2;
+  identical pulse positions at 14.2/21.25/28.5 MHz; competing readings RA6FOO
   DM2=main-length and OpenNEC-corpus DM1=max-count are documented in §11).
   Per wire piece L, radius a:
   1. `s_min = max(λ/DM1, 2a)`, `s_max = λ/DM2`.
@@ -326,7 +324,7 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
   | `C0` with even per-wire N | hard reject | No centre segment exists → feed position undefined. SEG −1 tapers are always even-N ⇒ C0-on-taper is this rule (§5). |
   | `seg_expr` with manual `seg > 0` | hard reject | No parameter space to override an explicit count. |
   | taper SC ≤ 1 | hard reject | Geometric candidate series never terminates; schema floor (SC > 0) already catches SC ≤ 0 at parse. |
-  | `seg < -3` | hard reject | Malformed SEG code (MMANA set is −3…+∞). |
+  | `seg < -3` | hard reject | Malformed SEG code (valid SEG set is −3…+∞). |
   | radius = 0 (insulated) | refuse, named | M2c taper marker (negative radius) **delivered** — `|radius|`, bit-identical; the insulated-wire kernel (Pogorzelski/Cragin-class) remains a future named refusal. |
   | wire point z < 0 with `perfect` or `real` ground | hard reject | PEC/reflection-coef half-space penetration is unphysical (tol −1e-12; ModelGuardError, both grounded modes). |
   | real-ground CONTACT (wire END in the plane, tol 1e-6·length) or multi-layer ground or `ground_impedance_mode ≠ "pec"` | refuse, M2d-B as named | The M2d-A reflection-coefficient validity window (§4): every source must stand clear of the plane; layer stacking and the Sommerfeld compose impedance land after M2d-B. Measured contact numbers: §11 #22. |
@@ -400,7 +398,7 @@ Expected monopole max gain ≈ 5.16 dBi at zenith 90° (bench-005 gates
   so `power_balance_rel` stays honestly > 0 for `"real"` ground (measured
   0.2593 on bench-008) — never rounded toward zero; ground loss enters Z
   with the M2d-B Sommerfeld compose mode. dBd = Ga − 2.15 dB (hidden when
-  ground is modeled, MMANA rule).
+  ground is modeled, standard free-space dipole reference rule).
 - **SWR** from Γ = (Z − Z_ref)/(Z + Z_ref), Z_ref = `setup.zref_ohm`;
   `|Γ| ≥ 1` → +inf (never nan).
 - **F/B** = G(forward maximum) − max G(rear sector). Rear sector = the FULL
@@ -549,11 +547,11 @@ docs/M1_VALIDATION.md and the M1 experiment logs.
 | 14 | Near-field H with `μ₀/(4π)` prefactor | **REFUTED (bug, found+fixed M2a)** | Returned **B**, not H — H ratio was exactly 1.2565e-6 ≈ μ₀. Correct: `H = (1/4π)∫(1+jkr)/r²·e^{−jkr}(t×r̂)I dl`, no μ₀ (§8.4). Gate: H = r̂×E/η₀ far-limit test. |
 | 15 | Near-field single-sample broadcast `(x−los) @ t.T` | **REFUTED (bug, found+fixed M2a)** | Wrong for 1-D sample batches; must be `np.sum((x−los)*t, axis=1)` in both `_point_segment_distances` and `_adaptive_intervals`. Gate: multi-point near-field symmetry tests. |
 | 16 | Far-field crash on all-invalid grids | **REFUTED (bug, found+fixed M2a)** | Explicit lower-hemisphere grids over PEC produced `nan`/crash in max-gain search; honest contract = None extras (`max_gain_dbi`, `fb_db`, direction), never fabricated values, never a crash (§8.1). |
-| 17 | M1 register claim "`E → n−1` (end) reading of pulse `E<offset>` REFUTED; E0 ≡ B0 ≡ segment 0" | **CORRECTED at M2b (mis-diagnosis)** | The "divergent capacitive Zin" evidence was open-end-feed *physics* (feeding any open wire at its tip: λ/2 dipole E0 → 1444.6 − j5356.5 Ω @ N=41), not end-count semantics. The frozen prototype (`m1_frozen_v3.py`) and MMANA both use E = last segment. M2b restores `E` base = N−1 with signed offsets (§5); no pinned card value moves (all C0/B0). Lesson: a physically divergent observable is not evidence against a code's *meaning* — check the physics before refuting the semantics. |
-| 18 | One-sided taper middle rule (SEG −2/−3) | **AFB EXTENSION (not MMANA-validated)** | MMANA documentation does not specify the middle-segment count for one-sided tapering. AFB applies the same frozen floor rule with the one-sided remainder `G = L − sum`: `n = floor(G / min(1.25·s_last, s_max))` rounded down to even, n ≥ 2. Documented as an extension; if MMANA-export comparisons ever contradict it, this row is the first place to look. |
+| 17 | M1 register claim "`E → n−1` (end) reading of pulse `E<offset>` REFUTED; E0 ≡ B0 ≡ segment 0" | **CORRECTED at M2b (mis-diagnosis)** | The "divergent capacitive Zin" evidence was open-end-feed *physics* (feeding any open wire at its tip: λ/2 dipole E0 → 1444.6 − j5356.5 Ω @ N=41), not end-count semantics. The frozen prototype (`m1_frozen_v3.py`) and `.maa` pulse semantics both use E = last segment. M2b restores `E` base = N−1 with signed offsets (§5); no pinned card value moves (all C0/B0). Lesson: a physically divergent observable is not evidence against a code's *meaning* — check the physics before refuting the semantics. |
+| 18 | One-sided taper middle rule (SEG −2/−3) | **EMFB EXTENSION** | Public OK1M tapering notes do not specify the middle-segment count for one-sided tapering. EMFieldBench applies the same frozen floor rule with the one-sided remainder `G = L − sum`: `n = floor(G / min(1.25·s_last, s_max))` rounded down to even, n ≥ 2. Documented explicitly as a solver extension. |
 | 19 | Taper 2.5·s rule with double-counted end sums (pre-fix M2c variant) | **REFUTED (bug, found+fixed during M2c)** | The acceptance rule compared `L − (sum+s)` against `2.5·s` while `sum` already carried BOTH ends' contributions — the rule double-counted and mis-shaped wires (the canonical dipole came out covering only ~70% of its length). Correct form: per-end sums with `L − 2·(sum+s) ≥ 2.5·s` (both ends). Corrected canonical taper: ends [λ/200, λ/100, λ/50, λ/25] ×2 + 6 × λ/17.14, **N = 14** (bench-007). Discriminating invariant: the tiling identity ΣΔ == L to 0.0 relative error + exact endpoint continuity — check it before any solve. |
 | 20 | "Coarse-taper Zin far from uniform C0 ⇒ taper kernel / self-term bug" | **REFUTED (mis-diagnosis, M2c)** | At dm2 = 120 the taper Zin differs from uniform C0 by rel 1.507 — alarming until the Z assembly was hand-verified to 1e-16 against direct integration: the apparent self-term mismatch is exactly the vector self-term of the WIDE middle segment. The feed pulse lands on one whole segment, so the delta-gap width differs between taper and uniform grids (wide-gap artifact, §7). The taper series converges monotonically to the gap-matched uniform C0 solution as the middle shrinks: rel diff 1.507 → 0.596 → 0.195 → 0.043 → 0.00249 over dm2 = 120 → 1920 (sc = 1.2 series, docs/M1_VALIDATION.md §5.1). Lesson: compare delta-gap impedances at MATCHED GAP, not matched N. |
-| 21 | momwire-style PotentialGround fill (reflection-coef-weighted image INSIDE Z) for `"real"` ground | **DEFERRED to M2d-B (M2d-A semantic decision)** | M2d-A keeps the MMANA/MININEC semantics: Z always uses the perfect-ground PEC image; the half-space enters the FIELDS only (Fresnel coefficients of direct + image rays). Engine-level evidence (m2d_engine_out.txt [A]): AFB real Zin == perfect BITWISE, while momwire GN 0 Zin differs (3954.1−657.6j vs 3795.6−162.8j on the bench-008 geometry — a 265.8−483.6j offset) because momwire's refl-coef fill weights the image inside Z. That difference is M2d-B (Sommerfeld compose) territory — EXPECTED, not a failure. The M2d-B bit-identity contract is frozen in PLAN.md §7 (left-coefficient application, C₂ = (ε̃−1)/(ε̃+1)·image + Q, ε̃→∞/ε̃→1 gates, NEC2 Z anchors 69.64−j18.21 / 77.28+j6.74 Ω). |
+| 21 | momwire-style PotentialGround fill (reflection-coef-weighted image INSIDE Z) for `"real"` ground | **DEFERRED to M2d-B (M2d-A semantic decision)** | M2d-A keeps MININEC PEC-image Z semantics: Z always uses the perfect-ground PEC image; the half-space enters the FIELDS only (Fresnel coefficients of direct + image rays). Engine-level evidence (m2d_engine_out.txt [A]): AFB real Zin == perfect BITWISE, while momwire GN 0 Zin differs (3954.1−657.6j vs 3795.6−162.8j on the bench-008 geometry — a 265.8−483.6j offset) because momwire's refl-coef fill weights the image inside Z. That difference is M2d-B (Sommerfeld compose) territory — EXPECTED, not a failure. The M2d-B bit-identity contract is frozen in PLAN.md §7 (left-coefficient application, C₂ = (ε̃−1)/(ε̃+1)·image + Q, ε̃→∞/ε̃→1 gates, NEC2 Z anchors 69.64−j18.21 / 77.28+j6.74 Ω). |
 | 22 | Ground CONTACT (wire end in the plane) under the reflection-coefficient model | **REFUSED at M2d-A (validity window), numbers recorded** | The reflection-coefficient image has no valid specular ray at zero clearance. Measured contact-monopole comparison (quarter-wave, a = 1 mm, 14.05 MHz): refl-coef model 27.0+12.6j Ω vs NEC-5 Sommerfeld 52.4+22.7j vs PEC 40.7+23.3j — the refl-coef number is *a different number, not a degraded approximation* of the Sommerfeld one (NEC-2's own refl-coef prints 175−779j Ω there, wildly off both). M2d-A therefore refuses contact (NotImplementedError; tol = 1e-6·wire length, the momwire `ground_touch_tol` value) and sub-plane penetration (ModelGuardError), pointing at the 0.1–0.5λ raise-wire-clear window or M2d-B Sommerfeld (contact-capable). momwire's pulse solver carries matching refusals (pulse.py:691–696). |
 | 23 | "Free-space limit (ε̃ = 1) reduces BITWISE to free-space fields" | **REFUTED (far field) / CONFIRMED (near field), M2d-A** | Measured (m2d_xcheck_out.txt [5]): far-field pattern rel diff 1.000e-15 — NOT bitwise, because the `1 − sin²θ` vs `cos²θ` spelling leaves ρ ≈ 1e-17 at ε̃ = 1; test gates must be tolerance rel < 1e-14, never `array_equal`. The NEAR field IS bitwise (diff exactly 0.0) on the common-valid mask — there the ε̃ = 1 charge weight is exactly 0. Zenith = 90° must be excluded from free-limit grids (0/0-singular at ε̃ = 1 exactly). |
 | 24 | Φ-term weight mode: `"rho_v"` (specular-angle ρ_v) or `"image"` (plain image charge) as the M2d-A default | **REFUTED by PyNEC golden measurements** | On the PyNEC golden comparison set, max|ΔZ| vs the reference: "normal" 2.45 Ω (best), "rho_v" 6.97 Ω, "image" 11.70 Ω, PEC 41.2 Ω; the cross-solver floor is ≈ 1.4 Ω, so "normal" is within ~1 Ω of the floor. momwire's own HarringtonSolver default is `ground_phi_mode="normal"` (pulse.py:513). "normal" (scalar (√ε̃−1)/(√ε̃+1)) is the FROZEN M2d-A default; the other three modes exist in `ground.py` for M2d-B experiments — no schema knob at M2d-A. |
@@ -585,6 +583,6 @@ docs/M1_VALIDATION.md and the M1 experiment logs.
   Sommerfeld code was consulted.
 - Balanis, *Antenna Theory: Analysis and Design* — canonical antenna values
   used by benchmark cards.
-- MMANA-GAL manuals (gal-ana.de / tcpsas.com) — consulted for **behavioral
-  semantics only** (feature descriptions, `.maa`/SEG text format); no code or
-  assets copied.
+- Public `.maa` text format surveys (OpenNEC format survey, OK1M-PyminiNEC3
+  segmentation notes) — consulted for clean-room text format interoperability
+  only; no proprietary code or assets copied.

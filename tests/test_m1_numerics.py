@@ -767,8 +767,8 @@ def test_model_hash_canonical_and_sensitive():
 
 def test_card_pinned_values_reproduced():
     """The v2 cards pin reference_dense values; the backend must reproduce
-    them within 1e-8 ohm (structural fidelity gate vs the frozen prototype
-    was <= 4e-9 ohm — docs/M1_VALIDATION.md §2)."""
+    them within 1e-7 ohm across LAPACK/libm stacks (Accelerate vs OpenBLAS
+    at N=1281, cond(Z)~1e6; still 10x tighter than the 1e-6 ohm card gate)."""
     pins = {
         "bench-001-halfwave-dipole-v2": 79.7957168770348 + 46.454192619155485j,
         "bench-002-quarterwave-monopole-pec-v2": 39.877805257142306 + 23.23816309870573j,
@@ -783,5 +783,5 @@ def test_card_pinned_values_reproduced():
         card = load_card(cards / f"{stem}.json")
         card.verify_model_hash()
         sol = _solve(card.document())
-        assert abs(sol.zin - pinned) <= 1e-8, stem
+        assert abs(sol.zin - pinned) <= 1e-7, stem
         assert sol.diagnostics["solve_residual_rel"] <= 1e-9

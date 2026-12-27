@@ -8,8 +8,6 @@ Environment variables:
     EMFIELDBENCH_VERSION      Override Info.plist version string
     EMFIELDBENCH_TARGET_ARCH  "arm64" or "x86_64"
     EMFIELDBENCH_BUNDLE_CUDA  Unused on macOS (CUDA unavailable); kept for parity
-
-Pattern adapted from FilterBench (Apache-2.0).
 """
 from __future__ import annotations
 
@@ -192,7 +190,7 @@ app = BUNDLE(
                 "LSHandlerRank": "Alternate",
             },
             {
-                "CFBundleTypeName": "MMANA-GAL Antenna Geometry",
+                "CFBundleTypeName": "Wire Antenna Geometry (.maa)",
                 "CFBundleTypeRole": "Viewer",
                 "CFBundleTypeExtensions": ["maa"],
                 "LSHandlerRank": "Alternate",

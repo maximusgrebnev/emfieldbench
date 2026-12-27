@@ -1,12 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Bilingual (EN/RU) context help catalog for the EMFieldBench sidebar.
 
-The right-side Context Help panel follows the FilterBench UI pattern:
-a dockable sidebar with per-topic help pages, quick-jump topic chips,
-and a compact keyboard-shortcut tips card. This module is pure Python
-with zero Qt imports so it can be unit-tested and reused headlessly.
-
-Adapted from the FilterBench context-help UI pattern (Apache-2.0).
+The dockable Context Help sidebar provides per-topic help pages, quick-jump
+topic chips, and a compact keyboard-shortcut tips card. This module is pure
+Python with zero Qt imports so it can be unit-tested and reused headlessly.
 """
 
 from __future__ import annotations
@@ -112,7 +109,7 @@ HELP: dict[str, str] = {
         "<li><b>Dynamic Parameter Scrub:</b> precompute a guarded 1D grid "
         "(<i>Tools ▸ Dynamic Parameter Scrub…</i> or right-click a row) and "
         "scrub with wheel/slider at zero re-solve cost.</li>"
-        "<li><b>NanoVNA .s1p Live Overlay:</b> import a measured "
+        "<li><b>VNA .s1p Live Overlay:</b> import a measured "
         "<code>.s1p</code> file and overlay it on the simulated sweep; "
         "the opt-in <b>Live VNA Watch</b> toggle re-reads the file on "
         "change and keeps the last good curve if a rewrite is malformed. "
@@ -149,7 +146,7 @@ HELP: dict[str, str] = {
         "<li>Read R, X, Q and VSWR directly from the chart.</li>"
         "<li>Matching tools suggest L-network components.</li>"
         "<li>Band edges are marked where VSWR crosses the limit.</li>"
-        "<li><b>NanoVNA .s1p Live Overlay:</b> overlay a measured "
+        "<li><b>VNA .s1p Live Overlay:</b> overlay a measured "
         "<code>.s1p</code> trace on the simulated Smith chart; the delta "
         "readout shows <code>Δf₀</code>, <code>ΔSWR_min</code> and "
         "<code>ΔZ_in</code> at the design frequency. Trace Math "
@@ -347,7 +344,7 @@ HELP_RU: dict[str, str] = {
         "(<i>Сервис ▸ Динамический скраб…</i> или ПКМ по строке) и "
         "мгновенный просмотр колесом/ползунком без повторных запусков "
         "решателя.</li>"
-        "<li><b>Живой оверлей NanoVNA .s1p:</b> импортируйте измеренный "
+        "<li><b>Живой оверлей VNA .s1p:</b> импортируйте измеренный "
         "файл <code>.s1p</code> и наложите его на расчётную развёртку; "
         "опциональный переключатель <b>Live VNA Watch</b> перечитывает "
         "файл при изменении и сохраняет последнюю хорошую кривую, если "
@@ -384,7 +381,7 @@ HELP_RU: dict[str, str] = {
         "<li>R, X, Q и КСВ снимаются прямо с диаграммы.</li>"
         "<li>Инструменты согласования предлагают элементы L-контура.</li>"
         "<li>Границы полосы отмечаются пересечением порога КСВ.</li>"
-        "<li><b>Живой оверлей NanoVNA .s1p:</b> наложите измеренную "
+        "<li><b>Живой оверлей VNA .s1p:</b> наложите измеренную "
         "кривую <code>.s1p</code> на расчётную диаграмму Смита; панель "
         "отклонений показывает <code>Δf₀</code>, <code>ΔSWR_min</code> "
         "и <code>ΔZ_in</code> на рабочей частоте. Trace Math "

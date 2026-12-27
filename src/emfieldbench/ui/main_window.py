@@ -9138,7 +9138,7 @@ def _make_workbench_class():
                 return False
             if self._is_surface_doc():
                 self.log(
-                    "error: .maa export is wire-only (MMANA-GAL does not "
+                    "error: .maa export is wire-only (the legacy .maa format does not "
                     "support solid 3D triangle meshes — save as .emfb.json)"
                 )
                 return False
@@ -14989,7 +14989,7 @@ def _make_workbench_class():
                 self, self.T("dlg_open_title"),
                 str(self._default_save_dir(for_export=False)),
                 f"EMFieldBench projects (*{PROJECT_EXTENSION} *.afb.json *.json);;"
-                "MMANA models (*.maa *.mma);;All files (*)",
+                "Wire antenna models (*.maa *.mma);;All files (*)",
             )
             if path:
                 self.open_project(path)
@@ -14998,7 +14998,7 @@ def _make_workbench_class():
             path, _ = QFileDialog.getOpenFileName(
                 self, self.T("dlg_import_maa"),
                 str(self._default_save_dir(for_export=True)),
-                "MMANA models (*.maa *.mma);;All files (*)",
+                "Wire antenna models (*.maa *.mma);;All files (*)",
             )
             if path:
                 self._remember_dir(path)
@@ -15018,7 +15018,7 @@ def _make_workbench_class():
             path, _ = QFileDialog.getSaveFileName(
                 self, self.T("dlg_export_maa"),
                 str(self._default_save_dir(for_export=True) / "model.maa"),
-                "MMANA models (*.maa)",
+                "Wire antenna models (*.maa)",
             )
             if path:
                 self._remember_dir(path)

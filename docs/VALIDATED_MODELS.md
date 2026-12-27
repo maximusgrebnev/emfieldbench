@@ -12,12 +12,12 @@ register-#37 discipline).
 |---|---|---|---|
 | Center-fed thin-wire dipole, free space | cards 001/004/006/007; M1_VALIDATION §1–§5 (analytic Rin, convergence, reciprocity) | L ≈ 0.1–2 λ, wire radius ≪ L, N = 20…6401 segments | R=0 (insulated) link → NotImplementedError refusal (kernel not implemented) |
 | Monopole over PERFECT ground plane | cards 002/005; M1 image-oracle agreement rel ~1e-9 | h ≈ 0.05–0.3 λ, N ≥ 20 | — |
-| Elevated dipole over REAL ground, MMANA/pec impedance mode (image Z + Fresnel fields) | card 008; M2d-A (§docs), NEC_ADAPTER tolerances vs nec2c | standard NEC soil table (σ 1–100 mS/m), h ≤ ~0.5 λ | field-2 ambiguity is ours only at .maa import (reported); no anisotropic ground |
+| Elevated dipole over REAL ground, PEC-image impedance mode (image Z + Fresnel fields) | card 008; M2d-A (§docs), NEC_ADAPTER tolerances vs nec2c | standard NEC soil table (σ 1–100 mS/m), h ≤ ~0.5 λ | field-2 ambiguity is ours only at .maa import (reported); no anisotropic ground |
 | Sommerfeld composed ground (NEC2 gn-2 semantics) | card 009; M2d-B; nec2c cross | same soil table | nec2c itself NANs on some PEC configs (register #31) — refusal is data |
 | Small wire loop (junctions) | card 003 (closed-form R_rad + KCL junction rows, M1 §"junction_rows=4") | C ≤ ~0.1 λ, square/rect, junction refinement on | larger loops: unvalidated |
 | Multi-wire junction clusters | M1 loop convergence; junction constraints feed `auto` selection (SOLVER_SELECTION §junctions) | endpoint clusters spanning ≥2 wires | tapered wires MEETING at junctions for very sharp angles: untested corner |
 | Lumped loads: rjx / LC (series/parallel) / S-parameter | card 006; docs/M1 §load kinds, NUMERICAL_CONVENTIONS §6 | solve-frequency evaluation; passivity enforced | negative R → refusal; .mA-side LC loads refused by name at import |
-| Tapering segmentation (MMANA SEG set, DM1/DM2/SC/EC) | card 007; M2c frozen OK1M recipe, NUMERICAL_CONVENTIONS §7 | full SEG code set −3…+∞ | recipe convergence validated for wire dipoles; exotic taper stacks unvalidated |
+| Tapering segmentation (SEG code set, DM1/DM2/SC/EC) | card 007; M2c frozen OK1M recipe, NUMERICAL_CONVENTIONS §7 | full SEG code set −3…+∞ | recipe convergence validated for wire dipoles; exotic taper stacks unvalidated |
 
 ## Backend × envelope matrix (CPU, this machine — measured)
 

@@ -4,7 +4,7 @@
 # Usage:
 #   ./packaging/build_linux.sh [--mode both|tarball|appimage|onefile] [--skip-tests]
 #
-# Pattern adapted from FilterBench (Apache-2.0).
+# Build portable Linux bundles for EMFieldBench.
 set -euo pipefail
 
 MODE="both"

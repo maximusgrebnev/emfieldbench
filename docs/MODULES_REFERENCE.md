@@ -33,7 +33,7 @@ Complete file-by-file catalog of `src/emfieldbench/` and `packaging/` as verifie
 | `model/elements.py` | Wire dimension helpers (`wire_real_dimensions`, length/radius/transform utilities). | `test_audit_regressions.py` |
 | `model/ground_presets.py` | 10 ITU-R P.527 real-world ground terrain profiles (`GROUND_PRESETS`, `ε_r`, `σ`). | `test_ground_presets_and_popup_hover.py` |
 | `model/parametric.py` | Parametric curved-wire & mesh-surface generators (`regenerate_parametric_wires`) for dynamic segment density. | `test_parametric_curves_and_presets.py` |
-| `discretization/segment.py` | Thin-wire segmentation, MMANA tapering, pulse-code mapping (`C0`, `B1`, `E0`), junction detection, and validity guards (`discretize_document` → `DiscretizedModel`). | `test_m1_*.py`, `test_audit_regressions.py` |
+| `discretization/segment.py` | Thin-wire segmentation, tapered wire meshing, pulse-code mapping (`C0`, `B1`, `E0`), junction detection, and validity guards (`discretize_document` → `DiscretizedModel`). | `test_m1_*.py`, `test_audit_regressions.py` |
 | `operators/junction.py` | Kirchhoff Current Law (KCL) junction basis matrix builder for arbitrary multi-wire junctions. | `test_pws_iterative_hmat.py` |
 
 ---
@@ -97,7 +97,7 @@ Complete file-by-file catalog of `src/emfieldbench/` and `packaging/` as verifie
 | `analysis/bakeoff.py` | Multi-backend timing/accuracy bake-off harness. | `test_m7_selection.py` |
 | `benchmarks/card.py`, `runner.py` | Immutable benchmark-card schema and acceptance runner (`emfieldbench bench`). | `test_m2_*.py` |
 | `io/project.py` | Atomic `.emfb.json` save/load (`load_project`, `save_project`). | `test_m0_schema.py` |
-| `io/maa.py` | Clean-room MMANA `.maa` importer & exporter (`maa_to_document`, `document_to_maa`). | `test_m8c_maa.py` |
+| `io/maa.py` | Clean-room legacy `.maa` wire-geometry importer & exporter (`maa_to_document`, `document_to_maa`). | `test_m8c_maa.py` |
 | `io/exports.py` | Touchstone `.s1p` writer (`# Hz Z RI R 1`), CSV sweep/pattern/current exports. | `test_m8*.py` |
 | `io/wires_table.py` | Excel (`.xlsx`) & CSV wire-table import/export. | `test_audit_regressions.py` |
 | `io/touchstone.py`, `io/cad_mesh.py` | Strict Touchstone 1.0 `.s1p` reader (`read_s1p`, `AFB-09`) and ASCII/binary `.stl` & `.obj` CAD mesh importer with spatial vertex welding and 4-gate RWG validation (`AFB-11`). | `test_vna_alignment.py` |
@@ -110,7 +110,7 @@ Complete file-by-file catalog of `src/emfieldbench/` and `packaging/` as verifie
 | Module | Responsibility |
 |---|---|
 | `ui/main_window.py` | Main `QMainWindow` workbench (default Left = Context Help, Right = AI Copilot; 7 left tabs: Geometry, Elements, Ground, Solve/Sweep, Presets, History, Logs; 5 output tabs: Pattern, 3D View, Smith, Sweep/TDR/Waterfall, Multi-Port / MIMO; Dynamic Parameter Scrub bar; live PASS/FAIL limit pill; detachable results window; undo/redo snapshots). |
-| `ui/history_tab.py`, `ui/limits_dialog.py`, `ui/feedline_bar.py`, `ui/multiport_tab.py`, `ui/tdr_view.py`, `ui/param_scrub_bar.py`, `ui/tolerance_dialog.py`, `ui/chart_legend_strip.py`, `ui/load_cards.py`, `ui/waterfall_view.py`, `ui/vna_overlay.py`, `ui/alignment_dialog.py` | `v0.2.0` workbench widgets (`AFB-01`…`AFB-09`): History DAG tab, Limit Masks dialog, Reference Plane feedline bar, Multi-Port / MIMO tab, TDR & Morlet CWT plot, Dynamic Parameter Scrub bar, Tolerance Tornado/MC dialog, 2-row interactive legend strip, lumped-load sparkline cards, PyVista 3D Pattern Waterfall, NanoVNA `.s1p` overlay, and Vector Alignment dialog. |
+| `ui/history_tab.py`, `ui/limits_dialog.py`, `ui/feedline_bar.py`, `ui/multiport_tab.py`, `ui/tdr_view.py`, `ui/param_scrub_bar.py`, `ui/tolerance_dialog.py`, `ui/chart_legend_strip.py`, `ui/load_cards.py`, `ui/waterfall_view.py`, `ui/vna_overlay.py`, `ui/alignment_dialog.py` | `v0.2.0` workbench widgets (`AFB-01`…`AFB-09`): History DAG tab, Limit Masks dialog, Reference Plane feedline bar, Multi-Port / MIMO tab, TDR & Morlet CWT plot, Dynamic Parameter Scrub bar, Tolerance Tornado/MC dialog, 2-row interactive legend strip, lumped-load sparkline cards, PyVista 3D Pattern Waterfall, VNA `.s1p` overlay, and Vector Alignment dialog. |
 | `ui/copilot_panel.py`, `ui/copilot_popovers.py`, `ui/surface_viewport.py` | Built-in OpenCode-style AI Copilot sidebar (slash-command palette, read-only context ring meter, compacted summary cards, interactive `em_ask_user` & permission cards, floating popovers) and layered 3D Surface Editor viewport (layers, explode slider, 3D surface current phase animation). |
 | `ui/i18n.py`, `ui/theme.py`, `ui/controls.py`, `ui/branding.py` | Bilingual EN/RU catalog (`CATALOG`, `TECHNICAL_TOKENS`), 4 calibrated themes (`dark`, `dark_gray`, `light`, `light_gray`), custom Qt controls (`BackendComboBox`, `ToggleSwitch`, `CleanComboBox`, `ToastNotification`), vector icons. |
 | `ui/pattern_view.py`, `ui/smith_view.py`, `ui/sweep_plot.py`, `ui/chart_plates.py` | 2D Pattern (`QPainter`), Smith chart (`QPainter` + 3-phase target scrub), Sweep chart (`Matplotlib`), and collision-free floating callouts (`FreeSpacePlacer`). |
