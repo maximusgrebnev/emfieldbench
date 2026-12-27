@@ -89,6 +89,7 @@ from .copilot_popovers import (
     make_copy_icon,
     make_model_pixmap,
     make_pin_icon,
+    make_send_arrow_icon,
     make_shield_icon,
     make_stop_icon,
 )
@@ -1892,10 +1893,11 @@ class CopilotPanelWidget(QWidget):
         self.btn_stop.setEnabled(False)
         comp_foot.addWidget(self.btn_stop, 0)
 
-        # Clean accent-blue circular ↑ Send button
+        # Clean accent-blue circular ↑ Send button (crisp OS-independent vector arrow)
         self.btn_send = QPushButton(self.composer_frame)
         self.btn_send.setObjectName("PrimaryButton")
         self.btn_send.setFixedSize(28, 28)
+        self.btn_send.setIconSize(QSize(14, 14))
         self.btn_send.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_send.clicked.connect(lambda: self.send_message())
         comp_foot.addWidget(self.btn_send, 0)
@@ -1975,11 +1977,12 @@ class CopilotPanelWidget(QWidget):
             "border: none; border-radius: 14px; padding: 0px; } "
             f"QPushButton#CopilotStopButton:hover {{ background-color: {stop_hov}; }}"
         )
-        # Clean accent-blue circular Send button (never harsh black)
+        # Clean accent-blue circular Send button (crisp vector arrow across OSes)
+        send_fg = pal.get("accent_fg", "#FFFFFF")
+        self.btn_send.setIcon(make_send_arrow_icon(send_fg, 14))
         self.btn_send.setStyleSheet(
             f"QPushButton#PrimaryButton {{ background-color: {accent}; "
-            "color: #FFFFFF; border: none; border-radius: 14px; "
-            "padding: 0px; font-weight: 800; font-size: 14px; } "
+            f"color: {send_fg}; border: none; border-radius: 14px; padding: 0px; }} "
             f"QPushButton#PrimaryButton:hover {{ background-color: {accent_hov}; }}"
         )
         self.context_lbl.setStyleSheet(f"color: {muted}; font-size: 10.5px;")
@@ -4082,7 +4085,7 @@ class CopilotPanelWidget(QWidget):
             if self._ru()
             else "Ask about this antenna or type / for commands…"
         )
-        self.btn_send.setText("↑")
+        self.btn_send.setText("")
         self.btn_send.setToolTip("Отправить (Enter)" if self._ru() else "Send (Enter)")
         self.btn_stop.setText("")
         self.btn_stop.setToolTip(

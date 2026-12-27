@@ -12,6 +12,15 @@ on:
           - both
           - onefile
           - onedir
+      cuda_mode:
+        description: "CUDA support (host_cuda = CuPy + host CUDA 12, cpu_only, bundle_cuda = offline CUDA 12.9)"
+        required: false
+        default: "host_cuda"
+        type: choice
+        options:
+          - host_cuda
+          - cpu_only
+          - bundle_cuda
   push:
     tags:
       - "v*"
@@ -39,7 +48,12 @@ jobs:
         run: |
           $mode = "${{ github.event.inputs.bundle_mode }}"
           if (-not $mode) { $mode = "both" }
-          .\packaging\build_windows_portable.ps1 -Mode $mode
+          $cuda = "${{ github.event.inputs.cuda_mode }}"
+          if (-not $cuda) { $cuda = "host_cuda" }
+          $extra = @()
+          if ($cuda -eq "host_cuda") { $extra += "-HostCuda" }
+          elseif ($cuda -eq "bundle_cuda") { $extra += "-BundleCuda" }
+          .\packaging\build_windows_portable.ps1 -Mode $mode @extra
 
       - name: Smoke-test compiled Windows portable executable
         shell: pwsh

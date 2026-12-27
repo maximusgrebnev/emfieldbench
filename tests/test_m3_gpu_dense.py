@@ -535,6 +535,7 @@ def test_cuda_setup_diagnosis_and_dialog(tmp_path, monkeypatch):
         lambda: {"has_nvidia_gpu": True, "gpu_name": "NVIDIA GeForce RTX 4090"},
     )
     monkeypatch.setattr(gpu_dev, "find_host_cuda_12", lambda: None)
+    monkeypatch.setattr(gpu_dev, "find_other_host_cuda", lambda: None)
     monkeypatch.setattr(
         gpu_dev.importlib.util, "find_spec", lambda name: object() if name == "cupy" else None
     )
@@ -546,7 +547,33 @@ def test_cuda_setup_diagnosis_and_dialog(tmp_path, monkeypatch):
     assert d_win["needs_cuda_toolkit"] is True
     assert d_win["cupy_installed"] is True
     assert d_win["winget_available"] is True
+    assert d_win["other_cuda_path"] is None
     assert d_win["gpu_name"] == "NVIDIA GeForce RTX 4090"
+
+    # 3b. trigger_cuda_install pins CUDA 12.9 (--version 12.9 --exact) and adds
+    # --force when another CUDA major version (e.g. 13.x) is already present.
+    launched_cmds: list[list[str]] = []
+    monkeypatch.setattr(
+        gpu_dev.subprocess,
+        "Popen",
+        lambda args, **_kw: launched_cmds.append(list(args)),
+    )
+    act_w, cmd_w = gpu_dev.trigger_cuda_install(launch_winget=True)
+    assert act_w == "winget"
+    assert f"--version {gpu_dev.WINGET_CUDA_VERSION} --exact" in cmd_w
+    assert "--force" not in cmd_w
+    assert len(launched_cmds) == 1
+
+    monkeypatch.setattr(
+        gpu_dev,
+        "find_other_host_cuda",
+        lambda: r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1",
+    )
+    d_win_c13 = gpu_dev.cuda_setup_diagnosis()
+    assert d_win_c13["other_cuda_path"].endswith("v13.1")
+    act_w2, cmd_w2 = gpu_dev.trigger_cuda_install(launch_winget=True)
+    assert act_w2 == "winget"
+    assert f"--version {gpu_dev.WINGET_CUDA_VERSION} --exact --force" in cmd_w2
 
     # 4. trigger_cuda_install falls back cleanly to browser when launch_winget=False
     opened_urls: list[str] = []
@@ -577,6 +604,19 @@ def test_cuda_setup_diagnosis_and_dialog(tmp_path, monkeypatch):
             assert dlg.dont_show_again is True
         finally:
             dlg.close()
+
+        # When CUDA 13.x is installed on a CPU-only build, name the path clearly
+        # and do NOT show a misleading winget button that cannot enable CuPy.
+        d_cpu_c13 = {**d_win_c13, "cupy_installed": False}
+        dlg_cpu = CudaSetupDialog(d_cpu_c13, lang=lang)
+        try:
+            dlg_cpu.show()
+            app.processEvents()
+            assert "v13.1" in dlg_cpu.lbl_body.text()
+            assert "-BundleCuda" in dlg_cpu.lbl_body.text()
+            assert dlg_cpu.btn_install_winget.isVisible() is False
+        finally:
+            dlg_cpu.close()
     gpu_dev._reset_cuda_status_cache()
 
 

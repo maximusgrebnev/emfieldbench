@@ -23,6 +23,7 @@ from typing import Any
 
 CUDA_DOWNLOAD_URL = "https://developer.nvidia.com/cuda-downloads"
 WINGET_CUDA_ID = "Nvidia.CUDA"
+WINGET_CUDA_VERSION = "12.9"
 
 _MODULE = "cupy"
 _STATUS_CACHE: dict[tuple[str, int], dict[str, Any]] = {}
@@ -218,16 +219,37 @@ def _has_cuda_12_runtime(root: Path) -> bool:
     if not root.is_dir():
         return False
     if sys.platform == "win32":
-        bin_dir = root / "bin"
-        if not bin_dir.is_dir():
-            return False
-        return any(
-            (bin_dir / dll).is_file()
-            for dll in ("cudart64_12.dll", "nvrtc64_120_0.dll")
-        )
+        for bin_sub in ("bin", os.path.join("bin", "x64")):
+            bin_dir = root / bin_sub
+            if bin_dir.is_dir() and any(
+                (bin_dir / dll).is_file()
+                for dll in ("cudart64_12.dll", "nvrtc64_120_0.dll")
+            ):
+                return True
+        return False
     for lib_sub in ("lib64", "lib"):
         lib_dir = root / lib_sub
         if lib_dir.is_dir() and any(lib_dir.glob("libcudart.so.12*")):
+            return True
+    return False
+
+
+def _has_any_cuda_runtime(root: Path) -> bool:
+    """Return True if ``root`` contains any installed CUDA toolkit (e.g. 13.x)."""
+    if not root.is_dir():
+        return False
+    if sys.platform == "win32":
+        for bin_sub in ("bin", os.path.join("bin", "x64")):
+            bin_dir = root / bin_sub
+            if bin_dir.is_dir() and (
+                any(bin_dir.glob("cudart64_*.dll"))
+                or any(bin_dir.glob("nvrtc64_*.dll"))
+            ):
+                return True
+        return False
+    for lib_sub in ("lib64", "lib"):
+        lib_dir = root / lib_sub
+        if lib_dir.is_dir() and any(lib_dir.glob("libcudart.so.*")):
             return True
     return False
 
@@ -286,6 +308,55 @@ def find_host_cuda_12() -> str | None:
     return None
 
 
+def find_other_host_cuda() -> str | None:
+    """Locate a non-12.x host CUDA toolkit (e.g. CUDA 13.x) if installed."""
+    if sys.platform == "darwin":
+        return None
+    candidates: list[Path] = []
+    for env_key in ("CUDA_PATH", "CUDA_HOME"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            candidates.append(Path(val))
+    if sys.platform == "win32":
+        prog_files = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+        cuda_base = prog_files / "NVIDIA GPU Computing Toolkit" / "CUDA"
+        if cuda_base.is_dir():
+            others = sorted(
+                (
+                    p
+                    for p in cuda_base.glob("v*")
+                    if p.is_dir() and not p.name.lower().startswith("v12.")
+                ),
+                key=_cuda_version_sort_key,
+                reverse=True,
+            )
+            candidates.extend(others)
+    else:
+        usr_local = Path("/usr/local")
+        if usr_local.is_dir():
+            others = sorted(
+                (
+                    p
+                    for p in usr_local.glob("cuda-*")
+                    if p.is_dir() and not p.name.lower().startswith("cuda-12")
+                ),
+                key=_cuda_version_sort_key,
+                reverse=True,
+            )
+            candidates.extend(others)
+            candidates.append(usr_local / "cuda")
+
+    seen: set[str] = set()
+    for cand in candidates:
+        key = str(cand).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        if _has_any_cuda_runtime(cand) and not _has_cuda_12_runtime(cand):
+            return str(cand)
+    return None
+
+
 def cuda_setup_diagnosis() -> dict[str, Any]:
     """Return structured diagnosis for the startup CUDA prompt & Settings."""
     is_darwin = sys.platform == "darwin"
@@ -297,6 +368,7 @@ def cuda_setup_diagnosis() -> dict[str, Any]:
             "gpu_name": None,
             "cupy_installed": False,
             "host_cuda_path": None,
+            "other_cuda_path": None,
             "winget_available": False,
             "needs_cuda_toolkit": False,
             "should_prompt_startup": False,
@@ -312,6 +384,7 @@ def cuda_setup_diagnosis() -> dict[str, Any]:
             "gpu_name": st.get("device"),
             "cupy_installed": True,
             "host_cuda_path": find_host_cuda_12(),
+            "other_cuda_path": None,
             "winget_available": bool(
                 sys.platform == "win32" and shutil.which("winget")
             ),
@@ -324,6 +397,7 @@ def cuda_setup_diagnosis() -> dict[str, Any]:
     gpu_name = hw["gpu_name"]
     cupy_ok = bool(importlib.util.find_spec(_MODULE) is not None)
     host_cuda = find_host_cuda_12()
+    other_cuda = None if host_cuda else find_other_host_cuda()
     winget_ok = bool(sys.platform == "win32" and shutil.which("winget"))
     needs_toolkit = bool(has_gpu and not host_cuda)
     return {
@@ -333,23 +407,35 @@ def cuda_setup_diagnosis() -> dict[str, Any]:
         "gpu_name": gpu_name,
         "cupy_installed": cupy_ok,
         "host_cuda_path": host_cuda,
+        "other_cuda_path": other_cuda,
         "winget_available": winget_ok,
         "needs_cuda_toolkit": needs_toolkit,
         "should_prompt_startup": bool(has_gpu and not cuda_ok),
     }
 
 
-def trigger_cuda_install(*, launch_winget: bool = True) -> tuple[str, str]:
-    """Launch CUDA Toolkit installation (Windows ``winget``) or open NVIDIA's
-    official CUDA Toolkit download page in the default web browser.
+def trigger_cuda_install(
+    *, launch_winget: bool = True, force: bool = False
+) -> tuple[str, str]:
+    """Launch CUDA 12.9 Toolkit installation (Windows ``winget``) or open
+    NVIDIA's official CUDA Toolkit download page in the default web browser.
+
+    Pins ``--version 12.9 --exact`` because ``cupy-cuda12x`` requires CUDA 12.x
+    DLLs rather than CUDA 13.x. When another CUDA version (such as 13.x) is
+    already installed under ``Nvidia.CUDA``, ``--force`` is added automatically
+    so ``winget`` installs CUDA 12.9 side-by-side instead of exiting with
+    "Found an existing package already installed".
 
     Returns ``(action, detail)`` where ``action`` is ``"winget"`` or ``"browser"``.
     """
     if launch_winget and sys.platform == "win32":
         winget = shutil.which("winget")
         if winget:
+            use_force = bool(force or find_other_host_cuda())
+            force_flag = " --force" if use_force else ""
             cmd = (
-                f'winget install --id {WINGET_CUDA_ID} '
+                f"winget install --id {WINGET_CUDA_ID} "
+                f"--version {WINGET_CUDA_VERSION} --exact{force_flag} "
                 "--accept-source-agreements"
             )
             ps = shutil.which("powershell") or "powershell"

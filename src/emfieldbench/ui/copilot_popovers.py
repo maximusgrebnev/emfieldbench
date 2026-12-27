@@ -131,6 +131,32 @@ def make_stop_icon(color: str, size: int = 12) -> QIcon:
     return QIcon(pm)
 
 
+def make_send_arrow_icon(color: str = "#FFFFFF", size: int = 14) -> QIcon:
+    """Crisp 2x HiDPI bold up-arrow icon (OS-font independent on Windows/macOS/Linux)."""
+    pm, p = _new_hidpi_pixmap(size)
+    s = float(size)
+    pen = QPen(QColor(color), max(1.8, s * 0.145))
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    cx = s * 0.50
+    top_y = s * 0.21
+    bot_y = s * 0.79
+    wing_dx = s * 0.27
+    wing_y = top_y + wing_dx
+    # Vertical shaft
+    p.drawLine(QPointF(cx, bot_y), QPointF(cx, top_y))
+    # Symmetrical 45-degree chevron arrowhead
+    head = QPainterPath()
+    head.moveTo(cx - wing_dx, wing_y)
+    head.lineTo(cx, top_y)
+    head.lineTo(cx + wing_dx, wing_y)
+    p.drawPath(head)
+    p.end()
+    return QIcon(pm)
+
+
 def make_shield_icon(color: str, size: int = 14) -> QIcon:
     """Crisp 2x HiDPI security shield icon for inline permission approval cards."""
     pm, p = _new_hidpi_pixmap(size)

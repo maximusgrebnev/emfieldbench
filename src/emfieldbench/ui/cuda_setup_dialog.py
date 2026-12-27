@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from ..solver.gpu_dense import (
     CUDA_DOWNLOAD_URL,
     WINGET_CUDA_ID,
+    WINGET_CUDA_VERSION,
     cuda_setup_diagnosis,
     trigger_cuda_install,
 )
@@ -38,33 +39,48 @@ _STRINGS: dict[str, dict[str, str]] = {
         "headline_generic": "NVIDIA GPU detected — CUDA Toolkit not ready",
         "body_host_cuda_missing": (
             "EMFieldBench includes CuPy support for [GPU] Dense MoM — CUDA "
-            "(FP64), but NVIDIA CUDA Toolkit 12 is not installed on this PC.\n\n"
-            "Install NVIDIA CUDA Toolkit 12 to unlock full FP64 GPU acceleration "
+            "(FP64), but NVIDIA CUDA Toolkit 12.x is not installed on this PC.\n\n"
+            "Install NVIDIA CUDA Toolkit 12.9 to unlock full FP64 GPU acceleration "
             "for large wire arrays and 3D surfaces, then restart EMFieldBench."
+        ),
+        "body_host_cuda_other_version": (
+            "EMFieldBench includes CuPy (cupy-cuda12x), which requires NVIDIA "
+            "CUDA Toolkit 12.x, but only another CUDA version was found at:\n"
+            "{other_path}\n\n"
+            "Install CUDA Toolkit 12.9 side-by-side via winget below (or rebuild "
+            "with -BundleCuda), then restart EMFieldBench."
         ),
         "body_host_cuda_present_err": (
             "An NVIDIA GPU and CUDA Toolkit ({path}) were found, but the CUDA "
             "runtime could not initialize. Updating NVIDIA GPU drivers or "
-            "reinstalling CUDA Toolkit 12 usually resolves this."
+            "reinstalling CUDA Toolkit 12.9 usually resolves this."
         ),
         "body_cpu_only_missing_toolkit": (
             "Your PC has an NVIDIA GPU, but this portable build is CPU-only "
-            "and NVIDIA CUDA Toolkit 12 was not found.\n\n"
-            "To use [GPU] Dense MoM — CUDA (FP64), install NVIDIA CUDA Toolkit 12 "
-            "and use the CUDA-enabled portable build (or install "
-            "emfieldbench[gpu])."
+            "(CuPy is not bundled) and NVIDIA CUDA Toolkit 12.x was not found.\n\n"
+            "Rebuild with .\\packaging\\build_windows_portable.ps1 -BundleCuda "
+            "(self-contained, no toolkit install needed) or -HostCuda + CUDA 12.9 "
+            "(or run uv sync --extra gui --extra gpu)."
+        ),
+        "body_cpu_only_other_version": (
+            "Your PC has an NVIDIA GPU and CUDA at {other_path}, but this "
+            "portable build is CPU-only (CuPy is not bundled) and cupy-cuda12x "
+            "requires CUDA 12.x.\n\n"
+            "Rebuild with .\\packaging\\build_windows_portable.ps1 -BundleCuda "
+            "(bundles CuPy + CUDA 12.9 DLLs cleanly alongside your existing CUDA) "
+            "or -HostCuda with CUDA 12.9."
         ),
         "body_cpu_only_has_toolkit": (
             "Your PC has an NVIDIA GPU and CUDA Toolkit 12 ({path}), but this "
             "lightweight portable build does not include CuPy.\n\n"
-            "Switch to the CUDA-enabled portable build (-HostCuda or -BundleCuda) "
-            "or install emfieldbench[gpu] to enable GPU acceleration."
+            "Rebuild with .\\packaging\\build_windows_portable.ps1 -HostCuda "
+            "(or -BundleCuda), or install emfieldbench[gpu] to enable GPU acceleration."
         ),
         "body_ready": (
             "CUDA GPU acceleration is active on {gpu}. You can select "
             "[GPU] Dense MoM — CUDA (FP64) in Solve / Sweep or Settings."
         ),
-        "btn_install_winget": "Install CUDA 12 (winget)",
+        "btn_install_winget": f"Install CUDA {WINGET_CUDA_VERSION} (winget)",
         "btn_download": "Download CUDA Toolkit…",
         "btn_continue": "Continue with CPU",
         "btn_close": "Close",
@@ -85,34 +101,47 @@ _STRINGS: dict[str, dict[str, str]] = {
         "body_host_cuda_missing": (
             "В EMFieldBench уже включена поддержка CuPy для решателя "
             "[GPU] Dense MoM — CUDA (FP64), но на этом ПК не найден "
-            "NVIDIA CUDA Toolkit 12.\n\n"
-            "Установите NVIDIA CUDA Toolkit 12 для ускорения расчёта крупных "
+            "NVIDIA CUDA Toolkit 12.x.\n\n"
+            "Установите NVIDIA CUDA Toolkit 12.9 для ускорения расчёта крупных "
             "решёток и 3D-поверхностей на GPU в FP64, затем перезапустите "
             "EMFieldBench."
+        ),
+        "body_host_cuda_other_version": (
+            "В EMFieldBench включён CuPy (cupy-cuda12x), которому нужен "
+            "NVIDIA CUDA Toolkit 12.x, но найдена только другая версия CUDA:\n"
+            "{other_path}\n\n"
+            "Установите CUDA Toolkit 12.9 параллельно через winget ниже (или "
+            "пересоберите с -BundleCuda), затем перезапустите EMFieldBench."
         ),
         "body_host_cuda_present_err": (
             "Обнаружена видеокарта NVIDIA и CUDA Toolkit ({path}), но "
             "инициализировать CUDA не удалось. Обычно помогает обновление "
-            "драйвера NVIDIA или переустановка CUDA Toolkit 12."
+            "драйвера NVIDIA или переустановка CUDA Toolkit 12.9."
         ),
         "body_cpu_only_missing_toolkit": (
             "На этом ПК есть видеокарта NVIDIA, но текущая портативная сборка "
-            "собрана только для CPU, и NVIDIA CUDA Toolkit 12 не найден.\n\n"
-            "Чтобы включить [GPU] Dense MoM — CUDA (FP64), установите "
-            "NVIDIA CUDA Toolkit 12 и используйте сборку с поддержкой CUDA "
-            "(или установите emfieldbench[gpu])."
+            "собрана только для CPU (без CuPy), и NVIDIA CUDA Toolkit 12.x не найден.\n\n"
+            "Пересоберите с .\\packaging\\build_windows_portable.ps1 -BundleCuda "
+            "(автономная сборка без установки Toolkit) или -HostCuda + CUDA 12.9."
+        ),
+        "body_cpu_only_other_version": (
+            "На этом ПК есть видеокарта NVIDIA и CUDA в {other_path}, но текущая "
+            "сборка собрана только для CPU (без CuPy), а cupy-cuda12x требует CUDA 12.x.\n\n"
+            "Пересоберите с .\\packaging\\build_windows_portable.ps1 -BundleCuda "
+            "(включает CuPy + CUDA 12.9 DLL без конфликта с текущей CUDA) "
+            "или -HostCuda с CUDA 12.9."
         ),
         "body_cpu_only_has_toolkit": (
             "На этом ПК есть видеокарта NVIDIA и CUDA Toolkit 12 ({path}), но "
             "в эту облегчённую сборку не включён CuPy.\n\n"
-            "Используйте портативную сборку с поддержкой CUDA (-HostCuda или "
-            "-BundleCuda) либо установите emfieldbench[gpu]."
+            "Пересоберите с .\\packaging\\build_windows_portable.ps1 -HostCuda "
+            "(или -BundleCuda) либо установите emfieldbench[gpu]."
         ),
         "body_ready": (
             "Ускорение на GPU NVIDIA CUDA активно ({gpu}). Вы можете выбрать "
             "[GPU] Dense MoM — CUDA (FP64) в разделе «Расчёт» или в Настройках."
         ),
-        "btn_install_winget": "Установить CUDA 12 (winget)",
+        "btn_install_winget": f"Установить CUDA {WINGET_CUDA_VERSION} (winget)",
         "btn_download": "Скачать CUDA Toolkit…",
         "btn_continue": "Продолжить на CPU",
         "btn_close": "Закрыть",
@@ -193,6 +222,7 @@ class CudaSetupDialog(QDialog):
         btn_row.setSpacing(8)
 
         cuda_ok = bool(self._diag.get("cuda_available"))
+        cupy_ok = bool(self._diag.get("cupy_installed"))
         winget_ok = bool(self._diag.get("winget_available"))
         needs_tk = bool(self._diag.get("needs_cuda_toolkit"))
 
@@ -200,7 +230,11 @@ class CudaSetupDialog(QDialog):
         self.btn_install_winget.setObjectName("PrimaryButton")
         self.btn_install_winget.setAutoDefault(False)
         self.btn_install_winget.clicked.connect(self._on_install_winget)
-        self.btn_install_winget.setVisible(not cuda_ok and winget_ok and needs_tk)
+        # Only offer 1-click winget CUDA 12.9 install when CuPy is actually bundled;
+        # on a CPU-only build, installing host CUDA alone won't enable GPU mode.
+        self.btn_install_winget.setVisible(
+            not cuda_ok and cupy_ok and winget_ok and needs_tk
+        )
         btn_row.addWidget(self.btn_install_winget)
 
         self.btn_download = QPushButton(self._tr("btn_download"), self)
@@ -233,12 +267,21 @@ class CudaSetupDialog(QDialog):
             return self._tr("body_ready").format(gpu=gpu)
         cupy_ok = bool(self._diag.get("cupy_installed"))
         host_path = self._diag.get("host_cuda_path")
+        other_path = self._diag.get("other_cuda_path")
         if cupy_ok:
             if host_path:
                 return self._tr("body_host_cuda_present_err").format(path=host_path)
+            if other_path:
+                return self._tr("body_host_cuda_other_version").format(
+                    other_path=other_path
+                )
             return self._tr("body_host_cuda_missing")
         if host_path:
             return self._tr("body_cpu_only_has_toolkit").format(path=host_path)
+        if other_path:
+            return self._tr("body_cpu_only_other_version").format(
+                other_path=other_path
+            )
         return self._tr("body_cpu_only_missing_toolkit")
 
     @property
@@ -246,13 +289,16 @@ class CudaSetupDialog(QDialog):
         return bool(self.chk_dont_ask.isChecked())
 
     def _on_install_winget(self) -> None:
-        action, detail = trigger_cuda_install(launch_winget=True)
+        force = bool(self._diag.get("other_cuda_path"))
+        action, detail = trigger_cuda_install(launch_winget=True, force=force)
         self.last_action = (action, detail)
         if action == "winget":
+            cmd_str = detail or (
+                f"winget install --id {WINGET_CUDA_ID} "
+                f"--version {WINGET_CUDA_VERSION} --exact"
+            )
             self.lbl_status.setText(
-                self._tr("status_winget_started").format(
-                    cmd=f"winget install --id {WINGET_CUDA_ID}"
-                )
+                self._tr("status_winget_started").format(cmd=cmd_str)
             )
         else:
             self.lbl_status.setText(

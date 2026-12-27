@@ -81,13 +81,21 @@ def _configure_host_cuda(root: Path) -> Path | None:
         )
 
     for cand in candidates:
-        bin_dir = cand / "bin"
-        if not bin_dir.is_dir():
-            continue
-        if any((bin_dir / dll).is_file() for dll in ("cudart64_12.dll", "nvrtc64_120_0.dll")):
-            os.environ["CUDA_PATH"] = str(cand)
-            _add_dll_directory(bin_dir)
-            return cand
+        for bin_sub in ("bin", os.path.join("bin", "x64")):
+            bin_dir = cand / bin_sub
+            if not bin_dir.is_dir():
+                continue
+            if any(
+                (bin_dir / dll).is_file()
+                for dll in ("cudart64_12.dll", "nvrtc64_120_0.dll")
+            ):
+                os.environ["CUDA_PATH"] = str(cand)
+                os.environ.pop("CUDA_HOME", None)
+                os.environ["PATH"] = (
+                    f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+                )
+                _add_dll_directory(bin_dir)
+                return cand
     return None
 
 
