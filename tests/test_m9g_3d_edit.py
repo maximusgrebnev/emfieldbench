@@ -17,10 +17,10 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyvista")
 pytest.importorskip("pyvistaqt")
 
-from antfieldbench.io.project import load_project  # noqa: E402
-from antfieldbench.model.hashing import document_model_hash  # noqa: E402
+from emfieldbench.io.project import load_project  # noqa: E402
+from emfieldbench.model.hashing import document_model_hash  # noqa: E402
 
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 
 # synthetic camera: right=+y, up=+z, 1 cm/px, viewport 800x600
 CAM = {"right": [0.0, 1.0, 0.0], "up": [0.0, 0.0, 1.0],
@@ -32,7 +32,7 @@ def _win():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])  # noqa: F841
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     w = build_main_window(DECK)
     yield w
@@ -84,7 +84,7 @@ def test_drag_commit_moves_endpoint_exactly_and_undoes(_win):
 
 
 def test_drag_into_zero_length_is_refused_and_changes_nothing(_win):
-    from antfieldbench.io.project import load_project
+    from emfieldbench.io.project import load_project
 
     h0 = document_model_hash(_win.doc)
     vp = _win.viewport

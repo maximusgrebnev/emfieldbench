@@ -1,16 +1,16 @@
-# AntFieldBench — NEC-2 Engine Adapter (M2e spike)
+# EMFieldBench — NEC-2 Engine Adapter (M2e spike)
 
 Status: **spike delivered M2e** — Strategy H (PLAN.md §4) first slice:
 card export + subprocess adapter + punch parsing, with the gn-2 oracle
 channel *verified end-to-end on this machine*. All outside-envelope
 features are honest refusals (rc 3). Code:
-`src/antfieldbench/solver/nec2c/` (`cardgen`, `engine`, `punch`,
+`src/emfieldbench/solver/nec2c/` (`cardgen`, `engine`, `punch`,
 `backend`).
 
 ## 1. What it is (and is not)
 
 An **independent comparison source within its documented model class**
-(PLAN.md §4 Strategy H). AntFieldBench never links, embeds, or
+(PLAN.md §4 Strategy H). EMFieldBench never links, embeds, or
 redistributes NEC code: it translates the project document into NEC
 input cards, runs a **user-installed `nec2c`** binary as a subprocess,
 and parses the punch into the canonical `Solution`. Provenance always
@@ -18,7 +18,7 @@ records `solver="nec2c"` and `formulation="EXTERNAL-NEC2 (nec2c)"` —
 external results are never presented as AFB-engine results, and no
 AFB residual gate is claimed for them.
 
-Engine resolution: `ANTFIELDBENCH_NEC2C=/path/to/nec2c`, else `nec2c`
+Engine resolution: `EMFIELDBENCH_NEC2C=/path/to/nec2c`, else `nec2c`
 on `PATH`. Missing engine → honest refusal naming the env var (rc 3).
 Engine used for the recorded verification (2026-12-20): nec2c 1.3.1 +
 the KJ7LNW maintained fork, built from source on macOS arm64

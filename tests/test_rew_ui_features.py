@@ -17,7 +17,7 @@ def _qapp():
 
 
 def _preset_doc(key: str):
-    from antfieldbench.presets import find_preset, preset_document
+    from emfieldbench.presets import find_preset, preset_document
 
     entry = find_preset(key)
     assert entry is not None, f"preset {key!r} not found"
@@ -25,8 +25,8 @@ def _preset_doc(key: str):
 
 
 def _make_sweep(freqs_hz: np.ndarray, zin: complex = 50.0 + 0.0j):
-    from antfieldbench.analysis.derived import swr_from_zin
-    from antfieldbench.analysis.sweep import SweepDataset, SweepPoint
+    from emfieldbench.analysis.derived import swr_from_zin
+    from emfieldbench.analysis.sweep import SweepDataset, SweepPoint
 
     swr = swr_from_zin(zin, 50.0)
     pts = tuple(
@@ -41,7 +41,7 @@ def _make_sweep(freqs_hz: np.ndarray, zin: complex = 50.0 + 0.0j):
             precision="fp64",
             model_hash="abc123",
             formulation="AFB-EFIE-PWS-3.0",
-            antfieldbench_version="0.1.1",
+            emfieldbench_version="0.1.1",
             max_gain_dbi=2.15,
         )
         for f in freqs_hz
@@ -54,7 +54,7 @@ def _make_sweep(freqs_hz: np.ndarray, zin: complex = 50.0 + 0.0j):
         backend="galerkin_pws",
         precision="fp64",
         formulation="AFB-EFIE-PWS-3.0",
-        antfieldbench_version="0.1.1",
+        emfieldbench_version="0.1.1",
     )
 
 
@@ -65,11 +65,11 @@ def test_headless_purity():
         "vtk",
         "matplotlib",
         "pywt",
-        "antfieldbench.ui",
+        "emfieldbench.ui",
     )
     for rel in (
-        "src/antfieldbench/analysis/band_strip.py",
-        "src/antfieldbench/analysis/waterfall.py",
+        "src/emfieldbench/analysis/band_strip.py",
+        "src/emfieldbench/analysis/waterfall.py",
     ):
         text = Path(rel).read_text(encoding="utf-8")
         for token in forbidden:
@@ -78,7 +78,7 @@ def test_headless_purity():
 
 
 def test_band_strip_overlaps_and_label_threshold():
-    from antfieldbench.analysis.band_strip import BANDS, overlaps
+    from emfieldbench.analysis.band_strip import BANDS, overlaps
 
     assert len(BANDS) == 12
     inside = overlaps(BANDS, 14.05, 14.30)
@@ -104,7 +104,7 @@ def test_band_strip_overlaps_and_label_threshold():
 
 
 def test_crosshair_interpolation_midpoint_and_out_of_range():
-    from antfieldbench.analysis.band_strip import (
+    from emfieldbench.analysis.band_strip import (
         interpolate_sweep_readout,
         interpolate_trace,
     )
@@ -137,11 +137,11 @@ def test_crosshair_interpolation_midpoint_and_out_of_range():
 
 
 def test_load_reactance_resonance_and_solver_zin_shift():
-    from antfieldbench.formulation.loads import load_impedance
-    from antfieldbench.model.document import AntennaDocument
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
-    from antfieldbench.ui.load_cards import load_reactance_curve
+    from emfieldbench.formulation.loads import load_impedance
+    from emfieldbench.model.document import AntennaDocument
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.ui.load_cards import load_reactance_curve
 
     f0 = 14.15e6
     l_h = 2.0e-6
@@ -186,8 +186,8 @@ def test_load_reactance_resonance_and_solver_zin_shift():
 
 
 def test_cwt_spectrogram_decaying_sinusoid_ridge_and_tdr():
-    from antfieldbench.analysis.tdr import compute_tdr_profile
-    from antfieldbench.analysis.waterfall import (
+    from emfieldbench.analysis.tdr import compute_tdr_profile
+    from emfieldbench.analysis.waterfall import (
         compute_tdr_spectrogram,
         cwt_spectrogram,
     )
@@ -213,8 +213,8 @@ def test_cwt_spectrogram_decaying_sinusoid_ridge_and_tdr():
 
 
 def test_pattern_waterfall_wire_surface_and_cancel():
-    from antfieldbench.analysis.waterfall import compute_pattern_waterfall
-    from antfieldbench.model.errors import ComputeCancelled
+    from emfieldbench.analysis.waterfall import compute_pattern_waterfall
+    from emfieldbench.model.errors import ComputeCancelled
 
     doc = _preset_doc("dipole_20m")
     res = compute_pattern_waterfall(
@@ -242,10 +242,10 @@ def test_pattern_waterfall_wire_surface_and_cancel():
 
 
 def test_cli_pattern_waterfall_json_csv_and_guards(tmp_path, capsys):
-    from antfieldbench.cli import main as cli_main
-    from antfieldbench.io.project import save_project
+    from emfieldbench.cli import main as cli_main
+    from emfieldbench.io.project import save_project
 
-    proj = tmp_path / "dip.afb.json"
+    proj = tmp_path / "dip.emfb.json"
     save_project(_preset_doc("dipole_20m"), proj)
     csv_path = tmp_path / "pattern.csv"
     rc = cli_main(
@@ -310,7 +310,7 @@ def test_cli_pattern_waterfall_json_csv_and_guards(tmp_path, capsys):
 
 def test_gui_offscreen_legend_band_ribbon_tdr_waterfall_and_load_cards():
     app = _qapp()
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(auto_compute=False)
     try:
@@ -510,9 +510,9 @@ def test_gui_offscreen_legend_band_ribbon_tdr_waterfall_and_load_cards():
 
 
 def test_waterfall_scene_and_offscreen_png_export(tmp_path):
-    from antfieldbench.analysis.waterfall import compute_pattern_waterfall
-    from antfieldbench.ui.view3d import waterfall_scene
-    from antfieldbench.ui.viewport_qt import Viewport3D, format_scene_summary
+    from emfieldbench.analysis.waterfall import compute_pattern_waterfall
+    from emfieldbench.ui.view3d import waterfall_scene
+    from emfieldbench.ui.viewport_qt import Viewport3D, format_scene_summary
 
     _qapp()
     doc = _preset_doc("yagi_5el_20m")
@@ -550,7 +550,7 @@ def test_waterfall_scene_and_offscreen_png_export(tmp_path):
 def test_results_header_export_all_chart_types_and_applicability(tmp_path):
     """RESULTS header Export ▾ adapts to every chart tab/sub-mode/geometry,
     hides when inapplicable, and writes valid PNG/CSV/STL/MIMO files."""
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = _qapp()
     win = build_main_window(auto_compute=False)
@@ -709,7 +709,7 @@ def test_results_header_export_all_chart_types_and_applicability(tmp_path):
         assert win.results_export_btn.isHidden() is False
         assert win.results_export_btn.isEnabled() is False
 
-        from antfieldbench.analysis.multiport import MimoReport, SParamsResult
+        from emfieldbench.analysis.multiport import MimoReport, SParamsResult
 
         s_mat = np.eye(4, dtype=complex) * 0.25 + 0.05
         z_mat = np.eye(4, dtype=complex) * 50.0
@@ -773,7 +773,7 @@ def test_results_header_export_all_chart_types_and_applicability(tmp_path):
         # 4. Russian localization updates button & dropdown cleanly
         win.set_lang("ru")
         app.processEvents()
-        assert win.results_export_btn.text() == "Экспорт ▾"
+        assert win.results_export_btn.text() == "Экспорт"
         assert all(
             any("\u0400" <= ch <= "\u04ff" for ch in txt) for txt in _act_texts()
         )

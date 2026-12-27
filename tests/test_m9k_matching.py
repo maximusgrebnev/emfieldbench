@@ -11,24 +11,24 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 
-from antfieldbench import cli  # noqa: E402
-from antfieldbench.analysis.matching import (  # noqa: E402
+from emfieldbench import cli  # noqa: E402
+from emfieldbench.analysis.matching import (  # noqa: E402
     MatchError,
     match_series_reactance,
 )
-from antfieldbench.io.project import load_project  # noqa: E402
-from antfieldbench.model import builders  # noqa: E402
-from antfieldbench.model.document import AntennaDocument  # noqa: E402
-from antfieldbench.model.hashing import document_model_hash  # noqa: E402
+from emfieldbench.io.project import load_project  # noqa: E402
+from emfieldbench.model import builders  # noqa: E402
+from emfieldbench.model.document import AntennaDocument  # noqa: E402
+from emfieldbench.model.hashing import document_model_hash  # noqa: E402
 
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 FREQ = 14.05e6
 LAM = builders.C_M_PER_S / FREQ
 
 
 def _zin(doc, freq):
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     s = get_backend("reference_dense").solve(
         SolveProblem(document=doc, freq_hz=freq), SolverOptions())
@@ -109,7 +109,7 @@ def test_cli_match_roundtrip(tmp_path, capsys):
     rc = cli.main(["match", DECK, "--freq", "13.5e6"])
     out = capsys.readouterr().out
     assert rc == 0 and "SWR" in out and "analysis only" in out
-    tgt = tmp_path / "m.afb.json"
+    tgt = tmp_path / "m.emfb.json"
     assert cli.main(["match", DECK, "--freq", "13.5e6",
                      "--apply", str(tgt)]) == 0
     applied = load_project(tgt)
@@ -124,7 +124,7 @@ def test_gui_flow_undo_exact_and_ru_chrome():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])  # noqa: F841
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     deck = load_project(DECK)
     win = build_main_window(DECK)

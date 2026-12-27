@@ -1,8 +1,8 @@
 """Build and install the optional zero-dependency Rust native solver crate.
 
-Compiles ``native/antfieldbench_native`` in release mode (``opt-level = 3``,
+Compiles ``native/emfieldbench_native`` in release mode (``opt-level = 3``,
 LTO) and copies the platform shared library (``.dylib`` / ``.so`` / ``.dll``)
-into ``src/antfieldbench/_native/`` where :mod:`antfieldbench.core.native_rust`
+into ``src/emfieldbench/_native/`` where :mod:`emfieldbench.core.native_rust`
 loads it automatically.
 """
 from __future__ import annotations
@@ -13,16 +13,16 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CRATE_DIR = ROOT / "native" / "antfieldbench_native"
-DEST_DIR = ROOT / "src" / "antfieldbench" / "_native"
+CRATE_DIR = ROOT / "native" / "emfieldbench_native"
+DEST_DIR = ROOT / "src" / "emfieldbench" / "_native"
 
 
 def _lib_filename() -> str:
     if sys.platform == "darwin":
-        return "libantfieldbench_native.dylib"
+        return "libemfieldbench_native.dylib"
     if sys.platform == "win32":
-        return "antfieldbench_native.dll"
-    return "libantfieldbench_native.so"
+        return "emfieldbench_native.dll"
+    return "libemfieldbench_native.so"
 
 
 def build_native(*, verbose: bool = True) -> Path:
@@ -34,7 +34,7 @@ def build_native(*, verbose: bool = True) -> Path:
         )
     cmd = [cargo, "build", "--release"]
     if verbose:
-        print(f"[antfieldbench_native] running: {' '.join(cmd)} in {CRATE_DIR}")
+        print(f"[emfieldbench_native] running: {' '.join(cmd)} in {CRATE_DIR}")
     subprocess.run(cmd, cwd=str(CRATE_DIR), check=True)
     lib_name = _lib_filename()
     built = CRATE_DIR / "target" / "release" / lib_name
@@ -45,7 +45,7 @@ def build_native(*, verbose: bool = True) -> Path:
     shutil.copy2(built, dest)
     if verbose:
         size_kb = dest.stat().st_size / 1024.0
-        print(f"[antfieldbench_native] installed {dest} ({size_kb:.1f} KiB)")
+        print(f"[emfieldbench_native] installed {dest} ({size_kb:.1f} KiB)")
     return dest
 
 

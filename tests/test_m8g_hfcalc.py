@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 
-from antfieldbench.analysis import hfcalc  # noqa: E402
+from emfieldbench.analysis import hfcalc  # noqa: E402
 
 # --- pure formula gates (no Qt needed) --------------------------------------
 
@@ -85,7 +85,7 @@ def test_hf_dialog_offscreen():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])
-    from antfieldbench.ui.hf_tools import build_hf_tools_dialog
+    from emfieldbench.ui.hf_tools import build_hf_tools_dialog
 
     dlg = build_hf_tools_dialog()
     calc = dlg._calc

@@ -10,27 +10,27 @@ import sys
 import numpy as np
 import pytest
 
-from antfieldbench.analysis.derived import swr_from_zin
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.fields.farfield import (
+from emfieldbench.analysis.derived import swr_from_zin
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.fields.farfield import (
     compute_far_field,
     compute_surface_far_field,
 )
-from antfieldbench.formulation.conductor import surface_sheet_impedance
-from antfieldbench.formulation.rwg import _add_rwg_sheet_loss
-from antfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.presets import find_preset, preset_document
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.gpu_dense.assembly import _sparse_rwg_sheet_loss_triplets
-from antfieldbench.solver.gpu_dense.device import get_cupy
-from antfieldbench.solver.gpu_dense.kernels import (
+from emfieldbench.formulation.conductor import surface_sheet_impedance
+from emfieldbench.formulation.rwg import _add_rwg_sheet_loss
+from emfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.presets import find_preset, preset_document
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.gpu_dense.assembly import _sparse_rwg_sheet_loss_triplets
+from emfieldbench.solver.gpu_dense.device import get_cupy
+from emfieldbench.solver.gpu_dense.kernels import (
     _CUDA_SOURCE,
     cuda_rwg_far_field_nvec,
     cuda_wire_far_field_nvec,
     has_cuda_raw_kernel,
 )
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 CUPY = get_cupy()
 
@@ -47,12 +47,12 @@ def test_cuda_kernels_hermetic_contracts():
     assert has_cuda_raw_kernel(None) is False
 
     for sym in (
-        "afb_cuda_pws_far_z2",
-        "afb_cuda_rwg_far_and_near",
-        "afb_cuda_rwg_near_wilton",
-        "afb_cuda_rwg_accumulate_z",
-        "afb_cuda_rwg_far_field_nvec",
-        "afb_cuda_wire_far_field_nvec",
+        "emfb_cuda_pws_far_z2",
+        "emfb_cuda_rwg_far_and_near",
+        "emfb_cuda_rwg_near_wilton",
+        "emfb_cuda_rwg_accumulate_z",
+        "emfb_cuda_rwg_far_field_nvec",
+        "emfb_cuda_wire_far_field_nvec",
     ):
         assert f"void {sym}(" in _CUDA_SOURCE
 
@@ -203,7 +203,7 @@ def test_metal_gpu_farfield_parity_and_cpu_isolation(monkeypatch):
     assert abs(ff_w_mtl.extras["max_gain_dbi"] - ff_w_cpu.extras["max_gain_dbi"]) < 5e-3
 
     # 3. CPU provenance must NEVER touch Metal far-field helpers
-    from antfieldbench.solver.gpu_metal import metal_bridge
+    from emfieldbench.solver.gpu_metal import metal_bridge
 
     def _boom(*_a, **_kw):
         raise AssertionError("CPU provenance unexpectedly invoked Metal far-field")
@@ -224,7 +224,7 @@ def test_metal_gpu_farfield_parity_and_cpu_isolation(monkeypatch):
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS Metal fallback test")
 def test_metal_rwg_full_gpu_fallback_to_far_s0(monkeypatch):
     """If metal_rwg_assemble_z returns None, GpuMetalBackend falls back cleanly."""
-    from antfieldbench.solver.gpu_metal import backend as mtl_backend
+    from emfieldbench.solver.gpu_metal import backend as mtl_backend
 
     monkeypatch.setattr(mtl_backend, "metal_rwg_assemble_z", lambda *a, **kw: None)
     doc = preset_document(find_preset("surface_bowtie_2450"))

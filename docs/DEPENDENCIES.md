@@ -1,4 +1,4 @@
-# AntFieldBench — Dependency & License Inventory
+# EMFieldBench — Dependency & License Inventory
 
 Policy (PLAN.md §11): the license and provenance of **every** dependency is
 verified before integration or redistribution; third-party and GPU library
@@ -61,8 +61,8 @@ The normal CPU-only bundle does not redistribute these CUDA components.
 
 | Source | License | Ported module | Role / obligations |
 |---|---|---|---|
-| momwire v0.108.0 (stevenmburns/momwire, © 2026 Steven Burns) | MIT | `src/antfieldbench/formulation/sommerfeld.py` ← `_sommerfeld.py` math core | M2d-B Sommerfeld surface-integral engine (NEC-2 theory manual NOSC TD-316 eqs 123, 136–172); ported with attribution per the repo precedent (fields/farfield.py, formulation/ground.py). momwire is an oracle + port source only: no runtime linkage, never redistributed. No GPL Sommerfeld code consulted. |
-| FilterBench (maximusgrebnev/filterbench) | Apache-2.0 | `src/antfieldbench/settings.py`, `src/antfieldbench/ui/theme.py`, `controls.py`, `branding.py`, `settings_dialog.py`, `docs_dialog.py`, `main_window.py` layout/header, `ui/assets/*.svg` | Calibrated 4-theme desktop QSS, custom Qt controls (`ToggleSwitch`, `CleanComboBox`, `ToastNotification`, vector icons), grouped-card Settings, bilingual Docs shell, persistent settings schema, and header/pane layout. Attribution preserved in module headers and `NOTICE`. FilterBench is read-only and never modified. |
+| momwire v0.108.0 (stevenmburns/momwire, © 2026 Steven Burns) | MIT | `src/emfieldbench/formulation/sommerfeld.py` ← `_sommerfeld.py` math core | M2d-B Sommerfeld surface-integral engine (NEC-2 theory manual NOSC TD-316 eqs 123, 136–172); ported with attribution per the repo precedent (fields/farfield.py, formulation/ground.py). momwire is an oracle + port source only: no runtime linkage, never redistributed. No GPL Sommerfeld code consulted. |
+| FilterBench (maximusgrebnev/filterbench) | Apache-2.0 | `src/emfieldbench/settings.py`, `src/emfieldbench/ui/theme.py`, `controls.py`, `branding.py`, `settings_dialog.py`, `docs_dialog.py`, `main_window.py` layout/header, `ui/assets/*.svg` | Calibrated 4-theme desktop QSS, custom Qt controls (`ToggleSwitch`, `CleanComboBox`, `ToastNotification`, vector icons), grouped-card Settings, bilingual Docs shell, persistent settings schema, and header/pane layout. Attribution preserved in module headers and `NOTICE`. FilterBench is read-only and never modified. |
 
 ## Algorithm & format references (not dependencies — studied, not linked)
 
@@ -77,7 +77,7 @@ The normal CPU-only bundle does not redistribute these CUDA components.
 
 | Engine | License | Integration | Notes |
 |---|---|---|---|
-| nec2c 1.3.1 (QSL.net / 5B4AZ translation of NRL NEC-2) + KJ7LNW maintained fork | author declares public domain ("same as the original FORTRAN source"); some distros package GPL-3 | `src/antfieldbench/solver/nec2c/` — user-installed binary discovered via `ANTFIELDBENCH_NEC2C` or `PATH`, driven as a subprocess with plain card/punch files | M2e Strategy H spike. Never linked, never bundled, never redistributed — a GPL-tagged build cannot reach AFB's artifacts by construction. Verified 2026-12-20 on macOS arm64: 18/18 reproduction of momwire's nec2c gn-2 golden matrix (docs/M1_VALIDATION.md §12). |
+| nec2c 1.3.1 (QSL.net / 5B4AZ translation of NRL NEC-2) + KJ7LNW maintained fork | author declares public domain ("same as the original FORTRAN source"); some distros package GPL-3 | `src/emfieldbench/solver/nec2c/` — user-installed binary discovered via `EMFIELDBENCH_NEC2C` or `PATH`, driven as a subprocess with plain card/punch files | M2e Strategy H spike. Never linked, never bundled, never redistributed — a GPL-tagged build cannot reach AFB's artifacts by construction. Verified 2026-12-20 on macOS arm64: 18/18 reproduction of momwire's nec2c gn-2 golden matrix (docs/M1_VALIDATION.md §12). |
 
 ## Provenance rules
 

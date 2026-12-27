@@ -15,10 +15,10 @@ from __future__ import annotations
 
 import pytest
 
-from antfieldbench.model import builders
-from antfieldbench.model.hashing import document_model_hash
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.model import builders
+from emfieldbench.model.hashing import document_model_hash
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 FREQ = 14.05e6
 LAM = builders.C_M_PER_S / FREQ
@@ -138,18 +138,18 @@ def test_inverted_l_refuses_missing_split():
 
 
 def test_cli_new_templates_roundtrip(tmp_path):
-    from antfieldbench import cli
+    from emfieldbench import cli
 
-    fan = tmp_path / "f.afb.json"
+    fan = tmp_path / "f.emfb.json"
     assert cli.main(["build", "fan", str(fan), "--freq", "14.05e6",
                      f"--arm=0:{0.4745 * LAM:.6f}",
                      "--arm=60:8.0"]) == 0
     assert cli.main(["check", str(fan)]) == 0
-    gp = tmp_path / "g.afb.json"
+    gp = tmp_path / "g.emfb.json"
     assert cli.main(["build", "gp", str(gp)]) == 0
     assert cli.main(["check", str(gp)]) == 0
     # inverted_l: refuses to guess the H:T split
-    il = tmp_path / "i.afb.json"
+    il = tmp_path / "i.emfb.json"
     assert cli.main(["build", "inverted_l", str(il)]) == 2
     assert not il.exists()
     assert cli.main(["build", "inverted_l", str(il),
@@ -166,7 +166,7 @@ def test_gui_build_new_forms_match_core_exactly():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])  # noqa: F841
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window()
     try:

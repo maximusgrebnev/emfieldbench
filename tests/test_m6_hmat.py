@@ -16,21 +16,21 @@ import numpy as np
 import pytest
 from test_m5_matrix_free import _DECKS, FREQ
 
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.formulation.efie import assemble_impedance, z_pair
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.hmat import (
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.formulation.efie import assemble_impedance, z_pair
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.hmat import (
     HierarchicalImpedanceOperator,
     aca_lowrank,
     admissible,
     spatial_blocks,
 )
-from antfieldbench.solver.matrix_free import (
+from emfieldbench.solver.matrix_free import (
     BandPreconditioner,
     ImpedanceOperator,
     gmres,
 )
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 
 def _build(name):
@@ -97,11 +97,11 @@ def test_z_pair_byte_equal_dense_arbitrary_pairs():
 def test_z_pair_sommerfeld_refused_by_name():
     from test_m5_matrix_free import REAL
 
-    from antfieldbench.model.document import AntennaDocument
-    from antfieldbench.solver.hmat import HierarchicalImpedanceOperator  # noqa: F401
+    from emfieldbench.model.document import AntennaDocument
+    from emfieldbench.solver.hmat import HierarchicalImpedanceOperator  # noqa: F401
 
     project = {
-        "schema": "antfieldbench/project@0.1",
+        "schema": "emfieldbench/project@0.1",
         "meta": {"name": "m6", "unit_mode": "m", "freq_hz": FREQ},
         "ground": REAL,
         "setup": {"zref_ohm": 50.0, "ground_impedance_mode": "sommerfeld"},

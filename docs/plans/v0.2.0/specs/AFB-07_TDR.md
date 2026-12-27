@@ -19,7 +19,7 @@ resolution limits (`Δx ≈ c·vf / (2·BW)`).
 - No existing TDR/wavelet code. No new dependency: `numpy` only
   (`np.fft.irfft`).
 
-## 3. Core — `src/antfieldbench/analysis/tdr.py` (headless, numpy only)
+## 3. Core — `src/emfieldbench/analysis/tdr.py` (headless, numpy only)
 
 ```python
 @dataclass
@@ -70,7 +70,7 @@ def compute_tdr_profile(freqs_hz, gamma, *, z0_ohm=50.0, vf=1.0,
    `"bandwidth … gives Δx ≈ … m — sub-metre localisation is not possible"`.
    The profile is still returned (warning, not refusal).
 
-## 4. CLI — `antfieldbench tdr <path> --range F1 F2 N [--vf 1.0] [--window hann] [--json] [--out FILE.csv]`
+## 4. CLI — `emfieldbench tdr <path> --range F1 F2 N [--vf 1.0] [--window hann] [--json] [--out FILE.csv]`
 
 Runs the sweep (backend default `galerkin_pws`; routes `doc.has_surface` to
 `rwg_surface`), converts `Zin → Γ` vs `setup.zref_ohm`, computes the profile,

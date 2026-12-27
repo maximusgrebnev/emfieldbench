@@ -34,10 +34,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 
-from antfieldbench.benchmarks.card import load_card  # noqa: E402
-from antfieldbench.model.document import AntennaDocument  # noqa: E402
-from antfieldbench.solver import get_backend  # noqa: E402
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions  # noqa: E402
+from emfieldbench.benchmarks.card import load_card  # noqa: E402
+from emfieldbench.model.document import AntennaDocument  # noqa: E402
+from emfieldbench.solver import get_backend  # noqa: E402
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions  # noqa: E402
 
 # ---- load the frozen prototype as a module (byte-identical vendor copy)
 PROTO = Path(__file__).resolve().parent / "m1_frozen_v3.py"
@@ -117,7 +117,7 @@ assert worst <= FIDELITY_GATE_OHM, "structural fidelity gate FAILED"
 def ladder_doc(n: int, radius_mm: float) -> AntennaDocument:
     return AntennaDocument.from_dict(
         {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": f"ladder-{n}", "unit_mode": "m", "freq_hz": FREQ},
             "ground": {"mode": "free"},
             "setup": {"zref_ohm": 50.0},

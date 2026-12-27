@@ -4,24 +4,29 @@ Format: milestone-level entries (commit-level detail lives in `git log`;
 benchmark-card and numerical-conventions changes are governed by the
 immutability rules in PLAN/AGENTS and not rewritten here).
 
-## Unreleased (`v0.2.0` Track Complete 10/10 + `v0.3.0` `AFB-11` Core + `AFB-12` Rust Kernels)
+## [0.2.0] — 2026-12-27
 
-- **AFB-12 — Rust Native Solver Kernels (`antfieldbench_native`, ABI v2 — Complete 5/5):**
-  - Added zero-dependency `std` Rust `cdylib` (`native/antfieldbench_native/`: `pool.rs`, `rwg.rs`, `pws.rs`, `farfield.rs`, `radiation.rs`, `sommerfeld.rs`), build helper (`scripts/build_native_rust.py`), and zero-copy `ctypes` bridge (`core/native_rust.py`) with automatic pure-Python NumPy fallback, `AFB_NATIVE_RUST=0` toggle, and nested-worker thread-budget guarding.
-  - Accelerated 3D RWG CPU assembly (**11.9×–18.8× vs 1T / 3.4×–5.2× vs 10T**, eliminating `O(T²)` scratch RAM), PWS thin-wire assembly (**4.4×–5.6× vs 1T**), 3D surface & wire far-field + fused 288k-dir `radiation_power` (**1.8×–2.2× vs 10T**), Sommerfeld real-ground `Q` assembly (**66×–69×** across pulse/galerkin/PWS with automatic `r1 > r1_max` asymptotic fallback), rectangular PWS blocks (`hmat` **6.3×**, `matrix_free` **18.6×**), and added `RwgHierarchicalOperator` (`solver/hmat/rwg_operator.py`) using triangle-grouped `afb_rwg_eval_block` for sub-block ACA compression.
+- **EMFieldBench Rebrand, Monochrome Studio Icon & Appearance System:**
+  - Renamed the project, Python package, CLI (`emfieldbench`, `emfieldbench-gui`, `emfieldbench-mcp`), native Rust crate (`emfieldbench_native`), MCP server key, 25 `em_*` AI tools, and `.emfb.json` project extension from `AntFieldBench` to **EMFieldBench**, with seamless backward compatibility for legacy `.afb.json` projects, `antfieldbench/project@*` & `benchmark-card@0.1` schemas, `af_*` tool aliases, `ANTFIELDBENCH_*` / `AFB_*` env vars, and existing user settings / managed `nec2c`.
+  - Replaced the application icon with a new FilterBench-matched pure-monochrome 3D sculptural dipole + radiation-lobe squircle (`1024×1024` master PNG, Retina `.icns`, full-bleed Windows `.ico`, and updated `ui/branding.py` / `packaging/generate_icons.py`).
+  - Added dedicated **Appearance** settings (8 curated Dark + Light studio color schemes + custom Accent / Primary Text / Muted swatch pickers with live preview and macOS `NSColorPanel` protection), borderless seamless chart & 3D viewports, crisp uniform disclosure/dropdown arrows, and full non-truncated table column autosizing.
+  - Added one-click **External MCP Harness Installer** (`ai/mcp_install.py`, `emfieldbench-mcp --install` + Settings cards for OpenCode, Claude Code, Claude Desktop, Codex CLI, Antigravity, Cursor), generic OpenAI-compatible provider import (`ui/model_import_dialog.py`), dynamic cascading per-model **Thinking Effort** picker, binary 1024-based context formatting (`8K..2M`), and a 3-dot thread context menu with folder actions.
+- **AFB-12 — Rust Native Solver Kernels (`emfieldbench_native`, ABI v2 — Complete 5/5):**
+  - Added zero-dependency `std` Rust `cdylib` (`native/emfieldbench_native/`: `pool.rs`, `rwg.rs`, `pws.rs`, `farfield.rs`, `radiation.rs`, `sommerfeld.rs`), build helper (`scripts/build_native_rust.py`), and zero-copy `ctypes` bridge (`core/native_rust.py`) with automatic pure-Python NumPy fallback, `EMFB_NATIVE_RUST=0` toggle, and nested-worker thread-budget guarding.
+  - Accelerated 3D RWG CPU assembly (**11.9×–18.8× vs 1T / 3.4×–5.2× vs 10T**, eliminating `O(T²)` scratch RAM), PWS thin-wire assembly (**4.4×–5.6× vs 1T**), 3D surface & wire far-field + fused 288k-dir `radiation_power` (**1.8×–2.2× vs 10T**), Sommerfeld real-ground `Q` assembly (**66×–69×** across pulse/galerkin/PWS with automatic `r1 > r1_max` asymptotic fallback), rectangular PWS blocks (`hmat` **6.3×**, `matrix_free` **18.6×**), and added `RwgHierarchicalOperator` (`solver/hmat/rwg_operator.py`) using triangle-grouped `emfb_rwg_eval_block` for sub-block ACA compression.
   - Added 19 FP64 parity (`< 1e-12`), determinism, and fallback tests (`tests/test_native_rust.py`) plus optional native binary bundling in all three PyInstaller platform specs and build scripts (`packaging/`).
 - **AFB-11 (Headless Core & CLI — in progress for `v0.3.0`):**
-  - Added pure headless ASCII/binary `.stl` and `.obj` CAD mesh importer (`io/cad_mesh.py`) with spatial vertex welding, 4-gate `validate_rwg_mesh` (`MeshValidationError`), `imported_mesh` `SurfaceSpec`, and CLI `antfieldbench import-mesh`.
-  - Consolidated Taylor/Chebyshev/cosine-on-pedestal array amplitude tapers in headless `analysis/array_taper.py`, unlocked arbitrary-ring `custom_aesa` (`1..12` rings across `hex`/`rect`/`circular_rings` lattices, `superposed_single`/`multiport_per_element`), and added CLI `antfieldbench build aesa-custom` + bilingual CLI docs.
-- **AFB-10 — Built-In AI Copilot Sidebar & Local MCP Server (`antfieldbench mcp`):**
-  - Added unified headless AI tool layer (`ai/tools.py`, `ai/tools_core.py`, `ai/tools_extended.py`, `ai/web_tools.py`, `ai/permissions.py`) exposing **19 unified EM tools** (11 core + 8 extended) plus **5 permission-gated interactive tools** (`af_web_search`, `af_web_fetch`, `af_list_folder`, `af_read_text_file`, `af_open_project`) and structured `af_ask_user` cards; added **Layer 1 universal RF methodology guides** (`ai/guides.py`: 3 live MCP resources `antfieldbench://guides/{methodology,templates,workflows}` and 7 parameterized RF workflow prompts).
-  - Added stdio MCP server (`mcp_server.py`, `antfieldbench mcp [--core-only]`, `antfieldbench-mcp`) with far-field & polarization metrics (`sense`, `ar_db`, `g_rhcp_dbic`, `g_lhcp_dbic`, `xpd_cp_db`), mesh convergence telemetry, `bw_1p5_hz` sweep bandwidth, shorthand `af_set_limits` aliases, and smooth continuous `patch_ground` `feed_offset_frac` meshing.
+  - Added pure headless ASCII/binary `.stl` and `.obj` CAD mesh importer (`io/cad_mesh.py`) with spatial vertex welding, 4-gate `validate_rwg_mesh` (`MeshValidationError`), `imported_mesh` `SurfaceSpec`, and CLI `emfieldbench import-mesh`.
+  - Consolidated Taylor/Chebyshev/cosine-on-pedestal array amplitude tapers in headless `analysis/array_taper.py`, unlocked arbitrary-ring `custom_aesa` (`1..12` rings across `hex`/`rect`/`circular_rings` lattices, `superposed_single`/`multiport_per_element`), and added CLI `emfieldbench build aesa-custom` + bilingual CLI docs.
+- **AFB-10 — Built-In AI Copilot Sidebar & Local MCP Server (`emfieldbench mcp`):**
+  - Added unified headless AI tool layer (`ai/tools.py`, `ai/tools_core.py`, `ai/tools_extended.py`, `ai/web_tools.py`, `ai/permissions.py`) exposing **19 unified EM tools** (11 core + 8 extended) plus **5 permission-gated interactive tools** (`em_web_search`, `em_web_fetch`, `em_list_folder`, `em_read_text_file`, `em_open_project`) and structured `em_ask_user` cards; added **Layer 1 universal RF methodology guides** (`ai/guides.py`: 3 live MCP resources `emfieldbench://guides/{methodology,templates,workflows}` and 7 parameterized RF workflow prompts).
+  - Added stdio MCP server (`mcp_server.py`, `emfieldbench mcp [--core-only]`, `emfieldbench-mcp`) with far-field & polarization metrics (`sense`, `ar_db`, `g_rhcp_dbic`, `g_lhcp_dbic`, `xpd_cp_db`), mesh convergence telemetry, `bw_1p5_hz` sweep bandwidth, shorthand `em_set_limits` aliases, and smooth continuous `patch_ground` `feed_offset_frac` meshing.
   - Added OpenCode-compatible built-in **AI Copilot** (`ui/copilot_panel.py`, `ui/copilot_popovers.py`, `ai/config.py`, `ai/client.py`, `ai/context.py`, `ai/commands.py`) with **16 `/` slash commands** (`/new`, `/compact`, `/fork`, `/undo`, `/clear`, `/export`, `/cd`, `/model`, `/tune-match`, `/sweep-bw`, `/wideband`, `/make-cp`, `/scale-band`, `/array-2x2`, `/design`, `/help`), read-only live context usage pill with progress ring, **80% auto-compaction**, per-thread persistent artifact folders (`AI_Projects`), granular workspace/external/LAN/Internet permissions, and saved-file adoption.
   - Set factory default side panels to **Left = Context Help** and **Right = AI Copilot** (`settings.py`, `settings_dialog.py`, `main_window.py`) with automatic side swap, honest `Custom / Manual` preset sync, and clean wire-table selection/batch reset on project loads.
-  - Added hardware-aware configurable RWG dense edge cap (`max_surface_rwg_edges`: `6,000–32,000`, default `8,500`, `ANTFIELDBENCH_MAX_RWG_EDGES` override, 23% RAM estimator, linear slider + caution banner in Settings, live mtime-cached sync to running MCP servers).
+  - Added hardware-aware configurable RWG dense edge cap (`max_surface_rwg_edges`: `6,000–32,000`, default `8,500`, `EMFIELDBENCH_MAX_RWG_EDGES` override, 23% RAM estimator, linear slider + caution banner in Settings, live mtime-cached sync to running MCP servers).
 - **AFB-09 — NanoVNA `.s1p` Live Overlay, Trace Math & Vector Beam Alignment:**
   - Added strict headless Touchstone 1.0 `.s1p` reader (`io/touchstone.py:read_s1p` supporting `S`/`Z` in `RI`/`MA`/`DB`, renormalization, and passivity guards), vector beam phasing (`analysis/alignment.py`), and trace difference math (`analysis/trace_math.py`).
-  - Added CLI `antfieldbench vna-import` & `antfieldbench align` plus live Sweep/Smith `.s1p` measurement overlay (`ui/vna_overlay.py`) and interactive vector alignment dialog (`ui/alignment_dialog.py`).
+  - Added CLI `emfieldbench vna-import` & `emfieldbench align` plus live Sweep/Smith `.s1p` measurement overlay (`ui/vna_overlay.py`) and interactive vector alignment dialog (`ui/alignment_dialog.py`).
 - **Airborne & Radar AESA Presets (90 → 96 built-ins, 17 → 20 3D RWG templates) & 3D Surface Workbench Upgrades:**
   - Added 6 airborne/maritime/radar AESA presets & 3 new 3D RWG templates (`formulation/rwg_airborne.py`: `conformal_cyl_patch`, `vivaldi_eggcrate`, `adaptive_null_array`) plus multi-port surface feed ports (`surf_ports_table`) and surface conductor support.
   - Added interactive **3D Surface Editor** (`ui/surface_viewport.py`, `formulation/surface_layers.py`) with layer visibility toggles, explode slider, 3D surface current phase animation (`tests/test_surface_current_animation.py`), multi-core/GPU PyVista 3D Pattern Waterfall with surface / solid-body fill (`ui/waterfall_view.py`), unified chart export dropdown, and full-screen editors.
@@ -32,7 +37,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     `analysis/waterfall.py` (`compute_pattern_waterfall` across `az`/`E`/`H`
     cuts for both wire and 3D RWG surfaces + pure-NumPy Morlet CWT
     `cwt_spectrogram` with `ω₀ = 6`, zero `pywt` dependency).
-  - Added CLI command `antfieldbench pattern-waterfall` (`--range`, `--cut`,
+  - Added CLI command `emfieldbench pattern-waterfall` (`--range`, `--cut`,
     `--step`, `--backend`, `--out`, `--force`, `--json`).
   - Upgraded `ui/sweep_plot.py` & `ui/pattern_view.py` with live 2-row
     `ChartLegendStrip` trace visibility toggles & crosshair readouts, coloured
@@ -56,7 +61,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     (honest `n_refused` accounting for physically invalid perturbations such as
     wires below ground, honest refusal on 3D solid surfaces, strict explicit
     `--backend gpu_dense` refusal without CUDA, and provenance-recorded auto fallback).
-  - Added CLI command `antfieldbench tolerance` (`--spec`, `--trials`,
+  - Added CLI command `emfieldbench tolerance` (`--spec`, `--trials`,
     `--max-trials`, `--seed`, `--backend`, `--target-swr`, `--range`, `--json`),
     modal read-only GUI dialog `ui/tolerance_dialog.py` (`Tools ▸ Tolerance &
     Monte Carlo…`, surface-gated, draggable table headers, Tornado + SWR histogram
@@ -93,7 +98,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 - **Multi-Core CPU Parallelization (`core/parallel.py` + Settings CPU Threads):**
   - Added pure-stdlib headless `core/parallel.py` (persistent reentrancy-safe
     `ThreadPoolExecutor`, deterministic ordering, fail-fast errors, cooperative
-    `ComputeCancelled`, `AFB_CPU_THREADS` env override, and Windows OpenBLAS
+    `ComputeCancelled`, `EMFB_CPU_THREADS` env override, and Windows OpenBLAS
     16-worker Auto cap).
   - Parallelized RWG/PWS/Galerkin/Sommerfeld matrix assembly (including tiled
     row-stripe `_accumulate_rwg_from_moments` cutting peak RAM ~10×), wire &
@@ -114,8 +119,8 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 - **AFB-01 — In-file Git-like Revisions, History Tree & Compare Overlays:**
   - Added headless `core/revisions.py` (`commit_revision`, `create_branch`,
     `checkout_revision`, `diff_revisions`, `list_revisions`, `is_dirty`) with
-    additive optional `head`, `branches`, `revisions` keys in `.afb.json`.
-  - Added CLI subcommand group `antfieldbench rev <log|commit|branch|checkout|diff>`.
+    additive optional `head`, `branches`, `revisions` keys in `.emfb.json`.
+  - Added CLI subcommand group `emfieldbench rev <log|commit|branch|checkout|diff>`.
   - Added **History / История** left-pane tab (`ui/history_tab.py`) with
     branch-grouped DAG chains, diff card, and dashed Compare Overlays on
     Pattern, Smith, and Sweep charts.
@@ -123,7 +128,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
   - Added headless `analysis/limits.py` (`LimitRule`, `RuleResult`, `LimitReport`,
     `parse_limits`, `evaluate_limits`) with `setup.limits` excluded from
     `document_model_hash()` and omitted when empty.
-  - Added CLI `antfieldbench check-limits <path> [--range F1 F2 N] [--json]`.
+  - Added CLI `emfieldbench check-limits <path> [--range F1 F2 N] [--json]`.
   - Added **Limit Masks** editor dialog (`ui/limits_dialog.py`), Sweep chart
     threshold/violation shading, and live header **PASS/FAIL** status pill.
 - **AFB-03 — Post-Processing Trio (Feedline/Balun, 3D Phase Animation, I/Q Hotspots):**
@@ -131,7 +136,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     ideal `1:1`/`4:1`/`9:1`/`1:4` balun, skin-effect `sqrt(f)` attenuation law,
     pole-free overflow-safe ABCD power-delivery cascade) and `analysis/hotspots.py`
     (per-wire finite-volume continuity `|q|` and top inductive/capacitive hotspots).
-  - Added CLI `antfieldbench feedline <path> --cable … --length … --balun … [--json]`.
+  - Added CLI `emfieldbench feedline <path> --cable … --length … --balun … [--json]`.
   - Added mirrored **Reference Plane** bars (`ui/feedline_bar.py`) on Smith and
     Sweep tabs (zero mutation of raw `Solution.zin`), 3D Currents phase animation
     (`Re(I·e^{jφ})`, symmetric `coolwarm` range, zero solver calls), Charge `|Q|`
@@ -144,7 +149,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     `Z0`-terminated embedded patterns for IEEE MIMO ECC / diversity gain / TARC,
     reciprocity/passivity/power-balance checks, and column-major Touchstone `.sNp`
     writer (`format_touchstone_snp`, `write_touchstone_snp`).
-  - Added CLI `antfieldbench s-params <path> [--range F1 F2 N] [--mimo] [--weights …] [--out FILE.sNp] [--json]`.
+  - Added CLI `emfieldbench s-params <path> [--range F1 F2 N] [--mimo] [--weights …] [--out FILE.sNp] [--json]`.
   - Added **Multi-Port / MIMO** output tab (`ui/multiport_tab.py`) with interactive
     zero-solve excitation weight steppers, N×N S/ECC tables, S11/S21 sweep chart,
     and honest refusal on single-source or 3D surface models.
@@ -154,7 +159,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     DC-normalized half-Hann / Kaiser / rectangular windowing, phase-continuous
     sub-`f_0` DC extrapolation with explicit warnings, passive `|Γ| ≤ 1 + 1e-9`
     & uniform-grid guards, and honest resolution reporting (`Δx = c·vf / (2·BW)`).
-  - Added CLI `antfieldbench tdr <path> --range F1 F2 N [--vf 1.0] [--window hann] [--out FILE.csv] [--json]`.
+  - Added CLI `emfieldbench tdr <path> --range F1 F2 N [--vf 1.0] [--window hann] [--out FILE.csv] [--json]`.
   - Added **Sweep ▸ TDR Profile** sub-view (`ui/tdr_view.py`) with dual `Z(x)` /
     `ρ(x)` axes, Log Z toggle, velocity-factor presets, discontinuity peak callouts,
     click-to-pin + `Clear Pins`, and zero extra solver calls.
@@ -162,7 +167,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
   - Moved `ComputeCancelled` into headless `model/errors.py` and added headless
     `analysis/param_scrub.py` (`ParamTarget`, `ScrubFrame`, `ParametricCache`,
     `parse_param_target`, `build_parametric_cache`, `apply_scrub_frame`).
-  - Added CLI `antfieldbench param-sweep <path> --target SPEC --min V1 --max V2 [--steps N] [--include-3d] [--json]`.
+  - Added CLI `emfieldbench param-sweep <path> --target SPEC --min V1 --max V2 [--steps N] [--include-3d] [--json]`.
   - Added collapsible **Dynamic Parameter Scrub** bar (`ui/param_scrub_bar.py`,
     `Tools ▸ Dynamic Parameter Scrub…`, plus right-click `"Scrub this parameter…"`
     on Geometry/Elements tables) with `WheelScrubSlider`, `Alt+Wheel` over Smith
@@ -371,7 +376,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     with `Geometry`.
   - **2D chart 4-way panning, FilterBench non-overlapping plates & 3D
     translucent stability:** added shared curve- and obstacle-aware
-    `FreeSpacePlacer` ([chart_plates.py](src/antfieldbench/ui/chart_plates.py))
+    `FreeSpacePlacer` ([chart_plates.py](src/emfieldbench/ui/chart_plates.py))
     and upgraded `PatternPlot`, `SmithPlot`, and `SweepPlotCanvas` with full
     4-direction panning (left/right/top/bottom drag + arrow keys, including
     synchronized vertical panning across `R`, twin `jX`, and `SWR` on `Sweep`
@@ -535,7 +540,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
   - **Typed dependent-fields Build Antenna wizard (30 templates, zero JSON) &
     Tools audit:** replaced the legacy raw JSON kwargs dialog in
     `Tools ▸ Build antenna…` with `BuildAntennaDialog` / `AntennaBuilderWidget`
-    ([build_dialog.py](src/antfieldbench/ui/build_dialog.py)) providing typed
+    ([build_dialog.py](src/emfieldbench/ui/build_dialog.py)) providing typed
     spinboxes, dropdowns, checkboxes, MHz/kHz/Hz frequency switcher with live
     `λ` readout, interactive Yagi element & Fan arm tables, live dependent
     fields (`ground_mode` → height/`εr`/`σ`, `arm_mode` → helix/radials), and
@@ -571,16 +576,16 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     the separate `Apply elements` button); consolidated `Tools ▸ Build antenna…`
     and Geometry / Modal Editor `+` into one single wider merged wizard
     (`AddElementDialog` + `ElementPreviewWidget` in
-    [element_preview.py](src/antfieldbench/ui/element_preview.py)) featuring a
+    [element_preview.py](src/emfieldbench/ui/element_preview.py)) featuring a
     live interactive 3D/XY/XZ/YZ geometry preview on the left (showing new wires
     with optional dimmed existing-antenna context, feedpoint markers, ground
     plane, and axis triad), a top `Add to current antenna` (default) |
     `Create new antenna` action switcher, and one unified categorized 34-item
     selector (4 basic wire elements + all 30 parametric antenna templates with
     zero duplicates); upgraded 3D Pattern ground-mode framing and camera
-    navigation ([view3d.py](src/antfieldbench/ui/view3d.py),
-    [viewport_qt.py](src/antfieldbench/ui/viewport_qt.py),
-    [main_window.py](src/antfieldbench/ui/main_window.py)): clipped `reference_net_scene`
+    navigation ([view3d.py](src/emfieldbench/ui/view3d.py),
+    [viewport_qt.py](src/emfieldbench/ui/viewport_qt.py),
+    [main_window.py](src/emfieldbench/ui/main_window.py)): clipped `reference_net_scene`
     to `z >= 0` over PEC/real ground and shifted default + `ISO`/`XZ`/`YZ`
     camera bounds and focal point cleanly into the upper hemisphere (`z_c > 0`),
     added free scene panning (Right-drag pan, `[Orbit | Pan]` toolbar toggle,
@@ -588,24 +593,24 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     `Peak` main-lobe framing (`P`, moving the orbit pivot onto the main beam),
     and an `Ortho` parallel-projection toggle; added external solver
     availability gating and one-click `nec2c` management
-    ([engine.py](src/antfieldbench/solver/nec2c/engine.py),
-    [controls.py](src/antfieldbench/ui/controls.py),
-    [settings_dialog.py](src/antfieldbench/ui/settings_dialog.py),
-    [main_window.py](src/antfieldbench/ui/main_window.py),
-    [optimizer_dlg.py](src/antfieldbench/ui/optimizer_dlg.py)): when `nec2c` is
+    ([engine.py](src/emfieldbench/solver/nec2c/engine.py),
+    [controls.py](src/emfieldbench/ui/controls.py),
+    [settings_dialog.py](src/emfieldbench/ui/settings_dialog.py),
+    [main_window.py](src/emfieldbench/ui/main_window.py),
+    [optimizer_dlg.py](src/emfieldbench/ui/optimizer_dlg.py)): when `nec2c` is
     not installed, `External NEC-2 Engine (nec2c)` is disabled and grayed out
     (`— Not installed` / `— не установлен`) across `Solve / Sweep`, `Settings`,
     and `Optimize SWR` (automatically falling back to `auto` if removed while
     selected), while `Settings` now provides a live `External NEC-2 Engine
     (nec2c)` status row with one-click `Install` (downloads and compiles
-    upstream public-domain `KJ7LNW/nec2c` into the per-user AntFieldBench bin
+    upstream public-domain `KJ7LNW/nec2c` into the per-user EMFieldBench bin
     directory with no sudo or autotools) and `Remove` (cleanly deletes only
-    AntFieldBench-managed binaries while leaving system `PATH`/`ANTFIELDBENCH_NEC2C`
+    EMFieldBench-managed binaries while leaving system `PATH`/`EMFIELDBENCH_NEC2C`
     installs untouched); added high-accuracy built-in Galerkin MoM v2 solver
     (`galerkin_dense`, formulation `AFB-EFIE-GALERKIN-2.0` in
-    [galerkin.py](src/antfieldbench/formulation/galerkin.py),
-    [sommerfeld.py](src/antfieldbench/formulation/sommerfeld.py),
-    [galerkin_dense/backend.py](src/antfieldbench/solver/galerkin_dense/backend.py))
+    [galerkin.py](src/emfieldbench/formulation/galerkin.py),
+    [sommerfeld.py](src/emfieldbench/formulation/sommerfeld.py),
+    [galerkin_dense/backend.py](src/emfieldbench/solver/galerkin_dense/backend.py))
     using continuous piecewise-linear rooftop basis functions with zero open-end
     current (eliminating the `+1`-segment `O(1/N)` elongation of Pulse v1),
     exact KCL at arbitrary junctions, closed-form static near-singularity
@@ -614,15 +619,15 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     NEC-2-class `O(1/N^2)` accuracy on coarse meshes (`yagi_5el_20m` `seg=19`:
     `40.34 − 28.98j Ω`, `9.23 dBi`, F/B `16.7 dB` vs `nec2c` `40.56 − 27.69j Ω`,
     `9.24 dBi`, F/B `17.0 dB` in ~3 ms); fixed `nec2c` card generator bugs
-    ([cardgen.py](src/antfieldbench/solver/nec2c/cardgen.py),
-    [punch.py](src/antfieldbench/solver/nec2c/punch.py),
-    [backend.py](src/antfieldbench/solver/nec2c/backend.py)): switched PEC
+    ([cardgen.py](src/emfieldbench/solver/nec2c/cardgen.py),
+    [punch.py](src/emfieldbench/solver/nec2c/punch.py),
+    [backend.py](src/emfieldbench/solver/nec2c/backend.py)): switched PEC
     ground from erroneous `GN 0` (finite ground `NaN`) to `GN 1` (+ `GE 1` for
     ground-contact monopoles), fixed `>120`-char `GW` line overflow on
     `biquad_2450`, and added `LD 4` lumped-load + multi-source `EX` support so
     all 51/51 built-in presets solve in both `galerkin_dense` and `nec2c`; added
     a bilingual side-by-side `Compare Solvers…` dialog
-    ([compare_dialog.py](src/antfieldbench/ui/compare_dialog.py), accessible
+    ([compare_dialog.py](src/emfieldbench/ui/compare_dialog.py), accessible
     from `Solve / Sweep` `Compare…` and `Tools ▸ Compare Solvers…`) with live
     `ΔZ` / `ΔGain` readouts, optional `2×` mesh convergence check, and 1-click
     `Use Selected Method`; set `galerkin_dense` as the default solver method for
@@ -632,8 +637,8 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     `vbeam_ground_20m` → 61/leg, `vbeam_25wl_20m` → 75/leg, `~30 seg/λ`) for
     out-of-the-box convergence across all 51 built-in presets; added next-generation
     **PWS Exact-Kernel MoM** (`galerkin_pws`, formulation `AFB-EFIE-PWS-3.0` in
-    [pws.py](src/antfieldbench/formulation/pws.py),
-    [galerkin_pws/backend.py](src/antfieldbench/solver/galerkin_pws/backend.py))
+    [pws.py](src/emfieldbench/formulation/pws.py),
+    [galerkin_pws/backend.py](src/emfieldbench/solver/galerkin_pws/backend.py))
     combining Piecewise-Sinusoidal (`sin(kΔ)`) standing-wave Galerkin basis
     functions with exact elliptic-integral (`scipy.special.ellipk`) cylindrical
     surface-kernel integration + closed-form logarithmic singularity extraction
@@ -641,16 +646,16 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     51/51 presets in 1.09 s with `3.48%` median `|ΔZ|/|Z|` vs `nec2c`) and set
     `galerkin_pws` as the new default GUI solver while marking legacy Pulse v1
     methods `(Experimental)`; added **finite wire & surface conductivity
-    skin-effect loss** ([conductor.py](src/antfieldbench/formulation/conductor.py):
+    skin-effect loss** ([conductor.py](src/emfieldbench/formulation/conductor.py):
     exact Schelkunoff/Bessel `I₀(γa)/I₁(γa)` wire internal impedance + metallic
     sheet `Z_s`, backward-compatible `SolveSetup.wire_conductivity_s_per_m`
     omitted when PEC, NEC-2 `LD 5` export, Geometry `Wire` material picker for
     PEC/Copper/Aluminum/Brass/Stainless Steel with Undo/Redo, and live
     `Efficiency η` readout in `Solve Results`); added built-in **Full-Wave 3D
     Surface MoM (RWG)** (`rwg_surface`, formulation `AFB-EFIE-RWG-3D-1.0` in
-    [rwg.py](src/antfieldbench/formulation/rwg.py),
-    [rwg_meshes.py](src/antfieldbench/formulation/rwg_meshes.py),
-    [rwg_surface/backend.py](src/antfieldbench/solver/rwg_surface/backend.py))
+    [rwg.py](src/emfieldbench/formulation/rwg.py),
+    [rwg_meshes.py](src/emfieldbench/formulation/rwg_meshes.py),
+    [rwg_surface/backend.py](src/emfieldbench/solver/rwg_surface/backend.py))
     implementing Rao–Wilton–Glisson (1982) triangle-mesh EFIE with exact Wilton
     (1984) `1/R` singularity extraction, PEC image ground, and metallic sheet
     loss — solving both extruded 3D wire tubes (matching `nec2c` on `dipole_20m`,
@@ -659,7 +664,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     Ground, Solid Bowtie Plate, Solid Strip Dipole, Solid 90° Corner Reflector,
     Solid Parabolic Dish) unified directly into the main workbench (removed the
     redundant standalone `Tools ▸ 3D Surface / Patch Solver…` dialog; added
-    backward-compatible `SurfaceSpec` on `AntennaModel`, CLI `antfieldbench build
+    backward-compatible `SurfaceSpec` on `AntennaModel`, CLI `emfieldbench build
     surface`, 5 built-in presets under *3D Solid Surfaces & Patch Antennas*,
     inline Geometry 3D Surface Parameters editor with Undo/Redo & `Reset λ
     Defaults`, automatic `rwg_surface` solver selection with wire-only method
@@ -690,7 +695,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     launches) while keeping the top preset selector showing the last selected
     preset; aligned project `New`/`Open`/`Save`/`Save as…` with FilterBench's
     `Documents` folder convention (`default_documents_dir()`, keeping project
-    paths separate from `last_export_dir`, smart default `.afb.json` names, and
+    paths separate from `last_export_dir`, smart default `.emfb.json` names, and
     `.maa` import via Open); fixed macOS `Settings` `Browse…` cancel focus
     handling and routed all modeless dialog launchers through `_present_dialog()`
     so dialogs always raise & activate cleanly; split every solver `Method`
@@ -699,13 +704,13 @@ immutability rules in PLAN/AGENTS and not rewritten here).
     (External)` (`NEC-2 / nec2c (внешний)` in RU); added `gpu_dense`
     (`GPU Dense MoM — CUDA (Experimental)`) with live CUDA detection
     (`cuda_status` / `is_cuda_available` in
-    [device.py](src/antfieldbench/solver/gpu_dense/device.py)) automatically
+    [device.py](src/emfieldbench/solver/gpu_dense/device.py)) automatically
     disabling & graying out CUDA on macOS and non-CUDA Linux/Windows hosts;
     added editable persisted `nec2c_path`, `brew_path`, and `git_path` fields
     with `Browse…` pickers and live status hints under `Settings ▸ External
-    Solvers & Tool Paths` ([settings.py](src/antfieldbench/settings.py),
-    [engine.py](src/antfieldbench/solver/nec2c/engine.py),
-    [settings_dialog.py](src/antfieldbench/ui/settings_dialog.py)), plus Windows
+    Solvers & Tool Paths` ([settings.py](src/emfieldbench/settings.py),
+    [engine.py](src/emfieldbench/solver/nec2c/engine.py),
+    [settings_dialog.py](src/emfieldbench/ui/settings_dialog.py)), plus Windows
     MSYS2/MinGW-w64 compiler discovery and `git clone` fallback in
     `install_nec2c`.
 - M9u (fix, motivated by the user's first on-screen macOS run): the
@@ -974,7 +979,7 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 ## M2e — NEC-2 engine adapter (Strategy H spike)
 
 - `nec2c` subprocess backend (never bundled) + `nec-export`; live
-  cross-solve gates behind `ANTFIELDBENCH_NEC2C=…`; refuted variants
+  cross-solve gates behind `EMFIELDBENCH_NEC2C=…`; refuted variants
   registered (incl. #31: nec2c NAN on some PEC configs).
 
 ## M2d-A/B — Ground models
@@ -1000,6 +1005,6 @@ immutability rules in PLAN/AGENTS and not rewritten here).
 
 ## M0 — Foundation
 
-- Repo, packaging (uv+hatchling), CI, `.afb.json` schema v0, CLI/GUI
+- Repo, packaging (uv+hatchling), CI, `.emfb.json` schema v0, CLI/GUI
   skeletons, numerical conventions, benchmark-card format,
   dependency/license inventory.

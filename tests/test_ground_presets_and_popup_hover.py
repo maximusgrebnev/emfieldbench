@@ -24,9 +24,9 @@ def _ensure_qapp():
 
 
 def test_popup_hover_single_selection_and_no_css_hover_pill(monkeypatch):
-    from antfieldbench.ui.controls import PRESET_ROLE_IS_GROUP
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.theme import DARK_PALETTE, LIGHT_PALETTE, build_qss
+    from emfieldbench.ui.controls import PRESET_ROLE_IS_GROUP
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.theme import DARK_PALETTE, LIGHT_PALETTE, build_qss
 
     # QSS must NOT style :hover:enabled separately as a solid blue pill
     for pal in (DARK_PALETTE, LIGHT_PALETTE):
@@ -96,13 +96,13 @@ def test_popup_hover_single_selection_and_no_css_hover_pill(monkeypatch):
 
 
 def test_ground_presets_catalog_colors_and_gui_wiring():
-    from antfieldbench.model.ground_presets import (
+    from emfieldbench.model.ground_presets import (
         GROUND_PRESETS,
         get_ground_preset,
         ground_preset_colors,
         match_ground_preset,
     )
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     assert len(GROUND_PRESETS) == 10
     keys = {p.key for p in GROUND_PRESETS}
@@ -205,14 +205,14 @@ def test_ground_presets_catalog_colors_and_gui_wiring():
 
 
 def test_sea_water_beats_desert_low_angle_vertical_gain():
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.model.document import AntennaDocument
-    from antfieldbench.model.elements import apply_ground_and_altitude
-    from antfieldbench.model.ground_presets import get_ground_preset
-    from antfieldbench.presets import find_preset, preset_document
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.elements import apply_ground_and_altitude
+    from emfieldbench.model.ground_presets import get_ground_preset
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     base_doc = preset_document(find_preset("vertical_20m"))
     freq = base_doc.meta.freq_hz
@@ -244,7 +244,7 @@ def test_sea_water_beats_desert_low_angle_vertical_gain():
             zenith_deg=zen,
             azimuth_deg=az,
         )
-        from antfieldbench.analysis.derived import gain_dbi
+        from emfieldbench.analysis.derived import gain_dbi
 
         g = gain_dbi(ds.e_theta, ds.e_phi, float(ds.extras["p_acc_w"]))
         gains[key] = float(np.max(g[np.asarray(ds.valid, dtype=bool)]))
@@ -253,15 +253,15 @@ def test_sea_water_beats_desert_low_angle_vertical_gain():
 
 
 def test_all_presets_orientation_and_real_ground_placement():
-    from antfieldbench.model.document import AntennaDocument
-    from antfieldbench.model.elements import (
+    from emfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.elements import (
         antenna_altitude_m,
         antenna_ground_orientation,
         apply_ground_and_altitude,
         set_antenna_orientation,
     )
-    from antfieldbench.presets import all_presets, preset_document
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.presets import all_presets, preset_document
+    from emfieldbench.ui.main_window import build_main_window
 
     fixed_upright = (
         "monocone_2m",
@@ -375,14 +375,14 @@ def test_experimental_solver_never_becomes_default_when_hidden():
     """
     import sys
 
-    from antfieldbench.settings import (
+    from emfieldbench.settings import (
         BEST_DEFAULT_BACKEND,
         AppSettings,
         effective_default_backend,
         is_experimental_backend,
         is_primary_internal_backend,
     )
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     assert is_primary_internal_backend("gpu_metal", platform_name="darwin") is True
     assert is_experimental_backend("gpu_metal", platform_name="darwin") is False
@@ -452,9 +452,9 @@ def test_ground_tab_friendly_move_and_rotate_controls():
     """
     from PySide6.QtWidgets import QPushButton
 
-    from antfieldbench.constants import C0
-    from antfieldbench.model.elements import antenna_altitude_m
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.constants import C0
+    from emfieldbench.model.elements import antenna_altitude_m
+    from emfieldbench.ui.main_window import build_main_window
 
     app = _ensure_qapp()
     win = build_main_window(auto_compute=False)
@@ -562,8 +562,8 @@ def test_auto_height_summary_card_wraps_and_shrinks_without_clipping():
     """Verify _AutoHeightCard expands its inner label on tab reveal so wrapped
     text is never clipped, and shrinks back cleanly for shorter single-line
     presets."""
-    from antfieldbench.settings import AppSettings
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.settings import AppSettings
+    from emfieldbench.ui.main_window import build_main_window
 
     app = _ensure_qapp()
     win = build_main_window(
@@ -612,12 +612,12 @@ def test_expanded_real_world_and_array_architecture_presets():
       dominance (ISS Crossed-Yagi > 15 dB above LHCP).
     - Build Wizard exposes both phased_array and reflectarray templates cleanly.
     """
-    from antfieldbench import presets as P
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
-    from antfieldbench.ui.build_dialog import TEMPLATE_SPEC_MAP
+    from emfieldbench import presets as P
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.ui.build_dialog import TEMPLATE_SPEC_MAP
 
     assert "phased_array" in TEMPLATE_SPEC_MAP
     assert "reflectarray" in TEMPLATE_SPEC_MAP
@@ -687,7 +687,7 @@ def test_expanded_real_world_and_array_architecture_presets():
             null_db = 10.0 * math.log10(max(pwr[0] / max(pwr[1], 1e-30), 1e-30))
             assert null_db >= 15.0, f"expected >= 15 dB null, got {null_db:.1f} dB"
         elif key == "iss_cross_yagi_2m":
-            from antfieldbench.analysis.derived import circular_components
+            from emfieldbench.analysis.derived import circular_components
 
             assert entry["default_pol"] == "rhcp"
             ds = _eval_az(doc, sol, [0.0])

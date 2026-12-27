@@ -1,8 +1,8 @@
-# AntFieldBench — Matrix-Free Iterative Solves (M5, Strategy D)
+# EMFieldBench — Matrix-Free Iterative Solves (M5, Strategy D)
 
 Status: **delivered + measured on CPU (this machine, 2026-12-21;
 wall-time column corrected 2026-12-22, register #37); GPU operator
-port pending the 4090 (M7).** Code: `src/antfieldbench/solver/
+port pending the 4090 (M7).** Code: `src/emfieldbench/solver/
 matrix_free/` — GMRES core, tiled operator, banded preconditioner,
 canonical backend (`solve --backend matrix_free`). CLI ``--backend
 matrix_free``; sweep works via ``sweep_frequencies(..., backend_name=

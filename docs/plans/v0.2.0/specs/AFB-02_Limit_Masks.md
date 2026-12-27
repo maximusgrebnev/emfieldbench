@@ -2,7 +2,7 @@
 
 **Source note:** `AGENT_LIMIT_MASKS.md`. **Depends on:** nothing.
 **Unlocks:** AFB-06 (yield vs masks), AFB-08 (mask strip), AFB-10
-(`af_check_limits`). **Effort:** 2–3 days. **Gate:** §6.
+(`em_check_limits`). **Effort:** 2–3 days. **Gate:** §6.
 
 ## 1. Goal
 
@@ -32,7 +32,7 @@ Pure analysis; no solver changes.
   (NOT Matplotlib), sharing `ui/chart_plates.py`. Header/results strip lives
   in `ui/main_window.py` next to the sync status.
 
-## 3. Core — `src/antfieldbench/analysis/limits.py` (headless, numpy only)
+## 3. Core — `src/emfieldbench/analysis/limits.py` (headless, numpy only)
 
 ```python
 @dataclass(frozen=True)
@@ -78,7 +78,7 @@ def evaluate_limits(rules, points) -> LimitReport        # points: seq of dicts
   both set. Any violation → `ProjectFileError` at load time (via
   `SolveSetup.from_dict`), so a bad mask can never reach the solver.
 
-## 4. CLI — `antfieldbench check-limits <path> [--json] [--backend B]`
+## 4. CLI — `emfieldbench check-limits <path> [--json] [--backend B]`
 
 Runs a sweep over the project's design band? **No** — frozen scope: it
 solves at `meta.freq_hz` only and evaluates single-frequency rules; rules

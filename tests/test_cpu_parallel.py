@@ -7,11 +7,11 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from antfieldbench import presets as P
-from antfieldbench.analysis.multiport import sweep_s_params
-from antfieldbench.analysis.param_scrub import ParamTarget, build_parametric_cache
-from antfieldbench.analysis.sweep import sweep_frequencies
-from antfieldbench.core.parallel import (
+from emfieldbench import presets as P
+from emfieldbench.analysis.multiport import sweep_s_params
+from emfieldbench.analysis.param_scrub import ParamTarget, build_parametric_cache
+from emfieldbench.analysis.sweep import sweep_frequencies
+from emfieldbench.core.parallel import (
     cpu_count,
     effective_cpu_workers,
     get_cpu_threads,
@@ -21,13 +21,13 @@ from antfieldbench.core.parallel import (
     resolved_cpu_workers,
     set_cpu_threads,
 )
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.fields.farfield import compute_far_field, compute_surface_far_field
-from antfieldbench.fields.nearfield import compute_near_field
-from antfieldbench.model.errors import ComputeCancelled
-from antfieldbench.settings import AppSettings
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.fields.farfield import compute_far_field, compute_surface_far_field
+from emfieldbench.fields.nearfield import compute_near_field
+from emfieldbench.model.errors import ComputeCancelled
+from emfieldbench.settings import AppSettings
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 
 @pytest.fixture(autouse=True)
@@ -285,7 +285,7 @@ def test_settings_cpu_threads_roundtrip_and_dialog_en_ru():
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.settings_dialog import SettingsDialog
+    from emfieldbench.ui.settings_dialog import SettingsDialog
 
     app = QApplication.instance() or QApplication([])
     dlg = SettingsDialog(AppSettings(language="en", cpu_threads=0))

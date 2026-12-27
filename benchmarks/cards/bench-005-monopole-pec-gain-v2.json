@@ -1,5 +1,5 @@
 {
-  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "card_schema": "emfieldbench/benchmark-card@0.1",
   "id": "bench-005-monopole-pec-gain-v2",
   "title": "Quarter-wave monopole over PEC: far-field gain, exact halving, power balance (M2a field-engine oracle)",
   "milestone": "M2",

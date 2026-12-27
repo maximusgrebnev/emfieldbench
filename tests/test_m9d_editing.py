@@ -23,10 +23,10 @@ import pytest  # noqa: E402
 
 pytest.importorskip("PySide6")
 
-from antfieldbench.model.hashing import document_model_hash  # noqa: E402
+from emfieldbench.model.hashing import document_model_hash  # noqa: E402
 
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
-LOOP = "benchmarks/bakeoffs/decks/loop_164.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
+LOOP = "benchmarks/bakeoffs/decks/loop_164.emfb.json"
 
 
 @pytest.fixture()
@@ -34,7 +34,7 @@ def _win():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])  # noqa: F841
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     w = build_main_window(DECK)
     yield w
@@ -131,8 +131,8 @@ def test_transform_zin_physics_invariance(_win):
     """Translate + rotate the whole free-space structure: Zin MUST be
     invariant. If feed resolution or wire bookkeeping broke, this
     equality breaks."""
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     def zin():
         sol = get_backend("reference_dense").solve(

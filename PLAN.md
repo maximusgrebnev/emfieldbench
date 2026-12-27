@@ -1,7 +1,7 @@
-# AntFieldBench — Master Engineering Plan (GPU + Scalable MoM Revision)
+# EMFieldBench — Master Engineering Plan (GPU + Scalable MoM Revision)
 
-**Working name:** AntFieldBench (Antenna Field Bench)  
-**CLI / package:** `antfieldbench`  
+**Working name:** EMFieldBench (Antenna Field Bench)  
+**CLI / package:** `emfieldbench`  
 **Status:** Living planning document — M0–M9 have landed (see [ROADMAP.md](ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md) for the shipped, verified state); forward-looking sections describe design intent and open experiments, not shipped capability. No unverified performance claims are implied.  
 **Primary development test platform:** NVIDIA GeForce RTX 4090 (24 GB VRAM), with the user's modified/unlocked configuration as an experimental test profile.  
 **Product target:** Cross-platform, open-source antenna modeling and analysis software with a headless numerical core, CLI, and PySide6 desktop application.
@@ -12,7 +12,7 @@ This revision replaces the earlier assumption that the main accelerated path wou
 
 ## 1. Product definition
 
-AntFieldBench is a desktop + CLI antenna laboratory for wire-antenna modeling, electromagnetic analysis, optimization, comparison, and reporting.
+EMFieldBench is a desktop + CLI antenna laboratory for wire-antenna modeling, electromagnetic analysis, optimization, comparison, and reporting.
 
 ### Intended users
 - Amateur-radio operators and antenna builders.
@@ -168,7 +168,7 @@ A common field engine consumes `Solution` and computes far/near fields. A backen
 ### 3.3 Proposed module boundaries
 
 ```text
-antfieldbench/
+emfieldbench/
   core/                  # headless design state & revision history (v0.2.0: revisions.py)
   model/                 # document, geometry, sources, loads, ground, errors, hashing
   discretization/        # segmentation, basis/testing, topology
@@ -310,7 +310,7 @@ Investigate FFT-based acceleration for suitable regular or structured discretiza
 - Compare not only impedance but currents, patterns, and supported field quantities.
 - Treat differences in basis functions, segmentation, and ground semantics as explicit comparison metadata.
 
-An external solver is not automatically an oracle for every AntFieldBench feature. It is an independent comparison source within its documented model class.
+An external solver is not automatically an oracle for every EMFieldBench feature. It is an independent comparison source within its documented model class.
 
 ### Strategy I — Native-language optimization
 
@@ -328,14 +328,14 @@ A language port of dense \(O(N^2)\)-memory / \(O(N^3)\)-direct-solve MoM does no
 
 ### Strategy J — 3D Full-Wave Electromagnetic Solvers (3D Volumetric FEM, 3D Surface MoM & FDTD)
 
-**Purpose:** extend AntFieldBench beyond 1D thin wires to solid 3D dielectrics, PCB substrates (microstrip patches), waveguides/horns, metallic enclosures, reflector dishes, and arbitrary 3D CAD geometry while keeping the same headless architecture and canonical `Solution` / `FieldDataset` contracts.
+**Purpose:** extend EMFieldBench beyond 1D thin wires to solid 3D dielectrics, PCB substrates (microstrip patches), waveguides/horns, metallic enclosures, reflector dishes, and arbitrary 3D CAD geometry while keeping the same headless architecture and canonical `Solution` / `FieldDataset` contracts.
 
 Explore three complementary tracks, each judged on the same verification pyramid (Section 6):
 
 - **Track J1 — External Open-Source 3D FEM / FDTD Adapter (Palace + Gmsh; optional openEMS):**
   - Subprocess-only backend adapter mirroring Strategy H (`nec2c`) — never link or silently bundle GPL dependencies; verify license compatibility before integration (Palace / MFEM are Apache-2.0 / BSD; Gmsh is GPL-2+ and invoked externally via CLI/meshing boundary; openEMS is GPL-3 and strictly user-installed external subprocess).
   - Full-wave 3D tetrahedral FEM (`H(curl)` curl-conforming Nédélec edge elements) with PML / ABC radiation boundaries, inhomogeneous 3D dielectrics (`ε_r`, `tan δ`, `μ_r`), lumped and eigenmode wave ports, multi-port S-parameters (`S_ij`), and Stratton-Chu near-to-far-field integration.
-  - Maps solved port impedances/`S_ij`, volumetric 3D near fields, and 3D radiation patterns back into AntFieldBench's canonical `Solution`, `FieldDataset`, Smith/Sweep plots, and PyVista 3D viewport (including interactive slice planes).
+  - Maps solved port impedances/`S_ij`, volumetric 3D near fields, and 3D radiation patterns back into EMFieldBench's canonical `Solution`, `FieldDataset`, Smith/Sweep plots, and PyVista 3D viewport (including interactive slice planes).
 - **Track J2 — Native 3D Surface MoM (RWG Triangular Patches):**
   - Extends the native MoM engine from 1D thin wires to 3D metallic surfaces (Rao-Wilton-Glisson edge basis functions on triangular surface meshes) with optional wire-to-surface attachment basis functions.
   - Models solid ground plates, reflector dishes, horns, sheet-metal panels, and metallic patch conductors without requiring a volumetric air box or PML, reusing existing dense, GPU, matrix-free, and H-matrix/ACA solver infrastructure.
@@ -343,7 +343,7 @@ Explore three complementary tracks, each judged on the same verification pyramid
   - Small-scale, transparent reference implementation (`gmsh` mesh import + Nédélec `H(curl)` assembly + sparse complex direct solve via `scipy.sparse`) used as an inspectable correctness oracle on canonical 3D cavities, rectangular waveguides, and small dielectric benchmarks alongside Track J1.
 
 **Engineering boundaries (no silent approximation):**
-- 3D surface and volumetric CAD/material models require an explicit versioned schema extension (separate from 1D thin-wire `wires[]`, keeping backward compatibility with `antfieldbench/project@0.1`).
+- 3D surface and volumetric CAD/material models require an explicit versioned schema extension (separate from 1D thin-wire `wires[]`, keeping backward compatibility with `emfieldbench/project@0.1`).
 - Every 3D FEM / RWG backend must report mesh element count, polynomial order, boundary condition (`PML` / `ABC`), solver residual, and pass canonical benchmark cards (rectangular waveguide cutoff/`S21`, microstrip patch on FR-4/Rogers substrate, and metallic plate/horn vs analytical/independent references) before promotion.
 
 ---
@@ -574,7 +574,7 @@ Strong candidates/patterns:
 - Smith chart, E-series utilities, selected matching and Monte Carlo helpers.
 - Touchstone mechanics after validating impedance/reference-impedance semantics.
 
-New AntFieldBench code:
+New EMFieldBench code:
 - Antenna geometry/connectivity and segmentation.
 - EFIE/MoM formulation and interaction kernels.
 - CPU/GPU operators, solvers, preconditioners, FMM/hierarchical methods.

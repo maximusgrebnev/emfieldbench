@@ -1,9 +1,9 @@
-# AntFieldBench — Mixed Precision & Tensor Cores (M4, Strategy C)
+# EMFieldBench — Mixed Precision & Tensor Cores (M4, Strategy C)
 
 Status: **numerics core delivered + measured on CPU; GPU Tensor Core
 modes pending the RTX 4090.** Everything claimed here was executed on
 this machine; throughput claims are explicitly withheld (no Tensor Cores
-here) — the 4090 runbook is §4. Code: `src/antfieldbench/solver/
+here) — the 4090 runbook is §4. Code: `src/emfieldbench/solver/
 mixed_precision/` (numerical core) + `solver/mixed_dense/` (canonical
 backend, `solve --backend mixed_dense --precision <mode>`).
 

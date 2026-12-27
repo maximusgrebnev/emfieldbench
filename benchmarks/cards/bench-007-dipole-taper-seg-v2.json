@@ -1,5 +1,5 @@
 {
-  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "card_schema": "emfieldbench/benchmark-card@0.1",
   "id": "bench-007-dipole-taper-seg-v2",
   "title": "MMANA tapering segmentation on the canonical half-wave dipole (M2c recipe oracle)",
   "milestone": "M2",

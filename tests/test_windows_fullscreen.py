@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 def test_windows_fullscreen_border_sets_ws_border(monkeypatch):
     """The native workaround must preserve existing styles and be idempotent."""
-    from antfieldbench.ui import main_window
+    from emfieldbench.ui import main_window
 
     get_style = Mock(return_value=0x00010000)
     set_style = Mock(return_value=0x00010000)
@@ -51,7 +51,7 @@ def test_detached_fullscreen_controls_and_win_id_workaround(monkeypatch):
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui import main_window
+    from emfieldbench.ui import main_window
 
     app = QApplication.instance() or QApplication([])
     orig_ensure_border = main_window._ensure_windows_fullscreen_border

@@ -82,7 +82,7 @@ Refuse (`ValueError`) on: non-finite/negative length, `vf` outside
 dropdown, length spinbox, badge `Line Loss: -X.XX dB · Power to Antenna:
 XX.X%`. Toggling to Transceiver End redraws the *displayed* trace only;
 the stored `Solution` and `Zin` readouts keep the terminal values and the
-badge states which plane is shown. **CLI:** `antfieldbench feedline <path>
+badge states which plane is shown. **CLI:** `emfieldbench feedline <path>
 --cable rg58 --length 20 --balun 4:1 [--freq HZ] [--json]` (single-freq
 report; no file write).
 

@@ -46,7 +46,7 @@ diversity gain, and TARC for MIMO. Touchstone `.sNp` export included.
   `ModelGuardError("multi-port S-parameters require a multi-source wire model")`
   until M11 multi-port RWG feeds land.
 
-## 3. Core — `src/antfieldbench/analysis/multiport.py` (headless)
+## 3. Core — `src/emfieldbench/analysis/multiport.py` (headless)
 
 ```python
 @dataclass(frozen=True)
@@ -88,7 +88,7 @@ TARC   = sqrt( ||S · a||² / ||a||² ) = sqrt( (aᴴ Sᴴ S a) / (aᴴ a) )   �
   formatting helpers, do not invent a second writer). `N=1` export is
   refused (use `export touchstone`).
 
-## 4. CLI — `antfieldbench s-params <path> [--freq HZ | --range F1 F2 N] [--mimo] [--weights "1,0.5j,…"] [--out FILE.sNp] [--json]`
+## 4. CLI — `emfieldbench s-params <path> [--freq HZ | --range F1 F2 N] [--mimo] [--weights "1,0.5j,…"] [--out FILE.sNp] [--json]`
 
 Default: single frequency = `meta.freq_hz`. `--json` emits
 `z_port`/`s_params` as `[[{re, im}, …]]` + `s_db`, `active_z`, `active_swr`,

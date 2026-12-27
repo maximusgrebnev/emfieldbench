@@ -1,5 +1,5 @@
 {
-  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "card_schema": "emfieldbench/benchmark-card@0.1",
   "id": "bench-002-quarterwave-monopole-pec",
   "title": "Quarter-wave monopole over perfect ground (image-theory oracle)",
   "milestone": "M1",

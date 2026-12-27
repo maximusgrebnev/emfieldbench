@@ -13,16 +13,16 @@
       "name": "CLI: с аргументами",
       "type": "debugpy",
       "request": "launch",
-      "module": "antfieldbench.cli",
+      "module": "emfieldbench.cli",
       "args": "${input:cliArgs}",
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}"
     },
     {
-      "name": "GUI: antfieldbench gui",
+      "name": "GUI: emfieldbench gui",
       "type": "debugpy",
       "request": "launch",
-      "module": "antfieldbench.cli",
+      "module": "emfieldbench.cli",
       "args": ["gui"],
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}"
@@ -59,7 +59,7 @@
     {
       "id": "cliArgs",
       "type": "promptString",
-      "description": "Аргументы CLI, например: solve project.afb.json --solver direct",
+      "description": "Аргументы CLI, например: solve project.emfb.json --solver direct",
       "default": "--help"
     },
     {

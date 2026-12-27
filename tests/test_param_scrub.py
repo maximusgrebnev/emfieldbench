@@ -6,7 +6,7 @@ import os
 import numpy as np
 import pytest
 
-from antfieldbench.analysis.param_scrub import (
+from emfieldbench.analysis.param_scrub import (
     ParametricCache,
     ParamTarget,
     ScrubFrame,
@@ -17,8 +17,8 @@ from antfieldbench.analysis.param_scrub import (
     format_param_target,
     parse_param_target,
 )
-from antfieldbench.analysis.sweep import sweep_frequencies
-from antfieldbench.model.document import (
+from emfieldbench.analysis.sweep import sweep_frequencies
+from emfieldbench.model.document import (
     AntennaDocument,
     AntennaModel,
     GroundSpec,
@@ -28,8 +28,8 @@ from antfieldbench.model.document import (
     Vec3,
     Wire,
 )
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.model.hashing import document_model_hash
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.model.hashing import document_model_hash
 
 C = 299792458.0
 
@@ -169,7 +169,7 @@ def test_gui_widget_refused_frame():
     from PySide6.QtGui import QKeyEvent, QWheelEvent
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.param_scrub_bar import ParamScrubBarWidget
+    from emfieldbench.ui.param_scrub_bar import ParamScrubBarWidget
 
     _app = QApplication.instance() or QApplication([])
 
@@ -220,11 +220,11 @@ def test_gui_widget_refused_frame():
 def test_cli_param_sweep_end_to_end(tmp_path, capsys):
     import json
 
-    from antfieldbench.cli import main as cli_main
-    from antfieldbench.io.project import save_project
+    from emfieldbench.cli import main as cli_main
+    from emfieldbench.io.project import save_project
 
     doc = dipole(zref=73.0)
-    proj = tmp_path / "dip.afb.json"
+    proj = tmp_path / "dip.emfb.json"
     save_project(doc, proj)
 
     rc = cli_main(
@@ -270,7 +270,7 @@ def test_cli_param_sweep_end_to_end(tmp_path, capsys):
 
     # All frames refused (height < 0 above perfect ground) -> exit 2
     doc_gnd = dipole(ground="perfect", z=0.5)
-    proj_gnd = tmp_path / "dip_gnd.afb.json"
+    proj_gnd = tmp_path / "dip_gnd.emfb.json"
     save_project(doc_gnd, proj_gnd)
     rc_all_ref = cli_main(
         [
@@ -303,9 +303,9 @@ def test_gui_mainwindow_scrub_zero_solves_apply_undo_commit_cancel(monkeypatch):
     from PySide6.QtGui import QWheelEvent
     from PySide6.QtWidgets import QApplication
 
-    import antfieldbench.solver as solver_mod
-    from antfieldbench.core.revisions import list_revisions
-    from antfieldbench.ui.main_window import build_main_window
+    import emfieldbench.solver as solver_mod
+    from emfieldbench.core.revisions import list_revisions
+    from emfieldbench.ui.main_window import build_main_window
 
     _app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)

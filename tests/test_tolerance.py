@@ -13,7 +13,7 @@ Covers every §6–§7 gate in ``docs/plans/v0.2.0/specs/AFB-06_Tolerance_MonteC
 8. Backend auto-selection vs strict explicit ``gpu_dense`` refusal without CUDA.
 9. ``setup.limits`` integration & multi-frequency SWR percentile envelope mode.
 10. Cooperative ``ComputeCancelled`` cancellation.
-11. CLI ``antfieldbench tolerance`` text/JSON output and refusal exit code 2.
+11. CLI ``emfieldbench tolerance`` text/JSON output and refusal exit code 2.
 12. Offscreen GUI ``ToleranceDialog`` (run 10 trials, draggable table headers,
     read-only doc preservation, EN/RU + 4 themes, and Tools-menu surface gating).
 """
@@ -29,13 +29,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from antfieldbench import cli
-from antfieldbench import presets as P
-from antfieldbench.analysis import tolerance as T
-from antfieldbench.io.project import save_project
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.model.errors import ComputeCancelled, ModelGuardError
-from antfieldbench.model.hashing import document_model_hash
+from emfieldbench import cli
+from emfieldbench import presets as P
+from emfieldbench.analysis import tolerance as T
+from emfieldbench.io.project import save_project
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.model.errors import ComputeCancelled, ModelGuardError
+from emfieldbench.model.hashing import document_model_hash
 
 
 def _dipole_doc() -> AntennaDocument:
@@ -46,11 +46,11 @@ def _dipole_doc() -> AntennaDocument:
 
 def test_headless_core_purity_and_uses_evaluate_limits() -> None:
     code = (
-        "import sys, antfieldbench.analysis.tolerance as T; "
+        "import sys, emfieldbench.analysis.tolerance as T; "
         "bad = [m for m in sys.modules if any(k in m.lower() "
         "for k in ('pyside6', 'pyqt', 'pyvista', 'vtk', 'matplotlib'))]; "
         "assert not bad, f'GUI leak: {bad}'; "
-        "assert 'antfieldbench.ui' not in sys.modules"
+        "assert 'emfieldbench.ui' not in sys.modules"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
@@ -305,7 +305,7 @@ def test_cooperative_cancel_raises_compute_cancelled() -> None:
 
 
 def test_cli_tolerance_text_json_and_refusals(tmp_path: Path, capsys) -> None:
-    proj = tmp_path / "dip.afb.json"
+    proj = tmp_path / "dip.emfb.json"
     save_project(_dipole_doc(), proj)
 
     # JSON output
@@ -378,7 +378,7 @@ def test_gui_tolerance_dialog_and_tools_menu_gating() -> None:
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication, QHeaderView
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)

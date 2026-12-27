@@ -1,7 +1,7 @@
-# AGENTS.md — AntFieldBench Engineering, Modification & Verification Guide
+# AGENTS.md — EMFieldBench Engineering, Modification & Verification Guide
 
 Mandatory rules for **modifying code, updating features, and proving
-correctness** in AntFieldBench. Applies to all coding agents and human
+correctness** in EMFieldBench. Applies to all coding agents and human
 contributors. The master plan is [PLAN.md](PLAN.md) (GPU + Scalable MoM
 Revision); where this file and PLAN.md differ, **PLAN.md wins**.
 
@@ -38,7 +38,7 @@ frozen physics: [docs/NUMERICAL_CONVENTIONS.md](docs/NUMERICAL_CONVENTIONS.md).
 6. **No solver leakage.** No CUDA pointer, CuPy array, solver-specific matrix
    representation, or VTK object in the document IR, persisted project, or
    common result types (PLAN.md §3.3). PySide6 lives exclusively in
-   `src/antfieldbench/ui/`; the core depends only on numpy/scipy (+ matplotlib
+   `src/emfieldbench/ui/`; the core depends only on numpy/scipy (+ matplotlib
    from M2).
 7. **Documentation stays synchronized — BOTH repo `.md` docs AND (from M8)
    the wired bilingual in-app help.** Every feature, formulation, CLI flag,
@@ -68,8 +68,8 @@ uv run ruff check src tests          # lint
 QT_QPA_PLATFORM=offscreen uv run pytest tests/test_gui.py -v
 
 # CLI smoke (M0)
-uv run antfieldbench --help
-uv run antfieldbench new /tmp/demo/dipole.afb.json && uv run antfieldbench check /tmp/demo/dipole.afb.json
+uv run emfieldbench --help
+uv run emfieldbench new /tmp/demo/dipole.emfb.json && uv run emfieldbench check /tmp/demo/dipole.emfb.json
 ```
 
 GPU experiments (M3+) run on the RTX 4090 workstation with `--extra gpu`;
@@ -77,7 +77,7 @@ CPU-only operation must remain fully functional at all times.
 
 ## 3. Module Ownership Map (M0 state)
 
-| Domain | Modules (`src/antfieldbench/`) | Tests (`tests/`) | Invariants |
+| Domain | Modules (`src/emfieldbench/`) | Tests (`tests/`) | Invariants |
 |---|---|---|---|
 | **Document IR & schema** | `model/document.py`, `io/project.py` | `test_schema.py` | Strict validation (finite, schema major, refs, pulses); atomic saves; round-trip identity |
 | **Constants/units** | `constants.py` | `test_constants.py` | SI exactness; λ↔f round-trip |
@@ -119,7 +119,7 @@ CPU-only operation must remain fully functional at all times.
 3. PyVista/VTK objects never cross into solver/model code.
 
 ### 4.5 Version bumps
-Update in one change: `pyproject.toml`, `src/antfieldbench/__init__.py`,
+Update in one change: `pyproject.toml`, `src/emfieldbench/__init__.py`,
 README artifact examples, and (from M9) packaging version files. CI reads the
 version dynamically from `pyproject.toml`.
 

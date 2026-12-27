@@ -6,20 +6,20 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.formulation.pws import (
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.formulation.pws import (
     FORMULATION_PWS_ID,
     assemble_pws_impedance,
     assemble_pws_segment_blocks,
     assemble_pws_segment_subblock,
     build_pws_basis_and_caps,
 )
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.presets import BUILTIN_PRESETS, preset_document
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.hmat import PwsHierarchicalOperator
-from antfieldbench.solver.matrix_free import PwsImpedanceOperator
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.presets import BUILTIN_PRESETS, preset_document
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.hmat import PwsHierarchicalOperator
+from emfieldbench.solver.matrix_free import PwsImpedanceOperator
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 _PRESETS = {e["key"]: e for e in BUILTIN_PRESETS}
 
@@ -31,7 +31,7 @@ def _preset_doc(key: str) -> AntennaDocument:
 def _copper_dipole_doc() -> AntennaDocument:
     return AntennaDocument.from_dict(
         {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": "cu_dip", "unit_mode": "m", "freq_hz": 14.05e6},
             "ground": {"mode": "free", "layers": []},
             "setup": {
@@ -70,7 +70,7 @@ def _copper_dipole_doc() -> AntennaDocument:
 def _sommerfeld_doc() -> AntennaDocument:
     return AntennaDocument.from_dict(
         {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": "somm", "unit_mode": "m", "freq_hz": 14.05e6},
             "ground": {
                 "mode": "real",
@@ -118,7 +118,7 @@ def test_pws_subblock_matches_full_segment_blocks(doc_fn):
     if m.ground_mode == "perfect" or (
         m.ground_mode == "real" and m.ground_impedance_mode == "pec"
     ):
-        from antfieldbench.formulation.galerkin import (
+        from emfieldbench.formulation.galerkin import (
             _IMAGE_FLIP,
             _IMAGE_TANGENT_FLIP,
         )

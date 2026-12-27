@@ -22,7 +22,7 @@ snapshots/
 
 # Rust native extension build artifacts
 native/*/target/
-src/antfieldbench/_native/*.dylib
-src/antfieldbench/_native/*.so
-src/antfieldbench/_native/*.dll
-src/antfieldbench/_native/*.pdb
+src/emfieldbench/_native/*.dylib
+src/emfieldbench/_native/*.so
+src/emfieldbench/_native/*.dll
+src/emfieldbench/_native/*.pdb

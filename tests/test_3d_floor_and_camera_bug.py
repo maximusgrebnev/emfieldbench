@@ -21,7 +21,7 @@ def _ensure_qapp():
 
 def test_currents_mode_disables_pattern_controls_and_blocks_floor_hijack():
     _ensure_qapp()
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(auto_compute=True)
     win.show()
@@ -99,7 +99,7 @@ def test_currents_mode_disables_pattern_controls_and_blocks_floor_hijack():
 
 def test_pattern_3d_floor_switching_20_30_40_stays_bounded():
     _ensure_qapp()
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(auto_compute=True)
     win.show()
@@ -138,8 +138,8 @@ def test_pattern_3d_floor_switching_20_30_40_stays_bounded():
 
 def test_viewport_cross_kind_camera_isolation_headless_and_gl_mock(monkeypatch):
     _ensure_qapp()
-    from antfieldbench.ui import viewport_qt
-    from antfieldbench.ui.viewport_qt import Viewport3D
+    from emfieldbench.ui import viewport_qt
+    from emfieldbench.ui.viewport_qt import Viewport3D
 
     # 1. Headless: cross-kind transition with reset_camera=False forces reset
     #    when the target kind has never been framed; once framed, it preserves.
@@ -234,10 +234,10 @@ def test_viewport_cross_kind_camera_isolation_headless_and_gl_mock(monkeypatch):
 
 
 def test_expanded_floor_options_and_adaptive_rings():
-    from antfieldbench.ui.view3d import reference_net_scene
+    from emfieldbench.ui.view3d import reference_net_scene
 
     _ensure_qapp()
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(auto_compute=False)
     try:
@@ -263,8 +263,8 @@ def test_expanded_floor_options_and_adaptive_rings():
 
 def test_cp_presets_preselect_native_polarization():
     _ensure_qapp()
-    from antfieldbench.presets import find_preset
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.presets import find_preset
+    from emfieldbench.ui.main_window import build_main_window
 
     rhcp_keys = (
         "qfh_noaa_137",

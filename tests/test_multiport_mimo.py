@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from antfieldbench import cli
-from antfieldbench.analysis.multiport import (
+from emfieldbench import cli
+from emfieldbench.analysis.multiport import (
     _solve_short_circuit_basis,
     check_passivity,
     check_reciprocity,
@@ -19,9 +19,9 @@ from antfieldbench.analysis.multiport import (
     sweep_s_params,
     write_touchstone_snp,
 )
-from antfieldbench.fields.farfield import radiation_power_combined
-from antfieldbench.io.project import save_project
-from antfieldbench.model.document import (
+from emfieldbench.fields.farfield import radiation_power_combined
+from emfieldbench.io.project import save_project
+from emfieldbench.model.document import (
     AntennaDocument,
     AntennaModel,
     GroundSpec,
@@ -31,10 +31,10 @@ from antfieldbench.model.document import (
     Vec3,
     Wire,
 )
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.presets import find_preset, preset_document
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.presets import find_preset, preset_document
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 
 def _parallel_dipoles_doc(n_elements: int = 2, spacing_lam: float = 0.25) -> AntennaDocument:
@@ -219,10 +219,10 @@ def test_touchstone_snp_roundtrip_and_guards(tmp_path: Path):
 def test_cli_and_gui_multiport_mimo(tmp_path: Path, capsys, monkeypatch):
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     doc = preset_document(find_preset("turnstile_2m"))
-    proj = tmp_path / "turn.afb.json"
+    proj = tmp_path / "turn.emfb.json"
     save_project(doc, proj)
     out_s2p = tmp_path / "turn.s2p"
 
@@ -251,7 +251,7 @@ def test_cli_and_gui_multiport_mimo(tmp_path: Path, capsys, monkeypatch):
     assert rc_dup == 2
 
     # Single-source CLI -> exit 2
-    dip_p = tmp_path / "dip.afb.json"
+    dip_p = tmp_path / "dip.emfb.json"
     save_project(preset_document(find_preset("dipole_20m")), dip_p)
     assert cli.main(["s-params", str(dip_p)]) == 2
 
@@ -389,7 +389,7 @@ def test_cli_and_gui_multiport_mimo(tmp_path: Path, capsys, monkeypatch):
         assert win.smith_plot.pinned_indices == []
         assert win.smith_clear_pins_btn.isEnabled() is False
 
-        from antfieldbench.analysis.sweep import SweepDataset, SweepPoint
+        from emfieldbench.analysis.sweep import SweepDataset, SweepPoint
 
         def _sp(f_hz: float, zin: complex, swr: float) -> SweepPoint:
             return SweepPoint(
@@ -403,7 +403,7 @@ def test_cli_and_gui_multiport_mimo(tmp_path: Path, capsys, monkeypatch):
                 precision="fp64",
                 model_hash="test",
                 formulation="test",
-                antfieldbench_version="0.1.1",
+                emfieldbench_version="0.1.1",
             )
 
         win.sweep_plot.set_sweep(
@@ -419,7 +419,7 @@ def test_cli_and_gui_multiport_mimo(tmp_path: Path, capsys, monkeypatch):
                 backend="galerkin_pws",
                 precision="fp64",
                 formulation="test",
-                antfieldbench_version="0.1.1",
+                emfieldbench_version="0.1.1",
             )
         )
         assert win.sweep_clear_pins_btn.isEnabled() is False

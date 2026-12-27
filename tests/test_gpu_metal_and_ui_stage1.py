@@ -10,23 +10,23 @@ from pathlib import Path
 
 import pytest
 
-from antfieldbench.analysis.derived import swr_from_zin
-from antfieldbench.presets import BUILTIN_PRESETS, preset_document
-from antfieldbench.settings import (
+from emfieldbench.analysis.derived import swr_from_zin
+from emfieldbench.presets import BUILTIN_PRESETS, preset_document
+from emfieldbench.settings import (
     AppSettings,
     load_settings,
     save_settings,
     visible_backend_groups,
 )
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.gpu_metal import (
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.gpu_metal import (
     device as metal_dev,
 )
-from antfieldbench.solver.gpu_metal import (
+from emfieldbench.solver.gpu_metal import (
     metal_bridge,
     metal_status,
 )
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 _PRESETS_BY_KEY = {e["key"]: e for e in BUILTIN_PRESETS}
 
@@ -218,7 +218,7 @@ def test_settings_toggle_pinned_project_and_ground_tooltips(tmp_path: Path):
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     # Settings persistence
     cfg = tmp_path / "settings.json"
@@ -240,7 +240,7 @@ def test_settings_toggle_pinned_project_and_ground_tooltips(tmp_path: Path):
         # Default Off: no EXPERIMENTAL_BACKENDS in any dropdown, and no
         # "(Experimental)" label appears (CUDA gpu_dense is a main solver when
         # available).
-        from antfieldbench.solver.gpu_dense import is_cuda_available
+        from emfieldbench.solver.gpu_dense import is_cuda_available
 
         cuda_ok = bool(is_cuda_available())
         for combo in (win.backend_combo, sdlg.cb_backend, opt.backend_combo):
@@ -286,7 +286,7 @@ def test_settings_toggle_pinned_project_and_ground_tooltips(tmp_path: Path):
         doc = preset_document(_PRESETS_BY_KEY["dipole_20m"])
         dd = doc.to_dict()
         dd["results"] = [{"provenance": {"backend": "hmat"}, "zin": [73.0, 0.0]}]
-        proj_file = tmp_path / "exp_proj.afb.json"
+        proj_file = tmp_path / "exp_proj.emfb.json"
         proj_file.write_text(json.dumps(dd), encoding="utf-8")
         assert win.open_project(str(proj_file)) is True
         app.processEvents()
@@ -351,12 +351,12 @@ def test_preset_reference_specs_complete_and_compare_dialog(monkeypatch):
     CompareSolversDialog includes gpu_metal when available + renders target card."""
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.preset_references import (
+    from emfieldbench.preset_references import (
         PRESET_REFERENCE_SPECS,
         preset_reference_spec,
     )
-    from antfieldbench.ui import compare_dialog as cmp_mod
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui import compare_dialog as cmp_mod
+    from emfieldbench.ui.main_window import build_main_window
 
     req_fields = ("zin", "swr", "gain_dbi", "fb_db", "source", "note")
     for entry in BUILTIN_PRESETS:
@@ -463,12 +463,12 @@ def test_stage2_preset_ground_audit_and_helix_screens(tmp_path: Path):
     """
     import shlex
 
-    from antfieldbench import cli
-    from antfieldbench.constants import C0
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.io.project import load_project
-    from antfieldbench.model.hashing import document_model_hash
+    from emfieldbench import cli
+    from emfieldbench.constants import C0
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.io.project import load_project
+    from emfieldbench.model.hashing import document_model_hash
 
     # 1. dipole_20m stays Free Space textbook reference
     d20 = preset_document(_PRESETS_BY_KEY["dipole_20m"])
@@ -512,7 +512,7 @@ def test_stage2_preset_ground_audit_and_helix_screens(tmp_path: Path):
             assert abs(msol.zin - sol.zin) / abs(sol.zin) < 1e-3
 
         # CLI replay matches exact model hash
-        out_p = tmp_path / f"{key}.afb.json"
+        out_p = tmp_path / f"{key}.emfb.json"
         argv = shlex.split(entry["cli"])
         argv[argv.index("OUT")] = str(out_p)
         argv.append("--force")
@@ -549,7 +549,7 @@ def test_stage2_preset_ground_audit_and_helix_screens(tmp_path: Path):
         assert ds.extras["max_gain_dbi"] > 8.0, (key, ds.extras["max_gain_dbi"])
         assert ds.extras["fb_db"] > 5.0, (key, ds.extras["fb_db"])
 
-        out_p = tmp_path / f"{key}.afb.json"
+        out_p = tmp_path / f"{key}.emfb.json"
         argv = shlex.split(entry["cli"])
         argv[argv.index("OUT")] = str(out_p)
         argv.append("--force")
@@ -564,14 +564,14 @@ def test_compare_platform_subtitle_cuda_main_and_no_clipping(monkeypatch):
     CompareSolversDialog row heights."""
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui import compare_dialog as cdlg
-    from antfieldbench.ui.compare_dialog import (
+    from emfieldbench.ui import compare_dialog as cdlg
+    from emfieldbench.ui.compare_dialog import (
         CompareSolversDialog,
         format_compare_subtitle,
         run_solver_comparison,
     )
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.settings_dialog import SettingsDialog
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.settings_dialog import SettingsDialog
 
     # 1. Platform-aware Compare Solvers subtitle (EN + RU)
     for lang in ("en", "ru"):
@@ -674,9 +674,9 @@ def test_single_default_solver_from_settings_applied_initially(tmp_path):
     is applied on startup, New Project, Preset switch, and unsolved project open."""
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.io.project import save_project
-    from antfieldbench.settings import default_settings, effective_default_backend
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.io.project import save_project
+    from emfieldbench.settings import default_settings, effective_default_backend
+    from emfieldbench.ui.main_window import build_main_window
 
     # Factory default is always galerkin_pws; retired/experimental/unavailable
     # values cleanly normalize back to galerkin_pws.
@@ -731,7 +731,7 @@ def test_single_default_solver_from_settings_applied_initially(tmp_path):
         win.new_project()
         assert win.backend_combo.current_backend() == "galerkin_dense"
 
-        unsolved = tmp_path / "unsolved.afb.json"
+        unsolved = tmp_path / "unsolved.emfb.json"
         save_project(win.doc, unsolved)
         win.backend_combo.set_backend("galerkin_pws")
         assert win.open_project(str(unsolved)) is True

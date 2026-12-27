@@ -11,8 +11,8 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from antfieldbench import cli
-from antfieldbench.analysis.multiport import (
+from emfieldbench import cli
+from emfieldbench.analysis.multiport import (
     check_passivity,
     check_reciprocity,
     compute_mimo_from_doc,
@@ -20,18 +20,18 @@ from antfieldbench.analysis.multiport import (
     count_document_ports,
     sweep_s_params,
 )
-from antfieldbench.formulation.rwg import (
+from emfieldbench.formulation.rwg import (
     extract_surface_ports,
     surface_port_basis_matrix,
 )
-from antfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
-from antfieldbench.io.project import save_project
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.presets import all_presets, find_preset, preset_document
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.gpu_dense.device import get_cupy
-from antfieldbench.solver.gpu_metal.device import is_metal_available
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
+from emfieldbench.io.project import save_project
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.presets import all_presets, find_preset, preset_document
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.gpu_dense.device import get_cupy
+from emfieldbench.solver.gpu_metal.device import is_metal_available
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 
 def _gpu_available(backend_name: str) -> bool:
@@ -231,7 +231,7 @@ def test_cli_s_params_3d_surface_multiport_and_single_port_refusal(
     tmp_path: Path, capsys
 ) -> None:
     doc4 = preset_document(find_preset("vivaldi_tsa_4el_uwb"))
-    p4 = tmp_path / "vivaldi4.afb.json"
+    p4 = tmp_path / "vivaldi4.emfb.json"
     save_project(doc4, p4)
     out_s4p = tmp_path / "vivaldi4.s4p"
 
@@ -257,7 +257,7 @@ def test_cli_s_params_3d_surface_multiport_and_single_port_refusal(
 
     # Single-port 3D surface refused honestly via CLI (exit 2)
     doc1 = preset_document(find_preset("surface_patch_2450"))
-    p1 = tmp_path / "patch1.afb.json"
+    p1 = tmp_path / "patch1.emfb.json"
     save_project(doc1, p1)
     assert cli.main(["s-params", str(p1)]) == 2
 
@@ -274,7 +274,7 @@ def test_gui_3d_surface_ports_table_and_multiport_mimo(monkeypatch) -> None:
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)

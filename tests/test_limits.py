@@ -10,17 +10,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-from antfieldbench import cli
-from antfieldbench.analysis.limits import (
+from emfieldbench import cli
+from emfieldbench.analysis.limits import (
     LimitReport,
     LimitRule,
     evaluate_limits,
     parse_limits,
 )
-from antfieldbench.io.project import load_project, save_project
-from antfieldbench.model.document import ProjectFileError, SolveSetup
-from antfieldbench.model.hashing import document_model_hash
-from antfieldbench.presets import find_preset, preset_document
+from emfieldbench.io.project import load_project, save_project
+from emfieldbench.model.document import ProjectFileError, SolveSetup
+from emfieldbench.model.hashing import document_model_hash
+from emfieldbench.presets import find_preset, preset_document
 
 
 def _dipole():
@@ -100,7 +100,7 @@ def test_boundary_sample_at_threshold_passes() -> None:
 def test_setup_limits_roundtrip_omit_when_empty_and_hash_excluded(tmp_path) -> None:
     doc = _dipole()
     h0 = document_model_hash(doc)
-    path = tmp_path / "lim.afb.json"
+    path = tmp_path / "lim.emfb.json"
     save_project(doc, path)
     raw_empty = json.loads(path.read_text(encoding="utf-8"))
     assert "limits" not in raw_empty["setup"]
@@ -167,7 +167,7 @@ def test_tamper_and_negative_cases() -> None:
 def test_cli_check_limits_pass_fail_range_and_surface(tmp_path, capsys) -> None:
     doc = _dipole()
     doc.setup.limits = [{"id": "swr_ok", "metric": "swr", "op": "<=", "threshold": 5.0}]
-    p = tmp_path / "dip_lim.afb.json"
+    p = tmp_path / "dip_lim.emfb.json"
     save_project(doc, p)
 
     assert cli.main(["check-limits", str(p), "--json"]) == 0
@@ -201,7 +201,7 @@ def test_cli_check_limits_pass_fail_range_and_surface(tmp_path, capsys) -> None:
     # 3D solid surface routes cleanly through rwg_surface
     surf = preset_document(find_preset("surface_patch_2450"))
     surf.setup.limits = [{"id": "s_swr", "metric": "swr", "op": "<=", "threshold": 20.0}]
-    sp = tmp_path / "patch_lim.afb.json"
+    sp = tmp_path / "patch_lim.emfb.json"
     save_project(surf, sp)
     assert cli.main(["check-limits", str(sp), "--json"]) == 0
     sp_data = json.loads(capsys.readouterr().out)
@@ -212,8 +212,8 @@ def test_gui_limits_dialog_and_main_window_pill() -> None:
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication, QTableWidgetItem
 
-    from antfieldbench.ui.limits_dialog import LimitsDialog
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.limits_dialog import LimitsDialog
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
 

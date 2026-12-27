@@ -23,7 +23,7 @@ def _internal_cli_examples() -> dict[str, list[str]]:
     import html
     import re
 
-    from antfieldbench.ui.docs_dialog import _CONTENT
+    from emfieldbench.ui.docs_dialog import _CONTENT
 
     examples: dict[str, list[str]] = {}
     for lang in ("en", "ru"):
@@ -34,14 +34,14 @@ def _internal_cli_examples() -> dict[str, list[str]]:
         examples[lang] = [
             line.strip()
             for line in block.splitlines()
-            if line.strip().startswith("antfieldbench ")
+            if line.strip().startswith("emfieldbench ")
         ]
     return examples
 
 
 def test_context_help_catalog_integrity_and_parity():
-    from antfieldbench.ui import context_help as ch
-    from antfieldbench.ui.i18n import has_cyrillic
+    from emfieldbench.ui import context_help as ch
+    from emfieldbench.ui.i18n import has_cyrillic
 
     keys = set(ch.HELP)
     assert len(keys) >= 18
@@ -75,7 +75,7 @@ def test_context_help_catalog_integrity_and_parity():
 def test_internal_cli_examples_parse_with_real_parser():
     import shlex
 
-    from antfieldbench.cli import build_parser
+    from emfieldbench.cli import build_parser
 
     parser = build_parser()
     for lang, lines in _internal_cli_examples().items():
@@ -93,7 +93,7 @@ def test_internal_cli_command_coverage_and_parser_help():
     import argparse
     import shlex
 
-    from antfieldbench.cli import build_parser
+    from emfieldbench.cli import build_parser
 
     root = build_parser()
     sub = next(
@@ -134,8 +134,8 @@ def test_internal_cli_command_coverage_and_parser_help():
 
 
 def test_help_optimizer_matches_implementation():
-    from antfieldbench.ui import context_help as ch
-    from antfieldbench.ui.docs_dialog import _CONTENT
+    from emfieldbench.ui import context_help as ch
+    from emfieldbench.ui.docs_dialog import _CONTENT
 
     assert "Nelder-Mead" in _CONTENT["en"]["matching"]
     assert "Powell" not in _CONTENT["en"]["matching"]
@@ -149,8 +149,8 @@ def test_help_optimizer_matches_implementation():
 
 
 def test_help_redo_shortcut_matches_bindings():
-    from antfieldbench.ui import context_help as ch
-    from antfieldbench.ui.docs_dialog import _CONTENT
+    from emfieldbench.ui import context_help as ch
+    from emfieldbench.ui.docs_dialog import _CONTENT
 
     for text in (
         ch.HELP["geometry"],
@@ -165,9 +165,9 @@ def test_help_redo_shortcut_matches_bindings():
 
 
 def test_context_help_sidebar_wiring_docs_jump_and_fullscreen(tmp_path: Path):
-    from antfieldbench.settings import AppSettings, load_settings, save_settings
-    from antfieldbench.ui.docs_dialog import _CONTENT
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.settings import AppSettings, load_settings, save_settings
+    from emfieldbench.ui.docs_dialog import _CONTENT
+    from emfieldbench.ui.main_window import build_main_window
 
     # Settings persistence for show_context_help
     cfg = tmp_path / "settings.json"
@@ -289,9 +289,9 @@ def test_context_help_sidebar_wiring_docs_jump_and_fullscreen(tmp_path: Path):
 def test_help_flat_single_header_solve_focus_and_unified_tables():
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.settings import AppSettings
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.theme import THEMES, build_qss
+    from emfieldbench.settings import AppSettings
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.theme import THEMES, build_qss
 
     # All 4 themes define the unified table & tree color tokens and QSS rules
     for name, pal in THEMES.items():
@@ -362,10 +362,10 @@ def test_global_popup_polish_tooltips_menus_combos_and_popovers():
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtWidgets import QComboBox, QMenu, QToolTip
 
-    from antfieldbench.settings import AppSettings
-    from antfieldbench.ui.controls import install_global_popup_polish
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.theme import THEMES
+    from emfieldbench.settings import AppSettings
+    from emfieldbench.ui.controls import install_global_popup_polish
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.theme import THEMES
 
     for name, pal in THEMES.items():
         assert "popup_bg" in pal, f"Missing popup_bg in theme {name}"

@@ -8,13 +8,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 
-from antfieldbench.discretization.segment import discretize_document  # noqa: E402
-from antfieldbench.model.document import AntennaDocument  # noqa: E402
-from antfieldbench.model.parametric import (  # noqa: E402
+from emfieldbench.discretization.segment import discretize_document  # noqa: E402
+from emfieldbench.model.document import AntennaDocument  # noqa: E402
+from emfieldbench.model.parametric import (  # noqa: E402
     parametric_controls_state,
     retessellate_parametric,
 )
-from antfieldbench.presets import find_preset, preset_document  # noqa: E402
+from emfieldbench.presets import find_preset, preset_document  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -93,7 +93,7 @@ def test_gui_helix_spider_net_row_and_context_labels() -> None:
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)

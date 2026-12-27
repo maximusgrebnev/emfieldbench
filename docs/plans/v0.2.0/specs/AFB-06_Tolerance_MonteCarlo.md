@@ -29,7 +29,7 @@ falls back honestly to `galerkin_pws`.
 - No existing tolerance code (`analysis/` has `bakeoff, derived, hfcalc,
   matching, optimizer, sweep` only).
 
-## 3. Core — `src/antfieldbench/analysis/tolerance.py` (headless)
+## 3. Core — `src/emfieldbench/analysis/tolerance.py` (headless)
 
 ```python
 @dataclass(frozen=True)
@@ -87,7 +87,7 @@ def run_monte_carlo(doc, params, *, n_trials=100, seed=42, freqs_hz=None,
   `ui/workers.py` — **NEVER import from `ui/workers.py` in `analysis/`**, as
   that violates headless purity!) — CLI `--max-trials` cap also enforced.
 
-## 4. CLI — `antfieldbench tolerance <path> --spec SPEC … --trials 100 [--seed 42] [--backend B] [--json] [--range F1 F2 N]`
+## 4. CLI — `emfieldbench tolerance <path> --spec SPEC … --trials 100 [--seed 42] [--backend B] [--json] [--range F1 F2 N]`
 
 `--spec` grammar (repeatable):
 `wire_length:<int_id>:<tol>[:pct]`, `wire_coord:<int_id>:<p1|p2>:<x|y|z>:<tol>[:pct]`,

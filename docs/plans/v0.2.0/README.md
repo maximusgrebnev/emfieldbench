@@ -1,4 +1,4 @@
-# AntFieldBench `v0.2.0` — Agent Implementation Plan (`AFB-01`…`AFB-10`)
+# EMFieldBench `v0.2.0` — Agent Implementation Plan (`AFB-01`…`AFB-10`)
 
 > **Audited & Synchronized:** 2026-12-24 against live codebase state (`v0.1.1`,
 > 73 built-in presets across 11 groups, 18 CLI subcommands, 11 solver backends,
@@ -28,7 +28,7 @@ without explicit user approval):
 - **Packaging & Startup UX:** macOS `.dmg` built (`packaging/build_macos_dmg.sh`),
   Windows portable supports `-HostCuda` (CuPy + host CUDA 12 + `CudaSetupDialog`
   startup prompt / `AppSettings.suppress_cuda_prompt`) and `-BundleCuda`.
-- **Schema (`model/document.py`):** `antfieldbench/project@0.1` (`TOP_LEVEL_KEYS`:
+- **Schema (`model/document.py`):** `emfieldbench/project@0.1` (`TOP_LEVEL_KEYS`:
   `schema, meta, ground, setup, antennas, results, optimizer_history`; strict
   `_no_unknown_keys` on every sub-object).
 - **GUI structure (`ui/main_window.py`):**
@@ -36,7 +36,7 @@ without explicit user approval):
   - Output tabs (4): **Pattern** (`QPainter`), **3D View** (`PyVistaQt`), **Smith**
     (`QPainter`), **Sweep** (`Matplotlib`).
   - Undo: plain snapshot list `_undo_stack: list[dict]` (`apply_candidate`), NOT `QUndoStack`.
-- **None of `AFB-01`…`AFB-10` exists yet:** no `src/antfieldbench/core/`,
+- **None of `AFB-01`…`AFB-10` exists yet:** no `src/emfieldbench/core/`,
   `revisions`, `limits`, `feedline`, `hotspots`, `param_scrub`, `multiport`,
   `tolerance`, `tdr`, `band_strip`, `waterfall`, `io/touchstone.py` reader,
   `alignment`, `trace_math`, or `mcp_server.py`.
@@ -61,7 +61,7 @@ patched in `specs/AFB-01`…`AFB-10`:
    - Pinned `Z0`-terminated embedded element patterns `F^(Z0) = F^(sc)·(I + Z0·Y)⁻¹` for IEEE MIMO ECC.
 2. **`AFB-09` Touchstone `.s1p` reader fixes:**
    - Fixed `param == "S"` `RI` conversion: **`Γ = v1 + 1j * v2` directly** (NOT `Z = R + jX`).
-   - Added `param == "Z"` support so AntFieldBench round-trips its own
+   - Added `param == "Z"` support so EMFieldBench round-trips its own
      `io/exports.py:write_touchstone_s1p` (`# Hz Z RI R 1`) exports.
    - Aligned passive guard to `|Γ| ≤ 1 + 1e-9` (matching `AFB-07`).
 3. **`AFB-07` TDR IFFT algorithm fix:**
@@ -87,9 +87,9 @@ patched in `specs/AFB-01`…`AFB-10`:
      widgets (not Matplotlib), documented integration with existing
      `AntennaCircuitWidget` and hover crosshairs, and specified the
      `pattern-waterfall` CLI.
-   - `AFB-10`: reconciled **11 required tools** (`af_rev_branch` and
-     `af_rev_commit` are separate tools), `model/builders.py` dispatch, and
-     `af_optimize` JSON schema.
+   - `AFB-10`: reconciled **11 required tools** (`em_rev_branch` and
+     `em_rev_commit` are separate tools), `model/builders.py` dispatch, and
+     `em_optimize` JSON schema.
    - Explicit `doc.has_surface` handling specified across all 10 phases.
 
 ---
@@ -99,11 +99,11 @@ patched in `specs/AFB-01`…`AFB-10`:
 ```text
 AFB-01 Revisions ──┬──▶ AFB-04 Dynamic Scrub (Apply → Commit)
                    ├──▶ AFB-08 REW UI (pinned compare overlays)
-                   └──▶ AFB-10 MCP (af_rev_branch, af_rev_commit)
+                   └──▶ AFB-10 MCP (em_rev_branch, em_rev_commit)
 
 AFB-02 Limits ─────┬──▶ AFB-06 Tolerance & Monte Carlo (yield vs limits)
                    ├──▶ AFB-08 REW UI (mask overlay & strip)
-                   └──▶ AFB-10 MCP (af_check_limits)
+                   └──▶ AFB-10 MCP (em_check_limits)
 
 AFB-03 Postproc Trio ── independent (after AFB-01 for schema discipline)
 AFB-05 Multi-Port/MIMO ── independent core (discharges M10 part 1) ──▶ AFB-09 VNA/Alignment
@@ -111,7 +111,7 @@ AFB-07 TDR ──────────── independent core (sweep-only; .s
 AFB-10 MCP ──────────── LAST (release gate: bumps 0.1.1 → 0.2.0)
 ```
 
-> **Serial UI rule:** `src/antfieldbench/ui/main_window.py` is 10,706 lines.
+> **Serial UI rule:** `src/emfieldbench/ui/main_window.py` is 10,706 lines.
 > Headless core modules (`AFB-02`, `AFB-05`, `AFB-07`) may be developed in
 > parallel, but **all `main_window.py` UI wiring must land serially** with a
 > full offscreen GUI test pass between phases.
@@ -127,7 +127,7 @@ AFB-10 MCP ──────────── LAST (release gate: bumps 0.1.1 
 | **AFB-07** | [AFB-07_TDR.md](specs/AFB-07_TDR.md) | `analysis/tdr.py` | `tdr` | `tests/test_tdr.py` | 2–3 d |
 | **AFB-08** | [AFB-08_REW_UI.md](specs/AFB-08_REW_UI.md) | `analysis/band_strip.py`, `analysis/waterfall.py` | `pattern-waterfall` | `tests/test_rew_ui_features.py` | 4–5 d |
 | **AFB-09** | [AFB-09_VNA_Alignment.md](specs/AFB-09_VNA_Alignment.md) | `io/touchstone.py`, `analysis/alignment.py`, `analysis/trace_math.py` | `vna-import`, `align` | `tests/test_vna_alignment.py` | 4–5 d |
-| **AFB-10** | [AFB-10_MCP_AI_Connector.md](specs/AFB-10_MCP_AI_Connector.md) | `mcp_server.py` (optional `[ai]` extra) | `mcp` (`antfieldbench-mcp`) | `tests/test_mcp_server.py` | 3–4 d |
+| **AFB-10** | [AFB-10_MCP_AI_Connector.md](specs/AFB-10_MCP_AI_Connector.md) | `mcp_server.py` (optional `[ai]` extra) | `mcp` (`emfieldbench-mcp`) | `tests/test_mcp_server.py` | 3–4 d |
 
 ---
 
@@ -143,15 +143,15 @@ A phase is **done** only when ALL of the following pass on the merged tree:
    *(Every new UI string in EN + RU; Latin-only tokens added to `TECHNICAL_TOKENS` only when actively shared identically.)*
 4. **Headless purity check:**
    ```bash
-   rg -n "PySide6|pyvista|import vtk" src/antfieldbench/core src/antfieldbench/analysis src/antfieldbench/model src/antfieldbench/io src/antfieldbench/mcp_server.py
+   rg -n "PySide6|pyvista|import vtk" src/emfieldbench/core src/emfieldbench/analysis src/emfieldbench/model src/emfieldbench/io src/emfieldbench/mcp_server.py
    ```
    Must return **no matches**.
-5. **Backward compatibility:** pre-v0.2.0 `.afb.json` (no `head`/`branches`/`revisions`, no `setup.limits`) loads, solves, and re-saves without data loss.
+5. **Backward compatibility:** pre-v0.2.0 `.emfb.json` (no `head`/`branches`/`revisions`, no `setup.limits`) loads, solves, and re-saves without data loss.
 6. **Documentation sync (same change as code, per `AGENTS.md` §1.7):**
    - `docs/CLI_REFERENCE.md` (new subcommands & flags)
    - `docs/FILE_FORMATS.md` (`AFB-01` revisions, `AFB-02` limits, `AFB-05` `.sNp`, `AFB-09` `.s1p` reader)
    - `docs/ARCHITECTURE.md` (new `core/` and `analysis/` modules)
-   - `src/antfieldbench/ui/docs_dialog.py` & `src/antfieldbench/ui/context_help.py` (EN + RU)
+   - `src/emfieldbench/ui/docs_dialog.py` & `src/emfieldbench/ui/context_help.py` (EN + RU)
    - `CHANGELOG.md` (Unreleased section; bump `0.1.1 → 0.2.0` **only at AFB-10 release gate**)
    - `docs/VERIFICATION.md` (new gates)
 7. **Full regression suite:**

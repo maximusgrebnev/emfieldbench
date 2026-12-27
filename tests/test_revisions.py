@@ -9,8 +9,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-from antfieldbench import cli
-from antfieldbench.core.revisions import (
+from emfieldbench import cli
+from emfieldbench.core.revisions import (
     checkout_revision,
     commit_revision,
     create_branch,
@@ -18,11 +18,11 @@ from antfieldbench.core.revisions import (
     is_dirty,
     list_revisions,
 )
-from antfieldbench.io.project import load_project, save_project
-from antfieldbench.model.document import ProjectFileError
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.model.hashing import canonical_json, document_model_hash
-from antfieldbench.presets import find_preset, preset_document
+from emfieldbench.io.project import load_project, save_project
+from emfieldbench.model.document import ProjectFileError
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.model.hashing import canonical_json, document_model_hash
+from emfieldbench.presets import find_preset, preset_document
 
 
 def _dipole():
@@ -107,7 +107,7 @@ def test_diff_wires_loads_surface_and_metrics() -> None:
     # Lengthen wire 1 by 0.1 m and add an rjx load at (1, "C0")
     w0 = doc.antennas[0].wires[0]
     w0.p2.y += 0.1
-    from antfieldbench.model.document import Load
+    from emfieldbench.model.document import Load
 
     doc.antennas[0].loads.append(
         Load(kind="rjx", wire=w0.id, pulse="C0", params={"r_ohm": 0.0, "x_ohm": 30.0})
@@ -170,7 +170,7 @@ def test_legacy_afb_json_loads_solves_and_commits(tmp_path) -> None:
     raw = doc.to_dict()
     for k in ("head", "branches", "revisions"):
         assert k not in raw
-    path = tmp_path / "legacy.afb.json"
+    path = tmp_path / "legacy.emfb.json"
     path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
     loaded = load_project(path)
@@ -217,7 +217,7 @@ def test_tamper_and_negative_refusals() -> None:
 
 
 def test_cli_rev_workflow_and_byte_unchanged_on_refusal(tmp_path, capsys) -> None:
-    proj = tmp_path / "dip.afb.json"
+    proj = tmp_path / "dip.emfb.json"
     assert cli.main(["new", str(proj)]) == 0
     capsys.readouterr()
 
@@ -249,7 +249,7 @@ def test_gui_history_tab_offscreen() -> None:
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication, QHeaderView
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)
@@ -333,13 +333,13 @@ def test_gui_history_tab_offscreen() -> None:
 
 
 def test_apply_model_on_new_branch_preserves_main_and_auto_snapshots():
-    from antfieldbench.core.revisions import (
+    from emfieldbench.core.revisions import (
         apply_model_on_new_branch,
         checkout_revision,
         unique_branch_name,
     )
-    from antfieldbench.model.hashing import document_model_hash
-    from antfieldbench.presets import find_preset, preset_document
+    from emfieldbench.model.hashing import document_model_hash
+    from emfieldbench.presets import find_preset, preset_document
 
     doc = preset_document(find_preset("dipole_20m"))
     orig_hash = document_model_hash(doc)
@@ -365,11 +365,11 @@ def test_apply_model_on_new_branch_preserves_main_and_auto_snapshots():
 
 
 def test_cli_rev_branch_with_preset(tmp_path, capsys):
-    from antfieldbench.cli import main as cli_main
-    from antfieldbench.io.project import load_project, save_project
-    from antfieldbench.presets import find_preset, preset_document
+    from emfieldbench.cli import main as cli_main
+    from emfieldbench.io.project import load_project, save_project
+    from emfieldbench.presets import find_preset, preset_document
 
-    proj = tmp_path / "proj.afb.json"
+    proj = tmp_path / "proj.emfb.json"
     save_project(preset_document(find_preset("dipole_20m")), proj)
 
     rc = cli_main([
@@ -398,15 +398,15 @@ def test_gui_apply_preset_on_new_branch_and_prompt_choice(tmp_path, monkeypatch)
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.controls import PRESET_ROLE_IS_GROUP, PresetComboBox
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.controls import PRESET_ROLE_IS_GROUP, PresetComboBox
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)
     try:
         win._prompt_on_close = True
         win._load_preset_by_key("dipole_20m", force_auto=False)
-        saved_path = tmp_path / "my_ant.afb.json"
+        saved_path = tmp_path / "my_ant.emfb.json"
         assert win.save_project(str(saved_path))
         assert win.project_path == str(saved_path)
         assert win._project_dirty is False

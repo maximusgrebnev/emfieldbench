@@ -7,7 +7,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from antfieldbench.ui.theme import THEME_ORDER, build_qss, get_palette
+from emfieldbench.ui.theme import THEME_ORDER, build_qss, get_palette
 
 
 def test_theme_qss_covers_all_disabled_widget_selectors() -> None:
@@ -43,7 +43,7 @@ def test_gui_capability_states_surface_single_wire_and_multiport() -> None:
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)
@@ -241,8 +241,8 @@ def test_settings_dialog_combos_do_not_truncate_theme_or_labels_en_ru() -> None:
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionComboBox
 
-    from antfieldbench.settings import AppSettings
-    from antfieldbench.ui.settings_dialog import SettingsDialog
+    from emfieldbench.settings import AppSettings
+    from emfieldbench.ui.settings_dialog import SettingsDialog
 
     app = QApplication.instance() or QApplication([])
     for lang, theme in (("en", "dark_gray"), ("ru", "light_gray")):

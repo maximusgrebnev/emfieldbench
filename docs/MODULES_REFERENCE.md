@@ -1,17 +1,17 @@
-# AntFieldBench — Components & Modules Reference
+# EMFieldBench — Components & Modules Reference
 
-Complete file-by-file catalog of `src/antfieldbench/` and `packaging/` as verified on 2026-12-26. All modules outside `ui/` are strictly **headless** (zero `PySide6`, `pyvista`, or `vtk` imports).
+Complete file-by-file catalog of `src/emfieldbench/` and `packaging/` as verified on 2026-12-26. All modules outside `ui/` are strictly **headless** (zero `PySide6`, `pyvista`, or `vtk` imports).
 
 ---
 
-## 1. Top-Level Entry Points & Configuration (`src/antfieldbench/`)
+## 1. Top-Level Entry Points & Configuration (`src/emfieldbench/`)
 
 | Module | Responsibility & Key Symbols | Paired Tests |
 |---|---|---|
 | `__init__.py` | Package version (`__version__` from `importlib.metadata` / fallback). | `test_m8h_packaging.py` |
 | `constants.py` | Physical constants (`C0`, `MU0`, `EPS0`, `ETA0`). | `test_m1_*.py` |
 | `cli.py` | Complete 30-subcommand headless CLI (`new`, `build`, `presets`, `import-mesh`, `solve`, `farfield`, `sweep`, `nearfield`, `match`, `optimize`, `convert`, `report`, `export`, `nec-export`, `bench`, `bakeoff`, `check`, `info`, `rev`, `check-limits`, `feedline`, `s-params`, `tdr`, `param-sweep`, `tolerance`, `pattern-waterfall`, `vna-import`, `align`, `mcp`, `gui`). | `test_m8*.py`, `test_revisions.py`, `test_limits.py`, `test_postproc_trio.py`, `test_multiport_mimo.py`, `test_tdr.py`, `test_param_scrub.py`, `test_tolerance.py`, `test_rew_ui_features.py`, `test_vna_alignment.py`, `test_mcp_server.py` |
-| `mcp_server.py` | Local stdio MCP server (`antfieldbench mcp`, `antfieldbench-mcp`) exposing 19 unified EM tools, 3 live RF methodology guide resources, and 7 RF workflow prompts (`[ai]` extra). | `test_mcp_server.py` |
+| `mcp_server.py` | Local stdio MCP server (`emfieldbench mcp`, `emfieldbench-mcp`) exposing 19 unified EM tools, 3 live RF methodology guide resources, and 7 RF workflow prompts (`[ai]` extra). | `test_mcp_server.py` |
 | `presets.py` | 96 grouped built-in presets across 10 engineering categories (`BUILTIN_PRESETS`, `find_preset`, `preset_document`) + custom user presets (`save_user_preset`, `delete_user_preset`). | `test_parametric_curves_and_presets.py`, `test_gpu_metal_and_ui_stage1.py`, `test_satcom_spacecraft_presets.py`, `test_driven_arrays_and_patch_presets.py`, `test_airborne_radar_presets.py` |
 | `preset_references.py` | Literature benchmark reference targets (`preset_reference_spec`) displayed in Compare Solvers. | `test_audit_regressions.py` |
 | `settings.py` | Persistent user settings (`AppSettings` incl. `left_panel_mode="help"`, `right_panel_mode="copilot"`, `cpu_threads`, `max_surface_rwg_edges` `6000..32000` default `8500` with RAM estimator & mtime cache, `ai_workspace_dir`, `ai_permissions`, `suppress_cuda_prompt`, `load_settings`, `save_settings`). | `test_gpu_metal_and_ui_stage1.py`, `test_ground_presets_and_popup_hover.py`, `test_cpu_parallel.py`, `test_mcp_server.py` |
@@ -23,7 +23,7 @@ Complete file-by-file catalog of `src/antfieldbench/` and `packaging/` as verifi
 
 | Module | Responsibility & Key Symbols | Paired Tests |
 |---|---|---|
-| `core/parallel.py` | Pure-stdlib headless multi-core CPU worker pool (`parallel_for_ranges`, `parallel_map`, `get_cpu_threads`, `set_cpu_threads`, `resolved_cpu_workers`, reentrancy guard, `AFB_CPU_THREADS` env override, Windows OpenBLAS 16-worker Auto cap). | `test_cpu_parallel.py` |
+| `core/parallel.py` | Pure-stdlib headless multi-core CPU worker pool (`parallel_for_ranges`, `parallel_map`, `get_cpu_threads`, `set_cpu_threads`, `resolved_cpu_workers`, reentrancy guard, `EMFB_CPU_THREADS` env override, Windows OpenBLAS 16-worker Auto cap). | `test_cpu_parallel.py` |
 | `core/revisions.py` | Headless in-file Git-like revision control (`commit_revision`, `create_branch`, `checkout_revision`, `diff_revisions`, `list_revisions`, `is_dirty`, `validate_revision_fields`). | `test_revisions.py` |
 | `model/document.py` | Strict schema-validated project model (`AntennaDocument`, `ProjectMeta`, `GroundSpec`, `SolveSetup` incl. `limits`, `AntennaModel`, `Wire`, `Source`, `Load`, `SurfaceSpec`, `ParametricSpec`, `_no_unknown_keys`, `audit()`). | `test_m0_schema.py`, `test_revisions.py`, `test_limits.py` |
 | `model/errors.py` | Named headless error hierarchy (`ModelGuardError`, `ProjectFileError`, `ComputeCancelled`). | `test_m0_schema.py`, `test_param_scrub.py` |
@@ -95,8 +95,8 @@ Complete file-by-file catalog of `src/antfieldbench/` and `packaging/` as verifi
 | `analysis/optimizer.py` | Bounded coordinate SWR optimizer (`optimize_swr`, `WireCoordParam`). | `test_m8*.py` |
 | `analysis/hfcalc.py` | HF calculators (wavelength, LC resonance, coil inductance, coax stubs). | `test_audit_regressions.py` |
 | `analysis/bakeoff.py` | Multi-backend timing/accuracy bake-off harness. | `test_m7_selection.py` |
-| `benchmarks/card.py`, `runner.py` | Immutable benchmark-card schema and acceptance runner (`antfieldbench bench`). | `test_m2_*.py` |
-| `io/project.py` | Atomic `.afb.json` save/load (`load_project`, `save_project`). | `test_m0_schema.py` |
+| `benchmarks/card.py`, `runner.py` | Immutable benchmark-card schema and acceptance runner (`emfieldbench bench`). | `test_m2_*.py` |
+| `io/project.py` | Atomic `.emfb.json` save/load (`load_project`, `save_project`). | `test_m0_schema.py` |
 | `io/maa.py` | Clean-room MMANA `.maa` importer & exporter (`maa_to_document`, `document_to_maa`). | `test_m8c_maa.py` |
 | `io/exports.py` | Touchstone `.s1p` writer (`# Hz Z RI R 1`), CSV sweep/pattern/current exports. | `test_m8*.py` |
 | `io/wires_table.py` | Excel (`.xlsx`) & CSV wire-table import/export. | `test_audit_regressions.py` |
@@ -105,16 +105,16 @@ Complete file-by-file catalog of `src/antfieldbench/` and `packaging/` as verifi
 
 ---
 
-## 6. Desktop GUI (`src/antfieldbench/ui/`) & Packaging (`packaging/`)
+## 6. Desktop GUI (`src/emfieldbench/ui/`) & Packaging (`packaging/`)
 
 | Module | Responsibility |
 |---|---|
 | `ui/main_window.py` | Main `QMainWindow` workbench (default Left = Context Help, Right = AI Copilot; 7 left tabs: Geometry, Elements, Ground, Solve/Sweep, Presets, History, Logs; 5 output tabs: Pattern, 3D View, Smith, Sweep/TDR/Waterfall, Multi-Port / MIMO; Dynamic Parameter Scrub bar; live PASS/FAIL limit pill; detachable results window; undo/redo snapshots). |
 | `ui/history_tab.py`, `ui/limits_dialog.py`, `ui/feedline_bar.py`, `ui/multiport_tab.py`, `ui/tdr_view.py`, `ui/param_scrub_bar.py`, `ui/tolerance_dialog.py`, `ui/chart_legend_strip.py`, `ui/load_cards.py`, `ui/waterfall_view.py`, `ui/vna_overlay.py`, `ui/alignment_dialog.py` | `v0.2.0` workbench widgets (`AFB-01`…`AFB-09`): History DAG tab, Limit Masks dialog, Reference Plane feedline bar, Multi-Port / MIMO tab, TDR & Morlet CWT plot, Dynamic Parameter Scrub bar, Tolerance Tornado/MC dialog, 2-row interactive legend strip, lumped-load sparkline cards, PyVista 3D Pattern Waterfall, NanoVNA `.s1p` overlay, and Vector Alignment dialog. |
-| `ui/copilot_panel.py`, `ui/copilot_popovers.py`, `ui/surface_viewport.py` | Built-in OpenCode-style AI Copilot sidebar (slash-command palette, read-only context ring meter, compacted summary cards, interactive `af_ask_user` & permission cards, floating popovers) and layered 3D Surface Editor viewport (layers, explode slider, 3D surface current phase animation). |
+| `ui/copilot_panel.py`, `ui/copilot_popovers.py`, `ui/surface_viewport.py` | Built-in OpenCode-style AI Copilot sidebar (slash-command palette, read-only context ring meter, compacted summary cards, interactive `em_ask_user` & permission cards, floating popovers) and layered 3D Surface Editor viewport (layers, explode slider, 3D surface current phase animation). |
 | `ui/i18n.py`, `ui/theme.py`, `ui/controls.py`, `ui/branding.py` | Bilingual EN/RU catalog (`CATALOG`, `TECHNICAL_TOKENS`), 4 calibrated themes (`dark`, `dark_gray`, `light`, `light_gray`), custom Qt controls (`BackendComboBox`, `ToggleSwitch`, `CleanComboBox`, `ToastNotification`), vector icons. |
 | `ui/pattern_view.py`, `ui/smith_view.py`, `ui/sweep_plot.py`, `ui/chart_plates.py` | 2D Pattern (`QPainter`), Smith chart (`QPainter` + 3-phase target scrub), Sweep chart (`Matplotlib`), and collision-free floating callouts (`FreeSpacePlacer`). |
 | `ui/viewport_qt.py`, `ui/view3d.py` | PyVista/VTK 3D viewport (`Pattern 3D`, `Currents`, `Wires`/`Mesh`, camera presets, axes/net/sources toggles). |
 | `ui/wire_editor.py`, `ui/circuit_widget.py`, `ui/build_dialog.py`, `ui/element_dialog.py`, `ui/element_preview.py`, `ui/elements_dialog.py` | Hybrid 2D/3D Wire Editor (multi-select scaling, split/merge), interactive `AntennaCircuitWidget`, unified Add/Build wizard, typed Source/Load editors. |
 | `ui/compare_dialog.py`, `ui/optimizer_dlg.py`, `ui/hf_tools.py`, `ui/settings_dialog.py`, `ui/cuda_setup_dialog.py`, `ui/docs_dialog.py`, `ui/context_help.py`, `ui/workers.py` | Side-by-side Compare Solvers dialog, SWR optimizer, HF tools, grouped Settings, startup NVIDIA CUDA Setup dialog, 6-tab EN/RU Docs (`F1`), Right Context Help (`Shift+F1`), and `ComputeWorker` threads. |
-| `packaging/` | PyInstaller specs (`antfieldbench_win_portable.spec`, `antfieldbench_macos.spec`, `antfieldbench_linux.spec`), `cuda_runtime_hook.py` (bundled + host CUDA 12 discovery), build scripts (`build_windows_portable.ps1` with `-HostCuda`/`-BundleCuda`, `build_macos_dmg.sh`, `build_linux.sh`), `generate_icons.py`. |
+| `packaging/` | PyInstaller specs (`emfieldbench_win_portable.spec`, `emfieldbench_macos.spec`, `emfieldbench_linux.spec`), `cuda_runtime_hook.py` (bundled + host CUDA 12 discovery), build scripts (`build_windows_portable.ps1` with `-HostCuda`/`-BundleCuda`, `build_macos_dmg.sh`, `build_linux.sh`), `generate_icons.py`. |

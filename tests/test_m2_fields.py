@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from antfieldbench.analysis.derived import (
+from emfieldbench.analysis.derived import (
     dbd_from_ga,
     fb_ratio_db,
     gain_dbi,
@@ -27,22 +27,22 @@ from antfieldbench.analysis.derived import (
     reflection_coefficient,
     swr_from_zin,
 )
-from antfieldbench.analysis.sweep import sweep_frequencies
-from antfieldbench.constants import C0, EPS0, ETA0, MU0
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.fields.farfield import compute_far_field
-from antfieldbench.fields.nearfield import _adaptive_intervals, compute_near_field
-from antfieldbench.fields.pec_image import combined_arrays
-from antfieldbench.io.exports import (
+from emfieldbench.analysis.sweep import sweep_frequencies
+from emfieldbench.constants import C0, EPS0, ETA0, MU0
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.fields.farfield import compute_far_field
+from emfieldbench.fields.nearfield import _adaptive_intervals, compute_near_field
+from emfieldbench.fields.pec_image import combined_arrays
+from emfieldbench.io.exports import (
     FIELD_DATASET_SCHEMA,
     write_currents_csv,
     write_farfield_csv,
     write_field_dataset,
 )
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 FREQ = 14_050_000.0  # 14.05 MHz — the frozen card frequency
 LAM = C0 / FREQ
@@ -62,7 +62,7 @@ def _dipole_doc(n: int, length_m: float | None = None, radius_mm: float = 1.0) -
     half = HALF if length_m is None else length_m / 2.0
     return AntennaDocument.from_dict(
         {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": "dipole", "unit_mode": "m", "freq_hz": FREQ},
             "ground": {"mode": "free"},
             "setup": {"zref_ohm": 50.0},
@@ -91,7 +91,7 @@ def _dipole_doc(n: int, length_m: float | None = None, radius_mm: float = 1.0) -
 def _mono_doc(n: int) -> AntennaDocument:
     return AntennaDocument.from_dict(
         {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": "monopole", "unit_mode": "m", "freq_hz": FREQ},
             "ground": {"mode": "perfect"},
             "setup": {"zref_ohm": 50.0},
@@ -582,7 +582,7 @@ def test_sweep_points_provenance_and_design_freq():
     mid = ds.points[1]
     assert mid.freq_hz == pytest.approx(14.05e6)
     assert math.isfinite(mid.swr) and mid.swr > 0.0
-    assert mid.antfieldbench_version and mid.formulation == "AFB-EFIE-PULSE-1.0"
+    assert mid.emfieldbench_version and mid.formulation == "AFB-EFIE-PULSE-1.0"
 
 
 def test_sweep_fail_fast_on_bad_frequency():
@@ -668,7 +668,7 @@ def test_currents_csv_pulse_indices_verify_layout(tmp_path: Path):
     """The pulse-index helper *verifies* the per-wire block layout instead of
     assuming it: interleaved segments make pulse indices ambiguous and are
     refused; a gap in wire *ids* (dense blocks) is fine."""
-    from antfieldbench.io.exports import _pulse_indices
+    from emfieldbench.io.exports import _pulse_indices
 
     with pytest.raises(ValueError, match="contiguous"):
         _pulse_indices(np.array([0, 1, 0, 1]))  # interleaved -> ambiguous

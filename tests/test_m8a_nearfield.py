@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from antfieldbench import cli
+from emfieldbench import cli
 
 DECKS = Path("benchmarks/bakeoffs/decks")
 
@@ -19,10 +19,10 @@ DECKS = Path("benchmarks/bakeoffs/decks")
 def test_cli_negative_coordinate_tuples_use_equals_syntax():
     parser = cli.build_parser()
     box = parser.parse_args([
-        "nearfield", "deck.afb.json", "--box=-1,-1,0,1,1,2",
+        "nearfield", "deck.emfb.json", "--box=-1,-1,0,1,1,2",
     ])
     points = parser.parse_args([
-        "nearfield", "deck.afb.json", "--points=-1,0,0",
+        "nearfield", "deck.emfb.json", "--points=-1,0,0",
     ])
     assert box.box == "-1,-1,0,1,1,2"
     assert points.points == "-1,0,0"
@@ -30,7 +30,7 @@ def test_cli_negative_coordinate_tuples_use_equals_syntax():
 
 def test_cli_points_symmetric_free_samples_match(capsys):
     rc = cli.main([
-        "nearfield", str(DECKS / "free_u41.afb.json"), "--json",
+        "nearfield", str(DECKS / "free_u41.emfb.json"), "--json",
         "--points", "0,0,0.5;0.5,0,0",
     ])
     assert rc == 0
@@ -56,7 +56,7 @@ def test_cli_points_symmetric_free_samples_match(capsys):
 
 def test_cli_ground_masking_is_visible_not_silent(capsys):
     rc = cli.main([
-        "nearfield", str(DECKS / "real_pec_h02.afb.json"), "--json",
+        "nearfield", str(DECKS / "real_pec_h02.emfb.json"), "--json",
         "--box", "0,0,-0.3,0.5,0,0.8", "--samples", "2,1,4",
     ])
     assert rc == 0
@@ -73,7 +73,7 @@ def test_cli_ground_masking_is_visible_not_silent(capsys):
 
 def test_cli_conductor_penetration_refused(capsys):
     rc = cli.main([
-        "nearfield", str(DECKS / "free_u41.afb.json"),
+        "nearfield", str(DECKS / "free_u41.emfb.json"),
         "--points", "0,0.5,0",  # inside the wire (radius mm-scale)
     ])
     assert rc == 2
@@ -81,7 +81,7 @@ def test_cli_conductor_penetration_refused(capsys):
 
 
 def test_cli_window_validation(capsys):
-    deck = str(DECKS / "free_u41.afb.json")
+    deck = str(DECKS / "free_u41.emfb.json")
     assert cli.main(["nearfield", deck]) == 2  # no window given
     assert cli.main(["nearfield", deck, "--points", "0,0;1,1"]) == 2
     assert cli.main(["nearfield", deck, "--box", "0,0", "--samples", "5,5,5"]) == 2
@@ -93,7 +93,7 @@ def test_cli_window_validation(capsys):
 def test_cli_csv_output(capsys, tmp_path):
     out = tmp_path / "nf.csv"
     rc = cli.main([
-        "nearfield", str(DECKS / "free_u41.afb.json"),
+        "nearfield", str(DECKS / "free_u41.emfb.json"),
         "--points", "0,0,0.5", "--out", str(out),
     ])
     assert rc == 0

@@ -16,21 +16,21 @@ import math
 import numpy as np
 import pytest
 
-from antfieldbench.constants import C0, EPS0, ETA0, MU0
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.formulation.efie import (
+from emfieldbench.constants import C0, EPS0, ETA0, MU0
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.formulation.efie import (
     FORMULATION_ID,
     assemble_impedance,
     free_z_block,
 )
-from antfieldbench.formulation.kernels import psi, psi_coincident, psi_mat
-from antfieldbench.formulation.radiation import radiation_power
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.model.hashing import document_model_hash, hash_json
-from antfieldbench.operators.junction import constraint_t, junction_constraints
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.formulation.kernels import psi, psi_coincident, psi_mat
+from emfieldbench.formulation.radiation import radiation_power
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.model.hashing import document_model_hash, hash_json
+from emfieldbench.operators.junction import constraint_t, junction_constraints
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 FREQ = 14_050_000.0  # 14.05 MHz — the frozen card frequency
 LAM = C0 / FREQ
@@ -51,7 +51,7 @@ def _dipole_doc(n: int, pulse: str = "C0", freq: float = FREQ,
                 radius_mm: float = 1.0) -> AntennaDocument:
     return AntennaDocument.from_dict(
         {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": "dipole", "unit_mode": "m", "freq_hz": freq},
             "ground": {"mode": "free"},
             "setup": {"zref_ohm": 50.0},
@@ -81,7 +81,7 @@ def _dipole_doc(n: int, pulse: str = "C0", freq: float = FREQ,
 def _mono_doc(n: int, ground: str = "perfect") -> AntennaDocument:
     return AntennaDocument.from_dict(
         {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": "monopole", "unit_mode": "m", "freq_hz": FREQ},
             "ground": {"mode": ground},
             "setup": {"zref_ohm": 50.0},
@@ -126,7 +126,7 @@ def _loop_doc(n: int) -> AntennaDocument:
         )
     return AntennaDocument.from_dict(
         {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": "loop", "unit_mode": "m", "freq_hz": FREQ},
             "ground": {"mode": "free"},
             "setup": {"zref_ohm": 50.0},
@@ -244,7 +244,7 @@ def test_sphere_quadrature_weights_not_halved():
     """Regression for the real prototype bug (§11 #11): the 400-pt Gauss
     cos(theta) weights must NOT be halved. Full-sphere measure:
     int d(cos theta) = 2, int d(phi) = 2*pi  ->  sum(w) = 4 pi."""
-    from antfieldbench.formulation import radiation as rad
+    from emfieldbench.formulation import radiation as rad
 
     rh, w = rad._sphere_grids()
     assert rad._COS_X.size == 400
@@ -460,7 +460,7 @@ def test_signed_pulse_offsets_resolve_relative_to_base():
 
 
 def test_out_of_range_pulse_offset_guard():
-    """MMANA clamps out-of-range pulse resolutions; AntFieldBench refuses
+    """MMANA clamps out-of-range pulse resolutions; EMFieldBench refuses
     them (honest-refusal principle, §5)."""
     for pulse in ("B41", "B-1", "E-41", "C21", "C-21"):
         with pytest.raises(ModelGuardError, match="outside the wire"):
@@ -477,7 +477,7 @@ def test_taper_segexpr_guards_m2c():
     C0-on-even-N consequence of tapering and the seg_expr/manual-count
     contradiction (§7 — both honest rc 2, never approximated)."""
     doc_dict = {
-        "schema": "antfieldbench/project@0.1",
+        "schema": "emfieldbench/project@0.1",
         "meta": {"name": "t", "unit_mode": "m", "freq_hz": FREQ},
         "ground": {"mode": "free"},
         "setup": {"zref_ohm": 50.0},
@@ -745,7 +745,7 @@ def test_provenance_and_diagnostics_complete():
     assert prov.precision == "fp64"
     assert prov.backend == "reference_dense"
     assert prov.formulation == FORMULATION_ID
-    assert prov.antfieldbench_version
+    assert prov.emfieldbench_version
     assert prov.model_hash == f"sha256:{document_model_hash(doc)}"
     diag = sol.diagnostics
     assert diag["formulation"] == FORMULATION_ID
@@ -776,7 +776,7 @@ def test_card_pinned_values_reproduced():
     }
     from pathlib import Path
 
-    from antfieldbench.benchmarks.card import load_card
+    from emfieldbench.benchmarks.card import load_card
 
     cards = Path(__file__).resolve().parents[1] / "benchmarks" / "cards"
     for stem, pinned in pins.items():

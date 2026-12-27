@@ -1,5 +1,5 @@
 {
-  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "card_schema": "emfieldbench/benchmark-card@0.1",
   "id": "bench-001-halfwave-dipole",
   "title": "Thin half-wave dipole in free space (canonical Zin oracle)",
   "milestone": "M1",

@@ -12,7 +12,7 @@ import pytest  # noqa: E402
 
 pytest.importorskip("PySide6")
 
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 
 
 @pytest.fixture()
@@ -20,7 +20,7 @@ def _win():
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     w = build_main_window(DECK)
     yield w
@@ -30,17 +30,17 @@ def _win():
 def _sweep(win):
     import numpy as np
 
-    from antfieldbench.analysis.sweep import sweep_frequencies
+    from emfieldbench.analysis.sweep import sweep_frequencies
 
     win._last_sweep = sweep_frequencies(
         win.doc, np.linspace(13.9e6, 14.2e6, 5))
 
 
 def test_candidate_trace_is_the_core_matched_sweep_exactly(_win):
-    from antfieldbench.analysis.matching import match_series_reactance
-    from antfieldbench.analysis.sweep import sweep_frequencies
-    from antfieldbench.io.project import load_project
-    from antfieldbench.ui.smith_view import SmithPlot, smith_gamma
+    from emfieldbench.analysis.matching import match_series_reactance
+    from emfieldbench.analysis.sweep import sweep_frequencies
+    from emfieldbench.io.project import load_project
+    from emfieldbench.ui.smith_view import SmithPlot, smith_gamma
 
     _sweep(_win)
     assert _win.match_advisor() is True
@@ -66,7 +66,7 @@ def test_candidate_trace_is_the_core_matched_sweep_exactly(_win):
 
 
 def test_mutated_document_drops_the_candidate(_win):
-    from antfieldbench.ui.smith_view import SmithPlot
+    from emfieldbench.ui.smith_view import SmithPlot
 
     _sweep(_win)
     assert _win.match_advisor() is True
@@ -86,7 +86,7 @@ def test_ru_footnote(_win):
     assert _win.match_advisor() is True
     _win.set_lang("ru")
     _win._on_smith()
-    from antfieldbench.ui.smith_view import SmithPlot
+    from emfieldbench.ui.smith_view import SmithPlot
 
     plot = _win._smith_dlg.findChild(SmithPlot)
     assert "кандидат" in plot.texts()[2]

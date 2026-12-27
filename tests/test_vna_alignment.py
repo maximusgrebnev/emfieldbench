@@ -12,16 +12,16 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from antfieldbench import cli
-from antfieldbench.analysis.alignment import (
+from emfieldbench import cli
+from emfieldbench.analysis.alignment import (
     SourcePhase,
     apply_phases_to_document,
     build_alignment_basis,
     phases_from_weights,
     superpose_fields,
 )
-from antfieldbench.analysis.derived import gain_dbi
-from antfieldbench.analysis.trace_math import (
+from emfieldbench.analysis.derived import gain_dbi
+from emfieldbench.analysis.trace_math import (
     compute_vna_delta,
     impedance_error,
     interpolate_trace,
@@ -29,21 +29,21 @@ from antfieldbench.analysis.trace_math import (
     trace_sum,
     xpd,
 )
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.fields.farfield import compute_far_field
-from antfieldbench.io.exports import write_touchstone_s1p
-from antfieldbench.io.project import save_project
-from antfieldbench.io.touchstone import (
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.fields.farfield import compute_far_field
+from emfieldbench.io.exports import write_touchstone_s1p
+from emfieldbench.io.project import save_project
+from emfieldbench.io.touchstone import (
     gamma_to_z,
     parse_s1p_text,
     read_s1p,
     z_to_gamma,
 )
-from antfieldbench.model.document import ProjectFileError
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.presets import find_preset, preset_document
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.model.document import ProjectFileError
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.presets import find_preset, preset_document
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 # ---------------------------------------------------------------------------
 # 1. Headless purity gate
@@ -56,9 +56,9 @@ def test_afb09_core_modules_are_headless_pure() -> None:
 
     forbidden = ("PySide6", "pyvista", "vtk", "matplotlib")
     for rel in (
-        "src/antfieldbench/io/touchstone.py",
-        "src/antfieldbench/analysis/trace_math.py",
-        "src/antfieldbench/analysis/alignment.py",
+        "src/emfieldbench/io/touchstone.py",
+        "src/emfieldbench/analysis/trace_math.py",
+        "src/emfieldbench/analysis/alignment.py",
     ):
         tree = ast.parse(Path(rel).read_text(encoding="utf-8"), filename=rel)
         for node in ast.walk(tree):
@@ -110,7 +110,7 @@ def test_touchstone_s1p_ri_ma_db_equivalence_and_units(tmp_path: Path) -> None:
 
 
 def test_touchstone_s1p_z_roundtrip_and_renormalization(tmp_path: Path) -> None:
-    """AntFieldBench's own `# Hz Z RI R 1` writer round-trips intact; 75->50 Ω exact."""
+    """EMFieldBench's own `# Hz Z RI R 1` writer round-trips intact; 75->50 Ω exact."""
     freqs = [14.0e6, 14.15e6, 14.35e6]
     z_vals = [36.5 - 18.2j, 50.0 + 0.0j, 74.0 + 28.5j]
     out_p = tmp_path / "afb_export.s1p"
@@ -254,7 +254,7 @@ def test_alignment_phasing_parity_zero_solver_calls_and_refusals(
         solve_calls["n"] += 1
         return real_get_backend(name)
 
-    monkeypatch.setattr("antfieldbench.solver.get_backend", _counting_get_backend)
+    monkeypatch.setattr("emfieldbench.solver.get_backend", _counting_get_backend)
     sup = basis.evaluate(phases)
     _ = basis.evaluate([SourcePhase(phase_deg=90.0), SourcePhase()])
     assert solve_calls["n"] == 0
@@ -322,7 +322,7 @@ def test_cli_vna_import_and_align(tmp_path: Path, capsys) -> None:
 
     # align on 2-source wire array
     doc = preset_document(find_preset("turnstile_2m"))
-    proj = tmp_path / "turnstile.afb.json"
+    proj = tmp_path / "turnstile.emfb.json"
     save_project(doc, proj)
 
     rc_al = cli.main(
@@ -334,7 +334,7 @@ def test_cli_vna_import_and_align(tmp_path: Path, capsys) -> None:
     assert al_out["applied_out"] is None
     assert math.isfinite(al_out["max_gain_dbi"])
 
-    out_proj = tmp_path / "turnstile_aligned.afb.json"
+    out_proj = tmp_path / "turnstile_aligned.emfb.json"
     rc_ap = cli.main(
         [
             "align",
@@ -387,7 +387,7 @@ def test_cli_vna_import_and_align(tmp_path: Path, capsys) -> None:
     capsys.readouterr()
 
     # Refuses 1-source project
-    proj_1 = tmp_path / "dipole.afb.json"
+    proj_1 = tmp_path / "dipole.emfb.json"
     save_project(preset_document(find_preset("dipole_20m")), proj_1)
     assert cli.main(["align", str(proj_1), "--weights", "1@0deg"]) == 2
 
@@ -403,8 +403,8 @@ def test_gui_vna_watch_alignment_dialog_and_mainwindow(
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.vna_overlay import VnaOverlayBarWidget
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.vna_overlay import VnaOverlayBarWidget
 
     app = QApplication.instance() or QApplication([])
 
@@ -504,7 +504,7 @@ def test_gui_vna_watch_alignment_dialog_and_mainwindow(
             solve_calls["n"] += 1
             return real_gb(name)
 
-        monkeypatch.setattr("antfieldbench.solver.get_backend", _count_gb)
+        monkeypatch.setattr("emfieldbench.solver.get_backend", _count_gb)
         dlg = win.open_alignment_dialog(exec_dialog=False, basis=basis)
         assert dlg is not None
         try:

@@ -1,7 +1,7 @@
-# AntFieldBench — Hierarchical Low-Rank Operator (M6, Strategy E/F prototype)
+# EMFieldBench — Hierarchical Low-Rank Operator (M6, Strategy E/F prototype)
 
 Status: **single-level H-matrix prototype delivered + measured on CPU
-(2026-12-21)**. Code: `src/antfieldbench/solver/hmat/` — spatial
+(2026-12-21)**. Code: `src/emfieldbench/solver/hmat/` — spatial
 partition, weak ACA, hierarchical operator, canonical backend
 (`solve --backend hmat`). This is deliberately NOT an MLFMA yet: PLAN
 §4 E requires the evidence this prototype supplies FIRST (far-block

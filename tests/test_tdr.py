@@ -6,13 +6,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
 import pytest
 
-from antfieldbench.analysis.tdr import (
+from emfieldbench.analysis.tdr import (
     VALID_TDR_WINDOWS,
     compute_tdr_profile,
     detect_tdr_peaks,
     write_tdr_csv,
 )
-from antfieldbench.constants import C0
+from emfieldbench.constants import C0
 
 
 def step_gamma(freqs, x=10.0, vf=1.0, z1=50.0, z2=75.0):
@@ -110,8 +110,8 @@ def test_csv(tmp_path):
 def test_gui_widget():
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.tdr_view import TdrPlotWidget
-    from antfieldbench.ui.theme import THEMES
+    from emfieldbench.ui.tdr_view import TdrPlotWidget
+    from emfieldbench.ui.theme import THEMES
 
     QApplication.instance() or QApplication([])
     widget = TdrPlotWidget()
@@ -142,12 +142,12 @@ def test_exports():
 
 
 def test_cli_tdr_end_to_end(tmp_path, capsys):
-    from antfieldbench.cli import main as cli_main
-    from antfieldbench.io.project import save_project
-    from antfieldbench.model.builders import build_dipole
+    from emfieldbench.cli import main as cli_main
+    from emfieldbench.io.project import save_project
+    from emfieldbench.model.builders import build_dipole
 
     doc = build_dipole(14.15e6)
-    proj = tmp_path / "dipole.afb.json"
+    proj = tmp_path / "dipole.emfb.json"
     csv_out = tmp_path / "tdr.csv"
     save_project(doc, proj)
 
@@ -186,10 +186,10 @@ def test_cli_tdr_end_to_end(tmp_path, capsys):
 def test_gui_mainwindow_sweep_tdr_subview(monkeypatch):
     from PySide6.QtWidgets import QApplication
 
-    import antfieldbench.solver as solver_mod
-    from antfieldbench.analysis.sweep import sweep_frequencies
-    from antfieldbench.model.builders import build_dipole
-    from antfieldbench.ui.main_window import build_main_window
+    import emfieldbench.solver as solver_mod
+    from emfieldbench.analysis.sweep import sweep_frequencies
+    from emfieldbench.model.builders import build_dipole
+    from emfieldbench.ui.main_window import build_main_window
 
     _app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)

@@ -12,7 +12,7 @@ import pytest  # noqa: E402
 
 pytest.importorskip("PySide6")
 
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 
 
 @pytest.fixture()
@@ -23,7 +23,7 @@ def _app():
 
 
 def test_gamma_math_exact(_app):
-    from antfieldbench.ui.smith_view import smith_gamma
+    from emfieldbench.ui.smith_view import smith_gamma
 
     assert smith_gamma(50 + 0j, 50.0) == pytest.approx(0 + 0j)
     assert smith_gamma(0 + 0j, 50.0) == pytest.approx(-1 + 0j)
@@ -37,7 +37,7 @@ def test_gamma_math_exact(_app):
 
 
 def _win(_app):
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     return build_main_window(DECK)
 
@@ -45,9 +45,9 @@ def _win(_app):
 def test_plotted_points_are_the_engine_dataset(_app):
     import numpy as np
 
-    from antfieldbench.analysis.sweep import sweep_frequencies
-    from antfieldbench.ui.main_window import load_project
-    from antfieldbench.ui.smith_view import SmithPlot, smith_gamma
+    from emfieldbench.analysis.sweep import sweep_frequencies
+    from emfieldbench.ui.main_window import load_project
+    from emfieldbench.ui.smith_view import SmithPlot, smith_gamma
 
     win = _win(_app)
     try:
@@ -71,9 +71,9 @@ def test_plotted_points_are_the_engine_dataset(_app):
 def test_mutation_invalidates_and_ru_chrome(_app):
     import numpy as np
 
-    from antfieldbench.analysis.sweep import sweep_frequencies
-    from antfieldbench.ui.main_window import load_project
-    from antfieldbench.ui.smith_view import SmithPlot
+    from emfieldbench.analysis.sweep import sweep_frequencies
+    from emfieldbench.ui.main_window import load_project
+    from emfieldbench.ui.smith_view import SmithPlot
 
     win = _win(_app)
     try:
@@ -105,7 +105,7 @@ def test_mutation_invalidates_and_ru_chrome(_app):
 def test_paint_smoke_nonblank(_app):
     from PySide6.QtGui import QImage
 
-    from antfieldbench.ui.smith_view import SmithPlot
+    from emfieldbench.ui.smith_view import SmithPlot
 
     plot = SmithPlot()
     plot.resize(400, 400)

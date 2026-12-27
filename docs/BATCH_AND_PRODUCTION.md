@@ -1,12 +1,12 @@
-# AntFieldBench — Batch CLI & Production Engineering Guide
+# EMFieldBench — Batch CLI & Production Engineering Guide
 
-This guide explains how to run **AntFieldBench** headlessly in **batch mode**, automate multi-antenna sweeps and verification pipelines, scale across CPU cores or NVIDIA CUDA GPUs, and wire `.afb.json` checks into CI/CD.
+This guide explains how to run **EMFieldBench** headlessly in **batch mode**, automate multi-antenna sweeps and verification pipelines, scale across CPU cores or NVIDIA CUDA GPUs, and wire `.emfb.json` checks into CI/CD.
 
 ---
 
 ## 1. Headless Execution & Runtime Environment
 
-AntFieldBench's modeling, discretization, EFIE/PWS/RWG solvers, far-field/near-field engines, sweeps, matching, optimization, and PDF reporting have **zero GUI dependencies** (`PySide6`, `pyvista`, and `vtk` live strictly in the `[gui]` extra). For servers, containers, SSH sessions, and CI runners:
+EMFieldBench's modeling, discretization, EFIE/PWS/RWG solvers, far-field/near-field engines, sweeps, matching, optimization, and PDF reporting have **zero GUI dependencies** (`PySide6`, `pyvista`, and `vtk` live strictly in the `[gui]` extra). For servers, containers, SSH sessions, and CI runners:
 
 ```bash
 # Install headless core only (numpy, scipy, matplotlib)
@@ -37,19 +37,19 @@ export VECLIB_MAXIMUM_THREADS=1
 
 ```bash
 mkdir -p out/yagi5
-uv run antfieldbench presets build yagi_5el_20m out/yagi5/model.afb.json --force
-uv run antfieldbench check out/yagi5/model.afb.json
-uv run antfieldbench solve out/yagi5/model.afb.json --backend galerkin_pws --json > out/yagi5/solve.json
-uv run antfieldbench sweep out/yagi5/model.afb.json --backend galerkin_pws \
+uv run emfieldbench presets build yagi_5el_20m out/yagi5/model.emfb.json --force
+uv run emfieldbench check out/yagi5/model.emfb.json
+uv run emfieldbench solve out/yagi5/model.emfb.json --backend galerkin_pws --json > out/yagi5/solve.json
+uv run emfieldbench sweep out/yagi5/model.emfb.json --backend galerkin_pws \
   --range 13.8e6 14.5e6 29 --out out/yagi5/sweep.csv
-uv run antfieldbench farfield out/yagi5/model.afb.json --backend galerkin_pws --out out/yagi5/pattern
-uv run antfieldbench report out/yagi5/model.afb.json --backend galerkin_pws \
+uv run emfieldbench farfield out/yagi5/model.emfb.json --backend galerkin_pws --out out/yagi5/pattern
+uv run emfieldbench report out/yagi5/model.emfb.json --backend galerkin_pws \
   --out out/yagi5/report.pdf --figs out/yagi5/figs
 ```
 
-Every `antfieldbench` command exits with a **non-zero exit code** (`2` on guard/input error, `3` on missing optional backend) if geometry violates segmentation bounds, ground clearance, or residual gates (`≤ 1e-6`).
+Every `emfieldbench` command exits with a **non-zero exit code** (`2` on guard/input error, `3` on missing optional backend) if geometry violates segmentation bounds, ground clearance, or residual gates (`≤ 1e-6`).
 
-### 2.2 Parallel Shell Sweep Across Presets or `.afb.json` Files (`xargs -P`)
+### 2.2 Parallel Shell Sweep Across Presets or `.emfb.json` Files (`xargs -P`)
 
 ```bash
 mkdir -p build/batch_out
@@ -58,13 +58,13 @@ printf "%s\n" dipole_20m yagi_5el_20m moxon_20m invv_20m surface_patch_2450 | \
   MPLBACKEND=Agg OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
   xargs -P 4 -I {} bash -c '
     key="$1"
-    proj="build/batch_out/${key}.afb.json"
-    uv run antfieldbench presets build "$key" "$proj" --force || exit 1
-    uv run antfieldbench check "$proj" || exit 1
-    uv run antfieldbench solve "$proj" --backend galerkin_pws --json \
+    proj="build/batch_out/${key}.emfb.json"
+    uv run emfieldbench presets build "$key" "$proj" --force || exit 1
+    uv run emfieldbench check "$proj" || exit 1
+    uv run emfieldbench solve "$proj" --backend galerkin_pws --json \
       > "build/batch_out/${key}_solve.json" 2> "build/batch_out/${key}.err" || {
         # 3D surface presets automatically use rwg_surface
-        uv run antfieldbench solve "$proj" --backend rwg_surface --json \
+        uv run emfieldbench solve "$proj" --backend rwg_surface --json \
           > "build/batch_out/${key}_solve.json" 2>> "build/batch_out/${key}.err" || exit 1
       }
     echo "OK: $key"
@@ -75,7 +75,7 @@ printf "%s\n" dipole_20m yagi_5el_20m moxon_20m invv_20m surface_patch_2450 | \
 
 ## 3. High-Throughput Python `ProcessPoolExecutor` Orchestrator
 
-For programmatic design-of-experiments (DOE) across hundreds of parameter sets, call AntFieldBench's headless Python API directly:
+For programmatic design-of-experiments (DOE) across hundreds of parameter sets, call EMFieldBench's headless Python API directly:
 
 ```python
 from __future__ import annotations
@@ -88,10 +88,10 @@ from pathlib import Path
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 
-from antfieldbench.analysis.derived import swr_from_zin
-from antfieldbench.model.builders import build_dipole
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.analysis.derived import swr_from_zin
+from emfieldbench.model.builders import build_dipole
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 
 def _eval_half_length(half_len_m: float) -> dict:
@@ -136,7 +136,7 @@ For large array batch jobs (`N ≥ 500`), run a single worker per GPU with `--ba
 
 ## 5. CI/CD Quality Gates (GitHub Actions Example)
 
-Validate checked-in `.afb.json` antenna models and benchmark cards automatically on every push:
+Validate checked-in `.emfb.json` antenna models and benchmark cards automatically on every push:
 
 ```yaml
 name: Antenna Verification
@@ -153,7 +153,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --group dev
       - run: uv run ruff check src tests scripts
-      - run: uv run antfieldbench bench benchmarks/cards/*-v2.json
+      - run: uv run emfieldbench bench benchmarks/cards/*-v2.json
       - run: uv run pytest -q
 ```
 

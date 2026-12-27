@@ -63,17 +63,17 @@ jobs:
       - name: Build macOS .app and .dmg (${{ matrix.arch }})
         run: ./packaging/build_macos_dmg.sh --arch ${{ matrix.arch }}
 
-      - name: Smoke-test compiled AntFieldBench.app (${{ matrix.arch }})
+      - name: Smoke-test compiled EMFieldBench.app (${{ matrix.arch }})
         run: |
-          BIN="dist/macos-${{ matrix.arch }}/AntFieldBench.app/Contents/MacOS/AntFieldBench"
+          BIN="dist/macos-${{ matrix.arch }}/EMFieldBench.app/Contents/MacOS/EMFieldBench"
           lipo -info "$BIN"
           QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg "$BIN" --help >/dev/null
-          QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg "$BIN" solve benchmarks/bakeoffs/decks/free_u41.afb.json
+          QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg "$BIN" solve benchmarks/bakeoffs/decks/free_u41.emfb.json
 
       - name: Upload macOS .dmg artifact (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
         with:
-          name: AntFieldBench-macOS-${{ matrix.arch }}
+          name: EMFieldBench-macOS-${{ matrix.arch }}
           path: dist/release/*macos-${{ matrix.arch }}.dmg
           retention-days: 30
 

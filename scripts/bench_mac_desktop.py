@@ -2,9 +2,9 @@
 
 Runs the exact benchmark table from ``README.md`` / ``docs/GPU_BASELINE.md``
 comparing:
-  1. 1T Python (pure NumPy/SciPy, ``AFB_NATIVE_RUST=0``, 1 thread)
-  2. All-CPU Python (multi-core NumPy/SciPy, ``AFB_NATIVE_RUST=0``)
-  3. All-CPU Rust (``AFB-12`` ``antfieldbench_native`` ABI v2, multi-core FP64)
+  1. 1T Python (pure NumPy/SciPy, ``EMFB_NATIVE_RUST=0``, 1 thread)
+  2. All-CPU Python (multi-core NumPy/SciPy, ``EMFB_NATIVE_RUST=0``)
+  3. All-CPU Rust (``AFB-12`` ``emfieldbench_native`` ABI v2, multi-core FP64)
   4. Full GPU (``gpu_metal`` on macOS Apple Silicon or ``gpu_dense`` on NVIDIA CUDA)
 
 Outputs a Markdown summary table and optional JSON report (``--json <path>``).
@@ -22,26 +22,26 @@ from typing import Any
 
 import numpy as np
 
-from antfieldbench.analysis.sweep import sweep_frequencies
-from antfieldbench.constants import EPS0
-from antfieldbench.core.native_rust import (
+from emfieldbench.analysis.sweep import sweep_frequencies
+from emfieldbench.constants import EPS0
+from emfieldbench.core.native_rust import (
     is_native_rust_available,
     native_rust_status,
     set_native_rust_enabled,
 )
-from antfieldbench.core.parallel import cpu_count, resolved_cpu_workers, set_cpu_threads
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.fields.farfield import compute_far_field, compute_surface_far_field
-from antfieldbench.formulation.ground import eps_tilde
-from antfieldbench.formulation.sommerfeld import (
+from emfieldbench.core.parallel import cpu_count, resolved_cpu_workers, set_cpu_threads
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.fields.farfield import compute_far_field, compute_surface_far_field
+from emfieldbench.formulation.ground import eps_tilde
+from emfieldbench.formulation.sommerfeld import (
     SommerfeldGrid,
     assemble_sommerfeld_remainder_pws,
     max_image_distance,
 )
-from antfieldbench.model.document import GroundSpec
-from antfieldbench.presets import find_preset, preset_document
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.model.document import GroundSpec
+from emfieldbench.presets import find_preset, preset_document
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 
 def _detect_gpu_backend() -> tuple[str | None, Any | None, str]:
@@ -54,7 +54,7 @@ def _detect_gpu_backend() -> tuple[str | None, Any | None, str]:
         except Exception:
             pass
     try:
-        from antfieldbench.solver.gpu_dense.device import device_report, get_cupy
+        from emfieldbench.solver.gpu_dense.device import device_report, get_cupy
 
         xp = get_cupy()
         if xp is not None:
@@ -478,7 +478,7 @@ def run_table_benchmark() -> dict[str, Any]:
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    ap = argparse.ArgumentParser(description="AntFieldBench Mac / Desktop table benchmark")
+    ap = argparse.ArgumentParser(description="EMFieldBench Mac / Desktop table benchmark")
     ap.add_argument("--json", type=Path, default=None, help="Optional JSON output path")
     args = ap.parse_args()
 

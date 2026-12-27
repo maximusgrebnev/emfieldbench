@@ -11,11 +11,11 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.formulation.efie import assemble_impedance
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.mixed_precision import (
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.formulation.efie import assemble_impedance
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.mixed_precision import (
     MODES,
     mixed_solve,
     round_bf16,
@@ -23,14 +23,14 @@ from antfieldbench.solver.mixed_precision import (
     round_tf32,
     split_real_block,
 )
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 FREQ = 14.05e6
 
 
 def _doc(ground, gim, wire):
     project = {
-        "schema": "antfieldbench/project@0.1",
+        "schema": "emfieldbench/project@0.1",
         "meta": {"name": "m4", "unit_mode": "m", "freq_hz": FREQ},
         "ground": ground,
         "setup": {"zref_ohm": 50.0, "ground_impedance_mode": gim},

@@ -4,8 +4,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from antfieldbench.io.project import new_default_project
-from antfieldbench.solver.protocol import (
+from emfieldbench.io.project import new_default_project
+from emfieldbench.solver.protocol import (
     KNOWN_OUTPUTS,
     Provenance,
     Solution,
@@ -40,7 +40,7 @@ def test_solution_and_provenance():
         precision="fp64",
         backend="cpu",
         model_hash="sha256:0" * 64,
-        antfieldbench_version="0.1.0",
+        emfieldbench_version="0.1.0",
     )
     assert solution.provenance.precision == "fp64"
     assert solution.zin == pytest.approx(73.0 + 42.5j)

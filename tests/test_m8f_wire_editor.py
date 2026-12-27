@@ -26,9 +26,9 @@ def app():
 
 @pytest.fixture()
 def win(app):
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
-    w = build_main_window(str(DECKS / "free_u41.afb.json"))
+    w = build_main_window(str(DECKS / "free_u41.emfb.json"))
     yield w
     w.close()
 
@@ -38,7 +38,7 @@ def _log(win) -> str:
 
 
 def test_edit_applies_and_matches_code_built_document(win):
-    from antfieldbench.model.hashing import document_model_hash
+    from emfieldbench.model.hashing import document_model_hash
 
     old_hash = document_model_hash(win.doc)
     win.wire_table.item(0, 5).setText("1.5")  # p2.y: 1.0 -> 1.5
@@ -52,18 +52,18 @@ def test_edit_applies_and_matches_code_built_document(win):
     assert w["p2"]["y"] == 1.5 and w["seg"] == 21
 
     # solve parity on the edited document
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     sol = get_backend("reference_dense").solve(
         SolveProblem(document=new_doc, freq_hz=14.05e6), SolverOptions())
     assert sol.provenance.model_hash == "sha256:" + document_model_hash(new_doc)
     assert "geometry applied" in _log(win)
-    assert "antfieldbench check" in _log(win)
+    assert "emfieldbench check" in _log(win)
 
 
 def test_bad_radius_refused_document_and_table_unchanged(win):
-    from antfieldbench.model.hashing import document_model_hash
+    from emfieldbench.model.hashing import document_model_hash
 
     old_hash = document_model_hash(win.doc)
     win.wire_table.item(0, 7).setText("0")  # radius 0: guard refuses

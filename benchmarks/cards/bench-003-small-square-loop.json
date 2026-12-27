@@ -1,5 +1,5 @@
 {
-  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "card_schema": "emfieldbench/benchmark-card@0.1",
   "id": "bench-003-small-square-loop",
   "title": "Small square loop, perimeter C = 0.1λ (closed-form radiation resistance)",
   "milestone": "M1",

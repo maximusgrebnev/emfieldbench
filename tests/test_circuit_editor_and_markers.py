@@ -13,20 +13,20 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from antfieldbench.discretization.segment import discretize_document  # noqa: E402
-from antfieldbench.model.circuit import (  # noqa: E402
+from emfieldbench.discretization.segment import discretize_document  # noqa: E402
+from emfieldbench.model.circuit import (  # noqa: E402
     circuit_summary_text,
     compute_circuit_markers,
     format_pulse_human,
     load_symbol_kind,
     pulse_fraction,
 )
-from antfieldbench.model.document import AntennaDocument  # noqa: E402
-from antfieldbench.ui.circuit_widget import AntennaCircuitWidget  # noqa: E402
-from antfieldbench.ui.main_window import build_main_window  # noqa: E402
-from antfieldbench.ui.theme import DARK_PALETTE, LIGHT_PALETTE  # noqa: E402
-from antfieldbench.ui.view3d import wires_scene  # noqa: E402
-from antfieldbench.ui.viewport_qt import (  # noqa: E402
+from emfieldbench.model.document import AntennaDocument  # noqa: E402
+from emfieldbench.ui.circuit_widget import AntennaCircuitWidget  # noqa: E402
+from emfieldbench.ui.main_window import build_main_window  # noqa: E402
+from emfieldbench.ui.theme import DARK_PALETTE, LIGHT_PALETTE  # noqa: E402
+from emfieldbench.ui.view3d import wires_scene  # noqa: E402
+from emfieldbench.ui.viewport_qt import (  # noqa: E402
     format_scene_summary,
     render_scene_into_plotter,
 )
@@ -34,7 +34,7 @@ from antfieldbench.ui.viewport_qt import (  # noqa: E402
 
 def _dipole_with_coil_and_trap() -> dict:
     return {
-        "schema": "antfieldbench.project",
+        "schema": "emfieldbench.project",
         "schema_version": 1,
         "meta": {"name": "Trapped Dipole", "freq_hz": 14.1e6, "unit_mode": "m"},
         "ground": {"mode": "free"},
@@ -243,7 +243,7 @@ def test_elements_tab_3d_markers_and_modal_editor():
         assert any(s.startswith("T2") for s in flat_labels)
 
         # Modal Wire Editor displays connected feed/load markers & circuit card
-        from antfieldbench.ui.wire_editor import build_wire_editor_dialog
+        from emfieldbench.ui.wire_editor import build_wire_editor_dialog
 
         dlg = build_wire_editor_dialog(win, 0)
         try:
@@ -508,7 +508,7 @@ def test_lumped_loads_friendly_columns_no_json_and_inline_edits():
 def test_elements_tab_collapsible_sections():
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(lang="en", persist_settings=False, auto_compute=False)
@@ -577,7 +577,7 @@ def test_elements_tab_collapsible_sections():
 def test_circuit_widget_rounded_corners_have_no_square_fill_artifact():
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.theme import LIGHT_PALETTE
+    from emfieldbench.ui.theme import LIGHT_PALETTE
 
     QApplication.instance() or QApplication([])
     cw = AntennaCircuitWidget(palette=LIGHT_PALETTE, lang="en")

@@ -4,16 +4,16 @@ from __future__ import annotations
 
 import pytest
 
-from antfieldbench.analysis.matching import (
+from emfieldbench.analysis.matching import (
     MatchError,
     match_series_ladder,
     match_series_reactance,
     pad_match,
     series_to_target,
 )
-from antfieldbench.presets import find_preset, preset_document
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.presets import find_preset, preset_document
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 
 def _port_zins(doc, backend: str = "galerkin_dense") -> list[complex]:
@@ -102,8 +102,8 @@ def test_gui_smith_chart_qfh_buttons_ladder_and_surface() -> None:
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
 
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.smith_view import smith_gamma
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.smith_view import smith_gamma
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=True)
@@ -216,7 +216,7 @@ def test_gui_smith_pad_refusal_after_resonate_clears_stale_state_and_keeps_banne
     project sync banner into a red error state."""
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)

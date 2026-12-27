@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from antfieldbench.io.project import load_project, new_default_project, save_project
-from antfieldbench.model.document import (
+from emfieldbench.io.project import load_project, new_default_project, save_project
+from emfieldbench.model.document import (
     SCHEMA_ID,
     AntennaDocument,
     ProjectFileError,
@@ -25,12 +25,12 @@ def _template_dict() -> dict:
 
 def test_schema_string():
     assert _template_dict()["schema"] == SCHEMA_ID
-    assert SCHEMA_ID == "antfieldbench/project@0.1"
+    assert SCHEMA_ID == "emfieldbench/project@0.1"
 
 
 def test_roundtrip_identity(tmp_path):
     doc = new_default_project(name="rt", freq_hz=14.2e6)
-    path = save_project(doc, tmp_path / "rt.afb.json")
+    path = save_project(doc, tmp_path / "rt.emfb.json")
     loaded = load_project(path)
     assert loaded.to_dict() == doc.to_dict()
 
@@ -45,8 +45,8 @@ def test_lambda_mode_template_rescales(tmp_path):
 
 def test_atomic_save_leaves_no_temp(tmp_path):
     doc = new_default_project()
-    save_project(doc, tmp_path / "a.afb.json")
-    leftovers = [p.name for p in tmp_path.iterdir() if p.name != "a.afb.json"]
+    save_project(doc, tmp_path / "a.emfb.json")
+    leftovers = [p.name for p in tmp_path.iterdir() if p.name != "a.emfb.json"]
     assert leftovers == []
 
 
@@ -63,7 +63,7 @@ def _tamper_inf_radius(d):
 
 
 def _tamper_schema_major(d):
-    d["schema"] = "antfieldbench/project@1.0"
+    d["schema"] = "emfieldbench/project@1.0"
 
 
 def _tamper_schema_prefix(d):
@@ -71,7 +71,7 @@ def _tamper_schema_prefix(d):
 
 
 def _tamper_schema_garbage(d):
-    d["schema"] = "antfieldbench/project@x.y"
+    d["schema"] = "emfieldbench/project@x.y"
 
 
 def _tamper_unknown_top_key(d):
@@ -180,14 +180,14 @@ def test_tamper_rejected(tamper):
 
 def test_load_rejects_nan_json_constant(tmp_path):
     """NaN literals in the file text are rejected at parse time, not later."""
-    bad = tmp_path / "bad.afb.json"
-    bad.write_text('{"schema": "antfieldbench/project@0.1", "x": NaN}', encoding="utf-8")
+    bad = tmp_path / "bad.emfb.json"
+    bad.write_text('{"schema": "emfieldbench/project@0.1", "x": NaN}', encoding="utf-8")
     with pytest.raises(ProjectFileError):
         load_project(bad)
 
 
 def test_load_rejects_invalid_json(tmp_path):
-    bad = tmp_path / "bad.afb.json"
+    bad = tmp_path / "bad.emfb.json"
     bad.write_text("{not json", encoding="utf-8")
     with pytest.raises(ProjectFileError):
         load_project(bad)
@@ -195,7 +195,7 @@ def test_load_rejects_invalid_json(tmp_path):
 
 def test_load_missing_file(tmp_path):
     with pytest.raises(ProjectFileError):
-        load_project(tmp_path / "nope.afb.json")
+        load_project(tmp_path / "nope.emfb.json")
 
 
 def test_save_rejects_tampered_document(tmp_path):
@@ -203,8 +203,8 @@ def test_save_rejects_tampered_document(tmp_path):
     doc = new_default_project()
     doc.antennas[0].wires[0].p1.x = float("nan")
     with pytest.raises(ProjectFileError):
-        save_project(doc, tmp_path / "bad.afb.json")
-    assert not (tmp_path / "bad.afb.json").exists()
+        save_project(doc, tmp_path / "bad.emfb.json")
+    assert not (tmp_path / "bad.emfb.json").exists()
 
 
 # ---------------------------------------------------------------------------

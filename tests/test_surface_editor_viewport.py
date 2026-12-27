@@ -10,9 +10,9 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from antfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
-from antfieldbench.formulation.surface_layers import analyze_surface_topology
-from antfieldbench.presets import all_presets, find_preset, preset_document
+from emfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
+from emfieldbench.formulation.surface_layers import analyze_surface_topology
+from emfieldbench.presets import all_presets, find_preset, preset_document
 
 # ---------------------------------------------------------------------------
 # 1. Headless topology analyzer across all 18 3D surface presets
@@ -21,9 +21,9 @@ from antfieldbench.presets import all_presets, find_preset, preset_document
 
 def test_surface_layers_module_is_headless_pure() -> None:
     """surface_layers must stay pure NumPy/stdlib with zero GUI/VTK imports."""
-    assert "antfieldbench.formulation.surface_layers" in sys.modules
+    assert "emfieldbench.formulation.surface_layers" in sys.modules
     src = Path(
-        "src/antfieldbench/formulation/surface_layers.py"
+        "src/emfieldbench/formulation/surface_layers.py"
     ).read_text(encoding="utf-8")
     for forbidden in ("PySide6", "pyvista", "vtk", "matplotlib"):
         assert forbidden not in src
@@ -105,8 +105,8 @@ def test_surface_editor_cad_viewport_views_alpha_thickness_and_layers() -> None:
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.wire_editor import build_surface_editor_dialog
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.wire_editor import build_surface_editor_dialog
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)
@@ -264,9 +264,9 @@ def test_editors_have_fill_screen_button_maximize_hints_and_toggle() -> None:
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.element_dialog import AddElementDialog
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.wire_editor import (
+    from emfieldbench.ui.element_dialog import AddElementDialog
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.wire_editor import (
         build_surface_editor_dialog,
         build_wire_editor_dialog,
     )
@@ -338,10 +338,10 @@ def test_3d_view_mesh_structural_layers_color_explode_and_toggles(
     pv = pytest.importorskip("pyvista")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.theme import get_palette
-    from antfieldbench.ui.view3d import surface_scene
-    from antfieldbench.ui.viewport_qt import (
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.theme import get_palette
+    from emfieldbench.ui.view3d import surface_scene
+    from emfieldbench.ui.viewport_qt import (
         DEFAULT_DISPLAY_OPTIONS,
         render_scene_into_plotter,
     )

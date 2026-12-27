@@ -3,7 +3,7 @@
 ## Versioning
 
 - Single source of truth: `pyproject.toml → version` (AGENTS §4.5);
-  `antfieldbench.__version__` reads it; CI reads it dynamically.
+  `emfieldbench.__version__` reads it; CI reads it dynamically.
 - 0.x policy: minor bumps per delivered milestone line, rc suffixes
   allowed (`0.1.0-rc1`) while the M9 gaps below remain open.
 - A **formulation** id (`AFB-EFIE-PULSE-1.0`) is independent of the
@@ -17,8 +17,8 @@
 1. ruff clean (src, tests)
 2. hermetic suite green (gated skips only, each names its flag)
 3. v2 benchmark cards 9/9 (`bench benchmarks/cards/*-v2.json`)
-4. live NEC cross-validation with `ANTFIELDBENCH_NEC2C` set
-5. packaging smoke `ANTFIELDBENCH_PACKAGING=1`
+4. live NEC cross-validation with `EMFIELDBENCH_NEC2C` set
+5. packaging smoke `EMFIELDBENCH_PACKAGING=1`
 6. artifacts: `uv build` (sdist + wheel), `uv export` SBOM
    (`dist/sbom-requirements.txt`), `SHA256SUMS` over every artifact
 
@@ -30,15 +30,15 @@ rehearsal verifies what was already true.
 - Published Python artifacts: **sdist + wheel + SBOM + SHA256SUMS**. The base
   wheel stays 100% headless (`numpy`, `scipy`, `matplotlib` only); GUI
   (`PySide6`, `pyvista`, `pyvistaqt`) and CUDA (`cupy-cuda12x`) live in
-  optional extras. `[project.gui-scripts]` declares `antfieldbench-gui`.
+  optional extras. `[project.gui-scripts]` declares `emfieldbench-gui`.
 - **Desktop packaging scaffold (scaffolded, CI/hardware runs pending):**
-  PyInstaller specs, portable runtime (`src/antfieldbench/runtime.py`), icon
+  PyInstaller specs, portable runtime (`src/emfieldbench/runtime.py`), icon
   generator (`packaging/generate_icons.py`), platform build scripts, and
   manual/tag-triggered GitHub Actions workflows live under `packaging/` and
   `.github/workflows/build-*.yml`:
   - Windows portable `.exe` & `.zip`: `packaging/build_windows_portable.ps1`
     (`.github/workflows/build-windows-portable.yml`) — uses
-    `AntFieldBench_Data/` next to the executable for portable settings/cache.
+    `EMFieldBench_Data/` next to the executable for portable settings/cache.
     Supports three modes: default lean CPU-only, `-HostCuda` (bundles CuPy ~45 MB
     and dynamically loads the host's NVIDIA CUDA 12 Toolkit, with a guided
     startup `CudaSetupDialog` if an NVIDIA GPU is detected without CUDA 12),

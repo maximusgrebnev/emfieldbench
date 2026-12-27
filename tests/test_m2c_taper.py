@@ -30,17 +30,17 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from antfieldbench.constants import C0
-from antfieldbench.discretization.segment import (
+from emfieldbench.constants import C0
+from emfieldbench.discretization.segment import (
     TAPER_PARAM_DEFAULTS,
     _taper_lengths,
     discretize_document,
 )
-from antfieldbench.fields.farfield import accepted_power, radiation_power_combined
-from antfieldbench.model.document import AntennaDocument, ProjectFileError
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.fields.farfield import accepted_power, radiation_power_combined
+from emfieldbench.model.document import AntennaDocument, ProjectFileError
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 FREQ = 14_050_000.0  # the frozen card frequency
 LAM = C0 / FREQ
@@ -76,7 +76,7 @@ def _doc(seg: int = -1, pulse: str = "B6", seg_expr: dict | None = None,
         setup["seg_defaults"] = seg_defaults
     return AntennaDocument.from_dict(
         {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": "taper", "unit_mode": "m", "freq_hz": FREQ},
             "ground": {"mode": "free"},
             "setup": setup,

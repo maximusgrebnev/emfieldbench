@@ -46,8 +46,8 @@ jobs:
         run: |
           $env:QT_QPA_PLATFORM = "offscreen"
           $env:MPLBACKEND = "Agg"
-          $deck = "benchmarks\bakeoffs\decks\free_u41.afb.json"
-          $exe = Get-ChildItem dist\release\AntFieldBench-Portable-*-win64.exe | Select-Object -First 1
+          $deck = "benchmarks\bakeoffs\decks\free_u41.emfb.json"
+          $exe = Get-ChildItem dist\release\EMFieldBench-Portable-*-win64.exe | Select-Object -First 1
           if ($exe) {
             Write-Host "Testing $($exe.FullName) --help..."
             $p = Start-Process -FilePath $exe.FullName -ArgumentList "--help" -NoNewWindow -PassThru -Wait
@@ -56,7 +56,7 @@ jobs:
             $p2 = Start-Process -FilePath $exe.FullName -ArgumentList "solve $deck" -NoNewWindow -PassThru -Wait
             if ($p2.ExitCode -ne 0) { throw "Frozen EXE solve failed with code $($p2.ExitCode)" }
           }
-          $onedirExe = "dist\AntFieldBench\AntFieldBench.exe"
+          $onedirExe = "dist\EMFieldBench\EMFieldBench.exe"
           if (Test-Path $onedirExe) {
             Write-Host "Testing onedir $onedirExe --help..."
             $p3 = Start-Process -FilePath $onedirExe -ArgumentList "--help" -NoNewWindow -PassThru -Wait
@@ -66,7 +66,7 @@ jobs:
       - name: Upload portable Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AntFieldBench-Windows-Portable
+          name: EMFieldBench-Windows-Portable
           path: dist/release/*
           retention-days: 30
 

@@ -1,4 +1,4 @@
-# AntFieldBench — Proposed Architecture
+# EMFieldBench — Proposed Architecture
 
 > **Governance note (post plan-revision):** the master plan —
 > [PLAN.md](../PLAN.md), *"GPU + Scalable MoM Revision"* — **governs** solver
@@ -20,7 +20,7 @@ analysis. FilterBench itself is a read-only reference and is never modified.
 
 1. **Strict Headless Core / Optional GUI Boundary** — all physics, solving,
    field integration, optimization, I/O depend only on `numpy`, `scipy`,
-   `matplotlib`. `PySide6` lives exclusively in `src/antfieldbench/ui/` behind the
+   `matplotlib`. `PySide6` lives exclusively in `src/emfieldbench/ui/` behind the
    `[gui]` extra.
 2. **Self-Verifying Pipelines** — no impedance, pattern, near-field, or
    optimization result ships without an independent cross-check (analytical
@@ -28,7 +28,7 @@ analysis. FilterBench itself is a read-only reference and is never modified.
    tamper/negative test.
 3. **Single Source of Truth for Specifications & Commands** — the GUI builds the
    `AntennaDocument` from live widgets on every action and renders the exact
-   reproducible `antfieldbench …` CLI command in the Logs tab (CLI ↔ GUI parity).
+   reproducible `emfieldbench …` CLI command in the Logs tab (CLI ↔ GUI parity).
 4. **UI-Agnostic Intermediate Representations** — one document IR consumed by
    table editor, 3D viewport, wire editor, SVG/PNG figure renderers, and the
    PDF dossier renderer.
@@ -50,7 +50,7 @@ flowchart TD
         PLOT["plotting.py (Z/SWR/Gain/F-B, 2D cuts, currents)"]
         VIEW3D["viewers/ (3D FF, near-field, geometry viewport IR)"]
         PDF["pdf_report.py (EN/RU vector dossier)"]
-        IOF["io/ (.afb.json project, .maa, NEC .in, CSV, Touchstone, .nfd-class NF)"]
+        IOF["io/ (.emfb.json project, .maa, NEC .in, CSV, Touchstone, .nfd-class NF)"]
     end
 
     subgraph L3["Layer 3 — Analysis & Synthesis"]
@@ -66,7 +66,7 @@ flowchart TD
         ACC["solver backends (optional accelerated: Cython/Rust/open-NEC)"]
     end
 
-    subgraph L1["Layer 1 — Core Model (src/antfieldbench/core/)"]
+    subgraph L1["Layer 1 — Core Model (src/emfieldbench/core/)"]
         DOC["document.py (AntennaDocument IR)"]
         WIRE["wire.py / segment.py (geometry, tapering segmentation)"]
         SRC["source.py / load.py (delta-gap pulses, RLC/trap/S-loads)"]
@@ -202,7 +202,7 @@ observable-specific, not a single global threshold.
 
 ## 6. I/O & persistence (Layer 4) — see also FILE_FORMATS.md
 
-- `io/project.py`: `.afb.json` schema-validated project (model + setup +
+- `io/project.py`: `.emfb.json` schema-validated project (model + setup +
   results snapshots + optimizer history) — FilterBench `project.py` pattern.
 - `io/maa.py`: clean-room `.maa` reader/writer (sections `***Wires***`,
   `***Source***`, `***Load***`, `Segmentation`, `G/H/M/R/AzEl/X`, comments).
@@ -239,16 +239,16 @@ through the undo command stack; no GUI import outside `ui/` (enforced by test).
 ## 8. CLI (Layer 5)
 
 ```
-antfieldbench new        model.afb.json [--from-maa file.maa]
-antfieldbench check      model.afb.json            # connectivity/intersection/quality report
-antfieldbench solve      model.afb.json --freq 14.05e6 [--json out.json]
-antfieldbench sweep      model.afb.json --band 14.0-14.35 [--mode detail|all|speculation|resonance|grid]
-antfieldbench farfield   model.afb.json --freq … --grid az:1,el:0.1 [--csv/--png/--json]
-antfieldbench nearfield  model.afb.json --box xmin..xmax,… --steps … --field E|H|EH
-antfieldbench optimize   model.afb.json --goals swr,gain --variables vars.json [--history]
-antfieldbench export     model.afb.json --touchstone z.s1p --csv … --nec cards.in --pdf report.pdf
-antfieldbench convert    in.maa out.afb.json | in.afb.json out.maa
-antfieldbench gui        [model.afb.json]
+emfieldbench new        model.emfb.json [--from-maa file.maa]
+emfieldbench check      model.emfb.json            # connectivity/intersection/quality report
+emfieldbench solve      model.emfb.json --freq 14.05e6 [--json out.json]
+emfieldbench sweep      model.emfb.json --band 14.0-14.35 [--mode detail|all|speculation|resonance|grid]
+emfieldbench farfield   model.emfb.json --freq … --grid az:1,el:0.1 [--csv/--png/--json]
+emfieldbench nearfield  model.emfb.json --box xmin..xmax,… --steps … --field E|H|EH
+emfieldbench optimize   model.emfb.json --goals swr,gain --variables vars.json [--history]
+emfieldbench export     model.emfb.json --touchstone z.s1p --csv … --nec cards.in --pdf report.pdf
+emfieldbench convert    in.maa out.emfb.json | in.emfb.json out.maa
+emfieldbench gui        [model.emfb.json]
 ```
 
 Rules inherited from FilterBench CLI contract: upfront validation (NaN/inf,
@@ -272,21 +272,21 @@ documented, every flag mapped to a GUI control (parity test).
 
 ## 10. Packaging & CI (adapted from FilterBench)
 
-- uv + hatchling, `src/antfieldbench` layout, `[gui]` extra (PySide6).
+- uv + hatchling, `src/emfieldbench` layout, `[gui]` extra (PySide6).
 - PyInstaller: Windows portable `.exe` (+zip, SHA256SUMS), macOS `.app`/`.dmg`
   (arm64/x86_64), Linux `.AppImage`/`.tar.gz` + desktop entry.
 - GitHub Actions: test matrix (offscreen Qt), build workflows per platform,
   version read from `pyproject.toml` (single source).
-- Data dirs: `~/.antfieldbench/` (installed) / beside-binary (portable), per
+- Data dirs: `~/.emfieldbench/` (installed) / beside-binary (portable), per
   `runtime.py` pattern.
 
 ## 11. Repository layout (proposed)
 
 ```
-AntFieldBench/
+EMFieldBench/
   PLAN.md  README.md  AGENTS.md  LICENSE  NOTICE
   pyproject.toml  uv.lock
-  src/antfieldbench/
+  src/emfieldbench/
     __init__.py  cli.py
     core/            document.py wire.py segment.py source.py load.py
                      ground.py equation.py connectivity.py units.py

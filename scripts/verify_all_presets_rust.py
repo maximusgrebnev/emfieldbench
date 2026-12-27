@@ -21,17 +21,17 @@ from typing import Any
 
 import numpy as np
 
-from antfieldbench.core.native_rust import (
+from emfieldbench.core.native_rust import (
     is_native_rust_available,
     native_rust_status,
     set_native_rust_enabled,
 )
-from antfieldbench.core.parallel import resolved_cpu_workers, set_cpu_threads
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.fields.farfield import compute_far_field, compute_surface_far_field
-from antfieldbench.presets import BUILTIN_PRESETS, preset_document
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.core.parallel import resolved_cpu_workers, set_cpu_threads
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.fields.farfield import compute_far_field, compute_surface_far_field
+from emfieldbench.presets import BUILTIN_PRESETS, preset_document
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 
 def verify_all_presets(

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build native Linux AntFieldBench portable .tar.gz archive and/or .AppImage.
+# Build native Linux EMFieldBench portable .tar.gz archive and/or .AppImage.
 #
 # Usage:
 #   ./packaging/build_linux.sh [--mode both|tarball|appimage|onefile] [--skip-tests]
@@ -44,7 +44,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
 ARCH="$(uname -m)"
-echo "=== AntFieldBench Linux Build ==="
+echo "=== EMFieldBench Linux Build ==="
 echo "Repo root : $REPO_ROOT"
 echo "Arch      : $ARCH"
 echo "Mode      : $MODE"
@@ -52,7 +52,7 @@ echo "Mode      : $MODE"
 # 1. Sync Python environment (prefer uv)
 if command -v uv >/dev/null 2>&1; then
     echo "[1/4] Syncing dependencies with uv..."
-    uv sync --group dev --group packaging --extra gui
+    uv sync --group dev --group packaging --extra gui --extra ai
     PY_EXE="$REPO_ROOT/.venv/bin/python"
 else
     PY_EXE="$REPO_ROOT/.venv/bin/python"
@@ -62,10 +62,10 @@ else
     fi
 fi
 
-VERSION="$("$PY_EXE" -c 'import antfieldbench; print(antfieldbench.__version__)')"
+VERSION="$("$PY_EXE" -c 'import emfieldbench; print(emfieldbench.__version__)')"
 echo "Package version: v$VERSION"
 
-ICON_PNG="$REPO_ROOT/src/antfieldbench/ui/assets/antfieldbench_icon.png"
+ICON_PNG="$REPO_ROOT/src/emfieldbench/ui/assets/emfieldbench_icon.png"
 if [[ ! -f "$ICON_PNG" ]]; then
     echo "Generating missing icon assets..."
     QT_QPA_PLATFORM=offscreen "$PY_EXE" "$REPO_ROOT/packaging/generate_icons.py"
@@ -94,11 +94,11 @@ mkdir -p "$RELEASE_DIR"
 
 if [[ "$MODE" == "onefile" ]]; then
     echo "[3/4] Building standalone single-file Linux ELF..."
-    export ANTFIELDBENCH_BUNDLE_MODE="onefile"
-    export ANTFIELDBENCH_EXE_NAME="AntFieldBench-Portable-v${VERSION}-linux-${ARCH}"
-    "$PY_EXE" -m PyInstaller --clean --noconfirm "$REPO_ROOT/packaging/antfieldbench_linux.spec"
+    export EMFIELDBENCH_BUNDLE_MODE="onefile"
+    export EMFIELDBENCH_EXE_NAME="EMFieldBench-Portable-v${VERSION}-linux-${ARCH}"
+    "$PY_EXE" -m PyInstaller --clean --noconfirm "$REPO_ROOT/packaging/emfieldbench_linux.spec"
 
-    OUT_BIN="$REPO_ROOT/dist/${ANTFIELDBENCH_EXE_NAME}"
+    OUT_BIN="$REPO_ROOT/dist/${EMFIELDBENCH_EXE_NAME}"
     if [[ ! -x "$OUT_BIN" ]]; then
         echo "error: expected single-file binary not found: $OUT_BIN" >&2
         exit 1
@@ -106,29 +106,29 @@ if [[ "$MODE" == "onefile" ]]; then
     cp -f "$OUT_BIN" "$RELEASE_DIR/"
 else
     echo "[3/4] Building Linux onedir bundle via PyInstaller..."
-    export ANTFIELDBENCH_BUNDLE_MODE="onedir"
-    export ANTFIELDBENCH_EXE_NAME="AntFieldBench"
-    "$PY_EXE" -m PyInstaller --clean --noconfirm "$REPO_ROOT/packaging/antfieldbench_linux.spec"
+    export EMFIELDBENCH_BUNDLE_MODE="onedir"
+    export EMFIELDBENCH_EXE_NAME="EMFieldBench"
+    "$PY_EXE" -m PyInstaller --clean --noconfirm "$REPO_ROOT/packaging/emfieldbench_linux.spec"
 
-    BUNDLE_DIR="$REPO_ROOT/dist/AntFieldBench"
-    if [[ ! -x "$BUNDLE_DIR/AntFieldBench" ]]; then
-        echo "error: expected executable not found: $BUNDLE_DIR/AntFieldBench" >&2
+    BUNDLE_DIR="$REPO_ROOT/dist/EMFieldBench"
+    if [[ ! -x "$BUNDLE_DIR/EMFieldBench" ]]; then
+        echo "error: expected executable not found: $BUNDLE_DIR/EMFieldBench" >&2
         exit 1
     fi
 
-    cp -f "$REPO_ROOT/packaging/linux/org.antfieldbench.workbench.desktop" "$BUNDLE_DIR/"
-    cp -f "$REPO_ROOT/packaging/linux/org.antfieldbench.workbench.xml" "$BUNDLE_DIR/"
+    cp -f "$REPO_ROOT/packaging/linux/org.emfieldbench.workbench.desktop" "$BUNDLE_DIR/"
+    cp -f "$REPO_ROOT/packaging/linux/org.emfieldbench.workbench.xml" "$BUNDLE_DIR/"
     cp -f "$REPO_ROOT/packaging/linux/install_desktop_entry.sh" "$BUNDLE_DIR/"
     chmod +x "$BUNDLE_DIR/install_desktop_entry.sh"
     cp -f "$REPO_ROOT/LICENSE" "$REPO_ROOT/NOTICE" "$BUNDLE_DIR/"
-    mkdir -p "$BUNDLE_DIR/AntFieldBench_Data"
+    mkdir -p "$BUNDLE_DIR/EMFieldBench_Data"
 
     if [[ "$MODE" == "both" || "$MODE" == "tarball" ]]; then
         echo "[4/4] Packaging portable .tar.gz archive..."
-        TAR_NAME="AntFieldBench-v${VERSION}-linux-${ARCH}.tar.gz"
+        TAR_NAME="EMFieldBench-v${VERSION}-linux-${ARCH}.tar.gz"
         TAR_PATH="$RELEASE_DIR/$TAR_NAME"
         rm -f "$TAR_PATH"
-        tar -C "$REPO_ROOT/dist" -czf "$TAR_PATH" "AntFieldBench"
+        tar -C "$REPO_ROOT/dist" -czf "$TAR_PATH" "EMFieldBench"
         echo "Built portable tarball: $TAR_PATH"
     fi
 
@@ -142,41 +142,41 @@ else
             echo "note: appimagetool not found — skipping .AppImage (tarball built)."
         else
             echo "[4/4] Building AppImage with $TOOL..."
-            APPDIR="$(mktemp -d "${TMPDIR:-/tmp}/antfieldbench-appdir.XXXXXX")"
+            APPDIR="$(mktemp -d "${TMPDIR:-/tmp}/emfieldbench-appdir.XXXXXX")"
             trap 'rm -rf "$APPDIR"' EXIT
 
             mkdir -p \
-                "$APPDIR/usr/lib/antfieldbench" \
+                "$APPDIR/usr/lib/emfieldbench" \
                 "$APPDIR/usr/share/applications" \
                 "$APPDIR/usr/share/icons/hicolor/256x256/apps" \
                 "$APPDIR/usr/share/mime/packages"
 
-            cp -a "$BUNDLE_DIR/." "$APPDIR/usr/lib/antfieldbench/"
-            rm -rf "$APPDIR/usr/lib/antfieldbench/AntFieldBench_Data"
+            cp -a "$BUNDLE_DIR/." "$APPDIR/usr/lib/emfieldbench/"
+            rm -rf "$APPDIR/usr/lib/emfieldbench/EMFieldBench_Data"
 
-            cp -f "$REPO_ROOT/packaging/linux/org.antfieldbench.workbench.desktop" \
-                "$APPDIR/org.antfieldbench.workbench.desktop"
-            cp -f "$REPO_ROOT/packaging/linux/org.antfieldbench.workbench.desktop" \
-                "$APPDIR/usr/share/applications/org.antfieldbench.workbench.desktop"
-            cp -f "$REPO_ROOT/packaging/linux/org.antfieldbench.workbench.xml" \
-                "$APPDIR/usr/share/mime/packages/org.antfieldbench.workbench.xml"
+            cp -f "$REPO_ROOT/packaging/linux/org.emfieldbench.workbench.desktop" \
+                "$APPDIR/org.emfieldbench.workbench.desktop"
+            cp -f "$REPO_ROOT/packaging/linux/org.emfieldbench.workbench.desktop" \
+                "$APPDIR/usr/share/applications/org.emfieldbench.workbench.desktop"
+            cp -f "$REPO_ROOT/packaging/linux/org.emfieldbench.workbench.xml" \
+                "$APPDIR/usr/share/mime/packages/org.emfieldbench.workbench.xml"
 
-            cp -f "$ICON_PNG" "$APPDIR/org.antfieldbench.workbench.png"
+            cp -f "$ICON_PNG" "$APPDIR/org.emfieldbench.workbench.png"
             cp -f "$ICON_PNG" "$APPDIR/.DirIcon"
-            cp -f "$ICON_PNG" "$APPDIR/usr/share/icons/hicolor/256x256/apps/org.antfieldbench.workbench.png"
+            cp -f "$ICON_PNG" "$APPDIR/usr/share/icons/hicolor/256x256/apps/org.emfieldbench.workbench.png"
 
             cat > "$APPDIR/AppRun" <<'APPRUN_EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "${0}")")"
 export XDG_DATA_DIRS="${HERE}/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-exec "${HERE}/usr/lib/antfieldbench/AntFieldBench" "$@"
+exec "${HERE}/usr/lib/emfieldbench/EMFieldBench" "$@"
 APPRUN_EOF
             chmod +x "$APPDIR/AppRun"
             chmod 0755 "$APPDIR"
             chmod -R a+rX "$APPDIR"
             chmod a+rx "$APPDIR/AppRun"
 
-            APPIMAGE_NAME="AntFieldBench-v${VERSION}-linux-${ARCH}.AppImage"
+            APPIMAGE_NAME="EMFieldBench-v${VERSION}-linux-${ARCH}.AppImage"
             APPIMAGE_PATH="$RELEASE_DIR/$APPIMAGE_NAME"
             rm -f "$APPIMAGE_PATH"
 
@@ -191,7 +191,7 @@ fi
 (
     cd "$RELEASE_DIR"
     shopt -s nullglob
-    LINUX_FILES=(AntFieldBench-*-linux-* AntFieldBench-Portable-*-linux-*)
+    LINUX_FILES=(EMFieldBench-*-linux-* EMFieldBench-Portable-*-linux-*)
     if [[ ${#LINUX_FILES[@]} -gt 0 ]]; then
         if command -v sha256sum >/dev/null 2>&1; then
             sha256sum "${LINUX_FILES[@]}" > "SHA256SUMS-linux.txt"

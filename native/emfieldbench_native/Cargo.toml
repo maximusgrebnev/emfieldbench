@@ -1,0 +1,16 @@
+[package]
+name = "emfieldbench_native"
+version = "0.2.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Zero-dependency FP64 Rust native CPU solver kernels for EMFieldBench"
+
+[lib]
+name = "emfieldbench_native"
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

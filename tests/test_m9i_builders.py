@@ -9,11 +9,11 @@ import json
 
 import pytest
 
-from antfieldbench.analysis.derived import swr_from_zin
-from antfieldbench.model import builders
-from antfieldbench.model.hashing import document_model_hash
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.analysis.derived import swr_from_zin
+from emfieldbench.model import builders
+from emfieldbench.model.hashing import document_model_hash
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 FREQ = 14.05e6
 LAM = builders.C_M_PER_S / FREQ
@@ -123,7 +123,7 @@ def test_gui_build_path_matches_core_exactly():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])  # noqa: F841
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window()
     try:
@@ -143,9 +143,9 @@ def test_gui_build_path_matches_core_exactly():
 
 
 def test_cli_build_roundtrip(tmp_path):
-    from antfieldbench import cli
+    from emfieldbench import cli
 
-    out = tmp_path / "yag.afb.json"
+    out = tmp_path / "yag.emfb.json"
     rc = cli.main([
         "build", "yagi", str(out), "--freq", "14.05e6",
         # NOTE: negative values need the --opt=value form (argparse

@@ -1,5 +1,5 @@
 {
-  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "card_schema": "emfieldbench/benchmark-card@0.1",
   "id": "bench-008-real-ground-elevated-dipole-v2",
   "title": "Elevated dipole over real ground — Fresnel-weighted fields, PEC-image Z (M2d-A oracle)",
   "milestone": "M2",

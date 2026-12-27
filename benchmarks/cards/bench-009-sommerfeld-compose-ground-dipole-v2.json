@@ -1,5 +1,5 @@
 {
-  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "card_schema": "emfieldbench/benchmark-card@0.1",
   "id": "bench-009-sommerfeld-compose-ground-dipole-v2",
   "title": "Low dipole over lossy ground — Sommerfeld compose Z (ground loss inside Z, M2d-B oracle)",
   "milestone": "M2",

@@ -8,19 +8,19 @@ from __future__ import annotations
 
 import pytest
 
-from antfieldbench.analysis.matching import (
+from emfieldbench.analysis.matching import (
     MatchError,
     match_series_ladder,
 )
-from antfieldbench.io.project import load_project
-from antfieldbench.model import builders
-from antfieldbench.model.hashing import document_model_hash
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.io.project import load_project
+from emfieldbench.model import builders
+from emfieldbench.model.hashing import document_model_hash
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 FREQ = 14.05e6
 LAM = builders.C_M_PER_S / FREQ
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 
 
 def _zin(doc, freq=FREQ):
@@ -72,7 +72,7 @@ def test_small_dipole_unreachability_is_measured_physics():
     deck = load_project(DECK)
     z0 = _zin(deck)
     assert z0.real < 3.0 and z0.imag < -2000  # far off, precondition
-    from antfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.document import AntennaDocument
 
     def probe(pulse):
         d2 = load_project(DECK).to_dict()
@@ -103,7 +103,7 @@ def test_ladder_refusals():
                                    "pulse": "B0",
                                    "params": {"r_ohm": 2.0,
                                               "x_ohm": 0.0}}]
-    from antfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.document import AntennaDocument
 
     with pytest.raises(MatchError, match="existing loads"):
         match_series_ladder(AntennaDocument.from_dict(dd), FREQ,
@@ -113,12 +113,12 @@ def test_ladder_refusals():
 
 
 def test_cli_ladder_roundtrip(tmp_path):
-    from antfieldbench import cli
+    from emfieldbench import cli
 
-    dip = tmp_path / "d.afb.json"
+    dip = tmp_path / "d.emfb.json"
     assert cli.main(["build", "dipole", str(dip), "--length",
                      f"{0.44 * LAM:.6f}", "--force"]) == 0
-    out = tmp_path / "m.afb.json"
+    out = tmp_path / "m.emfb.json"
     rc = cli.main(["match", str(dip), "--ladder", "1:B4,1:B12",
                    "--target", "55+20j", "--ladder-evals", "60",
                    "--apply", str(out)])

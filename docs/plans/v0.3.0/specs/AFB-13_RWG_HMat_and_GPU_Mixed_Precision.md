@@ -17,13 +17,13 @@ With `AFB-12` complete, dense 3D RWG solves are fast up to `~15,000–25,000` ed
 ## 2. Phased Implementation Plan
 
 ### Stage 1 (`afb13-1`) — 3D RWG H-Matrix / ACA Solver Backend
-- Wire [RwgHierarchicalOperator](file:///Users/mgrebnev/AntFieldBench/src/antfieldbench/solver/hmat/rwg_operator.py) into `HmatBackend` (`src/antfieldbench/solver/hmat/backend.py`) so `backend="hmat"` natively supports 3D solid metallic surfaces (`doc.has_surface`) in addition to PWS thin wires.
+- Wire [RwgHierarchicalOperator](file:///Users/mgrebnev/EMFieldBench/src/emfieldbench/solver/hmat/rwg_operator.py) into `HmatBackend` (`src/emfieldbench/solver/hmat/backend.py`) so `backend="hmat"` natively supports 3D solid metallic surfaces (`doc.has_surface`) in addition to PWS thin wires.
 - Implement a **block-Jacobi / sparse near-block LU preconditioner** reusing the exact near-diagonal blocks already computed by `RwgHierarchicalOperator` (zero extra matrix evaluations) paired with restarted GMRES (`scipy.sparse.linalg.gmres`) and honest relative residual verification (`||Z I - V|| / ||V|| <= 1e-4`).
 - Enforce honest memory estimation & refusal when even compressed H-Matrix memory exceeds host RAM, while lifting the dense `max_surface_rwg_edges` guard specifically for the compressed `hmat` path.
 
 ### Stage 2 (`afb13-2`) — Multi-Level H-Matrix Tree & Native Rust ACA/Matvec
 - Upgrade single-level `RwgHierarchicalOperator` to a **multi-level hierarchical cluster tree** (recursive weak-admissibility splitting) so memory and build complexity scale cleanly toward $O(M \log M)$ on `10,000–60,000+` edge 2D/3D surfaces.
-- Move the hot ACA pivot loop and block matvec (`near` dense GEMV + `far` `U @ (W @ v)`) into `native/antfieldbench_native/` (ABI v3) to eliminate Python per-row/col `ctypes` call overhead (cutting H-Matrix build time by an estimated 4×–8×).
+- Move the hot ACA pivot loop and block matvec (`near` dense GEMV + `far` `U @ (W @ v)`) into `native/emfieldbench_native/` (ABI v3) to eliminate Python per-row/col `ctypes` call overhead (cutting H-Matrix build time by an estimated 4×–8×).
 
 ### Stage 3 (`afb13-3`) — GPU Mixed-Precision LU, Sweep Mesh Caching & Hybrid Wire Offload
 - **RTX 4090 Mixed-Precision Iterative Refinement (`gpu_dense`):** Optional/automatic `FP32` cuSOLVER LU factorization (`cgetrf`/`cgetrs`) followed by 1–3 `FP64` residual refinement steps against the on-device `FP64` matrix — exploiting the RTX 4090's 64× FP32/FP64 throughput ratio for an estimated **3×–5×** solve speedup on $M \ge 3{,}000$ while preserving `< 1e-12` FP64 accuracy (with automatic fallback to pure FP64 LU if condition number degrades convergence).

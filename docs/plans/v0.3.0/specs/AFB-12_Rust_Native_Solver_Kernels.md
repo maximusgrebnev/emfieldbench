@@ -1,7 +1,7 @@
-# AFB-12 — Rust Native Solver Kernels (`antfieldbench_native`)
+# AFB-12 — Rust Native Solver Kernels (`emfieldbench_native`)
 
 > **Track:** `v0.3.0` · **Status:** ✅ Complete (Stages 1–5 verified, ABI v2)
-> **Architecture:** Zero-dependency `std` Rust `cdylib` (`native/antfieldbench_native/`) loaded via zero-copy `ctypes` bridge (`src/antfieldbench/core/native_rust.py`) with 100% automatic pure-Python NumPy fallback.
+> **Architecture:** Zero-dependency `std` Rust `cdylib` (`native/emfieldbench_native/`) loaded via zero-copy `ctypes` bridge (`src/emfieldbench/core/native_rust.py`) with 100% automatic pure-Python NumPy fallback.
 
 ---
 
@@ -25,47 +25,47 @@ Live CPU profiling on 10-core Apple Silicon (`2026-12-26`) shows where solver wa
 
 ## 2. ABI & Build Architecture (`cdylib` + `ctypes`)
 
-Using a pure-`std` Rust `cdylib` crate (`native/antfieldbench_native/`) instead of CPython-ABI-coupled C extensions gives:
+Using a pure-`std` Rust `cdylib` crate (`native/emfieldbench_native/`) instead of CPython-ABI-coupled C extensions gives:
 1. **Zero external crate dependencies** — compiles 100% offline in ~1.5 s via `cargo build --release`, using `std::thread::scope` + lock-free `AtomicUsize` dynamic work stealing and Gauss AGM `ellipk(m)` (`~1e-16` accuracy).
 2. **Zero CPython ABI lock-in** — one `.dylib` / `.dll` / `.so` works across Python 3.12+, venvs, and PyInstaller portable bundles.
 3. **Zero-copy NumPy interop & GIL release** — `ctypes.CDLL` automatically releases the GIL while Rust reads/writes contiguous `float64` / `complex128` buffers directly.
 4. **Honest controls & deterministic fallback:**
-   - Honors `AFB_CPU_THREADS` / Settings **CPU Parallel Threads** (`resolved_cpu_workers()`).
-   - `AFB_NATIVE_RUST=0` (or `set_native_rust_enabled(False)`) forces pure-Python NumPy for A/B parity & benchmarks.
+   - Honors `EMFB_CPU_THREADS` / Settings **CPU Parallel Threads** (`resolved_cpu_workers()`).
+   - `EMFB_NATIVE_RUST=0` (or `set_native_rust_enabled(False)`) forces pure-Python NumPy for A/B parity & benchmarks.
    - Missing binary falls back transparently to pure-Python NumPy (zero errors, zero behavior drift).
-   - Pure headless boundary: `src/antfieldbench/core/native_rust.py` has zero Qt/VTK imports.
+   - Pure headless boundary: `src/emfieldbench/core/native_rust.py` has zero Qt/VTK imports.
 
 ---
 
 ## 3. Phased Implementation Plan
 
 ### Stage 1 (`afb12-1`) — Crate Scaffold, Build Helper & Python Bridge
-- Create `native/antfieldbench_native/` (`Cargo.toml`, `src/lib.rs`, `src/pool.rs`, `src/rwg.rs`, `src/pws.rs`, `src/farfield.rs`) with `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`.
-- Create `src/antfieldbench/core/native_rust.py`: ABI version check (`afb_native_abi_version`), discovery across `src/antfieldbench/_native/` and `native/antfieldbench_native/target/release/`, runtime toggle (`AFB_NATIVE_RUST`), status telemetry (`native_rust_status()`), and zero-copy NumPy wrappers.
-- Create `scripts/build_native_rust.py` to compile and install the platform library into `src/antfieldbench/_native/` (ignored from git or bundled during packaging).
+- Create `native/emfieldbench_native/` (`Cargo.toml`, `src/lib.rs`, `src/pool.rs`, `src/rwg.rs`, `src/pws.rs`, `src/farfield.rs`) with `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`.
+- Create `src/emfieldbench/core/native_rust.py`: ABI version check (`emfb_native_abi_version`), discovery across `src/emfieldbench/_native/` and `native/emfieldbench_native/target/release/`, runtime toggle (`EMFB_NATIVE_RUST`), status telemetry (`native_rust_status()`), and zero-copy NumPy wrappers.
+- Create `scripts/build_native_rust.py` to compile and install the platform library into `src/emfieldbench/_native/` (ignored from git or bundled during packaging).
 
 ### Stage 2 (`afb12-2`) — Rust 3D RWG CPU Assembly Kernel (`src/rwg.rs`)
-- Fused multi-threaded FP64 `afb_rwg_assemble_z`:
+- Fused multi-threaded FP64 `emfb_rwg_assemble_z`:
   - Computes far-field centroid moments + near-pair 7-point Dunavant quadrature + exact Wilton (1984) analytic `1/R` scalar & vector triangle integrals in thread-local L2 buffers (`O(T)` scratch instead of `O(T²)` — eliminates ~2 GB of temporary `(T, T, 3)` RAM!).
   - Scatters incident edge contributions directly into `(M, M)` complex128 `Z` with exact IEEE-754 commutative determinism (`t_plus` + `t_minus`, independent of thread scheduling).
   - Supports free space, PEC/real ground image reflection (`ground_mode in ("perfect", "real")`), half-RWG grounded edges (`t_minus == -1`), and exact sparse metallic sheet loss (`Z_s`).
 - Hook into `formulation/rwg.py:assemble_rwg_impedance` when `far_s0_fn is None` and native Rust is active.
 
 ### Stage 3 (`afb12-3`) — Rust PWS Wire Assembly & 3D Far-Field Kernels (`src/pws.rs`, `src/farfield.rs`)
-- `afb_pws_segment_blocks`: fused 2×2 far-field GL + 8×8 near-pair GL + closed-form `analytic_inner_static` + exact coaxial cylindrical `ellipk` (Gauss AGM) & split-interval smooth remainder, parallelized over observation rows `0..N` with zero `(N, N)` scratch arrays.
+- `emfb_pws_segment_blocks`: fused 2×2 far-field GL + 8×8 near-pair GL + closed-form `analytic_inner_static` + exact coaxial cylindrical `ellipk` (Gauss AGM) & split-interval smooth remainder, parallelized over observation rows `0..N` with zero `(N, N)` scratch arrays.
 - `afb_far_field_nvec`: fused SIMD + multi-threaded CPU radiation integral `N(r̂) = Σ_t exp(j k r̂·r_t) M_t` for both 3D RWG surfaces and wire segments (wired into `rwg_far_field` and `fields/farfield.py` when no GPU `nvec_fn` is passed).
 
 ### Stage 4 (`afb12-4`) — Rust Sommerfeld Real-Ground, Radiation Power & H-Matrix/ACA Engine (ABI v2) ✅
-- **`src/sommerfeld.rs` (`afb_sommerfeld_assemble_q`):** Fused multi-threaded FP64 4×4 bivariate cubic Lagrange interpolation + NEC-2 azimuth remainder projection + `(q × q)` basis contraction for `assemble_sommerfeld_remainder`, `_galerkin`, and `_pws` (returns `rc = 1` if any `r1 > r1_max` so Python's large-`R1` asymptotic continuation runs seamlessly).
-- **`src/radiation.rs` (`afb_wire_radiation_power_sum`):** Fused multi-threaded FP64 400×720 (`288,000` directions) radiation power integral accumulating `Σ w |N_perp|²` in stack registers with zero 14 MB output allocation; wired into `formulation/radiation.py` alongside `rust_wire_far_field_nvec` for `radiation_power_real_ground`.
-- **`src/pws.rs` (`afb_pws_rect_blocks`) & parallel `PwsHierarchicalOperator`:** Rectangular `(2M, 2S)` PWS block kernel accelerating `matrix_free`, `PwsBandPreconditioner`, and `hmat`, paired with parallel `(bi, bj)` block construction and nested-worker thread-budget guarding (`_rust_threads()`).
-- **`src/rwg.rs` (`afb_rwg_eval_block`) & `RwgHierarchicalOperator` (`solver/hmat/rwg_operator.py`):** Triangle-grouped, exact-symmetrized arbitrary `(nr, nc)` 3D RWG sub-block evaluator (zero full `(M, M)` or `(T, T)` allocations) driving weak-ACA compression for large-$M$ 3D surfaces.
+- **`src/sommerfeld.rs` (`emfb_sommerfeld_assemble_q`):** Fused multi-threaded FP64 4×4 bivariate cubic Lagrange interpolation + NEC-2 azimuth remainder projection + `(q × q)` basis contraction for `assemble_sommerfeld_remainder`, `_galerkin`, and `_pws` (returns `rc = 1` if any `r1 > r1_max` so Python's large-`R1` asymptotic continuation runs seamlessly).
+- **`src/radiation.rs` (`emfb_wire_radiation_power_sum`):** Fused multi-threaded FP64 400×720 (`288,000` directions) radiation power integral accumulating `Σ w |N_perp|²` in stack registers with zero 14 MB output allocation; wired into `formulation/radiation.py` alongside `rust_wire_far_field_nvec` for `radiation_power_real_ground`.
+- **`src/pws.rs` (`emfb_pws_rect_blocks`) & parallel `PwsHierarchicalOperator`:** Rectangular `(2M, 2S)` PWS block kernel accelerating `matrix_free`, `PwsBandPreconditioner`, and `hmat`, paired with parallel `(bi, bj)` block construction and nested-worker thread-budget guarding (`_rust_threads()`).
+- **`src/rwg.rs` (`emfb_rwg_eval_block`) & `RwgHierarchicalOperator` (`solver/hmat/rwg_operator.py`):** Triangle-grouped, exact-symmetrized arbitrary `(nr, nc)` 3D RWG sub-block evaluator (zero full `(M, M)` or `(T, T)` allocations) driving weak-ACA compression for large-$M$ 3D surfaces.
 
 ### Stage 5 (`afb12-5`) — Verification Pyramid, Parity Gates & Packaging ✅
 - `tests/test_native_rust.py` (**19 tests**):
-  - FP64 parity `< 1e-12` vs pure-Python (`AFB_NATIVE_RUST=0`) across wire PWS (`dipole_20m`, `yagi_5el_20m`, `four_square_20m`, `reflectarray_5x5`), 3D RWG surfaces (free, PEC image, sheet loss, 19-el AESA), 3D far-field & 400×720 `radiation_power` / `radiation_power_real_ground`, Sommerfeld pulse/galerkin/PWS + `r1 > r1_max` asymptotic fallback, `hmat` / `matrix_free`, and `RwgHierarchicalOperator` sub-block exact parity + ACA compression.
+  - FP64 parity `< 1e-12` vs pure-Python (`EMFB_NATIVE_RUST=0`) across wire PWS (`dipole_20m`, `yagi_5el_20m`, `four_square_20m`, `reflectarray_5x5`), 3D RWG surfaces (free, PEC image, sheet loss, 19-el AESA), 3D far-field & 400×720 `radiation_power` / `radiation_power_real_ground`, Sommerfeld pulse/galerkin/PWS + `r1 > r1_max` asymptotic fallback, `hmat` / `matrix_free`, and `RwgHierarchicalOperator` sub-block exact parity + ACA compression.
   - Thread-count determinism (`1T == NT` to `< 1e-14`), graceful fallback when disabled/absent, and headless purity check (`0` violations).
-- Packaging hooks in `packaging/antfieldbench_{macos,win_portable,linux}.spec` (with `lipo` arch validation on macOS) and optional `scripts/build_native_rust.py` invocation in `packaging/build_{macos_dmg.sh,linux.sh,windows_portable.ps1}`.
+- Packaging hooks in `packaging/emfieldbench_{macos,win_portable,linux}.spec` (with `lipo` arch validation on macOS) and optional `scripts/build_native_rust.py` invocation in `packaging/build_{macos_dmg.sh,linux.sh,windows_portable.ps1}`.
 
 ---
 
@@ -91,7 +91,7 @@ Using a pure-`std` Rust `cdylib` crate (`native/antfieldbench_native/`) instead 
 
 ### Cross-Platform Windows 11 Desktop Verification (`VAULT`, 32T CPU [16T Auto] + RTX 4090, `2026-12-27`)
 
-Compiled cleanly via MSVC (`antfieldbench_native.dll`, `251.0 KiB`, `3.06 s`), `19/19` passed in `tests/test_native_rust.py`, reproducible via `scripts/bench_mac_desktop.py`:
+Compiled cleanly via MSVC (`emfieldbench_native.dll`, `251.0 KiB`, `3.06 s`), `19/19` passed in `tests/test_native_rust.py`, reproducible via `scripts/bench_mac_desktop.py`:
 
 | Workload | 1T Python | 16T Python | 16T Rust | RTX 4090 FP64 | Rust vs 1T / 16T | Rust FP64 Parity |
 |---|---:|---:|---:|---:|---:|---:|

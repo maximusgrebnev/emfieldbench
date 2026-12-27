@@ -1,5 +1,5 @@
 """Verification suite for the 6 Airborne & Radar Phased Array 3D RWG presets
-and draggable table column dividers across AntFieldBench UI tables.
+and draggable table column dividers across EMFieldBench UI tables.
 
 Covers:
 1. Catalog registration (96 presets, 20 surface templates), strict bare
@@ -26,15 +26,15 @@ import numpy as np
 import pytest
 from scipy.linalg import lu_factor, lu_solve
 
-from antfieldbench import cli
-from antfieldbench import presets as P
-from antfieldbench.analysis.multiport import (
+from emfieldbench import cli
+from emfieldbench import presets as P
+from emfieldbench.analysis.multiport import (
     check_passivity,
     check_reciprocity,
     compute_s_params,
 )
-from antfieldbench.constants import ETA0
-from antfieldbench.formulation.rwg import (
+from emfieldbench.constants import ETA0
+from emfieldbench.formulation.rwg import (
     DEFAULT_MAX_SURFACE_RWG_EDGES,
     assemble_rwg_impedance,
     extract_surface_ports,
@@ -43,26 +43,26 @@ from antfieldbench.formulation.rwg import (
     rwg_triangle_currents,
     surface_port_basis_matrix,
 )
-from antfieldbench.formulation.rwg_airborne import (
+from emfieldbench.formulation.rwg_airborne import (
     build_adaptive_null_array,
     build_conformal_cyl_patch,
     build_vivaldi_eggcrate,
     circular_taylor_weights,
     lcmv_null_weights,
 )
-from antfieldbench.formulation.rwg_meshes import (
+from emfieldbench.formulation.rwg_meshes import (
     SURFACE_DEFAULT_FREQ_MHZ,
     SURFACE_PARAM_SPECS,
     SURFACE_TEMPLATES,
     build_surface_mesh_from_spec,
 )
-from antfieldbench.formulation.rwg_satcom import build_hex_patch_aesa
-from antfieldbench.formulation.surface_layers import analyze_surface_topology
-from antfieldbench.io.project import load_project
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.model.hashing import document_model_hash
-from antfieldbench.preset_references import PRESET_REFERENCE_SPECS
-from antfieldbench.ui.i18n import CATALOG
+from emfieldbench.formulation.rwg_satcom import build_hex_patch_aesa
+from emfieldbench.formulation.surface_layers import analyze_surface_topology
+from emfieldbench.io.project import load_project
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.model.hashing import document_model_hash
+from emfieldbench.preset_references import PRESET_REFERENCE_SPECS
+from emfieldbench.ui.i18n import CATALOG
 
 AIRBORNE_RADAR_KEYS: dict[str, str] = {
     "airborne_wx_radar_xband": "Phased Arrays",
@@ -201,9 +201,9 @@ def test_catalog_groups_refs_and_i18n():
 def test_headless_core_imports_zero_gui():
     code = (
         "import sys; "
-        "import antfieldbench.formulation.rwg_airborne, "
-        "antfieldbench.formulation.rwg_satcom, "
-        "antfieldbench.formulation.rwg_meshes; "
+        "import emfieldbench.formulation.rwg_airborne, "
+        "emfieldbench.formulation.rwg_satcom, "
+        "emfieldbench.formulation.rwg_meshes; "
         "bad = [m for m in sys.modules if any(k in m.lower() "
         "for k in ('pyside6', 'pyqt', 'pyvista', 'vtk', 'matplotlib'))]; "
         "assert not bad, f'GUI leak: {bad}'"
@@ -242,10 +242,10 @@ def test_preset_rebuild_cli_port_matrix_and_layers(key: str, tmp_path: Path):
     assert document_model_hash(doc) == document_model_hash(doc2)
     assert doc.primary_surface is not None
 
-    # CLI parity: entry["cli"] replays cleanly through antfieldbench CLI
+    # CLI parity: entry["cli"] replays cleanly through emfieldbench CLI
     out_file = tmp_path / f"{key}.afproj"
     tokens = shlex.split(entry["cli"])
-    assert tokens[0] == "antfieldbench"
+    assert tokens[0] == "emfieldbench"
     args = [str(out_file) if tok == "OUT" else tok for tok in tokens[1:]]
     rc = cli.main(args)
     assert rc == 0, f"CLI replay failed for {key}: {entry['cli']}"
@@ -504,9 +504,9 @@ def test_adaptive_null_steering_array_physics_and_multiport():
 def test_all_tables_have_interactive_draggable_column_dividers():
     from PySide6.QtWidgets import QApplication, QHeaderView
 
-    from antfieldbench.ui.compare_dialog import CompareSolversDialog
-    from antfieldbench.ui.limits_dialog import LimitsDialog
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.compare_dialog import CompareSolversDialog
+    from emfieldbench.ui.limits_dialog import LimitsDialog
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)

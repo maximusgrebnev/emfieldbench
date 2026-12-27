@@ -1,7 +1,7 @@
 # Technical Specification: `AFB-11` — CAD Mesh Import (`.stl` / `.obj`) & Parametric Arbitrary-Ring Custom AESA Engine
 
 * **Status:** Planned (`v0.3.0` / Post-`v0.2.0` Track) — **Audited 2026-12-26**
-* **Target Modules:** `src/antfieldbench/io/cad_mesh.py`, `src/antfieldbench/analysis/array_taper.py`, `src/antfieldbench/formulation/rwg_meshes.py`, `src/antfieldbench/formulation/rwg_satcom.py`, `src/antfieldbench/formulation/rwg_airborne.py`, `src/antfieldbench/model/document.py`, `src/antfieldbench/model/builders.py`, `src/antfieldbench/cli.py`, `src/antfieldbench/ui/`
+* **Target Modules:** `src/emfieldbench/io/cad_mesh.py`, `src/emfieldbench/analysis/array_taper.py`, `src/emfieldbench/formulation/rwg_meshes.py`, `src/emfieldbench/formulation/rwg_satcom.py`, `src/emfieldbench/formulation/rwg_airborne.py`, `src/emfieldbench/model/document.py`, `src/emfieldbench/model/builders.py`, `src/emfieldbench/cli.py`, `src/emfieldbench/ui/`
 * **Solver Compatibility:** `rwg_surface` (`AFB-EFIE-RWG-3D-1.0` on CPU FP64, `gpu_dense` NVIDIA CUDA FP64, and `gpu_metal` Apple Silicon Metal)
 * **Depends on:** `AFB-05` (Multi-Port / MIMO RWG ports, shipped)
 
@@ -9,12 +9,12 @@
 
 ## 0. Codebase Audit Notes (2026-12-26)
 
-Verified against live `AntFieldBench 0.1.1` (`96` presets, `20` native 3D RWG templates):
+Verified against live `EMFieldBench 0.1.1` (`96` presets, `20` native 3D RWG templates):
 
 1. **Reuse existing Taylor implementations (do not duplicate):**
-   - Exact 2D circular Taylor illumination already lives in `src/antfieldbench/formulation/rwg_airborne.py:circular_taylor_weights` (Hansen / Mailloux §3.1.4 using `scipy.special.jn_zeros(1, n_bar)` and `scipy.special.j0`).
-   - 1D Taylor line-source illumination already lives in `src/antfieldbench/formulation/rwg_satcom.py:_taylor_weights` (Balanis §7.6).
-   - **Consolidation:** move/export both from `src/antfieldbench/analysis/array_taper.py` (with thin re-exports in `rwg_airborne.py` / `rwg_satcom.py` for zero regressions), and add Dolph–Chebyshev and cosine-on-pedestal tapers alongside them.
+   - Exact 2D circular Taylor illumination already lives in `src/emfieldbench/formulation/rwg_airborne.py:circular_taylor_weights` (Hansen / Mailloux §3.1.4 using `scipy.special.jn_zeros(1, n_bar)` and `scipy.special.j0`).
+   - 1D Taylor line-source illumination already lives in `src/emfieldbench/formulation/rwg_satcom.py:_taylor_weights` (Balanis §7.6).
+   - **Consolidation:** move/export both from `src/emfieldbench/analysis/array_taper.py` (with thin re-exports in `rwg_airborne.py` / `rwg_satcom.py` for zero regressions), and add Dolph–Chebyshev and cosine-on-pedestal tapers alongside them.
 2. **Circular Taylor formula & SLL sign convention fix:**
    - The exact Hansen circular Taylor coefficient has $J_0(\pi u_m)$ in the **denominator** (where $u_m = \mu_m / \pi$ and $\mu_m$ is the $m$-th positive root of $J_1(\mu)=0$), matching `rwg_airborne.py:87`:
      $$g(r_k) = 1 + \sum_{m=1}^{\bar{n}-1} \frac{-1}{J_0(\pi u_m)} \frac{\prod_{n=1}^{\bar{n}-1} \left(1 - u_m^2 / z_n^2\right)}{\prod_{n \neq m} \left(1 - u_m^2 / u_n^2\right)} J_0(\pi u_m r_k)$$
@@ -23,7 +23,7 @@ Verified against live `AntFieldBench 0.1.1` (`96` presets, `20` native 3D RWG te
    - `hex_patch_aesa` currently caps `n_rings` at `1..3` (`rwg_meshes.py:550`, `rwg_satcom.py:327`) and already supports `taylor_sll_db`, `taylor_nbar`, `scan_theta_deg`, `scan_phi_deg`, `dual_beam_sep_deg`, and `monopulse_mode`.
    - 3D RWG multi-port S-parameters & MIMO (`AFB-05`) are already supported for multi-feed RWG meshes; Module B wires `port_mode="multiport_per_element"` directly into the existing integral-port RWG pipeline.
 4. **Schema strictness (`model/document.py`):**
-   - `SurfaceSpec` enforces `_no_unknown_keys`. Adding `imported_mesh` fields (`source_format`, `unit_scale_m`, `vertices_m` / `vertices_b64`, `triangles` / `triangles_b64`, `feeds`) MUST be strictly additive and backward-compatible with `antfieldbench/project@0.1`, preserving exact `document_model_hash()` determinism.
+   - `SurfaceSpec` enforces `_no_unknown_keys`. Adding `imported_mesh` fields (`source_format`, `unit_scale_m`, `vertices_m` / `vertices_b64`, `triangles` / `triangles_b64`, `feeds`) MUST be strictly additive and backward-compatible with `emfieldbench/project@0.1`, preserving exact `document_model_hash()` determinism.
 
 ---
 
@@ -31,13 +31,13 @@ Verified against live `AntFieldBench 0.1.1` (`96` presets, `20` native 3D RWG te
 
 1. **Strict Headless Core:** All `.stl`/`.obj` parsing, vertex welding, topological RWG validation, aperture taper calculation, and mesh generation reside strictly in `io/`, `analysis/`, and `formulation/` using pure `numpy`/`scipy` and the Python standard library — zero imports from `PySide6`, `pyvista`, `vtk`, or heavy external mesh libraries (`trimesh`).
 2. **Honest Refusals:** Ill-posed CAD meshes (degenerate zero-area triangles, non-manifold edges, disconnected floating shells without ports, `NaN`/`Inf` vertices, or edges violating electrical size limits $\Delta < \lambda/2000$) raise explicit named errors (`MeshValidationError` in `model/errors.py`) with actionable diagnostics — never silent geometry mutations.
-3. **CLI ↔ GUI Parity:** Every CAD mesh import and custom AESA generation workflow maps deterministically to an exact reproducible `antfieldbench` CLI command logged in the workbench `Logs` tab.
+3. **CLI ↔ GUI Parity:** Every CAD mesh import and custom AESA generation workflow maps deterministically to an exact reproducible `emfieldbench` CLI command logged in the workbench `Logs` tab.
 
 ---
 
 ## 2. Module A: External 3D CAD Surface Mesh Import (`.stl` / `.obj` → `rwg_surface`)
 
-### 2.1. Supported File Formats & Parser (`src/antfieldbench/io/cad_mesh.py`)
+### 2.1. Supported File Formats & Parser (`src/emfieldbench/io/cad_mesh.py`)
 
 * **STL (ASCII & Binary):**
   * Parses triangle vertices and facet normals (`float32` / ASCII float).
@@ -72,7 +72,7 @@ Because raw `.stl`/`.obj` files do not encode RF ports, three delta-gap feed ass
 2. **Interactive Edge Pick in 3D Editor:** Clicking an interior RWG edge in the 3D viewport highlights the shared edge between $T^+$ and $T^-$ and attaches a `Source` (`voltage_v`, `phase_deg`).
 3. **Two-Group Gap / Bridge Detection:** When an `.obj` file defines two named groups (`arm_a`, `arm_b`) joined by a feed bridge strip, automatically locates the interior RWG edge(s) spanning the group boundary.
 
-### 2.4. `.afb.json` Schema Extension (`SurfaceSpec`)
+### 2.4. `.emfb.json` Schema Extension (`SurfaceSpec`)
 
 ```json
 "surface": {
@@ -110,7 +110,7 @@ Expands the existing `hex_patch_aesa` builder from its `1..3` ring cap into a fu
 | `scan_phi_deg` | `float` (`0.0° .. 360.0°`) | Azimuth scan plane $\phi_0$. |
 | `port_mode` | `superposed_single` \| `multiport_per_element` | **Superposed:** single weighted excitation $w_k = A_k e^{j\psi_k}$ for fast pattern/active-Z solve; **Multi-port:** independent port per element for full $N\times N$ S-matrix & mutual coupling (`AFB-05`). |
 
-### 3.2. Aperture Illumination (`src/antfieldbench/analysis/array_taper.py`)
+### 3.2. Aperture Illumination (`src/emfieldbench/analysis/array_taper.py`)
 
 For each radiating element $k$ at $(x_k, y_k)$, normalized radial coordinate $r_k = \sqrt{x_k^2 + y_k^2} / R_{\max} \in [0, 1]$:
 
@@ -146,10 +146,10 @@ Before generating large arrays, both the CLI and `Editor` UI display live mesh c
 
 ```bash
 # Import an external CAD STL/OBJ mesh and assign a feed edge by XYZ coordinates
-antfieldbench import-mesh satellite_bus.stl out.afb.json --unit mm --feed-xyz 0 0 1.5 --freq 11.7e9
+emfieldbench import-mesh satellite_bus.stl out.emfb.json --unit mm --feed-xyz 0 0 1.5 --freq 11.7e9
 
 # Build a custom 61-element (4-ring) hexagonal AESA with -28 dB Taylor taper and 30 deg beam scan
-antfieldbench build aesa-custom custom_61el.afb.json \
+emfieldbench build aesa-custom custom_61el.emfb.json \
   --freq 14.25e9 --lattice hex --rings 4 --pitch-mm 12.5 \
   --taper taylor --sll -28 --nbar 4 \
   --scan-theta 30 --scan-phi 45 --pol rhcp --subdiv 1
@@ -174,4 +174,4 @@ antfieldbench build aesa-custom custom_61el.afb.json \
    * **Tamper refusals:** asserts named `MeshValidationError` on degenerate zero-area facets, unwelded disconnected triangle soup, non-manifold triple-shared edges, quad/n-gon `.obj` faces, `NaN` coordinates, and sub-$\lambda/2000$ micro-triangles.
    * **Round-trip equivalence:** exports a built-in `rwg_surface` patch to `.stl` (ASCII & binary) and `.obj`, re-imports via `import_cad_mesh`, and asserts FP64 parity ($|\Delta Z_{\text{in}}| / |Z_{\text{in}}| < 10^{-12}$) against the native template.
 3. **CLI & Offscreen GUI Gates:**
-   * `antfieldbench import-mesh` & `antfieldbench build aesa-custom` parity + exit `2` guard checks, `test_m9c_i18n.py`, `test_context_help_and_docs.py`, headless purity (`0` GUI/VTK imports in `io/cad_mesh.py` & `analysis/array_taper.py`), and `ruff check`.
+   * `emfieldbench import-mesh` & `emfieldbench build aesa-custom` parity + exit `2` guard checks, `test_m9c_i18n.py`, `test_context_help_and_docs.py`, headless purity (`0` GUI/VTK imports in `io/cad_mesh.py` & `analysis/array_taper.py`), and `ruff check`.

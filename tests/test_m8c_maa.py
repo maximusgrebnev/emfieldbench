@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from antfieldbench import cli
-from antfieldbench.io.maa import document_to_maa, maa_to_document
-from antfieldbench.model.hashing import document_model_hash
+from emfieldbench import cli
+from emfieldbench.io.maa import document_to_maa, maa_to_document
+from emfieldbench.model.hashing import document_model_hash
 
 FIX = Path("tests/fixtures/maa")
 
@@ -90,7 +90,7 @@ def test_broken_structure_refused():
 
 
 def test_cli_convert_roundtrip(tmp_path, capsys):
-    out_afb = tmp_path / "imported.afb.json"
+    out_afb = tmp_path / "imported.emfb.json"
     rc = cli.main(["convert", str(FIX / "broadband80_variant_a.maa"), str(out_afb)])
     assert rc == 0
     out = capsys.readouterr().out
@@ -105,8 +105,8 @@ def test_cli_convert_roundtrip(tmp_path, capsys):
 
 
 def test_cli_convert_direction_validation(tmp_path, capsys):
-    a = tmp_path / "x.afb.json"
+    a = tmp_path / "x.emfb.json"
     a.write_text("{}")
-    b = tmp_path / "y.afb.json"
+    b = tmp_path / "y.emfb.json"
     assert cli.main(["convert", str(a), str(b)]) == 2
     assert "one .maa" in capsys.readouterr().err

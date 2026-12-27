@@ -1,7 +1,7 @@
 """M2e NEC-adapter gates: card dialect, punch parsing, refusals, live oracle.
 
 Hermetic layers run everywhere; the live layer (``LIVE`` gate) drives a
-real external nec2c engine when one is installed (``ANTFIELDBENCH_NEC2C``
+real external nec2c engine when one is installed (``EMFIELDBENCH_NEC2C``
 or ``nec2c`` on PATH) — the recorded reproduction of momwire's nec2c
 golden matrix (18/18, worst |dev| 1e-4 ohm, 2026-12-20) lives in
 docs/M1_VALIDATION.md §12; docs/NEC_ADAPTER.md §2 documents the card
@@ -14,9 +14,9 @@ import math
 import numpy as np
 import pytest
 
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.nec2c import (
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.nec2c import (
     ENV_VAR,
     Nec2cNotFound,
     Nec2cPunchError,
@@ -24,12 +24,12 @@ from antfieldbench.solver.nec2c import (
     nec_card,
     parse_punch,
 )
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 ENGINE = find_engine()
 LIVE = pytest.mark.skipif(
     ENGINE is None,
-    reason="external nec2c engine not installed — set ANTFIELDBENCH_NEC2C or put "
+    reason="external nec2c engine not installed — set EMFIELDBENCH_NEC2C or put "
     "'nec2c' on PATH (docs/NEC_ADAPTER.md); recorded reproduction: M1_VALIDATION §12",
 )
 
@@ -42,7 +42,7 @@ H = 0.210602358974359  # 0.02 * LAM
 
 def _doc(wires, sources, ground, gim="sommerfeld", unit_mode="m", loads=()):
     project = {
-        "schema": "antfieldbench/project@0.1",
+        "schema": "emfieldbench/project@0.1",
         "meta": {"name": "t", "unit_mode": unit_mode, "freq_hz": FREQ},
         "ground": ground,
         "setup": {"zref_ohm": 50.0, "ground_impedance_mode": gim},
@@ -93,8 +93,8 @@ def _fine_deck_doc():
 # layer 1: card dialect (hermetic — mirrors docs/NEC_ADAPTER.md §2)
 # ---------------------------------------------------------------------------
 
-EXPECTED_FINE_CARD = f"""# AntFieldBench nec2c card — external NEC-2 engine adapter (M2e spike)
-# dialect reference: src/antfieldbench/solver/nec2c/cardgen.py docstring
+EXPECTED_FINE_CARD = f"""# EMFieldBench nec2c card — external NEC-2 engine adapter (M2e spike)
+# dialect reference: src/emfieldbench/solver/nec2c/cardgen.py docstring
 GW 1 21 0.0 0.05 {H!r} 0.0 {Y!r} {H!r} 0.0005
 GW 2 3 0.0 -0.05 {H!r} 0.0 0.05 {H!r} 0.0005
 GW 3 21 0.0 -{Y!r} {H!r} 0.0 -0.05 {H!r} 0.0005
@@ -187,7 +187,7 @@ def test_card_source_phase_is_real_imag_voltage():
     form (1.0 1.5708) would encode V = 1 + 1.57j (verified engine behaviour).
     """
     project = {
-        "schema": "antfieldbench/project@0.1",
+        "schema": "emfieldbench/project@0.1",
         "meta": {"name": "t", "unit_mode": "m", "freq_hz": FREQ},
         "ground": FREE_GROUND,
         "setup": {"zref_ohm": 50.0},
@@ -210,7 +210,7 @@ def test_card_source_phase_is_real_imag_voltage():
             }
         ],
     }
-    from antfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.document import AntennaDocument
 
     card = nec_card(AntennaDocument.from_dict(project))
     ex = next(line for line in card.splitlines() if line.startswith("EX"))
@@ -282,7 +282,7 @@ def test_refuse_even_feed_grid_and_bad_wire_ref():
     wires = [(1, (0.0, -1.0, 0.0), (0.0, 1.0, 0.0), 1.0, 20)]
     with pytest.raises(NotImplementedError, match="even seg"):
         nec_card(_doc(wires=wires, sources=[(1, "C0")], ground=FREE_GROUND))
-    from antfieldbench.model.document import ProjectFileError
+    from emfieldbench.model.document import ProjectFileError
 
     with pytest.raises(ProjectFileError, match="wire 7 does not exist"):
         _doc(
@@ -422,11 +422,11 @@ def test_live_source_phase_semantics():
     is phase-independent). Guards the EX real/imaginary mapping end to end."""
     import cmath
 
-    from antfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.document import AntennaDocument
 
     def doc_with_phase(ph: float):
         project = {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": "t", "unit_mode": "m", "freq_hz": FREQ},
             "ground": FREE_GROUND,
             "setup": {"zref_ohm": 50.0},

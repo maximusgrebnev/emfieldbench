@@ -13,11 +13,11 @@ import pytest  # noqa: E402
 
 pytest.importorskip("PySide6")
 
-from antfieldbench.io.project import load_project  # noqa: E402
-from antfieldbench.model.document import AntennaDocument  # noqa: E402
-from antfieldbench.model.hashing import document_model_hash  # noqa: E402
+from emfieldbench.io.project import load_project  # noqa: E402
+from emfieldbench.model.document import AntennaDocument  # noqa: E402
+from emfieldbench.model.hashing import document_model_hash  # noqa: E402
 
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 
 
 @pytest.fixture()
@@ -25,7 +25,7 @@ def _win():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])  # noqa: E402,F841
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     w = build_main_window(DECK)
     yield w
@@ -78,8 +78,8 @@ def test_remove_source_is_refused_by_the_guards(_win):
 
 def test_add_rjx_load_bitwise_equals_core_equivalent(_win):
     """GUI-built and core-built equivalents must solve identically."""
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     _win.add_load_row()
     assert _win.apply_elements() is True

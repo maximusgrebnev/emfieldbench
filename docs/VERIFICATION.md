@@ -52,7 +52,7 @@ gaps stay visible, exactly as loudly as the coverage.
 
 | Claim | Artifact | Status |
 |---|---|---|
-| nec2c cross-solves within documented tolerances (ground-semantics aware) | `test_m2e_nec_adapter.py` (19 gated tests → live with `ANTFIELDBENCH_NEC2C=…`), cards 001/002/008/009 | covered (gated) |
+| nec2c cross-solves within documented tolerances (ground-semantics aware) | `test_m2e_nec_adapter.py` (19 gated tests → live with `EMFIELDBENCH_NEC2C=…`), cards 001/002/008/009 | covered (gated) |
 | External engine REFUSALS are data too (nec2c GN-0 NAN on PEC h=0.2λ; register #31) | docs/NEC_ADAPTER.md, bakeoff deck `sommerfeld_u41` | covered |
 | Bundling rule: subprocess + file exchange only, never linked | `test_m2e_nec_adapter.py` + docs/NEC_ADAPTER.md | covered |
 
@@ -61,7 +61,7 @@ gaps stay visible, exactly as loudly as the coverage.
 | Claim | Artifact | Status |
 |---|---|---|
 | CLI exit-code contract (`test_cli.py`, docs/CLI_REFERENCE.md) | frozen rc table + per-command tests | covered |
-| GUI actions log their exact CLI equivalent; displayed Z == direct core solve | `test_m8d_gui.py` (byte-path formatting equality, `$ antfieldbench …` log pins) | covered |
+| GUI actions log their exact CLI equivalent; displayed Z == direct core solve | `test_m8d_gui.py` (byte-path formatting equality, `$ emfieldbench …` log pins) | covered |
 | Offscreen GUI renders (window, pattern cut == engine dataset) | `test_gui.py`, `test_m8d_gui.py` (QT_QPA_PLATFORM=offscreen) | covered |
 | 3D scene data == engine dataset (wires/\|I\|/gain surface; honest offscreen degradation) | `test_m8i_view3d.py` (M8i) | covered |
 | `pyvista`/`vtk`/`PySide6` never leak into core imports | `test_gui.py` subprocess gate (extended M8i) | covered |
@@ -87,7 +87,7 @@ gaps stay visible, exactly as loudly as the coverage.
 
 | Claim | Artifact | Status |
 |---|---|---|
-| Build → fresh venv → installed CLI, headless rule at artifact level | `test_m8h_packaging.py` (gated `ANTFIELDBENCH_PACKAGING=1`, ~12 s) | covered locally |
+| Build → fresh venv → installed CLI, headless rule at artifact level | `test_m8h_packaging.py` (gated `EMFIELDBENCH_PACKAGING=1`, ~12 s) | covered locally |
 | Cross-platform CI (ubuntu/macos/windows matrix + gui smoke) | `.github/workflows/ci.yml` | **GAP: the repo has no git remote yet — the workflows have never actually RUN.** CI configuration is delivered; platform-matrix RESULTS are pending hosting. Do not claim green cross-platform until the first hosted run. |
 | Native installers (PyInstaller exe/dmg/AppImage) | docs/ARCHITECTURE.md §10 plan | **GAP: not built.** Release artifacts for v0.1 are sdist+wheel + SHA256SUMS (docs/RELEASE.md); native bundles are post-CI work. |
 

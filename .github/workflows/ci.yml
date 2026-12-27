@@ -84,5 +84,5 @@ jobs:
         run: uv sync --group dev
       - name: Build/install/run the built artifact
         env:
-          ANTFIELDBENCH_PACKAGING: "1"
+          EMFIELDBENCH_PACKAGING: "1"
         run: uv run pytest tests/test_m8h_packaging.py -q

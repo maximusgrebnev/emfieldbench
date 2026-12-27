@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from antfieldbench import constants
+from emfieldbench import constants
 
 
 def test_c0_is_exact():

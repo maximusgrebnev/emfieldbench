@@ -19,13 +19,13 @@ pytest.importorskip("PySide6")
 def test_workbench_window_builds_offscreen():
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     _app = QApplication.instance() or QApplication([])  # keep singleton alive
-    win = build_main_window("/tmp/example.afb.json")
+    win = build_main_window("/tmp/example.emfb.json")
     try:
         title = win.windowTitle()
-        assert "AntFieldBench" in title
+        assert "EMFieldBench" in title
         assert "workbench" in title  # M0 skeleton replaced at M8d
         assert win.centralWidget() is not None
     finally:
@@ -38,9 +38,9 @@ def test_pyside6_not_imported_outside_ui():
     import sys
 
     code = (
-        "import sys, antfieldbench, antfieldbench.cli, antfieldbench.io.project, "
-        "antfieldbench.model.document, antfieldbench.solver.protocol, "
-        "antfieldbench.io.report, antfieldbench.analysis.hfcalc; "
+        "import sys, emfieldbench, emfieldbench.cli, emfieldbench.io.project, "
+        "emfieldbench.model.document, emfieldbench.solver.protocol, "
+        "emfieldbench.io.report, emfieldbench.analysis.hfcalc; "
         "leaked = [m for m in ('PySide6', 'pyvista', 'pyvistaqt', 'vtk') "
         "if m in sys.modules]; sys.exit(1 if leaked else 0)"
     )

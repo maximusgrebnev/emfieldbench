@@ -10,11 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from antfieldbench import cli
-from antfieldbench.io.report import collect_report_data, write_pdf_report
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench import cli
+from emfieldbench.io.report import collect_report_data, write_pdf_report
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 DECKS = Path("benchmarks/bakeoffs/decks")
 FREQ = 14.05e6
@@ -22,7 +22,7 @@ FREQ = 14.05e6
 
 def _deck():
     return AntennaDocument.from_dict(json.loads(
-        (DECKS / "free_u41.afb.json").read_text()))
+        (DECKS / "free_u41.emfb.json").read_text()))
 
 
 def test_payload_equals_direct_gated_solve():
@@ -59,7 +59,7 @@ def test_cli_report_json_and_files(tmp_path, capsys):
     out = tmp_path / "rep.pdf"
     figs = tmp_path / "fig"
     rc = cli.main([
-        "report", str(DECKS / "free_u41.afb.json"),
+        "report", str(DECKS / "free_u41.emfb.json"),
         "--out", str(out), "--figs", str(figs), "--fig-format", "svg",
         "--json",
     ])
@@ -75,7 +75,7 @@ def test_cli_report_json_and_files(tmp_path, capsys):
 
 def test_cli_report_bad_band_refused(capsys):
     rc = cli.main([
-        "report", str(DECKS / "free_u41.afb.json"),
+        "report", str(DECKS / "free_u41.emfb.json"),
         "--band", "15e6", "14e6",
     ])
     assert rc == 2

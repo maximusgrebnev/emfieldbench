@@ -13,13 +13,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.formulation.efie import assemble_impedance, z_band
-from antfieldbench.formulation.kernels import psi_mat, psi_pairs
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.matrix_free import BandPreconditioner, ImpedanceOperator, gmres
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.formulation.efie import assemble_impedance, z_band
+from emfieldbench.formulation.kernels import psi_mat, psi_pairs
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.matrix_free import BandPreconditioner, ImpedanceOperator, gmres
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 FREQ = 14.05e6
 
@@ -29,7 +29,7 @@ REAL = {"mode": "real", "layers": [{"eps": 10.0, "sigma_ms_per_m": 2.0}]}
 
 def _doc(ground, gim, wire, loads=None):
     project = {
-        "schema": "antfieldbench/project@0.1",
+        "schema": "emfieldbench/project@0.1",
         "meta": {"name": "m5", "unit_mode": "m", "freq_hz": FREQ},
         "ground": ground,
         "setup": {"zref_ohm": 50.0, "ground_impedance_mode": gim},
@@ -71,7 +71,7 @@ def _loop_doc(n: int) -> AntennaDocument:
             "seg": n,
         })
     return AntennaDocument.from_dict({
-        "schema": "antfieldbench/project@0.1",
+        "schema": "emfieldbench/project@0.1",
         "meta": {"name": "loop", "unit_mode": "m", "freq_hz": FREQ},
         "ground": FREE,
         "setup": {"zref_ohm": 50.0},
@@ -374,7 +374,7 @@ def test_operator_matvec_matches_dense_chain(tile):
 def test_operator_junction_matvec_matches_reference_reduction():
     doc = _DECKS["loop_164"]
     m_ = discretize_document(doc, FREQ)
-    from antfieldbench.operators.junction import constraint_t, junction_constraints
+    from emfieldbench.operators.junction import constraint_t, junction_constraints
 
     c = junction_constraints(m_.los, m_.his, m_.wire_of)
     assert c.shape[0] == 4
@@ -432,7 +432,7 @@ def test_measured_envelope_map(key):
     expected = _ENVELOPE[key]
     doc = _DECKS[deck]
     if expected is None:
-        from antfieldbench.model.errors import ModelGuardError
+        from emfieldbench.model.errors import ModelGuardError
 
         with pytest.raises(ModelGuardError, match="stalled"):
             _solve_mf(doc, formulation="pulse_v1", precond="none")

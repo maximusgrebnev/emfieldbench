@@ -6,7 +6,7 @@
 
 ## 1. Goal
 
-Zero-dependency, in-file version control for `.afb.json`: commits, branches,
+Zero-dependency, in-file version control for `.emfb.json`: commits, branches,
 checkout, structural + metric diff, a visual DAG in a new left-pane
 **History / История** tab, and dashed compare overlays on Pattern / Sweep /
 Smith charts. No external VCS, no new dependency, no schema major bump.
@@ -37,7 +37,7 @@ Smith charts. No external VCS, no new dependency, no schema major bump.
   `power_balance_rel`). A commit without a synced solve stores
   `metrics_summary: None` — never fabricate metrics.
 
-## 3. Data model — `src/antfieldbench/core/revisions.py` (new, headless)
+## 3. Data model — `src/emfieldbench/core/revisions.py` (new, headless)
 
 ⚠ **FROZEN CONVENTION — additive fields, all optional on load:**
 
@@ -125,19 +125,19 @@ Rules:
 - All functions mutate `doc` in place and return values; **no file I/O in
   this module** — saving is the CLI/GUI's job (single write path).
 
-## 4. CLI — `src/antfieldbench/cli.py`
+## 4. CLI — `src/emfieldbench/cli.py`
 
 ```
-antfieldbench rev log      <path> [--json] [--branch NAME]
-antfieldbench rev commit   <path> -m "message" [--metrics-json FILE]
-antfieldbench rev branch   <path> <name> [--from REV]
-antfieldbench rev checkout <path> <branch_or_rev>
-antfieldbench rev diff     <path> <rev_a> <rev_b> [--json]
+emfieldbench rev log      <path> [--json] [--branch NAME]
+emfieldbench rev commit   <path> -m "message" [--metrics-json FILE]
+emfieldbench rev branch   <path> <name> [--from REV]
+emfieldbench rev checkout <path> <branch_or_rev>
+emfieldbench rev diff     <path> <rev_a> <rev_b> [--json]
 ```
 *(Note: `--metrics-json FILE` accepts a JSON output file produced by
-`antfieldbench solve --json` to populate `metrics_summary`; if omitted,
-`metrics_summary` is stored as `None`. Create `src/antfieldbench/core/__init__.py`
-and include `src/antfieldbench/core` in the headless-purity check.)*
+`emfieldbench solve --json` to populate `metrics_summary`; if omitted,
+`metrics_summary` is stored as `None`. Create `src/emfieldbench/core/__init__.py`
+and include `src/emfieldbench/core` in the headless-purity check.)*
 Exit codes follow the existing convention: `0` ok, `2` guard/file error
 (message on stderr, file untouched). `rev log` prints newest-first:
 `rev_id  branch  created  message  [SWR … · … dBi]`; `--json` emits the
@@ -149,7 +149,7 @@ names as in §3.2). Register as a subparser group `rev` with sub-subparsers
 `p_rev = sub.add_parser("rev")` + `p_rev.add_subparsers(dest="rev_cmd")`).
 CLI parity log line for every GUI action: `rev commit <path> -m "…"`.
 
-## 5. GUI — History tab (`src/antfieldbench/ui/history_tab.py`, new)
+## 5. GUI — History tab (`src/emfieldbench/ui/history_tab.py`, new)
 
 Built in `main_window.py` like the other `_build_*_tab()` methods; keep all
 widget code in the new module, only wiring in `main_window.py`.
@@ -191,7 +191,7 @@ round-trip restores **bit-exact** `model_hash` (compare canonical JSON);
 diff of a wire lengthened by 0.1 m + load changed reports `ΔL = 0.1`,
 metric deltas present when both sides solved; `rev log/commit/branch/
 checkout/diff` CLI parity (run CLI, reload file, assert state);
-legacy `.afb.json` fixture without `head/branches/revisions` loads, solves,
+legacy `.emfb.json` fixture without `head/branches/revisions` loads, solves,
 saves, and first commit initialises state; GUI offscreen: History tab
 renders, commit from UI updates badge, dirty indicator toggles.
 Tamper/negative (must fail loudly): duplicate/empty branch name;
@@ -203,7 +203,7 @@ assert hash before/after); same-second duplicate commit gets suffixed id.
 ## 7. Acceptance
 
 - [ ] All §6 tests pass; `ruff` clean; headless-purity grep clean.
-- [ ] `antfieldbench rev …` works on a fresh `new dipole` file and on a
+- [ ] `emfieldbench rev …` works on a fresh `new dipole` file and on a
       pre-v0.2.0 fixture; file is byte-unchanged when a command is refused.
 - [ ] History tab usable in EN and RU, all 4 themes, offscreen + on a real
       display (visual check recorded in the PR notes).

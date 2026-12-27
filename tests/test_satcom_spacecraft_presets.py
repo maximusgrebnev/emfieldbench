@@ -8,17 +8,17 @@ import math
 import numpy as np
 import pytest
 
-from antfieldbench import presets as P
-from antfieldbench.analysis.derived import gain_dbi, swr_from_zin
-from antfieldbench.analysis.limits import evaluate_limits
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.fields.farfield import (
+from emfieldbench import presets as P
+from emfieldbench.analysis.derived import gain_dbi, swr_from_zin
+from emfieldbench.analysis.limits import evaluate_limits
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.fields.farfield import (
     compute_far_field,
     compute_surface_far_field,
 )
-from antfieldbench.model.builders import build_surface
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.model.builders import build_surface
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 SATCOM_PRESET_KEYS: tuple[str, ...] = (
     "leo_ku_hex_aesa_19el",
@@ -214,8 +214,8 @@ def test_hex_aesa_electronic_steering_and_ka_sotm_limits():
     ("leo_ku_hex_aesa_19el", "stacked_satcom_patch_4x4", "spacecraft_leo_dra_37el"),
 )
 def test_large_array_presets_mesh_within_rwg_cap(key):
-    from antfieldbench.formulation.rwg import DEFAULT_MAX_SURFACE_RWG_EDGES
-    from antfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
+    from emfieldbench.formulation.rwg import DEFAULT_MAX_SURFACE_RWG_EDGES
+    from emfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
 
     doc = P.preset_document(P.find_preset(key))
     verts, tris, edges, feeds, meta = build_surface_mesh_from_spec(
@@ -231,7 +231,7 @@ def test_3d_and_2d_sidelobe_prominence_excludes_twin_beams_and_omni_ripples():
     """Verify spherical and 1D topological prominence across dual-beam, omni,
     isoflux, and backlobe patterns (no twin-beam or main-lobe-shoulder SL1)."""
     pytest.importorskip("pyvista")
-    from antfieldbench.ui.view3d import pattern_scene
+    from emfieldbench.ui.view3d import pattern_scene
 
     b_pws = get_backend("galerkin_pws")
     b_rwg = get_backend("rwg_surface")
@@ -301,7 +301,7 @@ def test_3d_and_2d_sidelobe_prominence_excludes_twin_beams_and_omni_ripples():
     # 4. Synthetic steered dual-beam 3D pattern (mirrors 37-el DRA ±18° geometry):
     # twin main beam (+16.5 dBic at z=20, a=180) and shallow shoulder ripple must
     # NOT be reported as SL1; true sidelobe (-2.5 dBic at z=25, a=90) IS SL1.
-    from antfieldbench.ui.view3d import _find_sidelobes
+    from emfieldbench.ui.view3d import _find_sidelobes
 
     u_az = np.arange(0.0, 360.0, 5.0)
     u_zen = np.arange(0.0, 185.0, 5.0)
@@ -348,7 +348,7 @@ def test_3d_and_2d_sidelobe_prominence_excludes_twin_beams_and_omni_ripples():
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.pattern_view import PatternPlot
+    from emfieldbench.ui.pattern_view import PatternPlot
 
     _app = QApplication.instance() or QApplication([])
     plot = PatternPlot()
@@ -382,7 +382,7 @@ def test_gui_surface_pill_efficiency_clamp_dbic_unit_zenith_cut_and_ff_limits():
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)
@@ -432,7 +432,7 @@ def test_symmetric_patch_stations_exact_probe_pinning_and_sotm_subdiv4_convergen
     previously shifted the probe from 0.25*L to 0.20*L at subdiv=4 and collapsed
     active R_in by ~30%), and sotm_phased_array exposes feed_offset_frac cleanly.
     """
-    from antfieldbench.formulation.rwg_satcom import _symmetric_patch_stations
+    from emfieldbench.formulation.rwg_satcom import _symmetric_patch_stations
 
     # 1. Station geometry invariants across n_cells=2..6 and feed_frac=0.18..0.40
     counts = []

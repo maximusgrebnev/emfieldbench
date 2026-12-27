@@ -16,7 +16,7 @@ import pytest  # noqa: E402
 
 pytest.importorskip("PySide6")
 
-from antfieldbench.ui.i18n import (  # noqa: E402
+from emfieldbench.ui.i18n import (  # noqa: E402
     CATALOG,
     LANGUAGE_NAMES,
     TECHNICAL_TOKENS,
@@ -64,7 +64,7 @@ def test_tokens_are_shared_values():
     in both languages — the exemption can never become a hiding place
     for an untranslated string."""
     for tok in TECHNICAL_TOKENS:
-        if tok in {"AntFieldBench", "—"}:
+        if tok in {"EMFieldBench", "—"}:
             continue  # structural constants, not catalog entries
         shared = [k for k, v in CATALOG["en"].items()
                   if v == tok and CATALOG["ru"][k] == tok]
@@ -127,7 +127,7 @@ def _win():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])  # noqa: F841
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     w = build_main_window()
     yield w
@@ -178,9 +178,9 @@ def test_pattern_canvas_and_log_under_ru():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])  # noqa: F841
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
-    deck = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+    deck = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
     win = build_main_window(deck, lang="ru")
     try:
         win._on_pattern()

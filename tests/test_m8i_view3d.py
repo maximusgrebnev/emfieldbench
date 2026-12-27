@@ -22,9 +22,9 @@ import pytest  # noqa: E402
 pv = pytest.importorskip("pyvista")
 pytest.importorskip("pyvistaqt")
 
-from antfieldbench.discretization.segment import discretize_document  # noqa: E402
-from antfieldbench.model.document import AntennaDocument  # noqa: E402
-from antfieldbench.ui.view3d import pattern_scene, wires_scene  # noqa: E402
+from emfieldbench.discretization.segment import discretize_document  # noqa: E402
+from emfieldbench.model.document import AntennaDocument  # noqa: E402
+from emfieldbench.ui.view3d import pattern_scene, wires_scene  # noqa: E402
 
 DECKS = Path("benchmarks/bakeoffs/decks")
 FREQ = 14.05e6
@@ -32,14 +32,14 @@ FREQ = 14.05e6
 
 def _deck():
     return AntennaDocument.from_dict(json.loads(
-        (DECKS / "free_u41.afb.json").read_text()))
+        (DECKS / "free_u41.emfb.json").read_text()))
 
 
 def _engine_ds_and_gain(doc):
-    from antfieldbench.analysis.derived import gain_dbi
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.analysis.derived import gain_dbi
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     sol = get_backend("reference_dense").solve(
         SolveProblem(document=doc, freq_hz=FREQ), SolverOptions())
@@ -132,7 +132,7 @@ def test_viewport3d_offscreen_degrades_honestly():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])
-    from antfieldbench.ui.viewport_qt import Viewport3D
+    from emfieldbench.ui.viewport_qt import Viewport3D
 
     vp = Viewport3D()
     # offscreen platform: no GL — the fallback must be VISIBLE and the
@@ -163,9 +163,9 @@ def test_viewport3d_onscreen_gl_end_to_end():
     if QGuiApplication.platformName() == "offscreen":
         pytest.skip("needs a windowed platform "
                     "(unset QT_QPA_PLATFORM on a desktop session)")
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
-    win = build_main_window(str(DECKS / "free_u41.afb.json"))
+    win = build_main_window(str(DECKS / "free_u41.emfb.json"))
     try:
         assert win.viewport is not None
         assert win.viewport.gl_ok is True, win.viewport.gl_reason
@@ -184,9 +184,9 @@ def test_workbench_3d_integration_offscreen():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
-    win = build_main_window(str(DECKS / "free_u41.afb.json"))
+    win = build_main_window(str(DECKS / "free_u41.emfb.json"))
     try:
         assert win.viewport is not None
         # wires scene installed on open (engine == model, no solve needed)
@@ -228,7 +228,7 @@ def test_nonqt_offscreen_render_smoke(tmp_path):
 def test_mmwave_basis_and_bounds_scale_proportionally():
     """Millimeter-scale antennas (e.g. 77 GHz array, 1.0x16.4x3.8 mm) must
     not get clamped to 0.05 m bounds or 0.02 m basis arrows."""
-    from antfieldbench.ui.viewport_qt import (
+    from emfieldbench.ui.viewport_qt import (
         _add_origin_vector_basis,
         _compute_peak_camera_pose,
         _compute_wires_world_bounds,
@@ -275,8 +275,8 @@ def test_mmwave_basis_and_bounds_scale_proportionally():
 def test_v3d_sources_checkbox_and_marker_gating():
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.viewport_qt import (
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.viewport_qt import (
         DEFAULT_DISPLAY_OPTIONS,
         render_scene_into_plotter,
     )

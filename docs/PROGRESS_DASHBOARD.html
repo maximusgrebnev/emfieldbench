@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AntFieldBench — Engineering Progress Dashboard</title>
+  <title>EMFieldBench — Engineering Progress Dashboard</title>
   <style>
     :root {
       --bg: #ffffff;
@@ -485,8 +485,8 @@
           <span class="dot"></span>
           <span id="status-pill" class="mono">4/4 0-TARGETS</span>
         </span>
-        <span class="brand-title">ANTFIELDBENCH · PROGRESS</span>
-        <span id="header-version" class="mono muted">v0.1.1 → v0.2.0</span>
+        <span class="brand-title">EMFIELDBENCH · PROGRESS</span>
+        <span id="header-version" class="mono muted">v0.2.0</span>
         <span id="header-date" class="mono muted"></span>
       </div>
       <div class="topbar-right" role="tablist">
@@ -580,13 +580,13 @@
 
   <script>
     const PROJECT = {
-      name: "AntFieldBench",
-      version: "0.1.1",
-      targetVersion: "0.2.0",
+      name: "EMFieldBench",
+      version: "0.2.0",
+      targetVersion: "0.3.0",
       tracks: [
         { id: "shipped", name: "Shipped Core (M0–M9+)", repo: "MoM PWS-3.0 · RWG-3D · Metal · CUDA FP64", status: "done" },
-        { id: "v020",    name: "Active Track v0.2.0",    repo: "AFB-01…AFB-10 Design-Iteration Workbench", status: "active" },
-        { id: "m10m11",  name: "v0.3.0 & M10–M11 Track", repo: "AFB-11 CAD/AESA · AFB-12 Rust ✅ · AFB-13 H-Mat/GPU", status: "active" }
+        { id: "v020",    name: "Released v0.2.0",       repo: "AFB-01…AFB-10 Design-Iteration Workbench ✅", status: "done" },
+        { id: "m10m11",  name: "Active Track v0.3.0",   repo: "AFB-11 CAD/AESA · AFB-12 Rust ✅ · AFB-13 H-Mat/GPU", status: "active" }
       ],
       metrics: [
         // Zero-target quality gates
@@ -598,11 +598,11 @@
         { key: "tests",          group: "caps",  label: "Automated pytest tests (collected & passing)",     base: 140,   target: 1100, dir: "up" },
         { key: "testFiles",      group: "caps",  label: "Test suites (tests/test_*.py)",                    base: 14,    target: 70,   dir: "up" },
         { key: "presets",        group: "caps",  label: "CLI-replay verified built-in presets",             base: 12,    target: 82,   dir: "up" },
-        { key: "cliCommands",    group: "caps",  label: "CLI subcommands (antfieldbench <cmd>)",            base: 8,     target: 28,   dir: "up" },
+        { key: "cliCommands",    group: "caps",  label: "CLI subcommands (emfieldbench <cmd>)",            base: 8,     target: 28,   dir: "up" },
         { key: "backends",       group: "caps",  label: "Registered EM solver backends",                    base: 2,     target: 11,   dir: "up" },
         { key: "benchCards",     group: "caps",  label: "Frozen benchmark cards (benchmarks/cards)",        base: 4,     target: 15,   dir: "up" },
         // Codebase size context
-        { key: "pyFiles",        group: "size",  label: "Python modules (src/antfieldbench)",               base: 38,    target: null, dir: "ctx" },
+        { key: "pyFiles",        group: "size",  label: "Python modules (src/emfieldbench)",               base: 38,    target: null, dir: "ctx" },
         { key: "lines",          group: "size",  label: "Total Python source lines",                        base: 18500, target: null, dir: "ctx" },
         { key: "files1000",      group: "size",  label: "Modules > 1,000 lines (main_window.py = 15,538)",  base: 4,     target: null, dir: "ctx" },
         { key: "files600",       group: "size",  label: "Modules > 600 lines",                              base: 9,     target: null, dir: "ctx" }
@@ -639,7 +639,7 @@
         {
           id: "AFB-01", track: "v020", title: "Git-Like Revisions, History Tree & Compare Overlays", when: "4–6 d", risk: "Low", spec: "docs/plans/v0.2.0/specs/AFB-01_Revisions_History.md",
           tasks: [
-            ["afb01-1", "Add <code>src/antfieldbench/core/revisions.py</code>: immutable snapshots, branches, DAG diff (<code>Wire.id: int</code>, indexed loads/sources), legacy compat"],
+            ["afb01-1", "Add <code>src/emfieldbench/core/revisions.py</code>: immutable snapshots, branches, DAG diff (<code>Wire.id: int</code>, indexed loads/sources), legacy compat"],
             ["afb01-2", "Extend <code>model/document.py</code> with additive optional <code>head</code>, <code>branches</code>, <code>revisions</code> keys & round-trip validation"],
             ["afb01-3", "Add CLI subcommand group <code>rev log | commit | branch | checkout | diff</code>"],
             ["afb01-4", "Build <code>ui/history_tab.py</code> tree widget, pin-to-compare overlays & wire into <code>main_window.py</code> (EN/RU)"],
@@ -720,8 +720,8 @@
         {
           id: "AFB-10", track: "v020", title: "AI Copilot, MCP Connector (19 Tools, Guides, Slash Cmds) & v0.2.0 Gate", when: "3–4 d", risk: "Low", spec: "docs/plans/v0.2.0/specs/AFB-10_MCP_AI_Connector.md",
           tasks: [
-            ["afb10-1", "Add optional <code>[ai]</code> extra &amp; headless <code>mcp_server.py</code> exposing 19 unified tools, 3 live <code>antfieldbench://guides/*</code> resources, 7 RF workflow prompts, polarization/AR + mesh counts + <code>bw_1p5_hz</code>"],
-            ["afb10-2", "Add CLI <code>antfieldbench mcp</code> + built-in AI Copilot sidebar (OpenCode JSON, per-thread folders, inline permissions, <code>af_ask_user</code> cards, 16 <code>/</code> slash commands + palette, live context meter &amp; auto-compaction, configurable RWG cap)"],
+            ["afb10-1", "Add optional <code>[ai]</code> extra &amp; headless <code>mcp_server.py</code> exposing 19 unified tools, 3 live <code>emfieldbench://guides/*</code> resources, 7 RF workflow prompts, polarization/AR + mesh counts + <code>bw_1p5_hz</code>"],
+            ["afb10-2", "Add CLI <code>emfieldbench mcp</code> + built-in AI Copilot sidebar (OpenCode JSON, per-thread folders, inline permissions, <code>em_ask_user</code> cards, 16 <code>/</code> slash commands + palette, live context meter &amp; auto-compaction, configurable RWG cap)"],
             ["afb10-3", "Add <code>tests/test_mcp_server.py</code> (22 tests: 19 tools, guides/prompts, slash commands, context meter, auto-compaction, RWG cap, permissions, headless purity)"],
             ["afb10-4", "Release gate: bump <code>0.1.1 → 0.2.0</code>, update <code>CHANGELOG.md</code>, verify full <code>pytest</code> + <code>ruff</code> + <code>test_m9c_i18n.py</code>"]
           ]
@@ -738,9 +738,9 @@
           ]
         },
         {
-          id: "AFB-12", track: "m10m11", title: "Rust Native Solver Kernels (antfieldbench_native cdylib)", when: "v0.3.0", risk: "Medium", spec: "docs/plans/v0.3.0/specs/AFB-12_Rust_Native_Solver_Kernels.md",
+          id: "AFB-12", track: "m10m11", title: "Rust Native Solver Kernels (emfieldbench_native cdylib)", when: "v0.3.0", risk: "Medium", spec: "docs/plans/v0.3.0/specs/AFB-12_Rust_Native_Solver_Kernels.md",
           tasks: [
-            ["afb12-1", "Scaffold zero-dependency <code>native/antfieldbench_native/</code> Rust <code>cdylib</code> + zero-copy <code>ctypes</code> bridge (<code>core/native_rust.py</code>, <code>scripts/build_native_rust.py</code>, <code>AFB_NATIVE_RUST</code> toggle)"],
+            ["afb12-1", "Scaffold zero-dependency <code>native/emfieldbench_native/</code> Rust <code>cdylib</code> + zero-copy <code>ctypes</code> bridge (<code>core/native_rust.py</code>, <code>scripts/build_native_rust.py</code>, <code>EMFB_NATIVE_RUST</code> toggle)"],
             ["afb12-2", "Implement fused multi-threaded FP64 Rust 3D RWG CPU assembly (<code>src/rwg.rs</code>: L2-resident Dunavant + Wilton 1/R + direct edge scatter, PEC image &amp; sheet loss)"],
             ["afb12-3", "Implement Rust PWS wire assembly (<code>src/pws.rs</code>: 2×2/8×8 GL + analytic static + Gauss-AGM <code>ellipk</code>) &amp; CPU 3D far-field <code>N_vec</code> kernel (<code>src/farfield.rs</code>)"],
             ["afb12-4", "Add ABI v2 Rust Sommerfeld <code>Q</code> assembly (70–162×), fused 288k-dir <code>radiation_power</code>, rectangular PWS blocks (<code>hmat</code> 6.4× / <code>matrix_free</code> 19–23×), &amp; <code>RwgHierarchicalOperator</code>"],
@@ -783,7 +783,7 @@
         headlessLeaks: 0,
         docBrokenLinks: 0,
         i18nLeaks: 0,
-        tests: 967,
+        tests: 969,
         testFiles: 79,
         presets: 96,
         cliCommands: 30,
@@ -794,7 +794,7 @@
         files1000: 30,
         files600: 57
       },
-      note: "Dec 27, 2026 (d62f407): Completed AFB-12 5/5 — zero-dependency Rust `cdylib` (`native/antfieldbench_native/`, 7 files / 2,694 LOC, ABI v2: 457 KiB macOS arm64 / 251 KiB Win11 x86_64 MSVC) with zero-copy `ctypes` bridge (`core/native_rust.py`), `RwgHierarchicalOperator`, and PyInstaller native bundling. Verified 19/19 parity tests + 96/96 built-in presets on BOTH Mac M5 (3.11× overall vs 10T Py, max relZ 1.73e-12) and Windows 11 Desktop VAULT (6.56× overall vs 16T Py, Sommerfeld Q 161.5×, matrix_free 22.8×, 11-pt RWG sweep 20.5× vs 1T / 6.6× vs 16T, max relZ 1.25e-12; RTX 4090 FP64 up to 88.4× vs 1T). Raised dense RWG edge cap to 6,000–32,000 (default 8,500, 23% RAM scaling: 22k on 32 GB Mac, 31k on 64 GB Desktop) and planned AFB-13 (20k–60k+ 3D RWG H-Matrix solver & GPU mixed-precision). 967 tests across 79 suites; 0 ruff / headless / EN-RU leaks.",
+      note: "Dec 27, 2026 (v0.2.0 release): Renamed AntFieldBench → EMFieldBench with full backward compatibility (.afb.json / af_* / ANTFIELDBENCH_*), shipped FilterBench-matched monochrome 3D sculptural icon, Appearance color schemes, one-click MCP harness installer (6 harnesses), generic OpenAI provider import, per-model Thinking Effort picker, and completed AFB-01..10 (v0.2.0 10/10) + AFB-12 Rust native kernels (ABI v2). 969 tests across 79 suites; 0 ruff / headless / EN-RU leaks.",
       doneByDate: {
         "2026-12-20": ["afb-m0", "afb-m1", "afb-m2", "afb-m3", "afb-m6", "afb-m7"],
         "2026-12-22": ["afb-pws", "afb-ui"],
@@ -816,7 +816,7 @@
           "afb12-1", "afb12-2", "afb12-3"
         ],
         "2026-12-27": [
-          "afb12-4", "afb12-5"
+          "afb10-4", "afb12-4", "afb12-5"
         ]
       }
     };
@@ -825,47 +825,47 @@
       {
         name: "Ruff Lint Check (Zero-Target Gate)",
         desc: "Zero lint/import errors across src, tests, and scripts.",
-        cmd: "cd /Users/mgrebnev/AntFieldBench && uv run ruff check src tests scripts"
+        cmd: "cd /Users/mgrebnev/EMFieldBench && uv run ruff check src tests scripts"
       },
       {
         name: "Full Regression Test Suite (Offscreen Qt + Agg)",
         desc: "Runs all 967 unit, physics, Rust parity, CLI, AI/MCP, and offscreen GUI tests across 79 suites.",
-        cmd: "cd /Users/mgrebnev/AntFieldBench && QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg uv run pytest -q"
+        cmd: "cd /Users/mgrebnev/EMFieldBench && QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg uv run pytest -q"
       },
       {
         name: "96-Preset Rust vs. Pure-Python FP64 Parity Sweep",
         desc: "Verifies all 72 wire and 24 3D surface built-in presets match FP64 Python to < 1e-11.",
-        cmd: "cd /Users/mgrebnev/AntFieldBench && uv run python scripts/verify_all_presets_rust.py"
+        cmd: "cd /Users/mgrebnev/EMFieldBench && uv run python scripts/verify_all_presets_rust.py"
       },
       {
         name: "Mac / Desktop Table Benchmark (1T / All-CPU / Rust / Metal or CUDA)",
         desc: "Reproduces the unified 10-row README / GPU_BASELINE performance table on this host.",
-        cmd: "cd /Users/mgrebnev/AntFieldBench && uv run python scripts/bench_mac_desktop.py"
+        cmd: "cd /Users/mgrebnev/EMFieldBench && uv run python scripts/bench_mac_desktop.py"
       },
       {
         name: "Bilingual EN/RU Parity & Leak Gate",
         desc: "Verifies full EN/RU translation parity and TECHNICAL_TOKENS discipline.",
-        cmd: "cd /Users/mgrebnev/AntFieldBench && QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg uv run pytest tests/test_m9c_i18n.py -q"
+        cmd: "cd /Users/mgrebnev/EMFieldBench && QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg uv run pytest tests/test_m9c_i18n.py -q"
       },
       {
         name: "Headless Purity Gate (Zero PySide6 / PyVista / VTK in Core)",
         desc: "Confirms zero GUI or VTK imports in core/analysis/model/io/formulation/solver.",
-        cmd: "cd /Users/mgrebnev/AntFieldBench && rg -n \"^(from|import).*(PySide6|pyvista|vtk)\" src/antfieldbench/analysis src/antfieldbench/model src/antfieldbench/io src/antfieldbench/formulation src/antfieldbench/solver"
+        cmd: "cd /Users/mgrebnev/EMFieldBench && rg -n \"^(from|import).*(PySide6|pyvista|vtk)\" src/emfieldbench/analysis src/emfieldbench/model src/emfieldbench/io src/emfieldbench/formulation src/emfieldbench/solver"
       },
       {
         name: "Frozen Benchmark Cards (v2 Accuracy Gate)",
         desc: "Replays all v2 benchmark cards against analytical & NEC-2 references.",
-        cmd: "cd /Users/mgrebnev/AntFieldBench && uv run antfieldbench bench benchmarks/cards/*-v2.json"
+        cmd: "cd /Users/mgrebnev/EMFieldBench && uv run emfieldbench bench benchmarks/cards/*-v2.json"
       },
       {
         name: "NVIDIA CUDA FP64 Parity & Speedup Benchmark (Win/Linux GPU)",
         desc: "Compares gpu_dense FP64 PWS-3.0 / RWG-3D against CPU galerkin_pws.",
-        cmd: "cd /Users/mgrebnev/AntFieldBench && uv run python scripts/cuda_bench.py"
+        cmd: "cd /Users/mgrebnev/EMFieldBench && uv run python scripts/cuda_bench.py"
       },
       {
         name: "Build macOS Universal/Arm64 .dmg Installer",
         desc: "Packages standalone desktop app + DMG checksum.",
-        cmd: "cd /Users/mgrebnev/AntFieldBench && bash packaging/build_macos_dmg.sh"
+        cmd: "cd /Users/mgrebnev/EMFieldBench && bash packaging/build_macos_dmg.sh"
       },
       {
         name: "Build Windows Portable (.exe + Host CUDA Detection)",

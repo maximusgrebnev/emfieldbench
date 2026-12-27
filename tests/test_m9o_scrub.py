@@ -13,7 +13,7 @@ import pytest  # noqa: E402
 
 pytest.importorskip("PySide6")
 
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 
 
 def _qapp():
@@ -24,7 +24,7 @@ def _qapp():
 
 def test_widget_scrub_phases_and_abort():
     _qapp()
-    from antfieldbench.ui.smith_view import SmithPlot
+    from emfieldbench.ui.smith_view import SmithPlot
 
     seen: list[tuple[str, complex]] = []
     plot = SmithPlot()
@@ -50,7 +50,7 @@ def test_widget_scrub_phases_and_abort():
 
 
 def _open(_win):
-    from antfieldbench.ui.smith_view import SmithPlot
+    from emfieldbench.ui.smith_view import SmithPlot
 
     _win._on_smith()
     plot = _win._smith_dlg.findChild(SmithPlot)
@@ -64,11 +64,11 @@ def _open(_win):
 def test_full_scrub_flow():
 
     _qapp()
-    from antfieldbench.analysis.matching import series_to_target
-    from antfieldbench.io.project import load_project
-    from antfieldbench.model.hashing import document_model_hash
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.smith_view import (
+    from emfieldbench.analysis.matching import series_to_target
+    from emfieldbench.io.project import load_project
+    from emfieldbench.model.hashing import document_model_hash
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.smith_view import (
         smith_gamma,
         smith_z_from_gamma,
     )
@@ -107,8 +107,8 @@ def test_scrub_abort_never_arms_and_ru_labels():
     from PySide6.QtWidgets import QPushButton
 
     _qapp()
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.smith_view import smith_gamma
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.smith_view import smith_gamma
 
     win = build_main_window(DECK)
     try:
@@ -122,8 +122,8 @@ def test_scrub_abort_never_arms_and_ru_labels():
         assert "ЕЩЁ не проверено" in report.text()
         plot.scrub_release(complex(1.3, 0.0))  # outside: abort
         assert btn.isEnabled() is False
-        from antfieldbench.io.project import load_project
-        from antfieldbench.model.hashing import document_model_hash
+        from emfieldbench.io.project import load_project
+        from emfieldbench.model.hashing import document_model_hash
 
         assert document_model_hash(win.doc) == document_model_hash(
             load_project(DECK))

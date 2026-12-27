@@ -15,13 +15,13 @@ import pathlib
 import pytest
 from test_m5_matrix_free import _DECKS, FREQ
 
-from antfieldbench.analysis.bakeoff import SCHEMA, run_bakeoff
-from antfieldbench.analysis.sweep import sweep_frequencies
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
-from antfieldbench.solver.selection import decide_backend
+from emfieldbench.analysis.bakeoff import SCHEMA, run_bakeoff
+from emfieldbench.analysis.sweep import sweep_frequencies
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.solver.selection import decide_backend
 
 
 def _model(name):
@@ -53,7 +53,7 @@ def test_policy_sommerfeld_dense_only():
     # hermetic build (no filesystem dependency): same project the
     # committed bake-off deck file carries
     project = {
-        "schema": "antfieldbench/project@0.1",
+        "schema": "emfieldbench/project@0.1",
         "meta": {"name": "m7", "unit_mode": "m", "freq_hz": FREQ},
         "ground": {"mode": "real", "layers": [{"eps": 10.0,
                                                "sigma_ms_per_m": 2.0}]},
@@ -119,7 +119,7 @@ def test_auto_delegates_and_keeps_delegate_provenance():
 
 
 def test_auto_out_of_cap_routes_to_hmat(monkeypatch):
-    import antfieldbench.solver.selection as selection
+    import emfieldbench.solver.selection as selection
 
     monkeypatch.setattr(selection, "DENSE_MEMORY_CAP_BYTES", TINY_CAP)
     sol = _solve_auto(_DECKS["free_u401"])
@@ -164,7 +164,7 @@ def test_bakeoff_structure_and_parity_on_small_deck():
     nec = by_backend["nec2c"]
     assert nec["status"] in ("ok", "refused_not_implemented")
     if nec["status"] == "refused_not_implemented":
-        assert "ANTFIELDBENCH_NEC2C" in nec["message"]
+        assert "EMFIELDBENCH_NEC2C" in nec["message"]
     else:
         assert "comparison_note" in nec
     for name in ("mixed_dense", "matrix_free", "hmat"):
@@ -180,7 +180,7 @@ def test_bakeoff_records_refusals_as_data():
     """Sommerfeld deck: iterative refusals are recorded BY STATUS, the
     harness never raises and never swallows."""
     project = json.loads(pathlib.Path(
-        "benchmarks/bakeoffs/decks/sommerfeld_u41.afb.json").read_text())
+        "benchmarks/bakeoffs/decks/sommerfeld_u41.emfb.json").read_text())
     doc = AntennaDocument.from_dict(project)
     report = run_bakeoff(
         doc, [FREQ],
@@ -195,7 +195,7 @@ def test_bakeoff_records_refusals_as_data():
 
 
 def test_committed_bakeoff_decks_are_valid():
-    decks = sorted(pathlib.Path("benchmarks/bakeoffs/decks").glob("*.afb.json"))
+    decks = sorted(pathlib.Path("benchmarks/bakeoffs/decks").glob("*.emfb.json"))
     assert len(decks) >= 7
     for p in decks:
         AntennaDocument.from_dict(json.loads(p.read_text()))

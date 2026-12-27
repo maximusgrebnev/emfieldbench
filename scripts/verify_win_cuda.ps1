@@ -2,7 +2,7 @@
 .SYNOPSIS
     Turnkey Windows + NVIDIA CUDA verification, parity, packaging, and benchmark runbook.
 .DESCRIPTION
-    Run from the AntFieldBench repository root on a Windows desktop with an
+    Run from the EMFieldBench repository root on a Windows desktop with an
     NVIDIA CUDA GPU (e.g. RTX 4090):
         .\scripts\verify_win_cuda.ps1 -Quick
 .PARAMETER Quick
@@ -10,7 +10,7 @@
 .PARAMETER SkipInstall
     Skip uv/pip dependency installation.
 .PARAMETER LaunchGui
-    Launch the AntFieldBench desktop GUI after verification succeeds.
+    Launch the EMFieldBench desktop GUI after verification succeeds.
 .PARAMETER Bundle
     Build portable Windows bundles via packaging\build_windows_portable.ps1.
 #>
@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $RepoRoot
 
-Write-Host "=== AntFieldBench Windows + CUDA Verification ===" -ForegroundColor Cyan
+Write-Host "=== EMFieldBench Windows + CUDA Verification ===" -ForegroundColor Cyan
 Write-Host "Repo root: $RepoRoot"
 
 # 1. Inspect NVIDIA driver / GPU
@@ -93,10 +93,10 @@ if ($LASTEXITCODE -ne 0) { throw "Live CUDA parity tests failed." }
 
 # 5. Cross-platform packaging smoke + offscreen GUI smoke
 Write-Host "`n[5/7] Running packaging & offscreen GUI smoke tests..." -ForegroundColor Yellow
-$env:ANTFIELDBENCH_PACKAGING = "1"
+$env:EMFIELDBENCH_PACKAGING = "1"
 & $PyExe -m pytest tests/test_m8h_packaging.py -q
 $PkgRc = $LASTEXITCODE
-Remove-Item Env:ANTFIELDBENCH_PACKAGING -ErrorAction SilentlyContinue
+Remove-Item Env:EMFIELDBENCH_PACKAGING -ErrorAction SilentlyContinue
 if ($PkgRc -ne 0) { throw "Packaging smoke test failed." }
 
 $env:QT_QPA_PLATFORM = "offscreen"
@@ -126,8 +126,8 @@ if ($Bundle) {
     & (Join-Path $RepoRoot "packaging\build_windows_portable.ps1") -Mode both
 }
 if ($LaunchGui) {
-    Write-Host "Launching AntFieldBench GUI..." -ForegroundColor Cyan
-    & $PyExe -m antfieldbench.cli gui
+    Write-Host "Launching EMFieldBench GUI..." -ForegroundColor Cyan
+    & $PyExe -m emfieldbench.cli gui
 }
 
 Write-Host "`n=== All Windows + CUDA checks completed ===" -ForegroundColor Green

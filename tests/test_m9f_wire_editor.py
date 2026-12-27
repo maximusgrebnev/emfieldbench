@@ -21,9 +21,9 @@ import pytest  # noqa: E402
 
 pytest.importorskip("PySide6")
 
-from antfieldbench.model.hashing import document_model_hash  # noqa: E402
+from emfieldbench.model.hashing import document_model_hash  # noqa: E402
 
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 
 
 @pytest.fixture()
@@ -31,7 +31,7 @@ def _win():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])  # noqa: F841
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     w = build_main_window(DECK)
     w.wire_table.setCurrentCell(0, 0)

@@ -35,9 +35,9 @@ def app():
 
 @pytest.fixture()
 def win(app):
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
-    w = build_main_window(str(DECKS / "free_u41.afb.json"))
+    w = build_main_window(str(DECKS / "free_u41.emfb.json"))
     yield w
     w.close()
 
@@ -49,27 +49,27 @@ def _log(win) -> str:
 # -- project I/O + geometry --------------------------------------------------
 
 def test_open_project_populates_ui(win):
-    from antfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.document import AntennaDocument
 
     doc = AntennaDocument.from_dict(json.loads(
-        (DECKS / "free_u41.afb.json").read_text()))
+        (DECKS / "free_u41.emfb.json").read_text()))
     assert win.wire_table.rowCount() == len(doc.antennas[0].wires)
     assert "free_u41" in win.statusBar().currentMessage()
-    assert "$ antfieldbench info" in _log(win)  # parity log from load
+    assert "$ emfieldbench info" in _log(win)  # parity log from load
 
 
 def test_save_roundtrip(win, tmp_path):
-    from antfieldbench.io.project import load_project
-    from antfieldbench.model.hashing import document_model_hash
+    from emfieldbench.io.project import load_project
+    from emfieldbench.model.hashing import document_model_hash
 
-    out = tmp_path / "saved.afb.json"
+    out = tmp_path / "saved.emfb.json"
     assert win.save_project(str(out))
     assert document_model_hash(load_project(out)) == document_model_hash(win.doc)
 
 
 def test_maa_export_roundtrip_from_explicit_deck(win, tmp_path):
-    from antfieldbench.io.maa import maa_to_document
-    from antfieldbench.model.hashing import document_model_hash
+    from emfieldbench.io.maa import maa_to_document
+    from emfieldbench.model.hashing import document_model_hash
 
     # the round-trip hash contract needs a document with EXPLICIT
     # segmentation parameters (.maa always spells them out; a sparse
@@ -91,22 +91,22 @@ def test_import_maa_report_is_visible(win):
     # honesty contract must be VISIBLE in the GUI, never silent:
     assert "imported .maa variant A" in log
     assert "warning:" in log
-    assert "$ antfieldbench convert" in log
+    assert "$ emfieldbench convert" in log
 
 
 # -- solve parity (GUI displays exactly what the core computes) --------------
 
 def test_solve_matches_direct_backend_solve(win):
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
-    from antfieldbench.ui.main_window import _fmt_c
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.ui.main_window import _fmt_c
 
     win._on_solve()
     assert win.wait_for_work()
     sol = get_backend("reference_dense").solve(
         SolveProblem(document=win.doc, freq_hz=FREQ), SolverOptions())
     assert win.zin_lbl.text() == _fmt_c(sol.zin)  # byte-path parity
-    assert "$ antfieldbench solve" in _log(win)
+    assert "$ emfieldbench solve" in _log(win)
     assert "reference_dense" in _log(win)
 
 
@@ -137,11 +137,11 @@ def test_pattern_cut_equals_engine_dataset_and_symmetry(win):
     g = np.asarray(gain)
 
     # independent engine evaluation on the same canonical path
-    from antfieldbench.analysis.derived import gain_dbi
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.analysis.derived import gain_dbi
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     sol = get_backend("reference_dense").solve(
         SolveProblem(document=win.doc, freq_hz=FREQ), SolverOptions())
@@ -189,4 +189,4 @@ def test_sweep_table(win):
     assert freqs == sorted(freqs)
     swrs = [float(win.sweep_table.item(i, 4).text()) for i in range(4)]
     assert all(s >= 1.0 for s in swrs)
-    assert "$ antfieldbench sweep" in _log(win)
+    assert "$ emfieldbench sweep" in _log(win)

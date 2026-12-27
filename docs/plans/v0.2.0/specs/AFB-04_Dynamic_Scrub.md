@@ -32,7 +32,7 @@ undo path and (with AFB-01) records a revision.
   — scrub targets are in **SI metres / Hz / Ω / V / deg** at the core
   boundary and converted at the UI edge only.
 
-## 3. Core — `src/antfieldbench/analysis/param_scrub.py` (headless)
+## 3. Core — `src/emfieldbench/analysis/param_scrub.py` (headless)
 
 ```python
 @dataclass(frozen=True)
@@ -92,7 +92,7 @@ def build_parametric_cache(base_doc, target, v_min, v_max, *, n_steps=31,
 - Caches are **in-memory only** (currents + snapshots can be large). No
   disk persistence in v0.2.0.
 
-## 4. UI — `src/antfieldbench/ui/param_scrub_bar.py` (new) + `main_window.py` wiring
+## 4. UI — `src/emfieldbench/ui/param_scrub_bar.py` (new) + `main_window.py` wiring
 
 Entry points: `Tools ▸ Dynamic Parameter Scrub…` and right-click on a
 Geometry/Elements row → "Scrub this parameter…".
@@ -122,7 +122,7 @@ Geometry/Elements row → "Scrub this parameter…".
   `Scrub <target> → <value>`. **Cancel/Restore:** discard cache, document
   untouched (assert hash equality in test).
 
-## 5. CLI — `antfieldbench param-sweep <path> --target … --min … --max … --steps N [--json] [--backend B] [--include-3d]`
+## 5. CLI — `emfieldbench param-sweep <path> --target … --min … --max … --steps N [--json] [--backend B] [--include-3d]`
 
 `--target` grammar (documented, parsed strictly):
 `wire:<int_id>:<p1|p2>:<x|y|z|length>`, `height`,

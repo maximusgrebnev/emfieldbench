@@ -15,24 +15,24 @@ from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QApplication
 
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.formulation.rwg_meshes import (
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.formulation.rwg_meshes import (
     SURFACE_TEMPLATES,
     build_surface_mesh_from_spec,
     default_surface_params,
 )
-from antfieldbench.model import builders
-from antfieldbench.model.document import SurfaceSpec
-from antfieldbench.model.parametric import (
+from emfieldbench.model import builders
+from emfieldbench.model.document import SurfaceSpec
+from emfieldbench.model.parametric import (
     parametric_controls_state,
     retessellate_parametric,
 )
-from antfieldbench.ui.build_dialog import TEMPLATE_SPECS
-from antfieldbench.ui.controls import CheckedCategoryComboBox
-from antfieldbench.ui.element_preview import ElementPreviewWidget
-from antfieldbench.ui.main_window import build_main_window
-from antfieldbench.ui.pattern_view import PatternPlot
-from antfieldbench.ui.smith_view import SmithPlot
+from emfieldbench.ui.build_dialog import TEMPLATE_SPECS
+from emfieldbench.ui.controls import CheckedCategoryComboBox
+from emfieldbench.ui.element_preview import ElementPreviewWidget
+from emfieldbench.ui.main_window import build_main_window
+from emfieldbench.ui.pattern_view import PatternPlot
+from emfieldbench.ui.smith_view import SmithPlot
 
 
 def _make_wheel_event(pos: QPointF, *, px_y: int = 0, ang_y: int = 0) -> QWheelEvent:
@@ -75,7 +75,7 @@ def test_zoom_sensitivity_reduced_across_canvases():
 @pytest.mark.parametrize("freq_hz", [14.05e6, 145.0e6, 432.1e6, 2450.0e6])
 def test_all_32_templates_valid_across_hf_vhf_uhf_shf(freq_hz):
     QApplication.instance() or QApplication([])
-    from antfieldbench.ui.build_dialog import AntennaBuilderWidget
+    from emfieldbench.ui.build_dialog import AntennaBuilderWidget
 
     w = AntennaBuilderWidget(initial_freq_hz=freq_hz)
     bad: list[tuple[str, str]] = []
@@ -211,7 +211,7 @@ def test_element_wizard_mode_preservation_memory_and_checked_combo():
 
 def test_3d_viewport_origin_vector_basis_helper():
     pv = pytest.importorskip("pyvista")
-    from antfieldbench.ui.viewport_qt import (
+    from emfieldbench.ui.viewport_qt import (
         _add_origin_vector_basis,
         _add_rgb_axes_widget,
     )
@@ -260,7 +260,7 @@ def test_raised_rib_ring_limits_compare_error_wrap_and_geom_summary_expand():
     try:
         # 258-seg model: Yagi (210 seg) + 16-side ellipse loop (48 seg)
         win._load_preset_by_key("yagi_10el_70cm", force_auto=False)
-        from antfieldbench.model.elements import add_template_element
+        from emfieldbench.model.elements import add_template_element
 
         merged, _ids = add_template_element(
             win.doc.to_dict(), "ellipse", 432.1e6, {"sides": 16, "seg": 3}
@@ -336,7 +336,7 @@ def test_clean_combo_delegate_marks_current_solver_and_cmap_swatches():
     from PySide6.QtGui import QPainter, QPixmap
     from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
 
-    from antfieldbench.ui.controls import _CleanComboDelegate
+    from emfieldbench.ui.controls import _CleanComboDelegate
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)
@@ -423,7 +423,7 @@ def test_global_no_wheel_guard_blocks_all_input_fields_and_scrolls_parent():
         QWidget,
     )
 
-    from antfieldbench.ui.controls import install_global_no_wheel_guard
+    from emfieldbench.ui.controls import install_global_no_wheel_guard
 
     app = QApplication.instance() or QApplication([])
     install_global_no_wheel_guard(app)
@@ -516,7 +516,7 @@ def test_preset_switch_prompts_to_save_when_project_dirty(monkeypatch, tmp_path)
         assert win._last_applied_preset_key == "yagi_5el_20m"
 
         # 4. Dirty project + Save (succeeded) -> saves and loads new preset
-        saved_path = tmp_path / "saved.afb.json"
+        saved_path = tmp_path / "saved.emfb.json"
         monkeypatch.setattr(
             win, "_action_save", lambda: win.save_project(str(saved_path))
         )
@@ -543,8 +543,8 @@ def test_preset_switch_prompts_to_save_when_project_dirty(monkeypatch, tmp_path)
 
 
 def test_project_autosave_only_when_previously_saved_and_setting_enabled(tmp_path):
-    from antfieldbench.io.project import load_project
-    from antfieldbench.settings import AppSettings, load_settings, save_settings
+    from emfieldbench.io.project import load_project
+    from emfieldbench.settings import AppSettings, load_settings, save_settings
 
     # 1. Settings persistence
     cfg = tmp_path / "settings.json"
@@ -565,7 +565,7 @@ def test_project_autosave_only_when_previously_saved_and_setting_enabled(tmp_pat
         assert win._run_auto_save() is False
 
         # 3. Once saved to disk: edits arm timer and auto-save writes to disk
-        proj_path = tmp_path / "my_dipole.afb.json"
+        proj_path = tmp_path / "my_dipole.emfb.json"
         assert win.save_project(str(proj_path)) is True
         assert win._project_dirty is False
 
@@ -602,8 +602,8 @@ def test_project_autosave_only_when_previously_saved_and_setting_enabled(tmp_pat
 
 
 def test_solver_comparison_uses_active_zin_for_multisource_arrays():
-    from antfieldbench.presets import find_preset, preset_document
-    from antfieldbench.ui.compare_dialog import run_solver_comparison
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.ui.compare_dialog import run_solver_comparison
 
     doc = preset_document(find_preset("pesa_linear_8el"))
     rows = run_solver_comparison(

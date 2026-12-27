@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from antfieldbench import __version__, cli
+from emfieldbench import __version__, cli
 
 
 def test_version_flag(capsys):
@@ -21,7 +21,7 @@ def test_no_command_shows_help_rc2(capsys):
 
 
 def test_new_check_info_roundtrip(tmp_path, capsys):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     assert path.exists()
 
@@ -31,33 +31,33 @@ def test_new_check_info_roundtrip(tmp_path, capsys):
 
     assert cli.main(["info", str(path), "--json"]) == 0
     info = json.loads(capsys.readouterr().out)
-    assert info["schema"].startswith("antfieldbench/project@")
+    assert info["schema"].startswith("emfieldbench/project@")
     assert info["wires"] == 1
     assert info["sources"] == 1
 
 
 def test_new_refuses_overwrite_without_force(tmp_path):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     assert cli.main(["new", str(path)]) == 2
     assert cli.main(["new", str(path), "--force"]) == 0
 
 
 def test_new_rejects_bad_unit_or_freq(tmp_path):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     assert cli.main(["new", str(path), "--freq", "0"]) == 2
     assert not path.exists()
 
 
 def test_check_bad_file_rc2(tmp_path, capsys):
-    bad = tmp_path / "bad.afb.json"
+    bad = tmp_path / "bad.emfb.json"
     bad.write_text("{not json", encoding="utf-8")
     assert cli.main(["check", str(bad)]) == 2
     assert "error:" in capsys.readouterr().err
 
 
 def test_check_json_report_structure(tmp_path, capsys):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     cli.main(["new", str(path)])
     capsys.readouterr()  # drain the "created ..." line from stdout
     assert cli.main(["check", str(path), "--json"]) == 0
@@ -68,7 +68,7 @@ def test_check_json_report_structure(tmp_path, capsys):
 
 
 def test_check_detects_model_error_rc2(tmp_path, capsys):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     cli.main(["new", str(path)])
     data = json.loads(path.read_text(encoding="utf-8"))
     wire = data["antennas"][0]["wires"][0]
@@ -88,7 +88,7 @@ def test_check_detects_model_error_rc2(tmp_path, capsys):
 
 
 def test_farfield_template_rc0_json(tmp_path, capsys):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     capsys.readouterr()
     out = tmp_path / "ds"
@@ -108,13 +108,13 @@ def test_farfield_template_rc0_json(tmp_path, capsys):
     assert ex["power_balance_rel"] < 1e-2  # lossless free space: closure gate
     assert ex["max_gain_dbi"] is not None
     # §5 dataset: metadata + sidecars written
-    assert (tmp_path / "ds.afb.ff.json").exists()
+    assert (tmp_path / "ds.emfb.ff.json").exists()
     assert (tmp_path / "ds.e_theta.npy").exists()
     assert payload["written"]
 
 
 def test_sweep_range_rc0_and_fail_fast(tmp_path, capsys):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     capsys.readouterr()
     csv_out = tmp_path / "sw.csv"
@@ -134,7 +134,7 @@ def test_sweep_range_rc0_and_fail_fast(tmp_path, capsys):
 
 
 def test_sweep_json_and_zref(tmp_path, capsys):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     capsys.readouterr()
     assert cli.main(["sweep", str(path), "--freqs", "14.05e6", "--json"]) == 0
@@ -148,7 +148,7 @@ def test_sweep_json_and_zref(tmp_path, capsys):
 
 
 def test_sweep_missing_freq_args_exits_2(tmp_path):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     with pytest.raises(SystemExit) as excinfo:
         cli.main(["sweep", str(path)])  # --freqs / --range required
@@ -156,7 +156,7 @@ def test_sweep_missing_freq_args_exits_2(tmp_path):
 
 
 def test_sweep_bad_frequency_rc2(tmp_path, capsys):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     capsys.readouterr()
     assert cli.main(["sweep", str(path), "--freqs", "-5"]) == 2
@@ -164,7 +164,7 @@ def test_sweep_bad_frequency_rc2(tmp_path, capsys):
 
 
 def test_export_currents_and_touchstone(tmp_path, capsys):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     capsys.readouterr()
     stem = tmp_path / "res"
@@ -185,7 +185,7 @@ def test_export_currents_and_touchstone(tmp_path, capsys):
 
 
 def test_export_farfield_writes_dataset_and_csv(tmp_path, capsys):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     capsys.readouterr()
     stem = tmp_path / "res"
@@ -197,7 +197,7 @@ def test_export_farfield_writes_dataset_and_csv(tmp_path, capsys):
         == 0
     )
     capsys.readouterr()
-    assert (tmp_path / "res.afb.ff.json").exists()
+    assert (tmp_path / "res.emfb.ff.json").exists()
     ff_csv = tmp_path / "res_farfield.csv"
     assert ff_csv.exists()
     rows = [ln for ln in ff_csv.read_text().splitlines() if not ln.startswith("#")]
@@ -206,7 +206,7 @@ def test_export_farfield_writes_dataset_and_csv(tmp_path, capsys):
 
 
 def test_export_sweep_kind(tmp_path, capsys):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     capsys.readouterr()
     out = tmp_path / "sw.csv"
@@ -225,7 +225,7 @@ def test_export_sweep_kind(tmp_path, capsys):
 
 
 def test_solve_template_rc0_json(tmp_path, capsys):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     capsys.readouterr()
     assert cli.main(["solve", str(path), "--json"]) == 0
@@ -241,7 +241,7 @@ def test_solve_template_rc0_json(tmp_path, capsys):
 
 
 def test_solve_reports_provenance_text(tmp_path, capsys):
-    path = tmp_path / "dipole.afb.json"
+    path = tmp_path / "dipole.emfb.json"
     cli.main(["new", str(path)])
     capsys.readouterr()
     assert cli.main(["solve", str(path)]) == 0
@@ -252,14 +252,14 @@ def test_solve_reports_provenance_text(tmp_path, capsys):
 
 
 def test_solve_missing_file_rc2(tmp_path, capsys):
-    assert cli.main(["solve", str(tmp_path / "nope.afb.json")]) == 2
+    assert cli.main(["solve", str(tmp_path / "nope.emfb.json")]) == 2
     assert "error:" in capsys.readouterr().err
 
 
 def test_solve_taper_seg_m2c(tmp_path, capsys):
     """M2c: seg = -1 (MMANA taper) solves; the template's C0 feed is refused
     on the resulting even-N taper (honest rc 2), an explicit B-offset works."""
-    path = tmp_path / "taper.afb.json"
+    path = tmp_path / "taper.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     data = json.loads(path.read_text(encoding="utf-8"))
     data["antennas"][0]["wires"][0]["seg"] = -1
@@ -280,7 +280,7 @@ def test_solve_taper_seg_m2c(tmp_path, capsys):
 
 def test_solve_malformed_seg_rc2(tmp_path, capsys):
     """seg < -3 is malformed (MMANA SEG code set is -3..+inf, §7)."""
-    path = tmp_path / "badseg.afb.json"
+    path = tmp_path / "badseg.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     data = json.loads(path.read_text(encoding="utf-8"))
     data["antennas"][0]["wires"][0]["seg"] = -4
@@ -294,7 +294,7 @@ def test_solve_malformed_seg_rc2(tmp_path, capsys):
 def test_solve_auto_uniform_seg_zero_rc0(tmp_path, capsys):
     """seg = 0 (MMANA auto uniform, <= λ/DM2): 20 m wire -> N = 19 (odd),
     the template C0 feed resolves; uniform path stays bit-identical to M1."""
-    path = tmp_path / "auto.afb.json"
+    path = tmp_path / "auto.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     data = json.loads(path.read_text(encoding="utf-8"))
     data["antennas"][0]["wires"][0]["seg"] = 0
@@ -313,7 +313,7 @@ def test_solve_real_ground_accept_rc0(tmp_path, capsys):
     Zin as perfect ground (the M2d-A semantic: Z never sees the half-space).
     Contact / sub-plane / multi-layer refusals stay honest (rc 2/3) and are
     tested in test_m1_numerics.py / test_m2d_ground.py."""
-    path = tmp_path / "real.afb.json"
+    path = tmp_path / "real.emfb.json"
     assert cli.main(["new", str(path)]) == 0
     data = json.loads(path.read_text(encoding="utf-8"))
     data["ground"]["mode"] = "real"

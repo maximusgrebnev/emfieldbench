@@ -1,11 +1,11 @@
-# AntFieldBench — File Formats & Interoperability
+# EMFieldBench — File Formats & Interoperability
 
 Status: **proposal** (M0 delivers schema v0). Native format first; MMANA-GAL
 interoperability is clean-room and best-effort (see PLAN §11 Legal).
 
 ---
 
-## 1. `.afb.json` — native project format (primary)
+## 1. `.emfb.json` — native project format (primary)
 
 Schema-validated JSON (FilterBench `project.py` pattern: strict finite-number
 and schema validation, backward-compatible migrations). Single file replaces
@@ -14,9 +14,9 @@ optimizer history.
 
 ```jsonc
 {
-  "schema": "antfieldbench/project@0.1",
+  "schema": "emfieldbench/project@0.1",
   "meta":  { "name": "20m dipole", "unit_mode": "m",          // "m" | "lambda"
-             "freq_hz": 14.05e6, "created": "...", "antfieldbench_version": "0.1.1" },
+             "freq_hz": 14.05e6, "created": "...", "emfieldbench_version": "0.2.0" },
   "ground": { "mode": "real",                                 // "free" | "perfect" | "real"
               "layers": [ {"eps": 5, "sigma_ms_per_m": 1.0} ], // first layer h=0;
               "add_height_m": 0.0, "virtual_ground": false },  // "free" => layers must be []
@@ -150,7 +150,7 @@ surveyed-variant tool; non-rjx loads; MMANA's combined one-line
 count+entry layout was not among the surveyed structures and is not
 parsed. Round-trip parity is gated harder than the M0 promise
 ("re-solve to identical Z"): the gates pin **identical model hashes**
-across `in.maa → .afb.json → out.maa → .afb.json`.
+across `in.maa → .emfb.json → out.maa → .emfb.json`.
 
 ## 3. NEC card export (`.in`) — cross-validation & ecosystem
 
@@ -162,7 +162,7 @@ NEC dialect — a documented subset with a conformance test suite.
 
 ## 4. Result & data exports (mirror MMANA's CSV set + modern additions)
 
-Implementation: `src/antfieldbench/io/exports.py` (live at M2a). Every file
+Implementation: `src/emfieldbench/io/exports.py` (live at M2a). Every file
 carries `#` (CSV) / `!` (Touchstone) provenance comment headers: freq,
 backend, formulation id, `model_hash`, normalization/gain-reference lines.
 Non-finite tokens: `inf` / `-inf` / `nan` in CSV, `null` in JSON.
@@ -181,7 +181,7 @@ Non-finite tokens: `inf` / `-inf` / `nan` in CSV, `null` in JSON.
 ### 4.1 Touchstone 1-port `.s1p` reader (AFB-09) — headless
 
 `io/touchstone.py:read_s1p(path, *, zref_ohm=50.0) -> Touchstone1Port`
-parses a Touchstone 1.0 1-port file (NanoVNA exports and AntFieldBench's
+parses a Touchstone 1.0 1-port file (NanoVNA exports and EMFieldBench's
 own exports) into `freqs_hz` / `gamma` renormalized to `zref_ohm`, plus
 `z0_file_ohm`, `data_format`, `param`, `freq_unit`, and `source`.
 Companion helpers: `gamma_to_z` / `z_to_gamma` and the text-level
@@ -190,7 +190,7 @@ auto-reload is a GUI-only `QFileSystemWatcher` layer on top of it.
 
 The existing `.s1p` **writer** (`io/exports.py:write_touchstone_s1p`,
 `# Hz Z RI R 1`) is **untouched** — the reader accepts that format so
-AntFieldBench exports round-trip, but never modifies the writer's format.
+EMFieldBench exports round-trip, but never modifies the writer's format.
 
 Header: `# <unit> <param> <format> R <z0>` where `unit ∈ {Hz, kHz, MHz,
 GHz}`, `param ∈ {S, Z}`, `format ∈ {RI, MA, DB}`. Data lines are
@@ -200,7 +200,7 @@ GHz}`, `param ∈ {S, Z}`, `format ∈ {RI, MA, DB}`. Data lines are
   of `S11`, not `Z`); `MA` is `Γ = v1·exp(1j·deg2rad(v2))` (linear
   magnitude + phase in degrees); `DB` is
   `Γ = (10 ** (v1 / 20))·exp(1j·deg2rad(v2))`.
-- `Z` (e.g. AntFieldBench `# Hz Z RI R 1`): values are normalized by
+- `Z` (e.g. EMFieldBench `# Hz Z RI R 1`): values are normalized by
   `z0_file` (`RI`: `Z = z0_file·(v1 + 1j·v2)`; `MA`/`DB` analogous for
   `Z / z0_file`), then `Γ = (Z − z0_file) / (Z + z0_file)`.
 - **Renormalization to `zref_ohm`** when `z0_file != zref_ohm`: via
@@ -214,13 +214,13 @@ GHz}`, `param ∈ {S, Z}`, `format ∈ {RI, MA, DB}`. Data lines are
   non-increasing or duplicate frequencies, negative `MA` magnitude,
   singular `Z + z0_file == 0`, and unreadable files.
 
-## 5. Field dataset files (`.afb.ff.json` / `.afb.nf.json`) — FROZEN M2a
+## 5. Field dataset files (`.emfb.ff.json` / `.emfb.nf.json`) — FROZEN M2a
 
-Schema id: `antfieldbench/field-dataset@0.1`. Written by
+Schema id: `emfieldbench/field-dataset@0.1`. Written by
 `io.exports.write_field_dataset(dataset, stem)`; CLI: `farfield --out STEM`
 (far-field) — near-field export is library-only until M8.
 
-- **Metadata:** `<stem>.afb.ff.json` / `<stem>.afb.nf.json` — kind, frame
+- **Metadata:** `<stem>.emfb.ff.json` / `<stem>.emfb.nf.json` — kind, frame
   (right-handed Cartesian, z-up, SI), freq_hz, time convention (`e^{+jωt}`
   peak), amplitude convention, normalization string, units, n_samples,
   valid_samples, frozen `FieldDataset` provenance, extras, and a `sidecars`
@@ -241,15 +241,15 @@ Schema id: `antfieldbench/field-dataset@0.1`. Written by
 
 ## 6. Settings & presets
 
-- `settings.json` (`src/antfieldbench/settings.py`) — interface language
+- `settings.json` (`src/emfieldbench/settings.py`) — interface language
   (`en`/`ru`), calibrated color theme (`dark`, `dark_gray`, `light`,
   `light_gray`), default panel layout (`side_by_side`/`stacked`), default
   solver backend, default `Zref`, transcript visibility, and last export
-  directory. Stored per user (`$XDG_CONFIG_HOME/antfieldbench/settings.json`,
-  `~/Library/Application Support/antfieldbench/settings.json` on macOS,
-  `%APPDATA%/antfieldbench/settings.json` on Windows, or
-  `~/.config/antfieldbench/settings.json`), written atomically with fsync.
-- `presets.json` / built-in presets (`src/antfieldbench/presets.py`) —
+  directory. Stored per user (`$XDG_CONFIG_HOME/emfieldbench/settings.json`,
+  `~/Library/Application Support/emfieldbench/settings.json` on macOS,
+  `%APPDATA%/emfieldbench/settings.json` on Windows, or
+  `~/.config/emfieldbench/settings.json`), written atomically with fsync.
+- `presets.json` / built-in presets (`src/emfieldbench/presets.py`) —
   starter models rebuilt through guarded builders + user-saved validated
   documents. Own designs only — no MMANA library files.
 
@@ -257,5 +257,5 @@ Schema id: `antfieldbench/field-dataset@0.1`. Written by
 
 - `schema` field semver; loader supports N and N−1 with automatic migration
   hooks; unknown-major → honest refusal (FilterBench contract).
-- `.afb.json` is git-friendly: stable key order, no timestamps in model
+- `.emfb.json` is git-friendly: stable key order, no timestamps in model
   sections (timestamps live only in results/history).

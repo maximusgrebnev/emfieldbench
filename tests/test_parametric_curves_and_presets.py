@@ -5,15 +5,15 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from antfieldbench.analysis.derived import gain_dbi, swr_from_zin
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.fields.farfield import compute_far_field
-from antfieldbench.model.document import AntennaDocument, ParametricSpec
-from antfieldbench.model.hashing import document_model_hash
-from antfieldbench.model.parametric import retessellate_parametric
-from antfieldbench.presets import find_preset, preset_document
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.analysis.derived import gain_dbi, swr_from_zin
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.fields.farfield import compute_far_field
+from emfieldbench.model.document import AntennaDocument, ParametricSpec
+from emfieldbench.model.hashing import document_model_hash
+from emfieldbench.model.parametric import retessellate_parametric
+from emfieldbench.presets import find_preset, preset_document
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 
 def test_parametric_spec_serialization_and_hash_compat() -> None:
@@ -40,7 +40,7 @@ def test_parametric_spec_serialization_and_hash_compat() -> None:
 
 
 def test_qfh_and_tuned_presets_galerkin_and_nec2() -> None:
-    from antfieldbench.solver.nec2c.engine import find_engine
+    from emfieldbench.solver.nec2c.engine import find_engine
 
     gal = get_backend("galerkin_dense")
     nec = get_backend("nec2c") if find_engine() is not None else None
@@ -128,7 +128,7 @@ def test_gui_curve_resolution_bar_and_ru_ground_row_polish() -> None:
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)

@@ -11,23 +11,23 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 
-from antfieldbench.analysis.matching import (  # noqa: E402
+from emfieldbench.analysis.matching import (  # noqa: E402
     MatchError,
     pad_match,
 )
-from antfieldbench.io.project import load_project  # noqa: E402
-from antfieldbench.model import builders  # noqa: E402
-from antfieldbench.model.document import AntennaDocument  # noqa: E402
-from antfieldbench.model.hashing import document_model_hash  # noqa: E402
-from antfieldbench.solver import get_backend  # noqa: E402
-from antfieldbench.solver.protocol import (  # noqa: E402
+from emfieldbench.io.project import load_project  # noqa: E402
+from emfieldbench.model import builders  # noqa: E402
+from emfieldbench.model.document import AntennaDocument  # noqa: E402
+from emfieldbench.model.hashing import document_model_hash  # noqa: E402
+from emfieldbench.solver import get_backend  # noqa: E402
+from emfieldbench.solver.protocol import (  # noqa: E402
     SolveProblem,
     SolverOptions,
 )
 
 FREQ = 14.05e6
 LAM = builders.C_M_PER_S / FREQ
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 
 
 def _zin(doc, freq=FREQ):
@@ -92,15 +92,15 @@ def test_pad_guard_refusals():
 
 
 def test_cli_pad_paths(tmp_path):
-    from antfieldbench import cli
+    from emfieldbench import cli
 
     rc = cli.main(["match", DECK, "--pad"])
     assert rc == 0  # analysis only
-    dip = tmp_path / "d.afb.json"
+    dip = tmp_path / "d.emfb.json"
     assert cli.main(["build", "dipole", str(dip), "--length",
                      f"{0.44 * LAM:.6f}", "--force"]) == 0
     assert cli.main(["match", str(dip), "--pad"]) == 2  # refused
-    out = tmp_path / "p.afb.json"
+    out = tmp_path / "p.emfb.json"
     assert cli.main(["match", DECK, "--pad", "--apply",
                      str(out)]) == 0
     applied = load_project(out)
@@ -124,7 +124,7 @@ def test_gui_pad_verified_apply_undo_stale():
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(DECK)
     try:
@@ -160,11 +160,11 @@ def test_gui_pad_refusal_keeps_apply_disabled():
     QApplication.instance() or QApplication([])
     import tempfile
 
-    from antfieldbench import cli
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench import cli
+    from emfieldbench.ui.main_window import build_main_window
 
     d = tempfile.mkdtemp()
-    dip = os.path.join(d, "d.afb.json")
+    dip = os.path.join(d, "d.emfb.json")
     assert cli.main(["build", "dipole", dip, "--length",
                      f"{0.44 * LAM:.6f}", "--force"]) == 0
     win = build_main_window(dip)
@@ -184,8 +184,8 @@ def test_ru_pad_chrome():
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    from antfieldbench.ui.i18n import CATALOG
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.i18n import CATALOG
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(DECK)
     try:

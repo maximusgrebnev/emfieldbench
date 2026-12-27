@@ -3,7 +3,7 @@
 Cheap layer (always): the console-script entry point is registered and
 the ui package is importable metadata-wise.
 
-Heavy layer (gated, runs in CI/dev with ANTFIELDBENCH_PACKAGING=1):
+Heavy layer (gated, runs in CI/dev with EMFIELDBENCH_PACKAGING=1):
 uv builds sdist+wheel, a FRESH venv installs the wheel, and the
 INSTALLED console script runs headless CLI commands (solve, convert)
 with the same exit-code contract as the dev tree. The venv install is
@@ -25,19 +25,19 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-DECK = ROOT / "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = ROOT / "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 
 
 def test_console_script_registered():
     eps = [e for e in importlib.metadata.entry_points(
-        group="console_scripts") if e.name == "antfieldbench"]
-    assert eps, "console script 'antfieldbench' must be registered"
-    assert eps[0].value.startswith("antfieldbench.cli:")
+        group="console_scripts") if e.name == "emfieldbench"]
+    assert eps, "console script 'emfieldbench' must be registered"
+    assert eps[0].value.startswith("emfieldbench.cli:")
 
 
 @pytest.mark.skipif(
-    os.environ.get("ANTFIELDBENCH_PACKAGING") != "1" or not shutil.which("uv"),
-    reason="set ANTFIELDBENCH_PACKAGING=1 (and have uv) to run the "
+    os.environ.get("EMFIELDBENCH_PACKAGING") != "1" or not shutil.which("uv"),
+    reason="set EMFIELDBENCH_PACKAGING=1 (and have uv) to run the "
            "full packaging smoke: build + fresh-venv install + CLI runs",
 )
 def test_build_install_run_headless(tmp_path):
@@ -68,7 +68,7 @@ def test_build_install_run_headless(tmp_path):
                         str(wheels[0])], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
-    exe = bin_dir / ("antfieldbench.exe" if os.name == "nt" else "antfieldbench")
+    exe = bin_dir / ("emfieldbench.exe" if os.name == "nt" else "emfieldbench")
     assert exe.is_file(), "console script must be installed"
     r = subprocess.run([str(exe), "--help"], capture_output=True, text=True)
     assert r.returncode == 0 and "nearfield" in r.stdout
@@ -90,7 +90,7 @@ def test_build_install_run_headless(tmp_path):
 
 
 def test_gui_extra_declared():
-    meta = importlib.metadata.metadata("antfieldbench")
+    meta = importlib.metadata.metadata("emfieldbench")
     extras = meta.get_all("Provides-Extra") or []
     assert "gui" in extras
     assert "gpu" in extras
@@ -100,9 +100,9 @@ def test_gui_extra_declared():
     assert any("cupy-cuda12x" in r.lower() for r in reqs
                if "extra ==" in r and "gpu" in r)
     gui_eps = [e for e in importlib.metadata.entry_points(
-        group="gui_scripts") if e.name == "antfieldbench-gui"]
-    assert gui_eps, "gui script 'antfieldbench-gui' must be registered"
-    assert gui_eps[0].value.startswith("antfieldbench.ui.main_window:run_gui")
+        group="gui_scripts") if e.name == "emfieldbench-gui"]
+    assert gui_eps, "gui script 'emfieldbench-gui' must be registered"
+    assert gui_eps[0].value.startswith("emfieldbench.ui.main_window:run_gui")
 
 
 def _load_cuda_runtime_hook():
@@ -161,9 +161,9 @@ def test_cuda_runtime_hook_uses_bundled_paths_and_retains_handles(tmp_path, monk
 
 
 def test_cuda_spec_preserves_runtime_files_and_licenses():
-    spec = (ROOT / "packaging" / "antfieldbench_win_portable.spec").read_text(encoding="utf-8")
+    spec = (ROOT / "packaging" / "emfieldbench_win_portable.spec").read_text(encoding="utf-8")
     assert 'hiddenimports += ["graphlib"]' in spec
-    assert "ANTFIELDBENCH_CUDA12_ROOT" in spec
+    assert "EMFIELDBENCH_CUDA12_ROOT" in spec
     for libs_name in ("cupy_cuda12x.libs", "cuda_core.libs", "cuda_bindings.libs"):
         assert libs_name in spec
     assert "third_party_licenses" in spec
@@ -178,8 +178,8 @@ def test_bundle_cuda_build_uses_ignored_isolated_toolkit_target():
     assert "cuda-toolkit[cublas,cudart,cufft,curand,cusolver,cusparse,nvrtc]==12.9.2.0" in script
     assert '".build\\cuda12"' in script
     assert "--target $Cuda12Root" in script
-    assert "ANTFIELDBENCH_CUDA12_ROOT" in script
-    assert "ANTFIELDBENCH_HOST_CUDA" in script
+    assert "EMFIELDBENCH_CUDA12_ROOT" in script
+    assert "EMFIELDBENCH_HOST_CUDA" in script
     assert "[switch]$HostCuda" in script
     assert ".build/" in (ROOT / ".gitignore").read_text(encoding="utf-8")
 

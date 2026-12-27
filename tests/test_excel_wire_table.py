@@ -7,16 +7,16 @@ from pathlib import Path
 
 import pytest
 
-from antfieldbench.io.project import new_default_project
-from antfieldbench.io.wires_table import (
+from emfieldbench.io.project import new_default_project
+from emfieldbench.io.wires_table import (
     apply_imported_wires,
     export_wires_table,
     format_tsv_selection,
     import_wires_table,
     parse_tsv_clipboard,
 )
-from antfieldbench.model.elements import transform_wire_cells
-from antfieldbench.ui.i18n import has_cyrillic
+from emfieldbench.model.elements import transform_wire_cells
+from emfieldbench.ui.i18n import has_cyrillic
 
 
 def _wire_len(w: dict) -> float:
@@ -244,7 +244,7 @@ def test_excel_wire_table_gui_multiselect_clipboard_and_io(tmp_path: Path) -> No
     from PySide6.QtCore import QItemSelectionModel
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)

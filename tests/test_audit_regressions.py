@@ -1,5 +1,5 @@
 """Comprehensive regression tests for every bug fixed during the full
-AntFieldBench audit and FilterBench-grade GUI overhaul.
+EMFieldBench audit and FilterBench-grade GUI overhaul.
 """
 from __future__ import annotations
 
@@ -12,39 +12,39 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
-from antfieldbench import cli, presets  # noqa: E402
-from antfieldbench.analysis import hfcalc  # noqa: E402
-from antfieldbench.analysis.matching import match_series_ladder  # noqa: E402
-from antfieldbench.constants import C0, ETA0  # noqa: E402
-from antfieldbench.discretization.segment import discretize_document  # noqa: E402
-from antfieldbench.fields.dataset import FieldDataset  # noqa: E402
-from antfieldbench.fields.farfield import compute_far_field  # noqa: E402
-from antfieldbench.fields.nearfield import compute_near_field  # noqa: E402
-from antfieldbench.io.exports import write_touchstone_s1p  # noqa: E402
-from antfieldbench.io.project import load_project, save_project  # noqa: E402
-from antfieldbench.io.report import collect_report_data, write_pdf_report  # noqa: E402
-from antfieldbench.model import builders  # noqa: E402
-from antfieldbench.model.document import AntennaDocument, GroundSpec  # noqa: E402
-from antfieldbench.model.errors import ModelGuardError  # noqa: E402
-from antfieldbench.model.hashing import document_model_hash  # noqa: E402
-from antfieldbench.operators.junction import junction_constraints  # noqa: E402
-from antfieldbench.settings import (  # noqa: E402
+from emfieldbench import cli, presets  # noqa: E402
+from emfieldbench.analysis import hfcalc  # noqa: E402
+from emfieldbench.analysis.matching import match_series_ladder  # noqa: E402
+from emfieldbench.constants import C0, ETA0  # noqa: E402
+from emfieldbench.discretization.segment import discretize_document  # noqa: E402
+from emfieldbench.fields.dataset import FieldDataset  # noqa: E402
+from emfieldbench.fields.farfield import compute_far_field  # noqa: E402
+from emfieldbench.fields.nearfield import compute_near_field  # noqa: E402
+from emfieldbench.io.exports import write_touchstone_s1p  # noqa: E402
+from emfieldbench.io.project import load_project, save_project  # noqa: E402
+from emfieldbench.io.report import collect_report_data, write_pdf_report  # noqa: E402
+from emfieldbench.model import builders  # noqa: E402
+from emfieldbench.model.document import AntennaDocument, GroundSpec  # noqa: E402
+from emfieldbench.model.errors import ModelGuardError  # noqa: E402
+from emfieldbench.model.hashing import document_model_hash  # noqa: E402
+from emfieldbench.operators.junction import junction_constraints  # noqa: E402
+from emfieldbench.settings import (  # noqa: E402
     AppSettings,
     load_settings,
     save_settings,
 )
-from antfieldbench.solver import get_backend  # noqa: E402
-from antfieldbench.solver.hmat.aca import aca_lowrank  # noqa: E402
-from antfieldbench.solver.matrix_free.gmres import gmres  # noqa: E402
-from antfieldbench.solver.mixed_precision.precision import (  # noqa: E402
+from emfieldbench.solver import get_backend  # noqa: E402
+from emfieldbench.solver.hmat.aca import aca_lowrank  # noqa: E402
+from emfieldbench.solver.matrix_free.gmres import gmres  # noqa: E402
+from emfieldbench.solver.mixed_precision.precision import (  # noqa: E402
     round_bf16,
     round_tf32,
 )
-from antfieldbench.solver.nec2c.cardgen import (  # noqa: E402
+from emfieldbench.solver.nec2c.cardgen import (  # noqa: E402
     nec_card,
     parse_pulse,
 )
-from antfieldbench.solver.protocol import (  # noqa: E402
+from emfieldbench.solver.protocol import (  # noqa: E402
     SolveProblem,
     SolverOptions,
 )
@@ -124,7 +124,7 @@ def test_lossless_real_ground_farfield_is_finite_everywhere(eps_r: float):
 
 
 def test_field_dataset_rejects_nan_in_e_xyz_and_farfield():
-    from antfieldbench.fields.dataset import (
+    from emfieldbench.fields.dataset import (
         AMPLITUDE_CONVENTION,
         FARFIELD_NORMALIZATION,
         FARFIELD_UNITS,
@@ -138,7 +138,7 @@ def test_field_dataset_rejects_nan_in_e_xyz_and_farfield():
 
     prov = FieldProvenance(
         solver="reference_dense", precision="fp64", backend="reference_dense",
-        model_hash="sha256:0", antfieldbench_version="0.1.0",
+        model_hash="sha256:0", emfieldbench_version="0.1.0",
         formulation="AFB-EFIE-PULSE-1.0", freq_hz=FREQ,
     )
     with pytest.raises(ValueError, match="non-finite"):
@@ -366,7 +366,7 @@ def test_report_over_real_ground_global_gain_and_touchstone_and_cli(tmp_path, ca
     assert payload["max_gain_dbi"] > 5.0
 
     # Touchstone .s1p header must be Touchstone 1.0/2.0 compliant (# Hz Z RI R 1)
-    from antfieldbench.analysis.sweep import sweep_frequencies
+    from emfieldbench.analysis.sweep import sweep_frequencies
 
     sw = sweep_frequencies(gdoc, [14.0e6, 14.1e6])
     s1p = tmp_path / "ant.s1p"
@@ -383,7 +383,7 @@ def test_report_over_real_ground_global_gain_and_touchstone_and_cli(tmp_path, ca
         "kind": "rjx", "wire": 1, "pulse": "C0",
         "params": {"r_ohm": 5.0, "x_ohm": 12.0},
     }]
-    proj = tmp_path / "loaded.afb.json"
+    proj = tmp_path / "loaded.emfb.json"
     save_project(AntennaDocument.from_dict(dd), proj)
     capsys.readouterr()
     assert cli.main(["solve", str(proj), "--freq", "14.2e6", "--json"]) == 0
@@ -423,8 +423,8 @@ def test_view3d_pattern_scene_scalar_alignment_every_vertex():
     """Every vertex k in the closed StructuredGrid must carry the exact
     gain_dbi of its (az, zen) sample — no 5-deg-per-ring wrap shear."""
     pytest.importorskip("pyvista")
-    from antfieldbench.analysis.derived import gain_dbi
-    from antfieldbench.ui.view3d import pattern_scene
+    from emfieldbench.analysis.derived import gain_dbi
+    from emfieldbench.ui.view3d import pattern_scene
 
     doc = presets.preset_document(presets.find_preset("yagi_3el_20m"))
     sol = get_backend("reference_dense").solve(
@@ -453,9 +453,9 @@ def test_gui_fixes_themes_settings_docs_ground_and_hf_el(tmp_path):
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
-    win = build_main_window("benchmarks/bakeoffs/decks/free_u41.afb.json")
+    win = build_main_window("benchmarks/bakeoffs/decks/free_u41.emfb.json")
     try:
         # 1. HF tools electrical-length tab arg order: [freq_MHz, len_m, vf]
         hf = win.open_hf_tools()
@@ -505,10 +505,10 @@ def test_gui_fixes_themes_settings_docs_ground_and_hf_el(tmp_path):
         assert document_model_hash(win.doc) == h_before
 
         # 6. Non-sequential wire IDs in _ladder_default_positions must not crash
-        dd = load_project("benchmarks/bakeoffs/decks/free_u41.afb.json").to_dict()
+        dd = load_project("benchmarks/bakeoffs/decks/free_u41.emfb.json").to_dict()
         dd["antennas"][0]["wires"][0]["id"] = 10
         dd["antennas"][0]["sources"][0]["wire"] = 10
-        p = tmp_path / "w10.afb.json"
+        p = tmp_path / "w10.emfb.json"
         save_project(AntennaDocument.from_dict(dd), p)
         assert win.open_project(str(p)) is True
         assert win._ladder_default_positions() == "10:B10,10:B30"
@@ -549,12 +549,12 @@ def test_gui_fixes_themes_settings_docs_ground_and_hf_el(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_complex_builders_and_presets_physics():
-    from antfieldbench import presets as P
-    from antfieldbench.analysis.derived import gain_dbi
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench import presets as P
+    from emfieldbench.analysis.derived import gain_dbi
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     assert len(P.BUILTIN_PRESETS) >= 21
     expectations = {
@@ -598,14 +598,14 @@ def test_complex_builders_and_presets_physics():
 
 def test_view3d_quantitative_metrics_triangulation_and_net():
     pytest.importorskip("pyvista")
-    from antfieldbench import presets as P
-    from antfieldbench.analysis.derived import gain_dbi
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
-    from antfieldbench.ui.view3d import pattern_scene, reference_net_scene
-    from antfieldbench.ui.viewport_qt import format_scene_summary
+    from emfieldbench import presets as P
+    from emfieldbench.analysis.derived import gain_dbi
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.ui.view3d import pattern_scene, reference_net_scene
+    from emfieldbench.ui.viewport_qt import format_scene_summary
 
     doc = P.preset_document(P.find_preset("yagi_5el_20m"))
     freq = doc.meta.freq_hz
@@ -659,7 +659,7 @@ def test_gui_top_preset_bar_auto_calc_and_heavy_banner():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(auto_compute=True)
     win.show()
@@ -720,9 +720,9 @@ def test_gui_top_preset_bar_auto_calc_and_heavy_banner():
 # ---------------------------------------------------------------------------
 
 def test_headless_elements_real_dims_stepped_and_auto_connect():
-    from antfieldbench.model.builders import build_dipole
-    from antfieldbench.model.document import AntennaDocument
-    from antfieldbench.model.elements import (
+    from emfieldbench.model.builders import build_dipole
+    from emfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.elements import (
         add_attached_wire,
         add_stepped_element,
         add_straight_element,
@@ -731,8 +731,8 @@ def test_headless_elements_real_dims_stepped_and_auto_connect():
         resize_wire_real_dims,
         wire_real_dimensions,
     )
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     doc = build_dipole(14.15e6)
     dd = doc.to_dict()
@@ -804,9 +804,9 @@ def test_hybrid_editor_stepped_dialog_3d_snap_and_smooth_zoom():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
-    win = build_main_window("benchmarks/bakeoffs/decks/free_u41.afb.json")
+    win = build_main_window("benchmarks/bakeoffs/decks/free_u41.emfb.json")
     win.show()
     try:
         # 1. Geometry table shows 11 columns including real-world L[m] & Ø[mm]
@@ -889,7 +889,7 @@ def test_interactive_on_chart_smith_and_auto_calc_on_switch():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(auto_compute=True)
     win.show()
@@ -952,12 +952,12 @@ def test_context_aware_elements_modal_editor_and_3d_wire_sync():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])
-    from antfieldbench.model.elements import (
+    from emfieldbench.model.elements import (
         auto_grid_step_m,
         suggest_element_defaults,
     )
-    from antfieldbench.presets import find_preset, preset_document
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.ui.main_window import build_main_window
 
     # 1. Adaptive grid step & context-aware sizing: UHF/SHF vs HF
     doc_uhf = preset_document(find_preset("yagi_10el_70cm"))
@@ -1122,7 +1122,7 @@ def test_context_aware_elements_modal_editor_and_3d_wire_sync():
         assert exy._pan_y == pytest.approx(pan0[1] + 30.0)
 
         # Switch net mode to λ -> effective step equals value * (c / f)
-        from antfieldbench.model.builders import C_M_PER_S
+        from emfieldbench.model.builders import C_M_PER_S
 
         lam_m = C_M_PER_S / float(win.doc.meta.freq_hz)
         ed.net_mode_combo.setCurrentIndex(ed.net_mode_combo.findData("lambda"))
@@ -1165,8 +1165,8 @@ def test_layout_4modes_chart_state_retention_and_3deg_pattern():
     from PySide6.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])
-    from antfieldbench.settings import AppSettings
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.settings import AppSettings
+    from emfieldbench.ui.main_window import build_main_window
 
     # Settings accept all 4 layout modes
     for lay_mode in ("side_by_side", "stacked", "model", "chart"):
@@ -1282,7 +1282,7 @@ def test_layout_4modes_chart_state_retention_and_3deg_pattern():
         # 5. Polish checks: compact cut_combo, clean 3D Wires tab (no Editor
         #    button or hint label), +/− geometry row (no Auto-Connect), Editor
         #    modal title & Reset/Cancel/Apply order, and FilterBench preset ✓!
-        from antfieldbench.ui.controls import PRESET_ROLE_IS_LAST
+        from emfieldbench.ui.controls import PRESET_ROLE_IS_LAST
 
         assert win.cut_combo.maximumWidth() <= 240
         assert not hasattr(win, "v3d_edit_wire_btn")
@@ -1319,7 +1319,7 @@ def test_layout_4modes_chart_state_retention_and_3deg_pattern():
         # 7. FilterBench-style Logs tab (CLI bar, entry counter, Clear, toggle)
         #    and single top preset picker with description-only Presets tab
         assert win.preset_combo is win.top_preset_combo
-        assert win.cli_cmd_edit.text().startswith("antfieldbench ")
+        assert win.cli_cmd_edit.text().startswith("emfieldbench ")
         assert "entries" in win.lbl_log_count.text()
         win.set_transcript_visible(False, persist=False)
         assert win.tabs.isTabVisible(win._log_tab_idx) is False
@@ -1337,9 +1337,9 @@ def test_layout_4modes_chart_state_retention_and_3deg_pattern():
 # ---------------------------------------------------------------------------
 
 def test_geometric_wired_shapes_builders_and_elements():
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.model import builders as B
-    from antfieldbench.model.elements import (
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.model import builders as B
+    from emfieldbench.model.elements import (
         add_circle_ellipse_element,
         add_conical_element,
         add_parabolic_element,
@@ -1347,8 +1347,8 @@ def test_geometric_wired_shapes_builders_and_elements():
         add_spiral_element,
         add_star_element,
     )
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     # Standalone builders: guard-clean, finite Zin, positive resistance
     docs = [
@@ -1412,14 +1412,14 @@ def test_one_degree_step_sidelobes_elements_apply_row_and_shape_dialog():
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication([])
-    from antfieldbench.analysis.derived import gain_dbi
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.presets import find_preset, preset_document
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.view3d import pattern_scene
+    from emfieldbench.analysis.derived import gain_dbi
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.view3d import pattern_scene
 
     # 1° far-field grid & step-scaled sidelobe detection on multi-lobe antenna
     doc = preset_document(find_preset("vbeam_25wl_20m"))
@@ -1483,7 +1483,7 @@ def test_2d_charts_4way_pan_pinned_points_non_overlapping_plates_and_3d_camera()
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication([])
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(auto_compute=True)
     win.resize(1280, 800)
@@ -1636,15 +1636,15 @@ def test_sweep_zoom_disabled_1deg_net_edges_and_main_thread_vtk(
 
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench import presets as P
-    from antfieldbench.analysis.derived import gain_dbi
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
-    from antfieldbench.ui import view3d
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.viewport_qt import render_scene_into_plotter
+    from emfieldbench import presets as P
+    from emfieldbench.analysis.derived import gain_dbi
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.ui import view3d
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.viewport_qt import render_scene_into_plotter
 
     app = QApplication.instance() or QApplication([])
 
@@ -1803,13 +1803,13 @@ def test_banner_clean_currents_ma_ua_batched_vtk_heavy_10_to_5_and_progress() ->
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench import presets as P
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
-    from antfieldbench.ui import view3d
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.viewport_qt import (
+    from emfieldbench import presets as P
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.ui import view3d
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.viewport_qt import (
         format_current_scale,
         format_current_value,
         format_scene_summary,
@@ -1967,7 +1967,7 @@ def test_banner_clean_currents_ma_ua_batched_vtk_heavy_10_to_5_and_progress() ->
 
         # 4. Grouped 15-colormap 3D Palette selector with gradient swatches
         #    and non-selectable section headers + NO "(Heavy)" preset tags
-        from antfieldbench.ui.viewport_qt import CMAP_GROUPS, VALID_CMAPS
+        from emfieldbench.ui.viewport_qt import CMAP_GROUPS, VALID_CMAPS
 
         assert win.v3d_cmap_combo.count() == len(VALID_CMAPS) + len(CMAP_GROUPS)
         assert len(VALID_CMAPS) >= 15
@@ -2016,9 +2016,9 @@ def test_ground_plane_3d_toggle_and_one_action_altitude_controls() -> None:
     """
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench import presets as P
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.model.elements import (
+    from emfieldbench import presets as P
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.model.elements import (
         altitude_from_m,
         altitude_to_m,
         antenna_altitude_m,
@@ -2027,9 +2027,9 @@ def test_ground_plane_3d_toggle_and_one_action_altitude_controls() -> None:
         set_antenna_altitude_m,
         wavelength_m,
     )
-    from antfieldbench.ui import view3d
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.viewport_qt import (
+    from emfieldbench.ui import view3d
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.viewport_qt import (
         format_scene_summary,
         render_scene_into_plotter,
     )
@@ -2113,11 +2113,11 @@ def test_ground_plane_3d_toggle_and_one_action_altitude_controls() -> None:
 
     # Pattern 3D over real/perfect ground clips surface to z >= 0 (no fake
     # below-ground ball!) and keeps the antenna overlay strictly above z = 0
-    from antfieldbench.analysis.derived import gain_dbi
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.model.document import AntennaDocument
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.analysis.derived import gain_dbi
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.model.document import AntennaDocument
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     dish = P.preset_document(P.find_preset("parabolic_dish_2450"))
     dd_dish_r, _ = apply_ground_and_altitude(
@@ -2148,7 +2148,7 @@ def test_ground_plane_3d_toggle_and_one_action_altitude_controls() -> None:
 
     # All built-in presets cleanly pass audit + discretize / surface mesh
     # build under free, perfect (auto-lift), and real (auto-lift) ground!
-    from antfieldbench.formulation.rwg_meshes import (
+    from emfieldbench.formulation.rwg_meshes import (
         build_surface_mesh_from_spec,
     )
 
@@ -2308,18 +2308,18 @@ def test_ground_orientation_switcher_and_wires_ground_projection():
     """
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench import presets as P
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.model.document import AntennaDocument
-    from antfieldbench.model.elements import (
+    from emfieldbench import presets as P
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.elements import (
         antenna_altitude_m,
         antenna_ground_orientation,
         apply_ground_and_altitude,
         set_antenna_orientation,
     )
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.view3d import ground_plane_scene, wires_scene
-    from antfieldbench.ui.viewport_qt import format_scene_summary
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.view3d import ground_plane_scene, wires_scene
+    from emfieldbench.ui.viewport_qt import format_scene_summary
 
     _app = QApplication.instance() or QApplication([])  # noqa: F841
 
@@ -2445,17 +2445,17 @@ def test_3d_1to1_height_scale_and_camera_tracking_across_height_swings():
     import numpy as np
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench import presets as P
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.model.document import AntennaDocument
-    from antfieldbench.model.elements import apply_ground_and_altitude
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.view3d import (
+    from emfieldbench import presets as P
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.elements import apply_ground_and_altitude
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.view3d import (
         ground_plane_scene,
         wires_overlay_scene,
         wires_scene,
     )
-    from antfieldbench.ui.viewport_qt import (
+    from emfieldbench.ui.viewport_qt import (
         _adapt_camera_for_bounds,
         _compute_wires_world_bounds,
     )
@@ -2566,7 +2566,7 @@ def test_3d_1to1_height_scale_and_camera_tracking_across_height_swings():
 # ---------------------------------------------------------------------------
 
 def test_polarization_math_multifeed_turnstile_radial_star_and_gui():
-    from antfieldbench.analysis.derived import (
+    from emfieldbench.analysis.derived import (
         POLARIZATION_MODES,
         axial_ratio_db,
         canonical_peak_index,
@@ -2575,19 +2575,19 @@ def test_polarization_math_multifeed_turnstile_radial_star_and_gui():
         polarization_gain_db,
         polarization_summary_at,
     )
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.model.builders import build_star
-    from antfieldbench.model.elements import add_star_element
-    from antfieldbench.presets import (
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.model.builders import build_star
+    from emfieldbench.model.elements import add_star_element
+    from emfieldbench.presets import (
         PRESET_GROUPS,
         find_preset,
         preset_document,
     )
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
-    from antfieldbench.ui.view3d import pattern_scene
-    from antfieldbench.ui.viewport_qt import format_scene_summary
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.ui.view3d import pattern_scene
+    from emfieldbench.ui.viewport_qt import format_scene_summary
 
     # 1. Analytic IEEE Std 145 circular decomposition (e^{+jwt}) & Parseval identity
     ft = np.array([1.0 + 0j, 1.0 + 0j, 1.0 + 0j, 0.0 + 0j, 0.6 + 0.3j])
@@ -2716,7 +2716,7 @@ def test_polarization_math_multifeed_turnstile_radial_star_and_gui():
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)
@@ -2770,15 +2770,15 @@ def test_polarization_math_multifeed_turnstile_radial_star_and_gui():
 # ---------------------------------------------------------------------------
 
 def test_collapsible_preset_groups_3d_height_indicator_and_realworld_presets(tmp_path):
-    from antfieldbench.analysis.derived import gain_dbi, reflection_coefficient
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.model.elements import apply_ground_and_altitude
-    from antfieldbench.presets import PRESET_GROUPS, find_preset, preset_document
-    from antfieldbench.settings import AppSettings, load_settings, save_settings
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
-    from antfieldbench.ui.view3d import (
+    from emfieldbench.analysis.derived import gain_dbi, reflection_coefficient
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.model.elements import apply_ground_and_altitude
+    from emfieldbench.presets import PRESET_GROUPS, find_preset, preset_document
+    from emfieldbench.settings import AppSettings, load_settings, save_settings
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.ui.view3d import (
         ground_plane_scene,
         height_indicator_scene,
         pattern_scene,
@@ -2898,12 +2898,12 @@ def test_collapsible_preset_groups_3d_height_indicator_and_realworld_presets(tmp
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.controls import (
+    from emfieldbench.ui.controls import (
         PRESET_ROLE_GROUP_NAME,
         PRESET_ROLE_IS_GROUP,
         PRESET_ROLE_IS_ITEM,
     )
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win1 = build_main_window(
@@ -2968,7 +2968,7 @@ def test_collapsible_preset_groups_3d_height_indicator_and_realworld_presets(tmp
         win2._switch_3d_mode("currents")
         assert win2.v3d_chk_focus.isHidden() is False
 
-        from antfieldbench.ui.viewport_qt import _compute_wires_world_bounds
+        from emfieldbench.ui.viewport_qt import _compute_wires_world_bounds
 
         mod_g = discretize_document(win2.doc, win2.doc.meta.freq_hz)
         sc_g = wires_scene(mod_g)
@@ -3001,7 +3001,7 @@ def test_log_blank_lines_and_auto_apply_ground_orient_single_row():
     """
     from PySide6.QtWidgets import QApplication, QPushButton
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=True)
@@ -3035,7 +3035,7 @@ def test_log_blank_lines_and_auto_apply_ground_orient_single_row():
         win._load_preset_by_key("yagi_3el_20m", force_auto=True)
         assert win.wait_for_work()
         txt2 = win.log_view.toPlainText()
-        assert "\n\n$ antfieldbench presets build yagi_3el_20m" in txt2
+        assert "\n\n$ emfieldbench presets build yagi_3el_20m" in txt2
         assert "\n\n\n" not in txt2
 
         # 3. Unchanged commits are silent no-ops (no extra log/solve/undo)
@@ -3111,7 +3111,7 @@ def test_chart_fullscreen_and_detachable_multi_monitor_window():
     """
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=True)
@@ -3229,7 +3229,7 @@ def test_banner_stop_button_appears_after_15s_and_cancels_cleanly():
 
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)
@@ -3317,14 +3317,14 @@ def test_typed_build_antenna_wizard_all_32_templates_and_editor_integration():
     """
     from PySide6.QtWidgets import QApplication, QLineEdit
 
-    from antfieldbench.model import builders
-    from antfieldbench.model.elements import add_template_element
-    from antfieldbench.ui.build_dialog import TEMPLATE_SPECS
-    from antfieldbench.ui.element_dialog import (
+    from emfieldbench.model import builders
+    from emfieldbench.model.elements import add_template_element
+    from emfieldbench.ui.build_dialog import TEMPLATE_SPECS
+    from emfieldbench.ui.element_dialog import (
         ALL_UNIFIED_KEYS,
         AddElementDialog,
     )
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)
@@ -3463,7 +3463,7 @@ def test_wire_table_single_click_inline_edit_vs_double_click_modal_editor():
 
     from PySide6.QtWidgets import QAbstractItemView, QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)
@@ -3553,8 +3553,8 @@ def test_inline_table_auto_apply_and_apply_edits_removed():
         QPushButton,
     )
 
-    from antfieldbench.model.hashing import document_model_hash
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.model.hashing import document_model_hash
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=True)
@@ -3730,8 +3730,8 @@ def test_gpu_dense_labels_marked_experimental_in_all_catalogs():
     """Canonical solver names stay in English in both EN and RU, each tagged
     with [CPU] or [GPU], and CUDA (gpu_dense) is a primary main solver without
     an (Experimental) suffix."""
-    from antfieldbench.ui.i18n import CATALOG
-    from antfieldbench.ui.settings_dialog import _STRINGS
+    from emfieldbench.ui.i18n import CATALOG
+    from emfieldbench.ui.settings_dialog import _STRINGS
 
     cpu_keys = (
         "backend_galerkin_pws",
@@ -3767,13 +3767,13 @@ def test_solve_tab_method_names_and_typed_elements_dialogs():
     """
     from PySide6.QtWidgets import QAbstractItemView, QApplication, QPushButton
 
-    from antfieldbench.ui.elements_dialog import (
+    from emfieldbench.ui.elements_dialog import (
         LoadEditDialog,
         SourceEditDialog,
         format_pulse_code,
         parse_pulse_code,
     )
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     assert parse_pulse_code("C-2") == ("C", -2)
     assert format_pulse_code("B", 3) == "B3"
@@ -3961,16 +3961,16 @@ def test_3d_upper_hemisphere_camera_framing_and_free_pan_controls():
     import numpy as np
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.analysis.derived import gain_dbi
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.model.elements import apply_ground_and_altitude
-    from antfieldbench.presets import find_preset, preset_document
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.view3d import pattern_scene, reference_net_scene
-    from antfieldbench.ui.viewport_qt import (
+    from emfieldbench.analysis.derived import gain_dbi
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.model.elements import apply_ground_and_altitude
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.view3d import pattern_scene, reference_net_scene
+    from emfieldbench.ui.viewport_qt import (
         _apply_pan_delta,
         _compute_pattern_world_bounds,
         _compute_peak_camera_pose,
@@ -3988,7 +3988,7 @@ def test_3d_upper_hemisphere_camera_framing_and_free_pan_controls():
     dd_real, _ = apply_ground_and_altitude(
         doc_free.to_dict(), "real", altitude_m=10.6
     )
-    from antfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.document import AntennaDocument
 
     doc_real = AntennaDocument.from_dict(dd_real)
 
@@ -4072,18 +4072,18 @@ def test_nec2c_disabled_when_missing_and_settings_install_remove(
 
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.solver.nec2c import (
+    from emfieldbench.solver.nec2c import (
         configure_tool_paths,
         engine_status,
         find_engine,
         is_engine_installed,
         managed_engine_path,
     )
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     configure_tool_paths(nec2c_path="", brew_path="", git_path="")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
-    monkeypatch.delenv("ANTFIELDBENCH_NEC2C", raising=False)
+    monkeypatch.delenv("EMFIELDBENCH_NEC2C", raising=False)
     real_which = _shutil.which
     monkeypatch.setattr(
         _shutil,
@@ -4178,7 +4178,7 @@ def test_nec2c_disabled_when_missing_and_settings_install_remove(
         ext_bin = tmp_path / "ext_nec2c"
         ext_bin.write_text("#!/bin/sh\necho 'nec2c 1.3-ext'\n", encoding="utf-8")
         ext_bin.chmod(ext_bin.stat().st_mode | _stat.S_IXUSR)
-        monkeypatch.setenv("ANTFIELDBENCH_NEC2C", str(ext_bin))
+        monkeypatch.setenv("EMFIELDBENCH_NEC2C", str(ext_bin))
         st_ext = sdlg.refresh_engine_status()
         sdlg.engines_changed.emit()
         app.processEvents()
@@ -4189,10 +4189,10 @@ def test_nec2c_disabled_when_missing_and_settings_install_remove(
         assert sdlg.btn_nec2c.isEnabled() is False
         assert win.backend_combo.is_backend_enabled("nec2c") is True
 
-        # 5. Missing explicit ANTFIELDBENCH_NEC2C still refuses even if managed exists
+        # 5. Missing explicit EMFIELDBENCH_NEC2C still refuses even if managed exists
         managed.write_text("#!/bin/sh\necho 'nec2c 1.3'\n", encoding="utf-8")
         managed.chmod(managed.stat().st_mode | _stat.S_IXUSR)
-        monkeypatch.setenv("ANTFIELDBENCH_NEC2C", str(tmp_path / "does-not-exist"))
+        monkeypatch.setenv("EMFIELDBENCH_NEC2C", str(tmp_path / "does-not-exist"))
         assert find_engine() is None
     finally:
         configure_tool_paths(nec2c_path="", brew_path="", git_path="")
@@ -4210,20 +4210,20 @@ def test_galerkin_v2_accuracy_convergence_power_loads_ground_and_tamper():
     import numpy as np
     import pytest
 
-    from antfieldbench.constants import C0
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.formulation.galerkin import (
+    from emfieldbench.constants import C0
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.formulation.galerkin import (
         FORMULATION_GALERKIN_ID,
         assemble_galerkin_segment_blocks,
     )
-    from antfieldbench.model.builders import build_dipole
-    from antfieldbench.model.document import AntennaDocument
-    from antfieldbench.model.errors import ModelGuardError
-    from antfieldbench.presets import find_preset, preset_document
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.nec2c import is_engine_installed
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.model.builders import build_dipole
+    from emfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.errors import ModelGuardError
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.nec2c import is_engine_installed
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     be = get_backend("galerkin_dense")
 
@@ -4367,10 +4367,10 @@ def test_nec2c_adapter_fixes_ground_linewrap_loads_multisource():
     """Verify cardgen fixes (GE 1 + GN 1 PEC ground, <=120-char GW lines on
     biquad_2450, LD 4 lumped loads on rhombic_20m, multi-source EX on
     turnstile_2m) and live nec2c solves when installed."""
-    from antfieldbench.presets import find_preset, preset_document
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.nec2c import is_engine_installed, nec_card
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.nec2c import is_engine_installed, nec_card
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     bq = preset_document(find_preset("biquad_2450"))
     c_bq = nec_card(bq, float(bq.meta.freq_hz))
@@ -4409,7 +4409,7 @@ def test_compare_solvers_dialog_and_use_selected():
     switches the main window's solver method via Use Selected Method."""
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)
@@ -4421,7 +4421,7 @@ def test_compare_solvers_dialog_and_use_selected():
         app.processEvents()
 
         # Default mode (show_experimental_solvers=False): hides experimental solvers
-        from antfieldbench.solver.gpu_metal import is_metal_available
+        from emfieldbench.solver.gpu_metal import is_metal_available
 
         metal_ok = bool(is_metal_available())
         exp_codes = ("matrix_free", "hmat")
@@ -4509,7 +4509,7 @@ def test_compare_solvers_dialog_and_use_selected():
         # Fresh GUI defaults (default_settings / Settings Reset) use galerkin_pws
         from PySide6.QtGui import QAction
 
-        from antfieldbench.settings import default_settings
+        from emfieldbench.settings import default_settings
 
         # Prevent macOS Qt TextHeuristicRole from stealing Preferences…/About in EN
         assert win._act_open_settings.menuRole() == QAction.MenuRole.NoRole
@@ -4539,20 +4539,20 @@ def test_pws_exact_kernel_and_wire_conductivity():
     import numpy as np
     import pytest
 
-    from antfieldbench.constants import C0
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.formulation.conductor import (
+    from emfieldbench.constants import C0
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.formulation.conductor import (
         WIRE_MATERIALS,
         wire_internal_impedance_per_m,
     )
-    from antfieldbench.formulation.pws import FORMULATION_PWS_ID
-    from antfieldbench.model.builders import build_dipole
-    from antfieldbench.model.document import AntennaDocument, ProjectFileError
-    from antfieldbench.presets import find_preset, preset_document
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.nec2c import is_engine_installed, nec_card
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.formulation.pws import FORMULATION_PWS_ID
+    from emfieldbench.model.builders import build_dipole
+    from emfieldbench.model.document import AntennaDocument, ProjectFileError
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.nec2c import is_engine_installed, nec_card
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     pws = get_backend("galerkin_pws")
     gal = get_backend("galerkin_dense")
@@ -4706,14 +4706,14 @@ def test_rwg_3d_surface_backend_and_solid_meshes():
     import pytest
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.formulation.conductor import WIRE_MATERIALS
-    from antfieldbench.formulation.rwg import (
+    from emfieldbench.formulation.conductor import WIRE_MATERIALS
+    from emfieldbench.formulation.rwg import (
         FORMULATION_RWG_ID,
         assemble_rwg_impedance,
         build_rwg_basis,
         solve_rwg_surface_problem,
     )
-    from antfieldbench.formulation.rwg_meshes import (
+    from emfieldbench.formulation.rwg_meshes import (
         SURFACE_TEMPLATES,
         build_solid_bowtie_plate,
         build_solid_corner_reflector,
@@ -4721,11 +4721,11 @@ def test_rwg_3d_surface_backend_and_solid_meshes():
         build_solid_patch_over_ground,
         build_solid_strip_dipole,
     )
-    from antfieldbench.model.errors import ModelGuardError
-    from antfieldbench.presets import find_preset, preset_document
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.model.errors import ModelGuardError
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.ui.main_window import build_main_window
 
     rwg = get_backend("rwg_surface")
     pws = get_backend("galerkin_pws")
@@ -4966,19 +4966,19 @@ def test_rwg_3d_surface_backend_and_solid_meshes():
 
 
 def test_unified_3d_surface_presets_roundtrip_wizard_and_compare(tmp_path):
-    """Verify all 5 solid 3D surface presets, .afb.json save/load round-trip,
+    """Verify all 5 solid 3D surface presets, .emfb.json save/load round-trip,
     AddElementDialog wizard build, CompareSolversDialog, and honest refusal on
     wire-only backends."""
     import pytest
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.io.project import load_project, save_project
-    from antfieldbench.model.hashing import document_model_hash
-    from antfieldbench.presets import find_preset, preset_document
-    from antfieldbench.ui.compare_dialog import run_solver_comparison
-    from antfieldbench.ui.element_dialog import AddElementDialog
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.io.project import load_project, save_project
+    from emfieldbench.model.hashing import document_model_hash
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.ui.compare_dialog import run_solver_comparison
+    from emfieldbench.ui.element_dialog import AddElementDialog
+    from emfieldbench.ui.main_window import build_main_window
 
     surf_expected_groups = {
         "surface_patch_2450": "Microstrip & Patch",
@@ -4998,14 +4998,14 @@ def test_unified_3d_surface_presets_roundtrip_wizard_and_compare(tmp_path):
         # Wire-only discretizer honestly refuses solid 3D surfaces
         with pytest.raises(NotImplementedError, match="rwg_surface"):
             discretize_document(doc, float(doc.meta.freq_hz))
-        # .afb.json save/load round-trip preserves exact model hash
-        out_p = tmp_path / f"{k}.afb.json"
+        # .emfb.json save/load round-trip preserves exact model hash
+        out_p = tmp_path / f"{k}.emfb.json"
         save_project(doc, out_p)
         reloaded = load_project(out_p)
         assert document_model_hash(reloaded) == document_model_hash(doc)
 
     # Compare Solvers works cleanly on a solid 3D surface (includes gpu_metal when available)
-    from antfieldbench.solver.gpu_metal import is_metal_available
+    from emfieldbench.solver.gpu_metal import is_metal_available
 
     dish_doc = preset_document(find_preset("surface_dish_2450"))
     cmp_rows = run_solver_comparison(
@@ -5044,7 +5044,7 @@ def test_unified_3d_surface_presets_roundtrip_wizard_and_compare(tmp_path):
 def test_3d_grid_axis_mm_precision_and_ground_camera_upright():
     """Small SHF/UHF antennas display crisp mm axis ticks (never rounded to
     0.0) and switching from free space to real/PEC ground always keeps +Z up."""
-    from antfieldbench.ui.viewport_qt import (
+    from emfieldbench.ui.viewport_qt import (
         Viewport3D,
         _adapt_camera_for_bounds,
         _grid_axis_kwargs,
@@ -5130,14 +5130,14 @@ def test_wire_end_caps_and_yagi_10el_rear_tail_parity():
     capped tips), matching NEC-2 within <0.25 Ω and <0.2 dB."""
     import numpy as np
 
-    from antfieldbench.analysis.derived import gain_dbi
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.fields.farfield import compute_far_field
-    from antfieldbench.formulation.pws import assemble_pws_impedance
-    from antfieldbench.presets import find_preset, preset_document
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.nec2c import is_engine_installed
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.analysis.derived import gain_dbi
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.fields.farfield import compute_far_field
+    from emfieldbench.formulation.pws import assemble_pws_impedance
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.nec2c import is_engine_installed
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     y10 = preset_document(find_preset("yagi_10el_70cm"))
     f = float(y10.meta.freq_hz)
@@ -5199,7 +5199,7 @@ def test_preset_defaults_no_save_grouped_solvers_cuda_and_tool_paths(
 ):
     """Verify:
     1. Presets are strictly read-only in the UI (no +/− preset save buttons;
-       save goes to .afb.json projects only) and switching presets ALWAYS resets
+       save goes to .emfb.json projects only) and switching presets ALWAYS resets
        all geometry, frequency, Zref, sweep, transform, altitude unit, cut,
        polarization, and material fields cleanly back to preset defaults.
     2. Solver combos (Solve/Sweep, Settings, Optimizer) are split into
@@ -5216,27 +5216,27 @@ def test_preset_defaults_no_save_grouped_solvers_cuda_and_tool_paths(
 
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench import presets as P
-    from antfieldbench.io.project import load_project
-    from antfieldbench.model.hashing import document_model_hash
-    from antfieldbench.settings import (
+    from emfieldbench import presets as P
+    from emfieldbench.io.project import load_project
+    from emfieldbench.model.hashing import document_model_hash
+    from emfieldbench.settings import (
         AppSettings,
         load_settings,
         save_settings,
     )
-    from antfieldbench.solver import gpu_dense as gpu_mod
-    from antfieldbench.solver.gpu_dense import device as gpu_dev
-    from antfieldbench.solver.nec2c import (
+    from emfieldbench.solver import gpu_dense as gpu_mod
+    from emfieldbench.solver.gpu_dense import device as gpu_dev
+    from emfieldbench.solver.nec2c import (
         configure_tool_paths,
         engine_status,
         resolve_tool_path,
     )
-    from antfieldbench.ui import main_window as mw_mod
-    from antfieldbench.ui import settings_dialog as sd_mod
+    from emfieldbench.ui import main_window as mw_mod
+    from emfieldbench.ui import settings_dialog as sd_mod
 
     configure_tool_paths(nec2c_path="", brew_path="", git_path="")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
-    monkeypatch.delenv("ANTFIELDBENCH_NEC2C", raising=False)
+    monkeypatch.delenv("EMFIELDBENCH_NEC2C", raising=False)
     real_which = _shutil.which
     monkeypatch.setattr(
         _shutil,
@@ -5312,7 +5312,7 @@ def test_preset_defaults_no_save_grouped_solvers_cuda_and_tool_paths(
         assert win._project_dirty is True
         assert win.project_path is None
         assert "Untitled Project*" in win.windowTitle()
-        assert "AntFieldBench" in win.windowTitle()
+        assert "EMFieldBench" in win.windowTitle()
         assert "workbench" in win.windowTitle()
         assert win.top_preset_combo.currentData() == "dipole_20m"
         assert win.top_preset_combo.last_applied_key() == "dipole_20m"
@@ -5330,7 +5330,7 @@ def test_preset_defaults_no_save_grouped_solvers_cuda_and_tool_paths(
         assert win._default_save_dir(for_export=False) == docs_dir
         assert win._default_save_dir(for_export=True) == exp_dir
         assert Path(win._default_project_save_path()).parent == docs_dir
-        assert win._default_project_save_path().endswith(".afb.json")
+        assert win._default_project_save_path().endswith(".emfb.json")
 
         # Save edits to a custom preset via + and remove via −
         monkeypatch.setattr(
@@ -5344,15 +5344,15 @@ def test_preset_defaults_no_save_grouped_solvers_cuda_and_tool_paths(
         assert P.find_preset("user_my_copper_dipole") is None
         assert win.hdr_preset_del_btn.isEnabled() is False
 
-        # Saving edits to a project file (.afb.json) syncs freq/Zref & clears dirty
-        proj_out = docs_dir / "my_custom_dipole.afb.json"
+        # Saving edits to a project file (.emfb.json) syncs freq/Zref & clears dirty
+        proj_out = docs_dir / "my_custom_dipole.emfb.json"
         assert win.save_project(str(proj_out)) is True
         saved_doc = load_project(proj_out)
         assert document_model_hash(saved_doc) == document_model_hash(win.doc)
         assert saved_doc.meta.freq_hz == pytest.approx(15.25e6)
         assert saved_doc.setup.zref_ohm == pytest.approx(75.0)
         assert win._project_dirty is False
-        assert "my_custom_dipole.afb.json" in win.windowTitle()
+        assert "my_custom_dipole.emfb.json" in win.windowTitle()
         assert win._default_save_dir(for_export=False) == docs_dir
 
         # New project resets to clean Untitled Project with no preset selected
@@ -5555,8 +5555,8 @@ def test_header_bar_shows_brand_name_only():
     from PySide6.QtWidgets import QApplication, QLabel
 
     _app = QApplication.instance() or QApplication([])
-    from antfieldbench import __version__
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench import __version__
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(auto_compute=False)
     try:
@@ -5564,7 +5564,7 @@ def test_header_bar_shows_brand_name_only():
 
         titles = [lbl for lbl in labels if lbl.objectName() == "BrandTitle"]
         assert len(titles) == 1
-        assert titles[0].text() == "AntFieldBench"
+        assert titles[0].text() == "EMFieldBench"
 
         assert not [lbl for lbl in labels if lbl.objectName() == "BrandBadge"]
         assert not [
@@ -5579,16 +5579,16 @@ def test_editor_proportional_and_per_dimension_scaling():
     import copy
     import math
 
-    from antfieldbench.formulation.rwg_meshes import (
+    from emfieldbench.formulation.rwg_meshes import (
         SURFACE_PARAM_SPECS,
         default_surface_params,
     )
-    from antfieldbench.model.elements import (
+    from emfieldbench.model.elements import (
         antenna_altitude_m,
         scale_antenna_geometry,
         scale_surface_params,
     )
-    from antfieldbench.presets import find_preset, preset_document
+    from emfieldbench.presets import find_preset, preset_document
 
     def _iter_wires(dd):
         for a in dd.get("antennas") or []:
@@ -5700,8 +5700,8 @@ def test_editor_proportional_and_per_dimension_scaling():
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication, QLabel
 
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.wire_editor import (
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.wire_editor import (
         build_surface_editor_dialog,
         build_wire_editor_dialog,
     )
@@ -5837,7 +5837,7 @@ def test_editor_multi_select_batch_split_merge_and_collapsible():
     """Headless + GUI regressions for Stage 2 wire & 3D surface editor."""
     import copy
 
-    from antfieldbench.model.elements import (
+    from emfieldbench.model.elements import (
         merge_wires_into_one,
         scale_antenna_geometry,
         split_wires_into,
@@ -5968,8 +5968,8 @@ def test_editor_multi_select_batch_split_merge_and_collapsible():
         QWidget,
     )
 
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.wire_editor import (
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.wire_editor import (
         build_surface_editor_dialog,
         build_wire_editor_dialog,
     )

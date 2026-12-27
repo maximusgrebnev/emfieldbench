@@ -1,5 +1,5 @@
 {
-  "card_schema": "antfieldbench/benchmark-card@0.1",
+  "card_schema": "emfieldbench/benchmark-card@0.1",
   "id": "bench-006-dipole-feed-load-v2",
   "title": "Half-wave dipole with 50-ohm series load at the feed (M2b load-path oracle)",
   "milestone": "M2",

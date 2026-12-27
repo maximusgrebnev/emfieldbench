@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-    Build portable Windows x64 AntFieldBench executables (.exe single-file and .zip folder).
+    Build portable Windows x64 EMFieldBench executables (.exe single-file and .zip folder).
 .DESCRIPTION
     Creates zero-install portable Windows binaries with PyInstaller. User settings,
-    custom presets, and Matplotlib font cache are stored next to AntFieldBench.exe
-    inside AntFieldBench_Data\ (no installer, no registry writes).
+    custom presets, and Matplotlib font cache are stored next to EMFieldBench.exe
+    inside EMFieldBench_Data\ (no installer, no registry writes).
     Note: CuPy/CUDA is excluded by default to keep bundles lean.
     Set -HostCuda for a small portable bundle (~+45 MB) with CuPy that uses
     the host's installed NVIDIA CUDA 12 Toolkit (and prompts to install it on
@@ -33,7 +33,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $RepoRoot
 
-Write-Host "=== AntFieldBench Portable Windows Build ===" -ForegroundColor Cyan
+Write-Host "=== EMFieldBench Portable Windows Build ===" -ForegroundColor Cyan
 Write-Host "Repo root : $RepoRoot"
 Write-Host "Mode      : $Mode"
 
@@ -43,9 +43,9 @@ $UseUv = [bool](Get-Command uv -ErrorAction SilentlyContinue)
 if ($UseUv) {
     Write-Host "[1/4] Syncing dependencies with uv..." -ForegroundColor Yellow
     if ($IncludeCupy) {
-        uv sync --group dev --group packaging --extra gui --extra gpu
+        uv sync --group dev --group packaging --extra gui --extra gpu --extra ai
     } else {
-        uv sync --group dev --group packaging --extra gui
+        uv sync --group dev --group packaging --extra gui --extra ai
     }
     $PyExe = Join-Path $RepoRoot ".venv\Scripts\python.exe"
 } else {
@@ -55,9 +55,9 @@ if ($UseUv) {
         Write-Host "[1/4] Creating virtual environment in $VenvDir..." -ForegroundColor Yellow
         python -m venv $VenvDir
     }
-    Write-Host "[1/4] Installing AntFieldBench + GUI + PyInstaller..." -ForegroundColor Yellow
+    Write-Host "[1/4] Installing EMFieldBench + GUI + PyInstaller..." -ForegroundColor Yellow
     & $PyExe -m pip install --upgrade pip
-    $Extras = if ($IncludeCupy) { "gui,gpu" } else { "gui" }
+    $Extras = if ($IncludeCupy) { "gui,gpu,ai" } else { "gui,ai" }
     & $PyExe -m pip install -e ".[$Extras]" pyinstaller pytest
 }
 
@@ -80,27 +80,27 @@ if ($BundleCuda) {
     if (-not (Test-Path (Join-Path $Cuda12Root "nvidia\cuda_runtime\include\cuda_runtime.h"))) {
         throw "CUDA 12 runtime headers were not installed under $Cuda12Root"
     }
-    $env:ANTFIELDBENCH_CUDA12_ROOT = $Cuda12Root
+    $env:EMFIELDBENCH_CUDA12_ROOT = $Cuda12Root
     Write-Host "CUDA 12 root : $Cuda12Root" -ForegroundColor Green
 } else {
-    Remove-Item Env:ANTFIELDBENCH_CUDA12_ROOT -ErrorAction SilentlyContinue
+    Remove-Item Env:EMFIELDBENCH_CUDA12_ROOT -ErrorAction SilentlyContinue
 }
 
 if ($BundleCuda) {
-    $env:ANTFIELDBENCH_BUNDLE_CUDA = "1"
-    Remove-Item Env:ANTFIELDBENCH_HOST_CUDA -ErrorAction SilentlyContinue
+    $env:EMFIELDBENCH_BUNDLE_CUDA = "1"
+    Remove-Item Env:EMFIELDBENCH_HOST_CUDA -ErrorAction SilentlyContinue
 } elseif ($HostCuda) {
-    Remove-Item Env:ANTFIELDBENCH_BUNDLE_CUDA -ErrorAction SilentlyContinue
-    $env:ANTFIELDBENCH_HOST_CUDA = "1"
+    Remove-Item Env:EMFIELDBENCH_BUNDLE_CUDA -ErrorAction SilentlyContinue
+    $env:EMFIELDBENCH_HOST_CUDA = "1"
 } else {
-    Remove-Item Env:ANTFIELDBENCH_BUNDLE_CUDA -ErrorAction SilentlyContinue
-    Remove-Item Env:ANTFIELDBENCH_HOST_CUDA -ErrorAction SilentlyContinue
+    Remove-Item Env:EMFIELDBENCH_BUNDLE_CUDA -ErrorAction SilentlyContinue
+    Remove-Item Env:EMFIELDBENCH_HOST_CUDA -ErrorAction SilentlyContinue
 }
 
-$Version = (& $PyExe -c "import antfieldbench; print(antfieldbench.__version__)").Trim()
+$Version = (& $PyExe -c "import emfieldbench; print(emfieldbench.__version__)").Trim()
 Write-Host "Package version: v$Version" -ForegroundColor Green
 
-$IconPath = Join-Path $RepoRoot "src\antfieldbench\ui\assets\antfieldbench_icon.ico"
+$IconPath = Join-Path $RepoRoot "src\emfieldbench\ui\assets\emfieldbench_icon.ico"
 if (-not (Test-Path $IconPath)) {
     Write-Host "Generating missing icon assets..." -ForegroundColor Yellow
     $env:QT_QPA_PLATFORM = "offscreen"
@@ -131,11 +131,11 @@ New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
 # 3. Build single-file portable .exe
 if ($Mode -eq "both" -or $Mode -eq "onefile") {
     Write-Host "[3/4] Building single-file portable EXE..." -ForegroundColor Yellow
-    $env:ANTFIELDBENCH_BUNDLE_MODE = "onefile"
-    $env:ANTFIELDBENCH_EXE_NAME = "AntFieldBench-Portable-v$Version-win64"
-    & $PyExe -m PyInstaller --clean --noconfirm (Join-Path $RepoRoot "packaging\antfieldbench_win_portable.spec")
+    $env:EMFIELDBENCH_BUNDLE_MODE = "onefile"
+    $env:EMFIELDBENCH_EXE_NAME = "EMFieldBench-Portable-v$Version-win64"
+    & $PyExe -m PyInstaller --clean --noconfirm (Join-Path $RepoRoot "packaging\emfieldbench_win_portable.spec")
 
-    $BuiltExe = Join-Path $DistDir "$($env:ANTFIELDBENCH_EXE_NAME).exe"
+    $BuiltExe = Join-Path $DistDir "$($env:EMFIELDBENCH_EXE_NAME).exe"
     if (-not (Test-Path $BuiltExe)) { throw "Expected EXE not found: $BuiltExe" }
     Copy-Item $BuiltExe $ReleaseDir -Force
     Write-Host "Built single-file EXE: $BuiltExe" -ForegroundColor Green
@@ -144,17 +144,17 @@ if ($Mode -eq "both" -or $Mode -eq "onefile") {
 # 4. Build fast-launch portable folder + .zip (zero extraction delay)
 if ($Mode -eq "both" -or $Mode -eq "onedir") {
     Write-Host "[4/4] Building fast-launch portable folder (.zip)..." -ForegroundColor Yellow
-    $env:ANTFIELDBENCH_BUNDLE_MODE = "onedir"
-    $env:ANTFIELDBENCH_EXE_NAME = "AntFieldBench"
-    & $PyExe -m PyInstaller --clean --noconfirm (Join-Path $RepoRoot "packaging\antfieldbench_win_portable.spec")
+    $env:EMFIELDBENCH_BUNDLE_MODE = "onedir"
+    $env:EMFIELDBENCH_EXE_NAME = "EMFieldBench"
+    & $PyExe -m PyInstaller --clean --noconfirm (Join-Path $RepoRoot "packaging\emfieldbench_win_portable.spec")
 
-    $BundleDir = Join-Path $DistDir "AntFieldBench"
-    if (-not (Test-Path (Join-Path $BundleDir "AntFieldBench.exe"))) {
-        throw "Expected onedir AntFieldBench.exe not found in $BundleDir"
+    $BundleDir = Join-Path $DistDir "EMFieldBench"
+    if (-not (Test-Path (Join-Path $BundleDir "EMFieldBench.exe"))) {
+        throw "Expected onedir EMFieldBench.exe not found in $BundleDir"
     }
-    New-Item -ItemType Directory -Force -Path (Join-Path $BundleDir "AntFieldBench_Data") | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $BundleDir "EMFieldBench_Data") | Out-Null
 
-    $ZipPath = Join-Path $ReleaseDir "AntFieldBench-Portable-v$Version-win64.zip"
+    $ZipPath = Join-Path $ReleaseDir "EMFieldBench-Portable-v$Version-win64.zip"
     if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
     Compress-Archive -Path $BundleDir -DestinationPath $ZipPath -CompressionLevel Optimal
     Write-Host "Built portable ZIP: $ZipPath" -ForegroundColor Green

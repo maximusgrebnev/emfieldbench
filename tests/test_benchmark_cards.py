@@ -7,17 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from antfieldbench.benchmarks.card import (
+from emfieldbench.benchmarks.card import (
     _NEEDS_IM,
     _NEEDS_RE,
     _SCALAR_OBSERVABLES,
     KNOWN_OBSERVABLES,
     load_card,
 )
-from antfieldbench.model.document import SCHEMA_ID, AntennaDocument
+from emfieldbench.model.document import SCHEMA_ID, AntennaDocument
 
 CARDS_DIR = Path(__file__).resolve().parents[1] / "benchmarks" / "cards"
-CARD_SCHEMA = "antfieldbench/benchmark-card@0.1"
+CARD_SCHEMA = "emfieldbench/benchmark-card@0.1"
 REQUIRED_KEYS = (
     "card_schema",
     "id",
@@ -52,7 +52,7 @@ def test_card_schema_conformance(path: Path):
     assert data["milestone"] in MILESTONES
     assert data["formulation"]["status"]  # frozen-or-TBD marker required
 
-    # problem mirrors the .afb.json structure
+    # problem mirrors the .emfb.json structure
     problem = data["problem"]
     assert problem["freq_hz"] > 0.0 and math.isfinite(problem["freq_hz"])
     assert problem["unit_mode"] in ("m", "lambda")
@@ -125,7 +125,7 @@ def test_card_loads_into_document_ir(path: Path):
 # M1: runner-facing card module (load + hash verification + formulation gate)
 # ---------------------------------------------------------------------------
 
-from antfieldbench.model.errors import ModelGuardError  # noqa: E402
+from emfieldbench.model.errors import ModelGuardError  # noqa: E402
 
 
 def test_v2_cards_load_and_verify():

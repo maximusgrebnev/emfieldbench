@@ -1,6 +1,6 @@
 # Validated model classes & operating envelopes (M9a)
 
-What AntFieldBench may be used for *today*, per evidence — anything
+What EMFieldBench may be used for *today*, per evidence — anything
 outside these rows is "unvalidated", not "assumed fine". Every row
 names its evidence artifacts; tolerances and hardware are in those
 documents (CPU-only unless stated; wall-time claims follow the

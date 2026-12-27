@@ -1,10 +1,10 @@
-# AntFieldBench — Solver Selection: the M7 Decision Report
+# EMFieldBench — Solver Selection: the M7 Decision Report
 
 Status: **decision table + `--backend auto` policy + reproducible
 bake-off dashboard, all delivered and measured (CPU, this machine,
 2026-12-22).** The GPU column is an honest refusal until the 4090 runs
 (docs/GPU_BASELINE.md §3). Code: `solver/selection.py` (policy),
-`analysis/bakeoff.py` + `antfieldbench bakeoff` (dashboard generator),
+`analysis/bakeoff.py` + `emfieldbench bakeoff` (dashboard generator),
 artifacts under `benchmarks/bakeoffs/`.
 
 Every rule below cites the measurement it comes from — several of
@@ -50,8 +50,8 @@ Reading:
   follow-on (quadrature caching/cut-off, open work).
 
 Regenerate any artifact:
-`antfieldbench bakeoff benchmarks/bakeoffs/decks/<deck>.afb.json --out <file>`
-(JSON schema `antfieldbench/bakeoff@0.1`: env block with platform +
+`emfieldbench bakeoff benchmarks/bakeoffs/decks/<deck>.emfb.json --out <file>`
+(JSON schema `emfieldbench/bakeoff@0.1`: env block with platform +
 numpy/scipy versions + dense cap, per-entry min/median wall, refusal
 status by exception TYPE — refusals are data, harness bugs are the
 only raises). Wall times are never test-pinned; the harness STRUCTURE

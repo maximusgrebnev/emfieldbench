@@ -13,11 +13,11 @@ import shlex  # noqa: E402
 
 import pytest  # noqa: E402
 
-from antfieldbench import presets as P  # noqa: E402
-from antfieldbench.io.project import load_project  # noqa: E402
-from antfieldbench.model.hashing import document_model_hash  # noqa: E402
+from emfieldbench import presets as P  # noqa: E402
+from emfieldbench.io.project import load_project  # noqa: E402
+from emfieldbench.model.hashing import document_model_hash  # noqa: E402
 
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 
 
 def test_builtins_guard_clean_and_deterministic():
@@ -34,10 +34,10 @@ def test_builtins_guard_clean_and_deterministic():
 def test_printed_cli_is_real_not_decoration(tmp_path):
     """Replay gate: the exact command string shown in the GUI/CLI
     must rebuild the SAME model through the real CLI parser."""
-    from antfieldbench import cli
+    from emfieldbench import cli
 
     for i, e in enumerate(P.BUILTIN_PRESETS):
-        out = tmp_path / f"p{i}.afb.json"
+        out = tmp_path / f"p{i}.emfb.json"
         argv = shlex.split(e["cli"])[1:]  # cli.main: no program name
         argv[argv.index("OUT")] = str(out)
         assert cli.main(argv) == 0, e["cli"]
@@ -72,12 +72,12 @@ def test_user_store_roundtrip_and_protection(tmp_path):
 
 
 def test_cli_presets_surface(tmp_path):
-    from antfieldbench import cli
+    from emfieldbench import cli
 
     assert cli.main(["presets", "list"]) == 0
     assert cli.main(["presets", "show", "yagi_3el_20m"]) == 0
     assert cli.main(["presets", "show", "nope"]) == 2
-    out = tmp_path / "y.afb.json"
+    out = tmp_path / "y.emfb.json"
     assert cli.main(["presets", "build", "yagi_3el_20m",
                      "--out", str(out)]) == 0
     assert cli.main(["check", str(out)]) == 0
@@ -114,7 +114,7 @@ def test_gui_presets_load_save_delete(tmp_path, monkeypatch):
     monkeypatch.setattr(
         QInputDialog, "getText",
         classmethod(lambda cls, *a, **k: ("my deck", True)))
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(DECK)
     try:
@@ -152,7 +152,7 @@ def _select(win, key: str) -> None:
 
 def test_top_preset_combo_fits_long_label():
     app = _qapp()
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(DECK)
     try:
@@ -175,8 +175,8 @@ def test_side_panel_structure_and_info_seam():
     _qapp()
     from PySide6.QtWidgets import QFrame, QSplitter
 
-    from antfieldbench.ui.i18n import CATALOG
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.i18n import CATALOG
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(DECK)
     try:
@@ -217,7 +217,7 @@ def test_side_panel_structure_and_info_seam():
         assert "elevated radials" in txt.lower()
         assert "Ground-plane vertical, 40 m band" in txt.split(
             "\n")[0]
-        assert "$ antfieldbench build gp" in txt
+        assert "$ emfieldbench build gp" in txt
     finally:
         win.close()
 

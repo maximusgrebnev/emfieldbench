@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-emfieldbench-project">
+    <comment>EMFieldBench Antenna Project</comment>
+    <comment xml:lang="ru">Проект антенны EMFieldBench</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.emfb.json"/>
+    <glob pattern="*.afb.json"/>
+    <icon name="org.emfieldbench.workbench"/>
+  </mime-type>
+  <mime-type type="application/x-mmana-antenna">
+    <comment>MMANA-GAL Antenna Geometry</comment>
+    <comment xml:lang="ru">Файл геометрии антенны MMANA-GAL</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.maa"/>
+    <icon name="org.emfieldbench.workbench"/>
+  </mime-type>
+  <mime-type type="application/x-nec2-deck">
+    <comment>NEC-2 Antenna Deck</comment>
+    <comment xml:lang="ru">Файл модели антенны NEC-2</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.nec"/>
+    <icon name="org.emfieldbench.workbench"/>
+  </mime-type>
+</mime-info>

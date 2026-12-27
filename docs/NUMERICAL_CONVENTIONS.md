@@ -1,4 +1,4 @@
-# AntFieldBench — Numerical Conventions (v2, M1 core + M2a fields + M2b loads/offsets + M2c taper freeze + M2d-A real ground)
+# EMFieldBench — Numerical Conventions (v2, M1 core + M2a fields + M2b loads/offsets + M2c taper freeze + M2d-A real ground)
 
 Status: **M1 freeze (2026-12-20) + M2a field freeze (2026-12-20) + M2b loads/
 offsets (2026-12-20) + M2c tapering segmentation (2026-12-20) + M2d-A real
@@ -208,7 +208,7 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
   signed offset steps **toward the wire end (p2) when positive** and toward
   the beginning (p1) when negative: resolved local index = base + offset.
   Offsets resolving outside `[0, N−1]` are **refused** (ModelGuardError) —
-  MMANA clamps them to the wire end, AntFieldBench refuses (a clamped
+  MMANA clamps them to the wire end, EMFieldBench refuses (a clamped
   feed/load is a silent reinterpretation of user intent; the `.maa` importer
   lands at M8 and may clamp there with a recorded warning). Two sources
   resolving to the same wire+segment is a contradiction (guard).
@@ -504,7 +504,7 @@ moment-level + engine-level cross-checks in docs/M1_VALIDATION.md.
 ## 10. Provenance and model_hash — FROZEN
 
 Every `Solution` carries `Provenance` (solver, precision, backend,
-formulation id, model_hash, antfieldbench_version — PLAN.md §9, §12.2).
+formulation id, model_hash, emfieldbench_version — PLAN.md §9, §12.2).
 
 **Canonical-JSON recipe (FROZEN):**
 

@@ -56,23 +56,23 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from antfieldbench.constants import C0, EPS0, MU0
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.formulation import sommerfeld as som
-from antfieldbench.formulation.ground import (
+from emfieldbench.constants import C0, EPS0, MU0
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.formulation import sommerfeld as som
+from emfieldbench.formulation.ground import (
     eps_tilde,
     ground_medium,
     phi_mode_coeffs,
 )
-from antfieldbench.formulation.sommerfeld import (
+from emfieldbench.formulation.sommerfeld import (
     assemble_sommerfeld_remainder,
     greens_free_space_check,
     iv_surfaces_direct,
 )
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 FREQ = 28.47e6  # the golden-deck frequency
 LAM = C0 / FREQ  # 10.53011794871795 m — the golden-deck wavelength
@@ -118,7 +118,7 @@ def _doc(
         ground = REAL
     return AntennaDocument.from_dict(
         {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": "m2d_sommerfeld", "unit_mode": "m", "freq_hz": FREQ},
             "ground": ground,
             "setup": {"zref_ohm": 50.0, "ground_impedance_mode": impedance},

@@ -17,16 +17,16 @@ from pathlib import Path
 import pytest
 from scipy.optimize import brentq
 
-from antfieldbench import cli
-from antfieldbench.analysis.optimizer import (
+from emfieldbench import cli
+from emfieldbench.analysis.optimizer import (
     WireCoordParam,
     apply_params,
     optimize_swr,
 )
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 DECKS = Path("benchmarks/bakeoffs/decks")
 FREQ = 14.05e6
@@ -39,7 +39,7 @@ SPECS = [
 
 def _deck():
     return AntennaDocument.from_dict(json.loads(
-        (DECKS / "free_u41.afb.json").read_text()))
+        (DECKS / "free_u41.emfb.json").read_text()))
 
 
 def _zin_im(doc, p1y, p2y):
@@ -105,9 +105,9 @@ def test_spec_validation():
 
 
 def test_cli_roundtrip(capsys, tmp_path):
-    out = tmp_path / "optimized.afb.json"
+    out = tmp_path / "optimized.emfb.json"
     rc = cli.main([
-        "optimize", str(DECKS / "free_u41.afb.json"),
+        "optimize", str(DECKS / "free_u41.emfb.json"),
         "--param", "1:p1:y:-6.0:-0.3", "--param", "1:p2:y:0.3:6.0",
         "--zref", "72", "--out", str(out),
     ])
@@ -120,15 +120,15 @@ def test_cli_roundtrip(capsys, tmp_path):
         SolveProblem(document=doc2, freq_hz=FREQ), SolverOptions())
     assert abs(sol.zin.imag) < 0.5  # the written file really is resonant
     doc_orig = AntennaDocument.from_dict(json.loads(
-        (DECKS / "free_u41.afb.json").read_text()))
-    from antfieldbench.model.hashing import document_model_hash
+        (DECKS / "free_u41.emfb.json").read_text()))
+    from emfieldbench.model.hashing import document_model_hash
 
     assert document_model_hash(doc2) != document_model_hash(doc_orig)
 
 
 def test_cli_bad_param_rejected(capsys):
     rc = cli.main([
-        "optimize", str(DECKS / "free_u41.afb.json"), "--param", "1:p1:y",
+        "optimize", str(DECKS / "free_u41.emfb.json"), "--param", "1:p1:y",
     ])
     assert rc == 2
     assert "WIRE:ENDPOINT:AXIS" in capsys.readouterr().err

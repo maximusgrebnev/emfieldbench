@@ -1,4 +1,4 @@
-# AntFieldBench — M1 Validation Report
+# EMFieldBench — M1 Validation Report
 
 **Milestone M1 gate** (PLAN.md §6, M1 row): straight thin wires, one explicit
 EFIE formulation, basis/testing, PEC/free-space ground, defined feed, dense
@@ -33,7 +33,7 @@ reproducible with the commands in `validation/README.md`.
 | Power / reciprocity checks | power balance ≤ 1.3e-4 Ω; Z-symmetry; monopole image identity | ✅ §3 |
 | Tamper tests | model_hash verify, duplicate-wire refusal, 4-GiB preflight refusal, M2 guards | ✅ §6 |
 | Documented size envelope | §5 table: N = 2561 ≈ 1 s, Z 100.1 MiB, peak 757.3 MiB | ✅ §5 |
-| Cards 001–003 within tolerance | v2 cards, `antfieldbench bench` rc 0, deltas 0.000e+00 | ✅ §7 |
+| Cards 001–003 within tolerance | v2 cards, `emfieldbench bench` rc 0, deltas 0.000e+00 | ✅ §7 |
 
 Test suite: **131 passed** (`uv run pytest -q`), of which
 `tests/test_m1_numerics.py` = 38 M1 numeric gates, `tests/test_cli.py` = 24,
@@ -268,11 +268,11 @@ spread is basis-class, recorded not gated). Lifecycle, runner semantics, and
 exit-code precedence: `benchmarks/README.md`.
 
 ```bash
-uv run antfieldbench bench benchmarks/cards/*-v2.json   # v2: all passed, rc 0, deltas 0.000e+00
-uv run antfieldbench bench benchmarks/cards/bench-001-halfwave-dipole.json   # v1 → refused, rc 3
+uv run emfieldbench bench benchmarks/cards/*-v2.json   # v2: all passed, rc 0, deltas 0.000e+00
+uv run emfieldbench bench benchmarks/cards/bench-001-halfwave-dipole.json   # v1 → refused, rc 3
 ```
 
-Note: a bare `antfieldbench bench` (default dir) also sweeps the retired v1
+Note: a bare `emfieldbench bench` (default dir) also sweeps the retired v1
 cards, so it exits **3** — the refusal precedence is the retirement record,
 not a regression. Gate active cards with the `-v2` glob.
 
@@ -325,7 +325,7 @@ negative-results rule per PLAN.md §7). Highlights relevant to M1:
   the insulated-wire kernel (radius = 0) remains a named refusal.
 - Multi-source currents beyond column 0: per-source Zin computed and reported;
   per-source current columns land M2/M8.
-- Fields (`fields/`, `.afb.nf.json`) and sweeps: *delivered at M2a*
+- Fields (`fields/`, `.emfb.nf.json`) and sweeps: *delivered at M2a*
   (NUMERICAL_CONVENTIONS §8); optimization: M8 per PLAN.md.
 
 **M1 verdict: GATE PASSED.** All eleven checklist items (§1) have passing,
@@ -519,7 +519,7 @@ all changed files, 9/9 frozen cards rc 0.
 
 ## 12. M2e NEC-adapter oracle reproduction (2026-12-20)
 
-Strategy H spike (`src/antfieldbench/solver/nec2c/`, docs/NEC_ADAPTER.md):
+Strategy H spike (`src/emfieldbench/solver/nec2c/`, docs/NEC_ADAPTER.md):
 the AFB card translator drives an external nec2c and must reproduce, on
 this machine, the nec2c golden literals momwire recorded (its
 `tests/golden_refl_coef_ground.py` "finite" block — captured from the
@@ -593,6 +593,6 @@ fixtures incl. NAN-row refusal; 19 live: oracle matrix + cross-offset
 family, skipped with a named reason when no engine is installed);
 CLI `nec-export` + `solve --backend nec2c` smoke-verified (Zin
 96.926 + 33.308j, rc 0; rc 3 refusal without engine names
-`ANTFIELDBENCH_NEC2C`). Suite at M2e: **311 passed** with a live engine
+`EMFIELDBENCH_NEC2C`). Suite at M2e: **311 passed** with a live engine
 (292 passed + 19 engine-gated skips without one; 278 → +33 at M2e),
 ruff clean on all changed files, 9/9 frozen cards rc 0.

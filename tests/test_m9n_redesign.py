@@ -11,21 +11,21 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 
-from antfieldbench.analysis.matching import (  # noqa: E402
+from emfieldbench.analysis.matching import (  # noqa: E402
     MatchError,
     series_to_target,
 )
-from antfieldbench.model import builders  # noqa: E402
-from antfieldbench.model.hashing import document_model_hash  # noqa: E402
+from emfieldbench.model import builders  # noqa: E402
+from emfieldbench.model.hashing import document_model_hash  # noqa: E402
 
 FREQ = 14.05e6
 LAM = builders.C_M_PER_S / FREQ
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 
 
 def _zin(doc, freq=FREQ):
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     s = get_backend("reference_dense").solve(
         SolveProblem(document=doc, freq_hz=freq), SolverOptions())
@@ -33,7 +33,7 @@ def _zin(doc, freq=FREQ):
 
 
 def test_inverse_chart_math_exact():
-    from antfieldbench.ui.smith_view import (
+    from emfieldbench.ui.smith_view import (
         smith_gamma,
         smith_z_from_gamma,
     )
@@ -70,7 +70,7 @@ def test_series_to_target_verified_and_refused():
                                    "pulse": "B0",
                                    "params": {"r_ohm": 1.0,
                                               "x_ohm": 0.0}}]
-    from antfieldbench.model.document import AntennaDocument
+    from emfieldbench.model.document import AntennaDocument
 
     with pytest.raises(MatchError, match="existing loads"):
         series_to_target(AntennaDocument.from_dict(dd), FREQ, target)
@@ -81,7 +81,7 @@ def test_widget_gamma_at_roundtrip():
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    from antfieldbench.ui.smith_view import SmithPlot
+    from emfieldbench.ui.smith_view import SmithPlot
 
     plot = SmithPlot()
     plot.resize(400, 400)
@@ -98,9 +98,9 @@ def test_gui_click_flow_lands_on_core_identical_document():
     from PySide6.QtWidgets import QApplication, QPushButton
 
     _app = QApplication.instance() or QApplication([])  # noqa: F841
-    from antfieldbench.io.project import load_project
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.smith_view import SmithPlot, smith_gamma
+    from emfieldbench.io.project import load_project
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.smith_view import SmithPlot, smith_gamma
 
     win = build_main_window(DECK)
     try:
@@ -116,7 +116,7 @@ def test_gui_click_flow_lands_on_core_identical_document():
         # compare against the core path fed the SAME inverse-
         # transformed target the widget actually produced (float
         # round-trips are ULP-exact only along identical arithmetic)
-        from antfieldbench.ui.smith_view import smith_z_from_gamma
+        from emfieldbench.ui.smith_view import smith_z_from_gamma
 
         z_t = smith_z_from_gamma(g_t, zref)
         core_doc, _ = series_to_target(win.doc, win.doc.meta.freq_hz,

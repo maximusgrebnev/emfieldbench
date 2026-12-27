@@ -1,19 +1,19 @@
-AntFieldBench
+EMFieldBench
 Copyright 2026 Maxim Grebnev
 
-This product includes software developed as part of AntFieldBench
+This product includes software developed as part of EMFieldBench
 (open-source wire-antenna MoM modeling & analysis bench).
 
 This product includes code and UI patterns adapted from FilterBench
 (https://github.com/maximusgrebnev/filterbench), licensed under the
-Apache License 2.0: persistent settings schema (src/antfieldbench/settings.py),
-calibrated theme palettes and QSS (src/antfieldbench/ui/theme.py), custom Qt
-controls and SVG chevron/arrow assets (src/antfieldbench/ui/controls.py,
-src/antfieldbench/ui/assets/*.svg), sculptural icon factory
-(src/antfieldbench/ui/branding.py), grouped-card Preferences dialog
-(src/antfieldbench/ui/settings_dialog.py), multi-tab bilingual Documentation
-dialog (src/antfieldbench/ui/docs_dialog.py), and frosted header / multi-pane
-workbench layout (src/antfieldbench/ui/main_window.py). Adapted modules
+Apache License 2.0: persistent settings schema (src/emfieldbench/settings.py),
+calibrated theme palettes and QSS (src/emfieldbench/ui/theme.py), custom Qt
+controls and SVG chevron/arrow assets (src/emfieldbench/ui/controls.py,
+src/emfieldbench/ui/assets/*.svg), sculptural icon factory
+(src/emfieldbench/ui/branding.py), grouped-card Preferences dialog
+(src/emfieldbench/ui/settings_dialog.py), multi-tab bilingual Documentation
+dialog (src/emfieldbench/ui/docs_dialog.py), and frosted header / multi-pane
+workbench layout (src/emfieldbench/ui/main_window.py). Adapted modules
 preserve their Apache-2.0 attribution and are inventoried in
 docs/DEPENDENCIES.md. FilterBench itself is a read-only reference and is
 never modified.
@@ -21,10 +21,10 @@ never modified.
 This product includes software adapted from momwire
 (https://github.com/stevenmburns/momwire), Copyright 2026 Steven Burns,
 licensed under the MIT License. The adapted math core — the Sommerfeld
-surface-integral engine in src/antfieldbench/formulation/sommerfeld.py,
+surface-integral engine in src/emfieldbench/formulation/sommerfeld.py,
 ported from momwire's _sommerfeld.py — preserves its attribution and is
 inventoried in docs/DEPENDENCIES.md. momwire is not linked at runtime
-and is never redistributed with AntFieldBench.
+and is never redistributed with EMFieldBench.
 
 CUDA-enabled Windows portable bundles additionally include CuPy (MIT),
 CUDA Python / cuda-core / cuda-pathfinder and nvmath-python (Apache-2.0),

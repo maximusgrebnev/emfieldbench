@@ -12,11 +12,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 
-from antfieldbench.analysis.matching import match_series_ladder  # noqa: E402
-from antfieldbench.model import builders  # noqa: E402
-from antfieldbench.model.hashing import document_model_hash  # noqa: E402
+from emfieldbench.analysis.matching import match_series_ladder  # noqa: E402
+from emfieldbench.model import builders  # noqa: E402
+from emfieldbench.model.hashing import document_model_hash  # noqa: E402
 
-DECK = "benchmarks/bakeoffs/decks/free_u41.afb.json"
+DECK = "benchmarks/bakeoffs/decks/free_u41.emfb.json"
 FREQ = 14.05e6
 LAM = builders.C_M_PER_S / FREQ
 
@@ -40,8 +40,8 @@ def _open(win):
 
 
 def test_defaults_and_refusal_on_small_deck():
-    from antfieldbench.io.project import load_project
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.io.project import load_project
+    from emfieldbench.ui.main_window import build_main_window
 
     _qapp()
     win = build_main_window(DECK)
@@ -59,8 +59,8 @@ def test_defaults_and_refusal_on_small_deck():
 
 
 def test_bad_input_refused_without_touching_anything():
-    from antfieldbench.io.project import load_project
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.io.project import load_project
+    from emfieldbench.ui.main_window import build_main_window
 
     _qapp()
     win = build_main_window(DECK)
@@ -80,11 +80,11 @@ def test_apply_lands_on_core_document_exactly_and_undoes(tmp_path):
     _qapp()
     from PySide6.QtWidgets import QPushButton
 
-    from antfieldbench import cli
-    from antfieldbench.io.project import load_project
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench import cli
+    from emfieldbench.io.project import load_project
+    from emfieldbench.ui.main_window import build_main_window
 
-    dip = tmp_path / "d.afb.json"
+    dip = tmp_path / "d.emfb.json"
     assert cli.main(["build", "dipole", str(dip), "--length",
                      f"{0.44 * LAM:.6f}", "--force"]) == 0
     win = build_main_window(str(dip))
@@ -120,10 +120,10 @@ def test_stale_candidate_refused(tmp_path):
     _qapp()
     from PySide6.QtWidgets import QPushButton
 
-    from antfieldbench import cli
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench import cli
+    from emfieldbench.ui.main_window import build_main_window
 
-    dip = tmp_path / "d.afb.json"
+    dip = tmp_path / "d.emfb.json"
     assert cli.main(["build", "dipole", str(dip), "--length",
                      f"{0.44 * LAM:.6f}", "--force"]) == 0
     win = build_main_window(str(dip))
@@ -147,8 +147,8 @@ def test_stale_candidate_refused(tmp_path):
 
 def test_ru_chrome():
     _qapp()
-    from antfieldbench.ui.i18n import CATALOG
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.i18n import CATALOG
+    from emfieldbench.ui.main_window import build_main_window
 
     win = build_main_window(DECK)
     try:

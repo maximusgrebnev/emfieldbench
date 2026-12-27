@@ -1,4 +1,4 @@
-# AntFieldBench — Benchmark Cards
+# EMFieldBench — Benchmark Cards
 
 A **benchmark card** is a versioned scientific artifact (PLAN.md §5), not an
 informal stopwatch run. Each card freezes one problem — geometry,
@@ -6,8 +6,8 @@ segmentation, formulation, frequency, ground, excitation — together with
 **independent expected results and tolerance rationale**, so every algorithm /
 precision / backend combination can be confirmed against it.
 
-Card schema: `antfieldbench/benchmark-card@0.1`, validated strictly by
-`src/antfieldbench/benchmarks/card.py` (load-time `ModelGuardError`, rc 2).
+Card schema: `emfieldbench/benchmark-card@0.1`, validated strictly by
+`src/emfieldbench/benchmarks/card.py` (load-time `ModelGuardError`, rc 2).
 
 ## Lifecycle rules
 
@@ -35,11 +35,11 @@ Card schema: `antfieldbench/benchmark-card@0.1`, validated strictly by
 
 | Key | Meaning |
 |---|---|
-| `card_schema` | must be `antfieldbench/benchmark-card@0.1` |
+| `card_schema` | must be `emfieldbench/benchmark-card@0.1` |
 | `id` | unique, prefixed `bench-`, versioned |
 | `title` / `milestone` / `created` | human metadata; `milestone` = first milestone that must run this card |
 | `formulation` | `status: "FROZEN"` + `id: "AFB-EFIE-PULSE-1.0"` (NUMERICAL_CONVENTIONS §4–§5). Non-FROZEN → honest refusal (rc 3, "not implemented"); FROZEN but wrong id → `ModelGuardError` (rc 2) |
-| `problem` | `freq_hz`, `unit_mode`, `ground`, `segmentation`, `antennas[]` — same wire/source/load structure as `.afb.json` (docs/FILE_FORMATS.md §1), so cards load directly into the document IR; optional `setup` object (strict project-schema keys only, e.g. `ground_impedance_mode`) is merged over the default `zref_ohm: 50` |
+| `problem` | `freq_hz`, `unit_mode`, `ground`, `segmentation`, `antennas[]` — same wire/source/load structure as `.emfb.json` (docs/FILE_FORMATS.md §1), so cards load directly into the document IR; optional `setup` object (strict project-schema keys only, e.g. `ground_impedance_mode`) is merged over the default `zref_ohm: 50` |
 | `expected[]` | observables with `value_re`/`value_im`, `tolerance` (`abs` required > 0, `rel` optional ≥ 0), and a `reference` citation (required) |
 | `provenance` | `reference_sources[]` + `tolerance_rationale` |
 | `size` | `unknowns_estimate`, `model_hash` (`sha256:<hex>` or `null` = draft) |
@@ -112,12 +112,12 @@ delete them — retirement is the record.
 
 ## Runner (live at M1)
 
-`src/antfieldbench/benchmarks/runner.py` + CLI `antfieldbench bench`:
+`src/emfieldbench/benchmarks/runner.py` + CLI `emfieldbench bench`:
 
 ```bash
-uv run antfieldbench bench                      # default dir: benchmarks/cards
-uv run antfieldbench bench path/to/card.json    # explicit cards
-uv run antfieldbench bench --dir DIR --json     # machine-readable report
+uv run emfieldbench bench                      # default dir: benchmarks/cards
+uv run emfieldbench bench path/to/card.json    # explicit cards
+uv run emfieldbench bench --dir DIR --json     # machine-readable report
 ```
 
 Per-card statuses: `passed` / `failed` (tolerance or hash violation) /
@@ -131,9 +131,9 @@ reason on stderr (`error:` / `not implemented:` prefixed lines); `--json`
 emits the full per-card report on stdout regardless.
 
 Note: the default card directory also contains the retired v1 cards, so a bare
-`antfieldbench bench` exits **3** (refusal precedence = the retirement record,
+`emfieldbench bench` exits **3** (refusal precedence = the retirement record,
 not a regression). Gate the active cards explicitly:
-`antfieldbench bench benchmarks/cards/*-v2.json` → rc 0.
+`emfieldbench bench benchmarks/cards/*-v2.json` → rc 0.
 
 Future backends (M3+ GPU, M2d-B Sommerfeld-compose ground) add their own card
 gates; the pinned v2 values are the M1 FP64 reference contract.

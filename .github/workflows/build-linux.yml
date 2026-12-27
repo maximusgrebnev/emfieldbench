@@ -64,7 +64,7 @@ jobs:
           echo "APPIMAGETOOL=/tmp/appimagetool" >> "$GITHUB_ENV"
 
       - name: Validate Freedesktop .desktop file
-        run: desktop-file-validate packaging/linux/org.antfieldbench.workbench.desktop
+        run: desktop-file-validate packaging/linux/org.emfieldbench.workbench.desktop
 
       - name: Build Linux bundles (.tar.gz & .AppImage)
         run: |
@@ -76,19 +76,19 @@ jobs:
         run: |
           export QT_QPA_PLATFORM=offscreen
           export MPLBACKEND=Agg
-          DECK="benchmarks/bakeoffs/decks/free_u41.afb.json"
-          if [ -x dist/AntFieldBench/AntFieldBench ]; then
-            echo "Testing onedir AntFieldBench --help..."
-            dist/AntFieldBench/AntFieldBench --help >/dev/null
-            echo "Testing onedir AntFieldBench solve..."
-            dist/AntFieldBench/AntFieldBench solve "$DECK"
+          DECK="benchmarks/bakeoffs/decks/free_u41.emfb.json"
+          if [ -x dist/EMFieldBench/EMFieldBench ]; then
+            echo "Testing onedir EMFieldBench --help..."
+            dist/EMFieldBench/EMFieldBench --help >/dev/null
+            echo "Testing onedir EMFieldBench solve..."
+            dist/EMFieldBench/EMFieldBench solve "$DECK"
           fi
-          appimg="$(ls dist/release/AntFieldBench-*-linux-*.AppImage 2>/dev/null | head -n 1 || true)"
+          appimg="$(ls dist/release/EMFieldBench-*-linux-*.AppImage 2>/dev/null | head -n 1 || true)"
           if [ -n "$appimg" ]; then
             echo "Testing AppImage $appimg --help..."
             "$appimg" --appimage-extract-and-run --help >/dev/null
           fi
-          onefile="$(ls dist/release/AntFieldBench-Portable-*-linux-* 2>/dev/null | head -n 1 || true)"
+          onefile="$(ls dist/release/EMFieldBench-Portable-*-linux-* 2>/dev/null | head -n 1 || true)"
           if [ -n "$onefile" ] && [ -x "$onefile" ]; then
             echo "Testing onefile $onefile --help..."
             "$onefile" --help >/dev/null
@@ -97,7 +97,7 @@ jobs:
       - name: Upload Linux release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AntFieldBench-Linux
+          name: EMFieldBench-Linux
           path: dist/release/*linux*
           retention-days: 30
 

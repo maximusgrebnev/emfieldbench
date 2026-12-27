@@ -1,4 +1,4 @@
-"""Cross-platform CUDA verification & N-scaling benchmark for AntFieldBench.
+"""Cross-platform CUDA verification & N-scaling benchmark for EMFieldBench.
 
 Always exits 0 under ``--check-only`` even on non-CUDA hosts (e.g., macOS),
 printing platform, Python version, ``cuda_status()``, and ``device_report()``
@@ -23,12 +23,12 @@ from typing import Any
 
 import numpy as np
 
-from antfieldbench import __version__
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.gpu_dense import cuda_status, device_report, get_cupy
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench import __version__
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.gpu_dense import cuda_status, device_report, get_cupy
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 FREQ_HZ = 14.05e6
 _PARITY_ZIN_TOL = 1e-9
@@ -44,7 +44,7 @@ def _dipole_doc(
     half_len_m: float = 5.0,
 ) -> AntennaDocument:
     project = {
-        "schema": "antfieldbench/project@0.1",
+        "schema": "emfieldbench/project@0.1",
         "meta": {"name": f"cuda_bench_n{seg}", "unit_mode": "m", "freq_hz": FREQ_HZ},
         "ground": ground,
         "setup": {"zref_ohm": 50.0, "ground_impedance_mode": gim},
@@ -104,7 +104,7 @@ def _scaling_doc(n_seg: int) -> AntennaDocument:
         if rem == 0:
             break
     project = {
-        "schema": "antfieldbench/project@0.1",
+        "schema": "emfieldbench/project@0.1",
         "meta": {"name": f"cuda_scale_n{n_seg}", "unit_mode": "m", "freq_hz": FREQ_HZ},
         "ground": {"mode": "free", "layers": []},
         "setup": {"zref_ohm": 50.0, "ground_impedance_mode": "pec"},
@@ -268,7 +268,7 @@ def _parse_sizes(raw: str) -> list[int]:
 
 
 def _print_markdown(report: dict[str, Any]) -> None:
-    print(f"# AntFieldBench CUDA Report (v{report['version']})")
+    print(f"# EMFieldBench CUDA Report (v{report['version']})")
     print()
     print(f"- Platform: `{report['platform']}`")
     print(f"- Python: `{report['python']}`")
@@ -338,7 +338,7 @@ def _print_markdown(report: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Verify NVIDIA CUDA support and benchmark AntFieldBench gpu_dense."
+        description="Verify NVIDIA CUDA support and benchmark EMFieldBench gpu_dense."
     )
     parser.add_argument(
         "--check-only",

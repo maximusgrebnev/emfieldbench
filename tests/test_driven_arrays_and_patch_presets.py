@@ -9,21 +9,21 @@ import shlex
 import numpy as np
 import pytest
 
-from antfieldbench import cli
-from antfieldbench import presets as P
-from antfieldbench.analysis.derived import gain_dbi, swr_from_zin
-from antfieldbench.analysis.multiport import (
+from emfieldbench import cli
+from emfieldbench import presets as P
+from emfieldbench.analysis.derived import gain_dbi, swr_from_zin
+from emfieldbench.analysis.multiport import (
     check_passivity,
     check_reciprocity,
     compute_s_params,
 )
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.fields.farfield import (
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.fields.farfield import (
     compute_far_field,
     compute_surface_far_field,
 )
-from antfieldbench.formulation.rwg import DEFAULT_MAX_SURFACE_RWG_EDGES
-from antfieldbench.formulation.rwg_meshes import (
+from emfieldbench.formulation.rwg import DEFAULT_MAX_SURFACE_RWG_EDGES
+from emfieldbench.formulation.rwg_meshes import (
     SURFACE_DEFAULT_FREQ_MHZ,
     SURFACE_PARAM_SPECS,
     SURFACE_TEMPLATES,
@@ -31,11 +31,11 @@ from antfieldbench.formulation.rwg_meshes import (
     default_surface_params,
     validate_surface_params,
 )
-from antfieldbench.io.project import load_project
-from antfieldbench.model.document import SURFACE_TEMPLATES as DOC_SURFACE_TEMPLATES
-from antfieldbench.model.hashing import document_model_hash
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.io.project import load_project
+from emfieldbench.model.document import SURFACE_TEMPLATES as DOC_SURFACE_TEMPLATES
+from emfieldbench.model.hashing import document_model_hash
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 NEW_DRIVEN_KEYS: tuple[str, ...] = (
     "phased_verticals_2el_40m",
@@ -106,7 +106,7 @@ def test_all_8_driven_and_patch_presets_registered_and_guard_clean():
         assert ref is not None and ref["source"], f"missing ref spec for {key}"
 
     # All 5 new 3D surface templates validate, mesh cleanly, and have EN/RU i18n keys
-    from antfieldbench.ui.i18n import CATALOG
+    from emfieldbench.ui.i18n import CATALOG
 
     for tpl in NEW_SURFACE_TEMPLATES:
         assert tpl in SURFACE_TEMPLATES
@@ -129,7 +129,7 @@ def test_all_8_presets_cli_replay_exact_model_hash(key, tmp_path):
 
     out_path = tmp_path / f"{key}.afproj"
     tokens = shlex.split(entry["cli"])
-    assert tokens[0] == "antfieldbench"
+    assert tokens[0] == "emfieldbench"
     args = [str(out_path) if tok == "OUT" else tok for tok in tokens[1:]]
     rc = cli.main(args)
     assert rc == 0, f"CLI replay failed for {key}: {entry['cli']}"

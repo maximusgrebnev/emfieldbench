@@ -1,4 +1,4 @@
-# AntFieldBench — GPU Acceleration Baseline & Live Measurements (Metal + CUDA FP64)
+# EMFieldBench — GPU Acceleration Baseline & Live Measurements (Metal + CUDA FP64)
 
 Status: **Full-GPU 3D RWG assembly, fused PWS far-field, and 3D far-field
 acceleration landed and live-measured on BOTH Apple Silicon M5 (Metal) and
@@ -11,7 +11,7 @@ items are documented honestly below.
 
 ## 1. What landed
 
-### A. NVIDIA CUDA FP64 (`src/antfieldbench/solver/gpu_dense/`)
+### A. NVIDIA CUDA FP64 (`src/emfieldbench/solver/gpu_dense/`)
 
 Upgraded to full native IEEE FP64 (`double` / `double2`) CUDA C++ `RawKernel`s
 for `AFB-EFIE-PWS-3.0` (wires), `AFB-EFIE-RWG-3D-1.0` (native 3D solid
@@ -25,7 +25,7 @@ and `FROZEN_Z_SHA256` gates remain intact):
 | `assembly.py` | `assemble_rwg_impedance_device` (zero `(M, M)` host round-trip — assembles far-field, exact FP64 Wilton `1/R` near-field, PEC image ground, sparse sheet loss, and symmetrization directly in VRAM), fused/tiled `assemble_pws_far_z2_device`, plus legacy `assemble_rwg_far_s0_device` & M3 `assemble_impedance_device` for hermetic `xp=numpy` gates |
 | `backend.py` | `GpuDenseBackend` behind the canonical contract: VRAM preflight, full-GPU RWG + fused PWS assembly, cuSOLVER FP64 LU solve, on-device residual verification (`≤ 1e-6`), explicit `transfer_bytes_h2d/d2h`, timings, and VRAM stats |
 
-### B. Apple Silicon Metal (`src/antfieldbench/solver/gpu_metal/`)
+### B. Apple Silicon Metal (`src/emfieldbench/solver/gpu_metal/`)
 
 Unified-memory Objective-C/MSL compute bridge (`metal_bridge.py`, compiled once
 via `clang` with IEEE strict `fastMathEnabled = NO`) + Apple Accelerate AMX:
@@ -47,7 +47,7 @@ via `clang` with IEEE strict `fastMathEnabled = NO`) + Apple Accelerate AMX:
 All timings are **end-to-end wall time** (discretization + assembly + linear
 solve, or full far-field / 11-point sweep) measured against verified CPU FP64
 references after one kernel warmup. Both hosts ran `AFB-12` Rust native ABI v2
-(`libantfieldbench_native.dylib` on macOS arm64; `antfieldbench_native.dll` on
+(`libemfieldbench_native.dylib` on macOS arm64; `emfieldbench_native.dll` on
 Windows x86_64 MSVC, `19/19` tests passed on both).
 
 ### Apple M5 (10-Core Apple Silicon, 26 GB Unified Memory, macOS `arm64`)

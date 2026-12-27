@@ -17,8 +17,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 
-from antfieldbench.ai.client import run_copilot_turn  # noqa: E402
-from antfieldbench.ai.config import (  # noqa: E402
+from emfieldbench.ai.client import run_copilot_turn  # noqa: E402
+from emfieldbench.ai.config import (  # noqa: E402
     DEFAULT_OPENCODE_CONFIG_JSON,
     ThreadStore,
     build_claude_cursor_mcp_snippet,
@@ -26,35 +26,35 @@ from antfieldbench.ai.config import (  # noqa: E402
     expand_env_tokens,
     parse_opencode_config,
 )
-from antfieldbench.ai.tools import (  # noqa: E402
+from emfieldbench.ai.tools import (  # noqa: E402
     ALL_TOOL_FUNCTIONS,
     EXTENDED_TOOL_NAMES,
     MUTATING_TOOL_NAMES,
     OPENAI_TOOL_SCHEMAS,
     REQUIRED_TOOL_NAMES,
-    af_build_template,
-    af_check_limits,
-    af_edit_antenna,
-    af_inspect_project,
-    af_list_catalog,
-    af_load_preset,
-    af_match,
-    af_optimize,
-    af_rev_branch,
-    af_rev_commit,
-    af_s_params,
-    af_set_limits,
-    af_solve,
-    af_sweep,
-    af_tdr,
-    af_tolerance,
-    af_update_geometry,
     dispatch_tool,
+    em_build_template,
+    em_check_limits,
+    em_edit_antenna,
+    em_inspect_project,
+    em_list_catalog,
+    em_load_preset,
+    em_match,
+    em_optimize,
+    em_rev_branch,
+    em_rev_commit,
+    em_s_params,
+    em_set_limits,
+    em_solve,
+    em_sweep,
+    em_tdr,
+    em_tolerance,
+    em_update_geometry,
 )
-from antfieldbench.io.project import load_project  # noqa: E402
-from antfieldbench.mcp_server import create_mcp_server  # noqa: E402
-from antfieldbench.model.hashing import document_model_hash  # noqa: E402
-from antfieldbench.settings import AppSettings, load_settings, save_settings  # noqa: E402
+from emfieldbench.io.project import load_project  # noqa: E402
+from emfieldbench.mcp_server import create_mcp_server  # noqa: E402
+from emfieldbench.model.hashing import document_model_hash  # noqa: E402
+from emfieldbench.settings import AppSettings, load_settings, save_settings  # noqa: E402
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _FORBIDDEN_HEADLESS_IMPORTS = {"PySide6", "pyvista", "vtk", "matplotlib"}
@@ -67,8 +67,8 @@ _FORBIDDEN_HEADLESS_IMPORTS = {"PySide6", "pyvista", "vtk", "matplotlib"}
 
 def test_ai_and_mcp_modules_are_headless():
     targets = [
-        _REPO_ROOT / "src" / "antfieldbench" / "mcp_server.py",
-        *sorted((_REPO_ROOT / "src" / "antfieldbench" / "ai").glob("*.py")),
+        _REPO_ROOT / "src" / "emfieldbench" / "mcp_server.py",
+        *sorted((_REPO_ROOT / "src" / "emfieldbench" / "ai").glob("*.py")),
     ]
     assert len(targets) >= 6
     for path in targets:
@@ -114,7 +114,7 @@ def test_mcp_server_tool_and_prompt_registration():
         core_tools = await srv_core.list_tools()
         full_tools = await srv_full.list_tools()
         prompts = await srv_full.list_prompts()
-        call_res = await srv_full.call_tool("af_list_catalog", {"kind": "templates"})
+        call_res = await srv_full.call_tool("em_list_catalog", {"kind": "templates"})
         return core_tools, full_tools, prompts, call_res
 
     core_tools, full_tools, prompts, call_res = anyio.run(_inspect)
@@ -130,14 +130,14 @@ def test_mcp_server_tool_and_prompt_registration():
 
 
 def test_core_tool_roundtrip_and_hash_chain(tmp_path: Path):
-    p = tmp_path / "dipole_opt.afb.json"
+    p = tmp_path / "dipole_opt.emfb.json"
 
-    r_build = af_build_template("dipole", str(p), 14.15e6)
+    r_build = em_build_template("dipole", str(p), 14.15e6)
     assert r_build["ok"] is True
     assert p.exists()
     assert r_build["model_hash"] == document_model_hash(load_project(p))
 
-    r_insp = af_inspect_project(str(p))
+    r_insp = em_inspect_project(str(p))
     assert r_insp["ok"] is True
     assert r_insp["model_hash"] == r_build["model_hash"]
     assert r_insp["check"]["errors"] == []
@@ -147,18 +147,18 @@ def test_core_tool_roundtrip_and_hash_chain(tmp_path: Path):
     w0 = dict(r_insp["document"]["antennas"][0]["wires"][0])
     w0["p1"] = {"x": 0.0, "y": -5.05, "z": 0.0}
     w0["p2"] = {"x": 0.0, "y": 5.05, "z": 0.0}
-    r_upd = af_update_geometry(str(p), wires=[w0])
+    r_upd = em_update_geometry(str(p), wires=[w0])
     assert r_upd["ok"] is True
     assert r_upd["model_hash"] == document_model_hash(load_project(p))
     assert r_upd["model_hash"] != r_build["model_hash"]
 
     # CAD editor action: scale to 14.2 MHz
-    r_edit = af_edit_antenna(str(p), "scale", {"target_freq_hz": 14.2e6})
+    r_edit = em_edit_antenna(str(p), "scale", {"target_freq_hz": 14.2e6})
     assert r_edit["ok"] is True
     assert r_edit["model_hash"] == document_model_hash(load_project(p))
 
     # Solve with default backend -> must be galerkin_pws with finite outputs
-    r_solve = af_solve(str(p), include_farfield=True)
+    r_solve = em_solve(str(p), include_farfield=True)
     assert r_solve["ok"] is True
     assert r_solve["provenance"]["backend"] == "galerkin_pws"
     assert math.isfinite(r_solve["zin_ohm"]["re"])
@@ -169,22 +169,22 @@ def test_core_tool_roundtrip_and_hash_chain(tmp_path: Path):
     json.dumps(r_solve, allow_nan=False)
 
     # Frequency sweep
-    r_sw = af_sweep(str(p), 13.8e6, 14.6e6, n_points=5)
+    r_sw = em_sweep(str(p), 13.8e6, 14.6e6, n_points=5)
     assert r_sw["ok"] is True
     assert len(r_sw["points"]) == 5
     assert "bw_2to1_hz" in r_sw
     assert math.isfinite(r_sw["min_swr"])
 
     # Feedpoint match (apply to separate path)
-    p_matched = tmp_path / "dipole_matched.afb.json"
-    r_match = af_match(str(p), mode="series", apply_out_path=str(p_matched))
+    p_matched = tmp_path / "dipole_matched.emfb.json"
+    r_match = em_match(str(p), mode="series", apply_out_path=str(p_matched))
     assert r_match["ok"] is True
     assert p_matched.exists()
     assert r_match["model_hash"] == document_model_hash(load_project(p_matched))
 
     # Bounded optimization (single-param Nelder-Mead on wire 1 endpoint p2 y-coord)
-    p_opt = tmp_path / "dipole_after_opt.afb.json"
-    r_opt = af_optimize(
+    p_opt = tmp_path / "dipole_after_opt.emfb.json"
+    r_opt = em_optimize(
         str(p),
         params=[{"wire_id": 1, "endpoint": "p2", "axis": "y", "lo": 4.8, "hi": 5.3}],
         out_path=str(p_opt),
@@ -195,22 +195,22 @@ def test_core_tool_roundtrip_and_hash_chain(tmp_path: Path):
     assert r_opt["model_hash"] == document_model_hash(load_project(p_opt))
 
     # Set & check limits
-    r_lim_set = af_set_limits(
+    r_lim_set = em_set_limits(
         str(p),
         rules=[{"metric": "swr", "op": "<=", "threshold": 10.0}],
     )
     assert r_lim_set["ok"] is True
-    r_lim = af_check_limits(str(p))
+    r_lim = em_check_limits(str(p))
     assert r_lim["ok"] is True
     assert r_lim["passed"] is True
 
     # Revisions: commit initial, create branch, commit again
-    r_c0 = af_rev_commit(str(p), "baseline dipole")
+    r_c0 = em_rev_commit(str(p), "baseline dipole")
     assert r_c0["ok"] is True
-    r_br = af_rev_branch(str(p), "opt-try")
+    r_br = em_rev_branch(str(p), "opt-try")
     assert r_br["ok"] is True
     assert r_br["branch"] == "opt-try"
-    r_c1 = af_rev_commit(str(p), "tuned dipole")
+    r_c1 = em_rev_commit(str(p), "tuned dipole")
     assert r_c1["ok"] is True
     assert r_c1["branch"] == "opt-try"
 
@@ -221,36 +221,36 @@ def test_core_tool_roundtrip_and_hash_chain(tmp_path: Path):
 
 
 def test_extended_tools_catalog_preset_tdr_sparams_tolerance(tmp_path: Path):
-    cat = af_list_catalog("all")
+    cat = em_list_catalog("all")
     assert cat["ok"] is True
     assert "dipole" in cat["wire_templates"]
     assert len(cat["presets"]) >= 20
 
-    p = tmp_path / "preset_dipole.afb.json"
-    r_pre = af_load_preset("dipole_20m", str(p))
+    p = tmp_path / "preset_dipole.emfb.json"
+    r_pre = em_load_preset("dipole_20m", str(p))
     assert r_pre["ok"] is True
     assert p.exists()
 
     # 1-port dipole refuses multi-port S-parameter analysis honestly
-    r_sp_1p = af_s_params(str(p))
+    r_sp_1p = em_s_params(str(p))
     assert r_sp_1p["ok"] is False
     assert r_sp_1p["error_type"] == "ModelGuardError"
 
     # 2-port phased array succeeds with S-matrix & MIMO ECC/TARC
-    p_arr = tmp_path / "array_2p.afb.json"
-    r_arr = af_load_preset("phased_verticals_2el_40m", str(p_arr))
+    p_arr = tmp_path / "array_2p.emfb.json"
+    r_arr = em_load_preset("phased_verticals_2el_40m", str(p_arr))
     assert r_arr["ok"] is True
-    r_sp = af_s_params(str(p_arr))
+    r_sp = em_s_params(str(p_arr))
     assert r_sp["ok"] is True
     assert r_sp["n_ports"] >= 2
     assert "s_db" in r_sp
     assert "ecc" in r_sp
 
-    r_tdr = af_tdr(str(p), 10e6, 20e6, n_points=8)
+    r_tdr = em_tdr(str(p), 10e6, 20e6, n_points=8)
     assert r_tdr["ok"] is True
     assert r_tdr["resolution_m"] > 0.0
 
-    r_tol = af_tolerance(str(p), specs=["wire_length:1:0.02"], trials=2, seed=7)
+    r_tol = em_tolerance(str(p), specs=["wire_length:1:0.02"], trials=2, seed=7)
     assert r_tol["ok"] is True
     assert r_tol["n_trials"] == 2
 
@@ -261,34 +261,34 @@ def test_extended_tools_catalog_preset_tdr_sparams_tolerance(tmp_path: Path):
 
 
 def test_honest_refusal_on_guard_violation_leaves_disk_identical(tmp_path: Path):
-    p = tmp_path / "guarded.afb.json"
-    assert af_build_template("dipole", str(p), 14.15e6)["ok"] is True
+    p = tmp_path / "guarded.emfb.json"
+    assert em_build_template("dipole", str(p), 14.15e6)["ok"] is True
     raw_before = p.read_bytes()
 
     # Violate thin-wire delta/a guard with huge wire radius
     doc = load_project(p).to_dict()
     w0 = dict(doc["antennas"][0]["wires"][0])
     w0["radius_mm"] = 500.0
-    r_bad = af_update_geometry(str(p), wires=[w0])
+    r_bad = em_update_geometry(str(p), wires=[w0])
     assert r_bad["ok"] is False
     assert r_bad["error_type"] == "ModelGuardError"
     assert p.read_bytes() == raw_before
 
     # Unknown template & unknown preset
-    r_unk_tpl = af_build_template("nonexistent_ant", str(tmp_path / "x.afb.json"), 14e6)
+    r_unk_tpl = em_build_template("nonexistent_ant", str(tmp_path / "x.emfb.json"), 14e6)
     assert r_unk_tpl["ok"] is False
     assert "valid_templates" in r_unk_tpl
 
-    r_unk_pre = af_load_preset("nonexistent_preset_xyz", str(tmp_path / "y.afb.json"))
+    r_unk_pre = em_load_preset("nonexistent_preset_xyz", str(tmp_path / "y.emfb.json"))
     assert r_unk_pre["ok"] is False
 
     # Next valid tool call still succeeds cleanly
-    r_ok = af_solve(str(p), include_farfield=False)
+    r_ok = em_solve(str(p), include_farfield=False)
     assert r_ok["ok"] is True
 
 
 # ---------------------------------------------------------------------------
-# 6. CLI `antfieldbench mcp` graceful degradation when `mcp` is missing
+# 6. CLI `emfieldbench mcp` graceful degradation when `mcp` is missing
 # ---------------------------------------------------------------------------
 
 
@@ -301,7 +301,7 @@ def test_cli_mcp_graceful_degradation_when_mcp_missing():
         "            raise ModuleNotFoundError(\"No module named 'mcp'\")\n"
         "        return None\n"
         "sys.meta_path.insert(0, _BlockMCP())\n"
-        "from antfieldbench.cli import main\n"
+        "from emfieldbench.cli import main\n"
         "raise SystemExit(main(['mcp']))\n"
     )
     proc = subprocess.run(
@@ -359,18 +359,18 @@ def test_opencode_config_and_thread_store(tmp_path: Path, monkeypatch):
     assert bad.models == []
 
     oc_snip = json.loads(build_opencode_mcp_snippet())
-    assert "antfieldbench" in oc_snip["mcp"]
-    assert oc_snip["mcp"]["antfieldbench"]["command"] == ["antfieldbench", "mcp"]
+    assert "emfieldbench" in oc_snip["mcp"]
+    assert oc_snip["mcp"]["emfieldbench"]["command"] == ["emfieldbench", "mcp"]
 
     oc_resolved = json.loads(build_opencode_mcp_snippet(resolve_command=True))
-    cmd_argv = oc_resolved["mcp"]["antfieldbench"]["command"]
+    cmd_argv = oc_resolved["mcp"]["emfieldbench"]["command"]
     assert cmd_argv[-1] == "mcp"
-    assert Path(cmd_argv[0]).is_file() or cmd_argv[0] == "antfieldbench"
+    assert Path(cmd_argv[0]).is_file() or cmd_argv[0] == "emfieldbench"
 
     cl_snip = json.loads(build_claude_cursor_mcp_snippet())
-    assert "antfieldbench" in cl_snip["mcpServers"]
+    assert "emfieldbench" in cl_snip["mcpServers"]
     cl_resolved = json.loads(build_claude_cursor_mcp_snippet(resolve_command=True))
-    assert cl_resolved["mcpServers"]["antfieldbench"]["args"][-1] == "mcp"
+    assert cl_resolved["mcpServers"]["emfieldbench"]["args"][-1] == "mcp"
 
     store = ThreadStore(tmp_path / "threads")
     t = store.create_thread(title="2m Yagi Design", model_key="custom/qwen")
@@ -399,7 +399,7 @@ def test_opencode_config_and_thread_store(tmp_path: Path, monkeypatch):
 
 
 def test_copilot_react_loop_builds_and_solves_antenna(tmp_path: Path):
-    out_path = str(tmp_path / "ai_ant.afb.json")
+    out_path = str(tmp_path / "ai_ant.emfb.json")
     endpoint = parse_opencode_config(DEFAULT_OPENCODE_CONFIG_JSON).resolve_model()
     assert endpoint is not None
 
@@ -419,7 +419,7 @@ def test_copilot_react_loop_builds_and_solves_antenna(tmp_path: Path):
                                     "id": "tc_1",
                                     "type": "function",
                                     "function": {
-                                        "name": "af_build_template",
+                                        "name": "em_build_template",
                                         "arguments": json.dumps(
                                             {
                                                 "template": "dipole",
@@ -446,7 +446,7 @@ def test_copilot_react_loop_builds_and_solves_antenna(tmp_path: Path):
                                     "id": "tc_2",
                                     "type": "function",
                                     "function": {
-                                        "name": "af_solve",
+                                        "name": "em_solve",
                                         "arguments": json.dumps(
                                             {
                                                 "project_path": out_path,
@@ -500,8 +500,8 @@ def test_settings_and_gui_right_panel_copilot(tmp_path: Path):
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
-    from antfieldbench.ui.settings_dialog import SettingsDialog
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.settings_dialog import SettingsDialog
 
     # Factory defaults: Context Help on left (1-click toggle), AI Copilot open on right
     fresh = AppSettings().normalized()
@@ -559,7 +559,8 @@ def test_settings_and_gui_right_panel_copilot(tmp_path: Path):
 
         dlg.btn_ai_reset.click()
         app.processEvents()
-        assert "✓" in dlg.lbl_ai_json_status.text()
+        assert dlg.ed_opencode_json.toPlainText().strip() == ""
+        assert dlg.lbl_ai_json_status.text() == "No models added"
     finally:
         dlg.close()
 
@@ -571,6 +572,7 @@ def test_settings_and_gui_right_panel_copilot(tmp_path: Path):
             left_panel_mode="help",
             right_panel_mode="copilot",
             show_left_sidebar=True,
+            ai_opencode_config=DEFAULT_OPENCODE_CONFIG_JSON,
         ),
         auto_compute=False,
     )
@@ -635,7 +637,7 @@ def test_settings_and_gui_right_panel_copilot(tmp_path: Path):
                                         "id": "gui_tc_1",
                                         "type": "function",
                                         "function": {
-                                            "name": "af_build_template",
+                                            "name": "em_build_template",
                                             "arguments": json.dumps(
                                                 {
                                                     "template": "dipole",
@@ -694,7 +696,7 @@ def test_settings_and_gui_right_panel_copilot(tmp_path: Path):
         # Per-family HiDPI (2x Retina) model & action icons (no Gemini star for non-Gemini)
         from PySide6.QtCore import QSize
 
-        from antfieldbench.ui.copilot_popovers import (
+        from emfieldbench.ui.copilot_popovers import (
             detect_model_family,
             make_copy_icon,
             make_folder_icon,
@@ -751,12 +753,13 @@ def test_settings_and_gui_right_panel_copilot(tmp_path: Path):
         app.processEvents()
         assert win.lbl_right_sidebar_title.text() == "ИИ-ПОМОЩНИК"
         assert win.lbl_left_sidebar_title.text().startswith("КОНТЕКСТНАЯ СПРАВКА")
-        assert win.copilot_panel.btn_workspace_folder.text().startswith("Папка:")
+        assert not hasattr(win.copilot_panel, "btn_workspace_folder")
+        assert "Папка артефактов" in win.copilot_panel.btn_thread_picker.toolTip()
         win.set_lang("en")
         app.processEvents()
         assert win.lbl_right_sidebar_title.text() == "AI COPILOT"
         assert win.lbl_left_sidebar_title.text().startswith("CONTEXT HELP")
-        assert win.copilot_panel.btn_workspace_folder.text().startswith("Folder:")
+        assert "Thread artifacts folder" in win.copilot_panel.btn_thread_picker.toolTip()
 
         # Workspace folder & SettingsDialog round-trip
         custom_ws = tmp_path / "my_ai_projects"
@@ -779,22 +782,22 @@ def test_settings_and_gui_right_panel_copilot(tmp_path: Path):
 
 def test_ai_workspace_settings_and_per_thread_artifacts(tmp_path: Path) -> None:
     """AI workspace setting persists; relative AI tool paths save per thread."""
-    from antfieldbench.ai.client import build_system_prompt, run_copilot_turn
-    from antfieldbench.ai.config import (
+    from emfieldbench.ai.client import build_system_prompt, run_copilot_turn
+    from emfieldbench.ai.config import (
         DEFAULT_OPENCODE_CONFIG_JSON,
         ThreadStore,
         parse_opencode_config,
         resolve_ai_workspace_root,
         thread_artifacts_dir,
     )
-    from antfieldbench.ai.tools import OPENAI_TOOL_SCHEMAS, dispatch_tool
-    from antfieldbench.settings import (
+    from emfieldbench.ai.tools import OPENAI_TOOL_SCHEMAS, dispatch_tool
+    from emfieldbench.settings import (
         AppSettings,
         default_ai_workspace_dir,
         load_settings,
         save_settings,
     )
-    from antfieldbench.ui.theme import THEMES, build_qss
+    from emfieldbench.ui.theme import THEMES, build_qss
 
     # 1. Default & persisted AppSettings.ai_workspace_dir
     assert default_ai_workspace_dir().name == "AI_Projects"
@@ -841,11 +844,11 @@ def test_ai_workspace_settings_and_per_thread_artifacts(tmp_path: Path) -> None:
                                     "id": "rel_1",
                                     "type": "function",
                                     "function": {
-                                        "name": "af_build_template",
+                                        "name": "em_build_template",
                                         "arguments": json.dumps(
                                             {
                                                 "template": "dipole",
-                                                "out_path": "candidate_2m.afb.json",
+                                                "out_path": "candidate_2m.emfb.json",
                                                 "freq_hz": 145e6,
                                             }
                                         ),
@@ -867,9 +870,9 @@ def test_ai_workspace_settings_and_per_thread_artifacts(tmp_path: Path) -> None:
                                     "id": "rel_2",
                                     "type": "function",
                                     "function": {
-                                        "name": "af_inspect_project",
+                                        "name": "em_inspect_project",
                                         "arguments": json.dumps(
-                                            {"project_path": "candidate_2m.afb.json"}
+                                            {"project_path": "candidate_2m.emfb.json"}
                                         ),
                                     },
                                 }
@@ -893,7 +896,7 @@ def test_ai_workspace_settings_and_per_thread_artifacts(tmp_path: Path) -> None:
         artifacts_dir=str(d1),
         request_fn=fake_req,
     )
-    expected_file = d1 / "candidate_2m.afb.json"
+    expected_file = d1 / "candidate_2m.emfb.json"
     assert turn.error is None
     assert expected_file.is_file()
     assert str(expected_file) in turn.mutated_paths
@@ -909,20 +912,20 @@ def test_ai_workspace_settings_and_per_thread_artifacts(tmp_path: Path) -> None:
 
 def test_ai_3d_surface_tools_end_to_end(tmp_path: Path) -> None:
     """All 3D surface AI tool paths (build, update_geometry, edit_antenna) succeed."""
-    from antfieldbench.ai.tools import dispatch_tool
+    from emfieldbench.ai.tools import dispatch_tool
 
-    # 1. af_build_template for a 3D surface (plain, flat options, nested params, & 'surface')
-    p_plain = tmp_path / "sotm_30g.afb.json"
+    # 1. em_build_template for a 3D surface (plain, flat options, nested params, & 'surface')
+    p_plain = tmp_path / "sotm_30g.emfb.json"
     r1 = dispatch_tool(
-        "af_build_template",
+        "em_build_template",
         {"template": "sotm_phased_array", "out_path": str(p_plain), "freq_hz": 30e9},
     )
     assert r1["ok"] is True, r1
     assert p_plain.is_file()
 
-    p_flat = tmp_path / "sotm_flat.afb.json"
+    p_flat = tmp_path / "sotm_flat.emfb.json"
     r2 = dispatch_tool(
-        "af_build_template",
+        "em_build_template",
         {
             "template": "sotm_phased_array",
             "out_path": str(p_flat),
@@ -932,9 +935,9 @@ def test_ai_3d_surface_tools_end_to_end(tmp_path: Path) -> None:
     )
     assert r2["ok"] is True, r2
 
-    p_surf = tmp_path / "hex_aesa.afb.json"
+    p_surf = tmp_path / "hex_aesa.emfb.json"
     r3 = dispatch_tool(
-        "af_build_template",
+        "em_build_template",
         {
             "template": "surface",
             "out_path": str(p_surf),
@@ -944,9 +947,9 @@ def test_ai_3d_surface_tools_end_to_end(tmp_path: Path) -> None:
     )
     assert r3["ok"] is True, r3
 
-    # 2. af_update_geometry with partial surface payload (uses singular ant['surface'])
+    # 2. em_update_geometry with partial surface payload (uses singular ant['surface'])
     r_upd = dispatch_tool(
-        "af_update_geometry",
+        "em_update_geometry",
         {
             "project_path": str(p_flat),
             "freq_hz": 22e9,
@@ -955,9 +958,9 @@ def test_ai_3d_surface_tools_end_to_end(tmp_path: Path) -> None:
     )
     assert r_upd["ok"] is True, r_upd
 
-    # 3. af_edit_antenna: scale (target_freq_hz), translate, rotate, update_surface_params & alias
+    # 3. em_edit_antenna: scale (target_freq_hz), translate, rotate, update_surface_params & alias
     r_scale = dispatch_tool(
-        "af_edit_antenna",
+        "em_edit_antenna",
         {
             "project_path": str(p_flat),
             "action": "scale",
@@ -968,7 +971,7 @@ def test_ai_3d_surface_tools_end_to_end(tmp_path: Path) -> None:
     assert r_scale["freq_hz"] == pytest.approx(30e9)
 
     r_tr = dispatch_tool(
-        "af_edit_antenna",
+        "em_edit_antenna",
         {
             "project_path": str(p_flat),
             "action": "translate",
@@ -978,7 +981,7 @@ def test_ai_3d_surface_tools_end_to_end(tmp_path: Path) -> None:
     assert r_tr["ok"] is True, r_tr
 
     r_rot = dispatch_tool(
-        "af_edit_antenna",
+        "em_edit_antenna",
         {
             "project_path": str(p_flat),
             "action": "rotate",
@@ -988,7 +991,7 @@ def test_ai_3d_surface_tools_end_to_end(tmp_path: Path) -> None:
     assert r_rot["ok"] is True, r_rot
 
     r_up1 = dispatch_tool(
-        "af_edit_antenna",
+        "em_edit_antenna",
         {
             "project_path": str(p_flat),
             "action": "update_surface_params",
@@ -998,7 +1001,7 @@ def test_ai_3d_surface_tools_end_to_end(tmp_path: Path) -> None:
     assert r_up1["ok"] is True, r_up1
 
     r_up2 = dispatch_tool(
-        "af_edit_antenna",
+        "em_edit_antenna",
         {
             "project_path": str(p_flat),
             "action": "update_surface",
@@ -1009,17 +1012,17 @@ def test_ai_3d_surface_tools_end_to_end(tmp_path: Path) -> None:
 
 
 def test_ai_ask_user_selection_card_stop_btn_and_resizable_input(tmp_path: Path) -> None:
-    """Interactive af_ask_user cards, inline fallback parser, muted Stop icon, and input resize."""
-    from antfieldbench.ai.client import (
+    """Interactive em_ask_user cards, inline fallback parser, muted Stop icon, and input resize."""
+    from emfieldbench.ai.client import (
         parse_inline_question_options,
         run_copilot_turn,
     )
-    from antfieldbench.ai.config import (
+    from emfieldbench.ai.config import (
         DEFAULT_OPENCODE_CONFIG_JSON,
         ThreadStore,
         parse_opencode_config,
     )
-    from antfieldbench.ai.tools import OPENAI_TOOL_SCHEMAS, dispatch_tool
+    from emfieldbench.ai.tools import OPENAI_TOOL_SCHEMAS, dispatch_tool
 
     # 1. Fallback parser extracts clickable options from numbered clarification text
     sample_reply = (
@@ -1040,7 +1043,7 @@ def test_ai_ask_user_selection_card_stop_btn_and_resizable_input(tmp_path: Path)
     assert "LHCP" in inferred["questions"][2]["options"]
     assert "1440 MHz" in inferred["default_summary"]
 
-    # 2. run_copilot_turn with interactive_ask=True pauses cleanly on af_ask_user
+    # 2. run_copilot_turn with interactive_ask=True pauses cleanly on em_ask_user
     ep = parse_opencode_config(DEFAULT_OPENCODE_CONFIG_JSON).resolve_model()
     assert ep is not None
     seen_tool_names: list[str] = []
@@ -1079,7 +1082,7 @@ def test_ai_ask_user_selection_card_stop_btn_and_resizable_input(tmp_path: Path)
                                 "id": "ask_1",
                                 "type": "function",
                                 "function": {
-                                    "name": "af_ask_user",
+                                    "name": "em_ask_user",
                                     "arguments": json.dumps(ask_payload),
                                 },
                             }
@@ -1098,22 +1101,22 @@ def test_ai_ask_user_selection_card_stop_btn_and_resizable_input(tmp_path: Path)
         interactive_ask=True,
         request_fn=fake_ask_req,
     )
-    assert "af_ask_user" in seen_tool_names
+    assert "em_ask_user" in seen_tool_names
     assert turn.error is None
     assert turn.pending_questions is not None
     assert turn.pending_questions["title"] == "Bureau 1440 Antenna Specs"
     assert len(turn.pending_questions["questions"]) == 2
     assert turn.new_messages[-1]["role"] == "tool"
-    assert turn.new_messages[-1]["name"] == "af_ask_user"
+    assert turn.new_messages[-1]["name"] == "em_ask_user"
 
     # 3. GUI CopilotPanelWidget: interactive card, muted Stop icon, & drag-resizable input
     pytest.importorskip("PySide6")
     from PySide6.QtCore import QSize
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.copilot_panel import CopilotPanelWidget
-    from antfieldbench.ui.copilot_popovers import make_stop_icon
-    from antfieldbench.ui.theme import DARK_PALETTE
+    from emfieldbench.ui.copilot_panel import CopilotPanelWidget
+    from emfieldbench.ui.copilot_popovers import make_stop_icon
+    from emfieldbench.ui.theme import DARK_PALETTE
 
     app = QApplication.instance() or QApplication([])
     store = ThreadStore(tmp_path / "threads")
@@ -1133,6 +1136,7 @@ def test_ai_ask_user_selection_card_stop_btn_and_resizable_input(tmp_path: Path)
         palette=DARK_PALETTE,
         lang="en",
         thread_store=store,
+        opencode_json=DEFAULT_OPENCODE_CONFIG_JSON,
         workspace_dir=str(tmp_path / "ws"),
         request_fn=fake_panel_req,
     )
@@ -1154,7 +1158,7 @@ def test_ai_ask_user_selection_card_stop_btn_and_resizable_input(tmp_path: Path)
         panel.composer_resize_handle.reset_requested.emit()
         assert panel.input_edit.height() == 52
 
-        # Send prompt -> receives af_ask_user -> renders interactive card -> submit selection
+        # Send prompt -> receives em_ask_user -> renders interactive card -> submit selection
         assert panel.send_message("Bureau 1440 antenna") is True
         deadline = time.monotonic() + 8.0
         while panel._busy and time.monotonic() < deadline:
@@ -1181,25 +1185,25 @@ def test_ai_ask_user_selection_card_stop_btn_and_resizable_input(tmp_path: Path)
 
 def test_ai_mmwave_wire_phased_array_and_permissions(tmp_path: Path) -> None:
     """30 GHz wire phased_array builds cleanly; AI permissions gate LAN/Internet/external files."""
-    from antfieldbench.ai.client import run_copilot_turn
-    from antfieldbench.ai.config import (
+    from emfieldbench.ai.client import run_copilot_turn
+    from emfieldbench.ai.config import (
         DEFAULT_OPENCODE_CONFIG_JSON,
         ModelEndpoint,
         ThreadStore,
         parse_opencode_config,
     )
-    from antfieldbench.ai.permissions import (
+    from emfieldbench.ai.permissions import (
         classify_endpoint_scope,
         classify_tool_permissions,
         default_ai_permissions,
     )
-    from antfieldbench.ai.tools import OPENAI_TOOL_SCHEMAS, dispatch_tool
-    from antfieldbench.settings import AppSettings, load_settings, save_settings
+    from emfieldbench.ai.tools import OPENAI_TOOL_SCHEMAS, dispatch_tool
+    from emfieldbench.settings import AppSettings, load_settings, save_settings
 
     # 1. 30 GHz wire phased_array auto-scales thin-wire radius_mm and exposes accepted_options
-    p_pa = tmp_path / "pa_30ghz.afb.json"
+    p_pa = tmp_path / "pa_30ghz.emfb.json"
     r_pa = dispatch_tool(
-        "af_build_template",
+        "em_build_template",
         {
             "template": "phased_array",
             "out_path": str(p_pa),
@@ -1211,10 +1215,10 @@ def test_ai_mmwave_wire_phased_array_and_permissions(tmp_path: Path) -> None:
     assert p_pa.is_file()
 
     r_bad = dispatch_tool(
-        "af_build_template",
+        "em_build_template",
         {
             "template": "phased_array",
-            "out_path": str(tmp_path / "bad.afb.json"),
+            "out_path": str(tmp_path / "bad.emfb.json"),
             "freq_hz": 30e9,
             "options": {"n_elements": 4},
         },
@@ -1232,16 +1236,16 @@ def test_ai_mmwave_wire_phased_array_and_permissions(tmp_path: Path) -> None:
 
     ws_dir = tmp_path / "thread_ws"
     ws_dir.mkdir()
-    ext_file = tmp_path / "outside_project.afb.json"
+    ext_file = tmp_path / "outside_project.emfb.json"
     chk_in = classify_tool_permissions(
-        "af_build_template",
-        {"out_path": str(ws_dir / "inside.afb.json")},
+        "em_build_template",
+        {"out_path": str(ws_dir / "inside.emfb.json")},
         artifacts_dir=str(ws_dir),
     )
     assert chk_in and chk_in[0]["scope"] == "workspace_write"
 
     chk_ext = classify_tool_permissions(
-        "af_build_template",
+        "em_build_template",
         {"out_path": str(ext_file)},
         artifacts_dir=str(ws_dir),
     )
@@ -1312,7 +1316,7 @@ def test_ai_mmwave_wire_phased_array_and_permissions(tmp_path: Path) -> None:
                                     "id": "ext_1",
                                     "type": "function",
                                     "function": {
-                                        "name": "af_build_template",
+                                        "name": "em_build_template",
                                         "arguments": json.dumps(
                                             {
                                                 "template": "dipole",
@@ -1364,9 +1368,9 @@ def test_ai_mmwave_wire_phased_array_and_permissions(tmp_path: Path) -> None:
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.copilot_panel import CopilotPanelWidget
-    from antfieldbench.ui.settings_dialog import SettingsDialog
-    from antfieldbench.ui.theme import DARK_PALETTE
+    from emfieldbench.ui.copilot_panel import CopilotPanelWidget
+    from emfieldbench.ui.settings_dialog import SettingsDialog
+    from emfieldbench.ui.theme import DARK_PALETTE
 
     app = QApplication.instance() or QApplication([])
     dlg = SettingsDialog(s1, lang="en")
@@ -1413,24 +1417,24 @@ def test_ai_mmwave_wire_phased_array_and_permissions(tmp_path: Path) -> None:
 
 
 def test_ai_permission_gated_web_search_and_folder_tools(tmp_path: Path) -> None:
-    """af_web_search / af_web_fetch / af_list_folder / af_read_text_file are permission-gated."""
-    from antfieldbench.ai.client import build_system_prompt, run_copilot_turn
-    from antfieldbench.ai.config import DEFAULT_OPENCODE_CONFIG_JSON, parse_opencode_config
-    from antfieldbench.ai.permissions import classify_tool_permissions, default_ai_permissions
-    from antfieldbench.ai.tools import OPENAI_TOOL_SCHEMAS, dispatch_tool
-    from antfieldbench.ai.web_tools import af_list_folder, af_read_text_file
+    """em_web_search / em_web_fetch / em_list_folder / em_read_text_file are permission-gated."""
+    from emfieldbench.ai.client import build_system_prompt, run_copilot_turn
+    from emfieldbench.ai.config import DEFAULT_OPENCODE_CONFIG_JSON, parse_opencode_config
+    from emfieldbench.ai.permissions import classify_tool_permissions, default_ai_permissions
+    from emfieldbench.ai.tools import OPENAI_TOOL_SCHEMAS, dispatch_tool
+    from emfieldbench.ai.web_tools import em_list_folder, em_read_text_file
 
     # 1. System prompt documents permission-gated web & file tools when enabled
     prompt = build_system_prompt(interactive_tools=True)
-    assert "af_web_search" in prompt and "af_web_fetch" in prompt
-    assert "af_list_folder" in prompt and "af_read_text_file" in prompt
+    assert "em_web_search" in prompt and "em_web_fetch" in prompt
+    assert "em_list_folder" in prompt and "em_read_text_file" in prompt
 
-    # 2. Classification: af_web_search -> internet; af_web_fetch -> internet/local_network
-    c_search = classify_tool_permissions("af_web_search", {"query": "Bureau 1440 Ka band"})
+    # 2. Classification: em_web_search -> internet; em_web_fetch -> internet/local_network
+    c_search = classify_tool_permissions("em_web_search", {"query": "Bureau 1440 Ka band"})
     assert len(c_search) == 1 and c_search[0]["scope"] == "internet"
-    c_pub = classify_tool_permissions("af_web_fetch", {"url": "https://example.com/spec"})
+    c_pub = classify_tool_permissions("em_web_fetch", {"url": "https://example.com/spec"})
     assert len(c_pub) == 1 and c_pub[0]["scope"] == "internet"
-    c_lan = classify_tool_permissions("af_web_fetch", {"url": "http://192.168.1.50/spec"})
+    c_lan = classify_tool_permissions("em_web_fetch", {"url": "http://192.168.1.50/spec"})
     assert len(c_lan) == 1 and c_lan[0]["scope"] == "local_network"
 
     # 3. Local folder/file tools work and respect external_files permission gate
@@ -1441,12 +1445,12 @@ def test_ai_permission_gated_web_search_and_folder_tools(tmp_path: Path) -> None
     spec_file = ext_dir / "bureau1440.txt"
     spec_file.write_text("Downlink: 20 GHz Ka-band\nUplink: 30 GHz\n", encoding="utf-8")
 
-    listed = af_list_folder(str(ext_dir))
+    listed = em_list_folder(str(ext_dir))
     assert listed["ok"] is True and listed["entries"][0]["name"] == "bureau1440.txt"
-    read_res = af_read_text_file(str(spec_file))
+    read_res = em_read_text_file(str(spec_file))
     assert read_res["ok"] is True and "20 GHz" in read_res["content"]
 
-    # 4. End-to-end turn: local model calls af_web_search -> triggers internet permission gate!
+    # 4. End-to-end turn: local model calls em_web_search -> triggers internet permission gate!
     local_ep = parse_opencode_config(DEFAULT_OPENCODE_CONFIG_JSON).resolve_model()
     assert local_ep is not None
     perm_requests: list[dict[str, Any]] = []
@@ -1455,7 +1459,7 @@ def test_ai_permission_gated_web_search_and_folder_tools(tmp_path: Path) -> None
     def fake_search_turn(_ep, _msgs, *, tools=None, **_kw) -> dict[str, Any]:
         step["n"] += 1
         names = {t["function"]["name"] for t in (tools or []) if isinstance(t, dict)}
-        assert {"af_web_search", "af_web_fetch", "af_list_folder", "af_read_text_file"} <= names
+        assert {"em_web_search", "em_web_fetch", "em_list_folder", "em_read_text_file"} <= names
         if step["n"] == 1:
             return {
                 "choices": [
@@ -1467,7 +1471,7 @@ def test_ai_permission_gated_web_search_and_folder_tools(tmp_path: Path) -> None
                                     "id": "ws_1",
                                     "type": "function",
                                     "function": {
-                                        "name": "af_web_search",
+                                        "name": "em_web_search",
                                         "arguments": json.dumps({"query": "Bureau 1440 Ka band"}),
                                     },
                                 }
@@ -1517,7 +1521,7 @@ def test_ai_permission_gated_web_search_and_folder_tools(tmp_path: Path) -> None
                                     "id": "rf_1",
                                     "type": "function",
                                     "function": {
-                                        "name": "af_read_text_file",
+                                        "name": "em_read_text_file",
                                         "arguments": json.dumps({"path": str(spec_file)}),
                                     },
                                 }
@@ -1550,16 +1554,16 @@ def test_ai_permission_gated_web_search_and_folder_tools(tmp_path: Path) -> None
 
 
 def test_mcp_surface_farfield_limits_aliases_and_continuous_feed_offset(tmp_path: Path) -> None:
-    """3D surface af_solve/af_check_limits return far-field metrics; aliases & feed offset work."""
-    from antfieldbench.ai.tools import OPENAI_TOOL_SCHEMAS, dispatch_tool
-    from antfieldbench.formulation.rwg import DEFAULT_MAX_SURFACE_RWG_EDGES
-    from antfieldbench.formulation.rwg_satcom import build_sotm_phased_array
+    """3D surface em_solve/em_check_limits return far-field metrics; aliases & feed offset work."""
+    from emfieldbench.ai.tools import OPENAI_TOOL_SCHEMAS, dispatch_tool
+    from emfieldbench.formulation.rwg import DEFAULT_MAX_SURFACE_RWG_EDGES
+    from emfieldbench.formulation.rwg_satcom import build_sotm_phased_array
 
     # 1. patch_ground: feed_offset_frac 0.36 vs 0.38 yield distinct physical feed stations & Zin
-    p36 = tmp_path / "pg_036.afb.json"
-    p38 = tmp_path / "pg_038.afb.json"
+    p36 = tmp_path / "pg_036.emfb.json"
+    p38 = tmp_path / "pg_038.emfb.json"
     r36 = dispatch_tool(
-        "af_build_template",
+        "em_build_template",
         {
             "template": "patch_ground",
             "out_path": str(p36),
@@ -1568,7 +1572,7 @@ def test_mcp_surface_farfield_limits_aliases_and_continuous_feed_offset(tmp_path
         },
     )
     r38 = dispatch_tool(
-        "af_build_template",
+        "em_build_template",
         {
             "template": "patch_ground",
             "out_path": str(p38),
@@ -1578,8 +1582,8 @@ def test_mcp_surface_farfield_limits_aliases_and_continuous_feed_offset(tmp_path
     )
     assert r36["ok"] is True and r38["ok"] is True
 
-    s36 = dispatch_tool("af_solve", {"project_path": str(p36), "include_farfield": True})
-    s38 = dispatch_tool("af_solve", {"project_path": str(p38), "include_farfield": True})
+    s36 = dispatch_tool("em_solve", {"project_path": str(p36), "include_farfield": True})
+    s38 = dispatch_tool("em_solve", {"project_path": str(p38), "include_farfield": True})
     assert s36["ok"] is True, s36
     assert s38["ok"] is True, s38
     assert s36["max_gain_dbi"] is not None and s36["max_gain_dbi"] > 6.5
@@ -1588,16 +1592,16 @@ def test_mcp_surface_farfield_limits_aliases_and_continuous_feed_offset(tmp_path
     assert s36["power_balance_rel"] is not None
     assert abs(s36["zin_ohm"]["re"] - s38["zin_ohm"]["re"]) > 0.1
 
-    # 2. af_set_limits accepts shorthand aliases (type/max/min/freq_hz) & af_check_limits works
+    # 2. em_set_limits accepts shorthand aliases (type/max/min/freq_hz) & em_check_limits works
     lim_schema = next(
         s["function"]["parameters"]["properties"]["rules"]
         for s in OPENAI_TOOL_SCHEMAS
-        if s["function"]["name"] == "af_set_limits"
+        if s["function"]["name"] == "em_set_limits"
     )
     assert "metric" in lim_schema["items"]["properties"]
 
     r_lim = dispatch_tool(
-        "af_set_limits",
+        "em_set_limits",
         {
             "project_path": str(p36),
             "rules": [
@@ -1609,7 +1613,7 @@ def test_mcp_surface_farfield_limits_aliases_and_continuous_feed_offset(tmp_path
     assert r_lim["ok"] is True, r_lim
     assert r_lim["n_rules"] == 2
 
-    chk = dispatch_tool("af_check_limits", {"project_path": str(p36)})
+    chk = dispatch_tool("em_check_limits", {"project_path": str(p36)})
     assert chk["ok"] is True, chk
     assert chk["solve"]["max_gain_dbi"] is not None
     assert chk["n_rules"] == 2
@@ -1619,10 +1623,10 @@ def test_mcp_surface_farfield_limits_aliases_and_continuous_feed_offset(tmp_path
     assert len(edges_8x8) <= DEFAULT_MAX_SURFACE_RWG_EDGES
 
     bad_surf = dispatch_tool(
-        "af_build_template",
+        "em_build_template",
         {
             "template": "sotm_phased_array",
-            "out_path": str(tmp_path / "bad_sotm.afb.json"),
+            "out_path": str(tmp_path / "bad_sotm.emfb.json"),
             "freq_hz": 20e9,
             "options": {"nx": 12},
         },
@@ -1636,18 +1640,18 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
     anyio = pytest.importorskip("anyio")
     pytest.importorskip("mcp")
 
-    from antfieldbench.ai.guides import (
+    from emfieldbench.ai.guides import (
         ANTENNA_METHODOLOGY_INSTRUCTIONS,
         MCP_GUIDE_RESOURCES,
         MCP_WORKFLOW_PROMPTS,
     )
-    from antfieldbench.ai.tools import dispatch_tool
-    from antfieldbench.formulation.rwg_meshes import SURFACE_TEMPLATES
+    from emfieldbench.ai.tools import dispatch_tool
+    from emfieldbench.formulation.rwg_meshes import SURFACE_TEMPLATES
 
     srv = create_mcp_server(include_extended=True)
     instructions = getattr(srv, "instructions", "") or ""
     assert "Coarse -> Fine" in instructions
-    assert "antfieldbench://guides/templates" in instructions
+    assert "emfieldbench://guides/templates" in instructions
     assert "Bureau1440" not in instructions
     assert "Bureau1440" not in ANTENNA_METHODOLOGY_INSTRUCTIONS
 
@@ -1665,11 +1669,15 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
             contents[uri] = text
         p_match = await srv.get_prompt(
             "tune_match",
-            {"project_path": "demo.afb.json", "target_freq_hz": "11700000000", "target_swr": "1.3"},
+            {
+                "project_path": "demo.emfb.json",
+                "target_freq_hz": "11700000000",
+                "target_swr": "1.3",
+            },
         )
         p_cp = await srv.get_prompt(
             "make_cp",
-            {"project_path": "demo.afb.json", "sense": "RHCP", "target_ar_db": "3.0"},
+            {"project_path": "demo.emfb.json", "sense": "RHCP", "target_ar_db": "3.0"},
         )
         return resources, prompts, contents, p_match, p_cp
 
@@ -1682,19 +1690,19 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
     assert expected_prompts <= {p.name for p in prompts}
 
     # Verify dynamic templates guide covers all 20 3D surface templates and guard bounds
-    tpl_md = contents["antfieldbench://guides/templates"]
+    tpl_md = contents["emfieldbench://guides/templates"]
     for tpl in SURFACE_TEMPLATES:
         assert f"`{tpl}`" in tpl_md
     assert "feed_offset_frac" in tpl_md
-    assert "Coarse -> Fine" in contents["antfieldbench://guides/methodology"]
-    assert "tune_match" in contents["antfieldbench://guides/workflows"]
+    assert "Coarse -> Fine" in contents["emfieldbench://guides/methodology"]
+    assert "tune_match" in contents["emfieldbench://guides/workflows"]
     assert "11700.000 MHz" in str(p_match)
     assert "RHCP" in str(p_cp)
 
-    # Verify af_solve returns polarization + mesh counts on CP surface & wire dipole
-    p_cp_file = tmp_path / "cp_patch.afb.json"
+    # Verify em_solve returns polarization + mesh counts on CP surface & wire dipole
+    p_cp_file = tmp_path / "cp_patch.emfb.json"
     b_cp = dispatch_tool(
-        "af_build_template",
+        "em_build_template",
         {
             "template": "patch_truncated_cp",
             "out_path": str(p_cp_file),
@@ -1704,7 +1712,7 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
     )
     assert b_cp["ok"] is True, b_cp
 
-    s_cp = dispatch_tool("af_solve", {"project_path": str(p_cp_file), "include_farfield": True})
+    s_cp = dispatch_tool("em_solve", {"project_path": str(p_cp_file), "include_farfield": True})
     assert s_cp["ok"] is True, s_cp
     assert isinstance(s_cp["polarization"], dict)
     assert s_cp["polarization"]["sense"]
@@ -1716,13 +1724,13 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
     assert s_cp["mesh"]["n_rwg_edges"] > 0
     assert s_cp["mesh"]["max_rwg_edges"] >= s_cp["mesh"]["n_rwg_edges"]
 
-    # Verify wire af_solve mesh counts + af_sweep bw_1p5_hz alongside bw_2to1_hz
-    p_dip = tmp_path / "dip_bw.afb.json"
+    # Verify wire em_solve mesh counts + em_sweep bw_1p5_hz alongside bw_2to1_hz
+    p_dip = tmp_path / "dip_bw.emfb.json"
     assert dispatch_tool(
-        "af_build_template",
+        "em_build_template",
         {"template": "dipole", "out_path": str(p_dip), "freq_hz": 14.15e6},
     )["ok"] is True
-    s_dip = dispatch_tool("af_solve", {"project_path": str(p_dip), "include_farfield": True})
+    s_dip = dispatch_tool("em_solve", {"project_path": str(p_dip), "include_farfield": True})
     assert s_dip["ok"] is True
     assert s_dip["mesh"]["is_surface"] is False
     assert s_dip["mesh"]["n_wires"] == 1
@@ -1730,7 +1738,7 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
     assert "Linear" in s_dip["polarization"]["sense"]
 
     sw = dispatch_tool(
-        "af_sweep",
+        "em_sweep",
         {
             "project_path": str(p_dip),
             "f_start_hz": 13.0e6,
@@ -1743,13 +1751,13 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
     assert sw["bw_1p5_hz"] is not None and sw["bw_2to1_hz"] is not None
     assert 0.0 <= sw["bw_1p5_hz"] <= sw["bw_2to1_hz"] + 1e-6
 
-    # Verify af_list_catalog tool fallback exposes guides & structured guard specs
-    cat_all = dispatch_tool("af_list_catalog", {"kind": "all"})
+    # Verify em_list_catalog tool fallback exposes guides & structured guard specs
+    cat_all = dispatch_tool("em_list_catalog", {"kind": "all"})
     assert cat_all["ok"] is True
     assert "guides_available" in cat_all and "methodology" in cat_all["guides_available"]
     assert "Coarse -> Fine" in cat_all["methodology_summary"]
 
-    cat_tpl = dispatch_tool("af_list_catalog", {"kind": "templates", "query": "sotm"})
+    cat_tpl = dispatch_tool("em_list_catalog", {"kind": "templates", "query": "sotm"})
     assert cat_tpl["ok"] is True
     assert "sotm_phased_array" in cat_tpl["surface_param_specs"]
     nx_spec = next(
@@ -1757,15 +1765,15 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
     )
     assert nx_spec["min"] == 2 and nx_spec["max"] == 8
 
-    cat_guides = dispatch_tool("af_list_catalog", {"kind": "guides"})
+    cat_guides = dispatch_tool("em_list_catalog", {"kind": "guides"})
     assert cat_guides["ok"] is True
     assert set(cat_guides["guides"]) == {"methodology", "templates", "workflows"}
     assert "Coarse -> Fine" in cat_guides["guides"]["methodology"]
 
-    cat_meth = dispatch_tool("af_list_catalog", {"kind": "methodology"})
-    cat_wf = dispatch_tool("af_list_catalog", {"kind": "workflows"})
+    cat_meth = dispatch_tool("em_list_catalog", {"kind": "methodology"})
+    cat_wf = dispatch_tool("em_list_catalog", {"kind": "workflows"})
     cat_specs = dispatch_tool(
-        "af_list_catalog", {"kind": "template_specs", "query": "patch_ground"}
+        "em_list_catalog", {"kind": "template_specs", "query": "patch_ground"}
     )
     assert cat_meth["ok"] is True and "Coarse -> Fine" in cat_meth["methodology_guide_md"]
     assert cat_wf["ok"] is True and "tune_match" in cat_wf["workflows_guide_md"]
@@ -1776,7 +1784,7 @@ def test_configurable_rwg_edge_limit_settings_ram_bounds_and_ui(tmp_path: Path) 
     """Dense RWG cap defaults to 8500 (covers 5x5 subdiv 4 & 6x6 subdiv 3), scales by RAM."""
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.formulation.rwg import (
+    from emfieldbench.formulation.rwg import (
         DEFAULT_MAX_SURFACE_RWG_EDGES,
         HARD_MAX_SURFACE_RWG_EDGES,
         MIN_SURFACE_RWG_EDGES,
@@ -1785,8 +1793,8 @@ def test_configurable_rwg_edge_limit_settings_ram_bounds_and_ui(tmp_path: Path) 
         recommended_max_surface_rwg_edges,
         set_max_surface_rwg_edges,
     )
-    from antfieldbench.formulation.rwg_satcom import build_sotm_phased_array
-    from antfieldbench.ui.settings_dialog import SettingsDialog
+    from emfieldbench.formulation.rwg_satcom import build_sotm_phased_array
+    from emfieldbench.ui.settings_dialog import SettingsDialog
 
     assert MIN_SURFACE_RWG_EDGES == 6000
     assert DEFAULT_MAX_SURFACE_RWG_EDGES == 8500
@@ -1823,11 +1831,11 @@ def test_configurable_rwg_edge_limit_settings_ram_bounds_and_ui(tmp_path: Path) 
     save_settings(AppSettings(max_surface_rwg_edges=12500), cfg_path)
     assert load_settings(cfg_path).max_surface_rwg_edges == 12500
 
-    # Runtime override flows into get_max_surface_rwg_edges() & af_list_catalog cleanly
+    # Runtime override flows into get_max_surface_rwg_edges() & em_list_catalog cleanly
     try:
         set_max_surface_rwg_edges(12000)
         assert get_max_surface_rwg_edges() == 12000
-        cat_live = dispatch_tool("af_list_catalog", {"kind": "all"})
+        cat_live = dispatch_tool("em_list_catalog", {"kind": "all"})
         assert cat_live["ok"] is True
         assert cat_live["solver_limits"]["max_surface_rwg_edges"] == 12000
         set_max_surface_rwg_edges(100)
@@ -1861,10 +1869,10 @@ def test_configurable_rwg_edge_limit_settings_ram_bounds_and_ui(tmp_path: Path) 
 
 
 def test_open_local_project_and_zref_updates_preserve_full_setup(tmp_path: Path) -> None:
-    """af_open_project, af_update_geometry(zref_ohm), and af_edit_antenna(set_zref/load_file)."""
-    from antfieldbench.ai.permissions import classify_tool_permissions
-    from antfieldbench.ai.tools import dispatch_tool
-    from antfieldbench.ai.web_tools import af_open_project
+    """em_open_project, em_update_geometry(zref_ohm), and em_edit_antenna(set_zref/load_file)."""
+    from emfieldbench.ai.permissions import classify_tool_permissions
+    from emfieldbench.ai.tools import dispatch_tool
+    from emfieldbench.ai.web_tools import em_open_project
 
     ext_dir = tmp_path / "external"
     ws_dir = tmp_path / "thread_ws"
@@ -1872,9 +1880,9 @@ def test_open_local_project_and_zref_updates_preserve_full_setup(tmp_path: Path)
     ws_dir.mkdir()
 
     # External 50-ohm project with limits
-    src_file = ext_dir / "ka_v1.afb.json"
+    src_file = ext_dir / "ka_v1.emfb.json"
     assert dispatch_tool(
-        "af_build_template",
+        "em_build_template",
         {
             "template": "patch_ground",
             "out_path": str(src_file),
@@ -1883,7 +1891,7 @@ def test_open_local_project_and_zref_updates_preserve_full_setup(tmp_path: Path)
         },
     )["ok"] is True
     assert dispatch_tool(
-        "af_set_limits",
+        "em_set_limits",
         {
             "project_path": str(src_file),
             "rules": [{"metric": "swr", "op": "<=", "threshold": 2.0}],
@@ -1891,9 +1899,9 @@ def test_open_local_project_and_zref_updates_preserve_full_setup(tmp_path: Path)
     )["ok"] is True
 
     # Active workbench project currently on 100-ohm dipole
-    active_file = ws_dir / "active_project.afb.json"
+    active_file = ws_dir / "active_project.emfb.json"
     assert dispatch_tool(
-        "af_build_template",
+        "em_build_template",
         {
             "template": "dipole",
             "out_path": str(active_file),
@@ -1905,7 +1913,7 @@ def test_open_local_project_and_zref_updates_preserve_full_setup(tmp_path: Path)
 
     # Permission check flags external_files read on source_path + workspace_write on target_path
     checks = classify_tool_permissions(
-        "af_open_project",
+        "em_open_project",
         {"source_path": str(src_file), "target_path": str(active_file)},
         artifacts_dir=str(ws_dir),
         active_project_path=str(active_file),
@@ -1914,7 +1922,7 @@ def test_open_local_project_and_zref_updates_preserve_full_setup(tmp_path: Path)
     assert any(c["scope"] == "workspace_write" and c["action"] == "write" for c in checks)
 
     # Loading copies full document (surface, freq, zref=50, limits) without keeping stale zref=100
-    r_open = af_open_project(str(src_file), str(active_file))
+    r_open = em_open_project(str(src_file), str(active_file))
     assert r_open["ok"] is True, r_open
     assert r_open["zref_ohm"] == 50.0
     assert r_open["n_limits"] == 1
@@ -1923,21 +1931,21 @@ def test_open_local_project_and_zref_updates_preserve_full_setup(tmp_path: Path)
     assert len(loaded.setup.limits) == 1
     assert loaded.primary_surface is not None
 
-    # af_update_geometry(zref_ohm=...) and af_edit_antenna(set_zref / load_file) work too
+    # em_update_geometry(zref_ohm=...) and em_edit_antenna(set_zref / load_file) work too
     r_upd = dispatch_tool(
-        "af_update_geometry", {"project_path": str(active_file), "zref_ohm": 75.0}
+        "em_update_geometry", {"project_path": str(active_file), "zref_ohm": 75.0}
     )
     assert r_upd["ok"] is True and "zref_ohm" in r_upd["changed_sections"]
     assert load_project(active_file).setup.zref_ohm == 75.0
 
     r_setz = dispatch_tool(
-        "af_edit_antenna",
+        "em_edit_antenna",
         {"project_path": str(active_file), "action": "set_zref", "params": {"zref_ohm": 50.0}},
     )
     assert r_setz["ok"] is True and r_setz["zref_ohm"] == 50.0
 
     r_lf = dispatch_tool(
-        "af_edit_antenna",
+        "em_edit_antenna",
         {
             "project_path": str(active_file),
             "action": "load_file",
@@ -1951,8 +1959,8 @@ def test_top_preset_combo_resets_to_custom_when_geometry_unrelated(tmp_path: Pat
     """Top preset selector switches to Custom / Manual when loaded/mutated geometry diverges."""
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ai.tools import dispatch_tool
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ai.tools import dispatch_tool
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     assert app is not None
@@ -1966,7 +1974,7 @@ def test_top_preset_combo_resets_to_custom_when_geometry_unrelated(tmp_path: Pat
         # 2. Copilot loads/mutates active project to a 6x6 Ka SOTM array (unrelated geometry)
         sotm_file = tmp_path / "panel_ka_sotm_6x6_v1.json"
         assert dispatch_tool(
-            "af_build_template",
+            "em_build_template",
             {
                 "template": "sotm_phased_array",
                 "out_path": str(sotm_file),
@@ -1974,7 +1982,7 @@ def test_top_preset_combo_resets_to_custom_when_geometry_unrelated(tmp_path: Pat
                 "options": {"nx": 6, "ny": 6, "mesh_subdiv": 2},
             },
         )["ok"] is True
-        win._on_copilot_document_mutated(str(sotm_file), "copilot af_open_project")
+        win._on_copilot_document_mutated(str(sotm_file), "copilot em_open_project")
         assert win._last_applied_preset_key is None
         assert win.top_preset_combo.currentIndex() == 0
         assert win.top_preset_combo.currentData() is None
@@ -1984,20 +1992,20 @@ def test_top_preset_combo_resets_to_custom_when_geometry_unrelated(tmp_path: Pat
         assert win._project_dirty is False
         assert sotm_file.name in win.windowTitle()
 
-        # Scratch mirror active_project.afb.json keeps dirty flag if no saved project open
+        # Scratch mirror active_project.emfb.json keeps dirty flag if no saved project open
         win.new_project()
-        scratch_mirror = tmp_path / "active_project.afb.json"
+        scratch_mirror = tmp_path / "active_project.emfb.json"
         scratch_mirror.write_text(sotm_file.read_text(encoding="utf-8"), encoding="utf-8")
-        win._on_copilot_document_mutated(str(scratch_mirror), "copilot af_update_geometry")
+        win._on_copilot_document_mutated(str(scratch_mirror), "copilot em_update_geometry")
         assert win.project_path is None
         assert win._project_dirty is True
 
         # 3. Copilot loads an exact built-in preset -> combo syncs to that preset
-        dip_file = tmp_path / "dip_exact.afb.json"
+        dip_file = tmp_path / "dip_exact.emfb.json"
         assert dispatch_tool(
-            "af_load_preset", {"preset_key": "dipole_20m", "out_path": str(dip_file)}
+            "em_load_preset", {"preset_key": "dipole_20m", "out_path": str(dip_file)}
         )["ok"] is True
-        win._on_copilot_document_mutated(str(dip_file), "copilot af_load_preset")
+        win._on_copilot_document_mutated(str(dip_file), "copilot em_load_preset")
         assert win._last_applied_preset_key == "dipole_20m"
         assert win.top_preset_combo.currentData() == "dipole_20m"
 
@@ -2020,19 +2028,19 @@ def test_copilot_slash_commands_context_meter_and_auto_compaction(tmp_path: Path
     """Slash commands, live context usage meter, manual /compact, and auto-compaction."""
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ai.client import run_copilot_turn
-    from antfieldbench.ai.commands import (
+    from emfieldbench.ai.client import run_copilot_turn
+    from emfieldbench.ai.commands import (
         expand_workflow_command,
         filter_slash_commands,
         parse_slash_command,
     )
-    from antfieldbench.ai.config import ModelEndpoint, ThreadStore
-    from antfieldbench.ai.context import (
+    from emfieldbench.ai.config import ModelEndpoint, ThreadStore
+    from emfieldbench.ai.context import (
         compact_thread_messages,
         compute_context_usage,
         format_token_count,
     )
-    from antfieldbench.ui.copilot_panel import CopilotPanelWidget
+    from emfieldbench.ui.copilot_panel import CopilotPanelWidget
 
     # 1. Headless slash command parsing, filtering, aliases, and workflow expansion
     assert format_token_count(840) == "840"
@@ -2047,9 +2055,13 @@ def test_copilot_slash_commands_context_meter_and_auto_compaction(tmp_path: Path
     spec_rhcp, raw_rhcp, _ = parse_slash_command("/make-rhcp")
     assert spec_rhcp is not None and spec_rhcp.name == "make-cp"
     exp_cp = expand_workflow_command(
-        spec_rhcp, "", active_project_path="demo.afb.json", active_freq_hz=11.7e9, raw_name=raw_rhcp
+        spec_rhcp,
+        "",
+        active_project_path="demo.emfb.json",
+        active_freq_hz=11.7e9,
+        raw_name=raw_rhcp,
     )
-    assert "RHCP" in exp_cp and "demo.afb.json" in exp_cp
+    assert "RHCP" in exp_cp and "demo.emfb.json" in exp_cp
 
     assert [c.name for c in filter_slash_commands("com")][0] == "compact"
     assert any(c.name == "tune-match" for c in filter_slash_commands("tune"))
@@ -2233,7 +2245,7 @@ def test_copilot_slash_commands_context_meter_and_auto_compaction(tmp_path: Path
         panel._current_thread.messages = [
             {"role": "user", "content": "[Compacted]", "_compacted": True, "_summary_body": "old"},
             {"role": "assistant", "content": "working", "tool_calls": []},
-            {"role": "tool", "name": "af_solve", "content": "{\"ok\": true}"},
+            {"role": "tool", "name": "em_solve", "content": "{\"ok\": true}"},
             {"role": "assistant", "content": "final reply"},
         ]
         assert panel.compact_current_thread(synchronous=True) is True
@@ -2258,8 +2270,8 @@ def test_wire_table_selection_and_batch_bar_reset_on_project_load(tmp_path: Path
     """Column selections & batch bar (× 1.4 Proportional) clear when loading another project."""
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ai.tools import dispatch_tool
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ai.tools import dispatch_tool
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     assert app is not None
@@ -2278,9 +2290,9 @@ def test_wire_table_selection_and_batch_bar_reset_on_project_load(tmp_path: Path
         assert win.tbl_apply_btn.isEnabled() is True
 
         # 1. Open another saved wire project -> selection & batch bar must be completely reset
-        qfh_file = tmp_path / "qfh_loaded.afb.json"
+        qfh_file = tmp_path / "qfh_loaded.emfb.json"
         assert dispatch_tool(
-            "af_build_template",
+            "em_build_template",
             {"template": "qfh", "out_path": str(qfh_file), "freq_hz": 137.5e6},
         )["ok"] is True
         assert win.open_project(str(qfh_file)) is True
@@ -2306,7 +2318,1365 @@ def test_wire_table_selection_and_batch_bar_reset_on_project_load(tmp_path: Path
         win.close()
 
 
+def test_mcp_streamable_http_and_sse_transport_dispatch(capsys) -> None:
+    """Verify stdio, streamable-http, and sse dispatch across mcp 2.x and 1.x APIs."""
+    from emfieldbench import mcp_server
+
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    class _FakeMcpV2:
+        def run(self, transport: str = "stdio", **kwargs: Any) -> None:
+            calls.append((transport, kwargs))
+
+    mcp_server.run_mcp_server(_FakeMcpV2(), transport="stdio")
+    assert calls[-1] == ("stdio", {})
+
+    mcp_server.run_mcp_server(
+        _FakeMcpV2(),
+        transport="streamable-http",
+        host="0.0.0.0",
+        port=8765,
+        path="custom-mcp",
+        stateless_http=True,
+    )
+    assert calls[-1] == (
+        "streamable-http",
+        {
+            "host": "0.0.0.0",
+            "port": 8765,
+            "streamable_http_path": "/custom-mcp",
+            "stateless_http": True,
+        },
+    )
+    err_out = capsys.readouterr().err
+    assert "http://0.0.0.0:8765/custom-mcp" in err_out
+    assert "no built-in authentication" in err_out
+
+    mcp_server.run_mcp_server(_FakeMcpV2(), transport="sse", host="127.0.0.1", port=9001)
+    assert calls[-1] == ("sse", {"host": "127.0.0.1", "port": 9001})
+
+    # mcp 1.x FastMCP fallback (run accepts only transport=, configures .settings)
+    class _FakeSettings:
+        host = "127.0.0.1"
+        port = 8000
+        streamable_http_path = "/mcp"
+        stateless_http = False
+
+    v1_calls: list[str] = []
+
+    class _FakeMcpV1:
+        def __init__(self) -> None:
+            self.settings = _FakeSettings()
+
+        def run(self, transport: str = "stdio") -> None:
+            v1_calls.append(transport)
+
+    v1 = _FakeMcpV1()
+    mcp_server.run_mcp_server(
+        v1, transport="streamable-http", host="127.0.0.1", port=8899, path="/api/mcp"
+    )
+    assert v1_calls == ["streamable-http"]
+    assert v1.settings.port == 8899
+    assert v1.settings.streamable_http_path == "/api/mcp"
+
+    with pytest.raises(ValueError, match="Unknown MCP transport"):
+        mcp_server.run_mcp_server(_FakeMcpV2(), transport="grpc")
+    with pytest.raises(ValueError, match="1..65535"):
+        mcp_server.run_mcp_server(_FakeMcpV2(), transport="streamable-http", port=70000)
+
+    # Real installed mcp SDK builds a live Starlette streamable-http ASGI app
+    srv = mcp_server.create_mcp_server()
+    if hasattr(srv, "streamable_http_app"):
+        asgi_app = srv.streamable_http_app(streamable_http_path="/mcp", host="127.0.0.1")
+        assert asgi_app is not None
 
 
+def test_mcp_harness_installer_all_harnesses_stdio_http_symlinks_and_toml(
+    tmp_path: Path,
+) -> None:
+    """Safely install, update (stdio <-> HTTP), and remove across all 6 harnesses."""
+    import os
+    import stat
+    import tomllib
+
+    from emfieldbench.ai.mcp_install import (
+        MCP_HARNESS_IDS,
+        build_harness_mcp_snippet,
+        inspect_all_mcp_harnesses,
+        inspect_mcp_harness,
+        install_mcp_harness,
+        remove_mcp_harness,
+    )
+
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {"XDG_CONFIG_HOME": str(home / ".config"), "CODEX_HOME": str(home / ".codex")}
+
+    # Pre-seed realistic configs with sibling servers, comments, permissions, and symlink
+    oc_path = home / ".config" / "opencode" / "opencode.json"
+    oc_path.parent.mkdir(parents=True)
+    oc_path.write_text(
+        json.dumps({"model": "local/m", "mcp": {"other": {"type": "local", "command": ["x"]}}}),
+        encoding="utf-8",
+    )
+
+    cc_path = home / ".claude.json"
+    cc_path.write_text(json.dumps({"theme": "dark"}), encoding="utf-8")
+    os.chmod(cc_path, 0o600)
+
+    cd_path = (
+        home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"
+    )
+    cd_path.parent.mkdir(parents=True)
+    cd_path.write_text(json.dumps({"preferences": {"quickEntry": True}}), encoding="utf-8")
+
+    codex_path = home / ".codex" / "config.toml"
+    codex_path.parent.mkdir(parents=True)
+    codex_path.write_text(
+        "# Keep user comment\nmodel = \"gpt-5\"\n\n"
+        "[mcp_servers.node_repl]\ncommand = \"node\"\nargs = [\"repl.js\"]\n",
+        encoding="utf-8",
+    )
+    os.chmod(codex_path, 0o600)
+
+    ag_real = home / ".gemini" / "config" / "mcp_config.json"
+    ag_real.parent.mkdir(parents=True)
+    ag_real.write_text(
+        json.dumps({"mcpServers": {"chrome-devtools": {"command": "npx", "args": ["cd"]}}}),
+        encoding="utf-8",
+    )
+    ag_link = home / ".gemini" / "antigravity" / "mcp_config.json"
+    ag_link.parent.mkdir(parents=True)
+    ag_link.symlink_to(ag_real)
+
+    # 1. Install stdio into all 6 harnesses (cursor auto-creates ~/.cursor/mcp.json)
+    for hid in MCP_HARNESS_IDS:
+        res = install_mcp_harness(hid, home=home, platform="darwin", env=env)
+        assert res.action == "installed", (hid, res)
+
+    statuses = {
+        s.id: s for s in inspect_all_mcp_harnesses(home=home, platform="darwin", env=env)
+    }
+    for hid in MCP_HARNESS_IDS:
+        assert statuses[hid].installed is True, hid
+        assert statuses[hid].up_to_date is True, hid
+
+    # Verify sibling entries, symlink, comments, and 0600 permissions preserved
+    assert "other" in json.loads(oc_path.read_text(encoding="utf-8"))["mcp"]
+    assert json.loads(cc_path.read_text(encoding="utf-8"))["theme"] == "dark"
+    assert stat.S_IMODE(cc_path.stat().st_mode) == 0o600
+    assert json.loads(cd_path.read_text(encoding="utf-8"))["preferences"]["quickEntry"] is True
+    assert ag_link.is_symlink() and ag_link.resolve() == ag_real.resolve()
+    ag_data = json.loads(ag_real.read_text(encoding="utf-8"))
+    assert "chrome-devtools" in ag_data["mcpServers"] and "emfieldbench" in ag_data["mcpServers"]
+
+    codex_text = codex_path.read_text(encoding="utf-8")
+    assert "# Keep user comment" in codex_text
+    assert stat.S_IMODE(codex_path.stat().st_mode) == 0o600
+    codex_parsed = tomllib.loads(codex_text)
+    assert "node_repl" in codex_parsed["mcp_servers"]
+    assert codex_parsed["mcp_servers"]["emfieldbench"]["enabled"] is True
+
+    # 2. Switch to streamable-http across HTTP-capable harnesses
+    http_url = "http://127.0.0.1:8765/mcp"
+    for hid in ("opencode", "claude_code", "codex", "antigravity", "cursor"):
+        st_before = inspect_mcp_harness(
+            hid, http_url=http_url, home=home, platform="darwin", env=env
+        )
+        assert st_before.installed is True and st_before.up_to_date is False
+        res_http = install_mcp_harness(
+            hid, http_url=http_url, home=home, platform="darwin", env=env
+        )
+        assert res_http.action == "updated", hid
+        st_after = inspect_mcp_harness(
+            hid, http_url=http_url, home=home, platform="darwin", env=env
+        )
+        assert st_after.installed is True and st_after.up_to_date is True, hid
+
+    assert "url =" in build_harness_mcp_snippet("codex", http_url=http_url)
+    with pytest.raises(ValueError, match="stdio"):
+        install_mcp_harness(
+            "claude_desktop", http_url=http_url, home=home, platform="darwin", env=env
+        )
+
+    # 3. Malformed config is refused cleanly without overwriting
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{ broken", encoding="utf-8")
+    with pytest.raises(ValueError, match="Malformed JSON"):
+        install_mcp_harness("cursor", config_path=bad_json)
+    assert bad_json.read_text(encoding="utf-8") == "{ broken"
+
+    bad_toml = tmp_path / "bad.toml"
+    bad_toml.write_text("[broken\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Malformed TOML"):
+        install_mcp_harness("codex", config_path=bad_toml)
+    assert bad_toml.read_text(encoding="utf-8") == "[broken\n"
+
+    # 4. Remove from all 6 -> cleanly gone while siblings & comments stay intact
+    for hid in MCP_HARNESS_IDS:
+        rem = remove_mcp_harness(hid, home=home, platform="darwin", env=env)
+        assert rem.action == "removed", hid
+        st_gone = inspect_mcp_harness(hid, home=home, platform="darwin", env=env)
+        assert st_gone.installed is False, hid
+
+    codex_after = codex_path.read_text(encoding="utf-8")
+    assert "# Keep user comment" in codex_after
+    assert "emfieldbench" not in tomllib.loads(codex_after).get("mcp_servers", {})
+    assert "node_repl" in tomllib.loads(codex_after)["mcp_servers"]
+
+
+def test_settings_dialog_mcp_harness_buttons_and_i18n(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Settings dialog exposes one-click Add/Update/Remove/Copy buttons for all 6 harnesses."""
+    import tomllib
+
+    from PySide6.QtWidgets import QApplication
+
+    import emfieldbench.ai.mcp_install as mcp_install_mod
+    from emfieldbench.settings import default_settings
+    from emfieldbench.ui.settings_dialog import SettingsDialog
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(fake_home / ".config"))
+    monkeypatch.setenv("CODEX_HOME", str(fake_home / ".codex"))
+    orig_resolve = mcp_install_mod.resolve_harness_config_path
+    monkeypatch.setattr(
+        mcp_install_mod,
+        "resolve_harness_config_path",
+        lambda hid, **kw: orig_resolve(
+            hid, home=fake_home, platform="darwin", env=dict(os.environ)
+        ),
+    )
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+    dlg = SettingsDialog(default_settings())
+    try:
+        assert set(dlg._mcp_harness_rows.keys()) == set(mcp_install_mod.MCP_HARNESS_IDS)
+        codex_row = dlg._mcp_harness_rows["codex"]
+        assert codex_row["btn_add"].isEnabled() is True
+        assert codex_row["btn_remove"].isHidden() is True
+
+        # 1. Click Add on Codex CLI -> writes valid TOML & updates button state
+        codex_row["btn_add"].click()
+        codex_cfg = fake_home / ".codex" / "config.toml"
+        assert codex_cfg.is_file()
+        codex_doc = tomllib.loads(codex_cfg.read_text(encoding="utf-8"))
+        assert "emfieldbench" in codex_doc["mcp_servers"]
+        assert codex_row["btn_add"].isEnabled() is False
+        assert codex_row["btn_remove"].isHidden() is False
+
+        # 2. Switch transport to streamable-http -> URL bar shows, Claude Desktop blocks HTTP
+        idx_http = dlg.cb_mcp_transport.findData("streamable-http")
+        dlg.cb_mcp_transport.setCurrentIndex(idx_http)
+        assert dlg._mcp_http_row.isHidden() is False
+        assert dlg._mcp_harness_rows["claude_desktop"]["btn_add"].isEnabled() is False
+        assert codex_row["btn_add"].isEnabled() is True  # Update available (stdio -> HTTP)
+
+        # Click Update on Codex CLI -> updates TOML to remote URL
+        codex_row["btn_add"].click()
+        parsed_http = tomllib.loads(codex_cfg.read_text(encoding="utf-8"))
+        assert parsed_http["mcp_servers"]["emfieldbench"]["url"] == "http://127.0.0.1:8765/mcp"
+        assert codex_row["btn_add"].isEnabled() is False
+
+        # 3. RU localization renders cleanly
+        dlg.retranslate_ui("ru")
+        assert "Подключён" in codex_row["lbl_status"].text()
+        assert "Удалить" in codex_row["btn_remove"].text()
+
+        # 4. Click Remove -> cleanly removes entry
+        codex_row["btn_remove"].click()
+        assert "emfieldbench" not in tomllib.loads(
+            codex_cfg.read_text(encoding="utf-8")
+        ).get("mcp_servers", {})
+        assert codex_row["btn_remove"].isHidden() is True
+    finally:
+        dlg.close()
+
+
+def test_general_provider_url_api_key_upsert_discovery_and_json_import() -> None:
+    """Headless URL+API-key upsert, /models discovery, and general JSON import."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from emfieldbench.ai.config import (
+        DEFAULT_OPENCODE_CONFIG_JSON,
+        PROVIDER_PRESETS,
+        fetch_openai_models,
+        import_models_json,
+        normalize_openai_base_url,
+        parse_opencode_config,
+        upsert_provider_models_in_config,
+    )
+
+    assert any(p.id == "ollama" for p in PROVIDER_PRESETS)
+    assert any(p.id == "deepseek" for p in PROVIDER_PRESETS)
+    assert any(p.id == "zai" for p in PROVIDER_PRESETS)
+
+    # 1. URL normalization strips full endpoint suffixes
+    assert (
+        normalize_openai_base_url("https://api.deepseek.com/v1/chat/completions/")
+        == "https://api.deepseek.com/v1"
+    )
+    assert (
+        normalize_openai_base_url("http://127.0.0.1:11434/v1/models")
+        == "http://127.0.0.1:11434/v1"
+    )
+    with pytest.raises(ValueError, match="Invalid base URL"):
+        normalize_openai_base_url("not-a-url")
+
+    # 2. Upsert onto example config drops generic placeholders (no fake Basalt-Ada/GPT-4o);
+    #    subsequent upserts preserve real user-configured providers & sibling models.
+    cfg1, pk1 = upsert_provider_models_in_config(
+        DEFAULT_OPENCODE_CONFIG_JSON,
+        provider_id="deepseek",
+        provider_name="DeepSeek",
+        base_url="https://api.deepseek.com/v1/chat/completions",
+        api_key="sk-test-key",
+        models=[{"id": "deepseek-chat", "name": "DeepSeek Chat", "context_limit": 65536}],
+        set_default=True,
+    )
+    assert pk1 == "deepseek/deepseek-chat"
+    parsed1 = parse_opencode_config(cfg1)
+    assert parsed1.error == ""
+    assert parsed1.default_model == "deepseek/deepseek-chat"
+    keys1 = {m.key for m in parsed1.models}
+    assert keys1 == {"deepseek/deepseek-chat"}
+
+    # Local provider with blank API key defaults cleanly to "not-needed"
+    cfg2, pk2 = upsert_provider_models_in_config(
+        cfg1,
+        provider_name="My Ollama",
+        base_url="http://127.0.0.1:11434/v1",
+        api_key="",
+        models=["qwen2.5-coder:14b", "llama3.1:8b"],
+        set_default=False,
+    )
+    assert pk2 == "my-ollama/qwen2.5-coder:14b"
+    parsed2 = parse_opencode_config(cfg2)
+    assert parsed2.error == ""
+    assert parsed2.default_model == "deepseek/deepseek-chat"  # preserved
+    ep_ol = parsed2.resolve_model("my-ollama/qwen2.5-coder:14b")
+    assert ep_ol is not None and ep_ol.api_key == "not-needed"
+
+    # 3. General JSON import supports simple {url, apiKey, model} objects & lists
+    simple_json = json.dumps(
+        {
+            "name": "Z.ai GLM",
+            "url": "https://api.z.ai/api/paas/v4",
+            "api_key": "{env:ZAI_API_KEY}",
+            "model": "glm-4.7",
+            "context_limit": 128000,
+        }
+    )
+    cfg3, count3 = import_models_json(simple_json, cfg2, merge=True)
+    assert count3 == 1
+    parsed3 = parse_opencode_config(cfg3)
+    assert parsed3.resolve_model("z-ai-glm/glm-4.7") is not None
+    assert parsed3.resolve_model("deepseek/deepseek-chat") is not None
+
+    list_json = json.dumps(
+        [
+            {
+                "name": "Lab vLLM",
+                "baseURL": "http://192.168.1.50:8000/v1",
+                "models": ["qwen-32b", "mistral-24b"],
+            }
+        ]
+    )
+    cfg4, count4 = import_models_json(list_json, cfg3, merge=True)
+    assert count4 == 2
+    assert parse_opencode_config(cfg4).resolve_model("lab-vllm/mistral-24b") is not None
+
+    with pytest.raises(ValueError, match="Invalid JSON"):
+        import_models_json("{bad", cfg4)
+
+    # 4. Live GET /models discovery against local HTTP stub (OpenAI & Ollama shapes)
+    seen_auth: list[str | None] = []
+
+    class _StubHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            seen_auth.append(self.headers.get("Authorization"))
+            if self.path == "/v1/models":
+                body = json.dumps(
+                    {
+                        "data": [
+                            {"id": "deepseek-chat", "context_length": 65536},
+                            {"id": "deepseek-reasoner"},
+                        ]
+                    }
+                ).encode("utf-8")
+            elif self.path == "/ollama/models":
+                body = json.dumps({"models": [{"name": "qwen2.5-coder:14b"}]}).encode(
+                    "utf-8"
+                )
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_a: Any) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), _StubHandler)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        m_openai = fetch_openai_models(f"http://127.0.0.1:{port}/v1", api_key="sk-xyz")
+        assert [m["id"] for m in m_openai] == ["deepseek-chat", "deepseek-reasoner"]
+        assert m_openai[0]["context_limit"] == 65536
+        assert seen_auth[-1] == "Bearer sk-xyz"
+
+        m_ollama = fetch_openai_models(f"http://127.0.0.1:{port}/ollama", api_key="")
+        assert [m["id"] for m in m_ollama] == ["qwen2.5-coder:14b"]
+        assert seen_auth[-1] is None
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_add_model_provider_dialog_and_settings_wiring() -> None:
+    """AddModelProviderDialog adds URL+API-key & multi-fetched models in EN & RU."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QLineEdit
+
+    from emfieldbench.ai.config import DEFAULT_OPENCODE_CONFIG_JSON, parse_opencode_config
+    from emfieldbench.settings import default_settings
+    from emfieldbench.ui.model_import_dialog import AddModelProviderDialog
+    from emfieldbench.ui.settings_dialog import SettingsDialog
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    dlg = AddModelProviderDialog(DEFAULT_OPENCODE_CONFIG_JSON, lang="en")
+    try:
+        idx_ds = dlg.cb_preset.findData("deepseek")
+        assert idx_ds >= 0
+        dlg.cb_preset.setCurrentIndex(idx_ds)
+        assert dlg.ed_url.text() == "https://api.deepseek.com/v1"
+        assert dlg.ed_model_id.text() == "deepseek-chat"
+        assert dlg.sp_context.value() == 65536
+
+        # API key visibility toggle
+        dlg.ed_api_key.setText("sk-secret")
+        assert dlg.ed_api_key.echoMode() == QLineEdit.EchoMode.Password
+        dlg.btn_toggle_key.setChecked(True)
+        assert dlg.ed_api_key.echoMode() == QLineEdit.EchoMode.Normal
+
+        # Simulate fetched models and check both
+        dlg._on_models_fetched(
+            [
+                {"id": "deepseek-chat", "name": "DeepSeek Chat", "context_limit": 65536},
+                {"id": "deepseek-reasoner", "name": "DeepSeek R1", "context_limit": 131072},
+            ]
+        )
+        assert dlg.list_fetched.isHidden() is False
+        assert dlg.list_fetched.count() == 2
+        dlg.list_fetched.item(1).setCheckState(Qt.CheckState.Checked)
+        assert "2" in dlg.btn_add.text()
+
+        assert dlg.apply_current_inputs() is True
+        parsed = parse_opencode_config(dlg.result_config_json)
+        assert parsed.error == ""
+        assert parsed.resolve_model("deepseek/deepseek-chat") is not None
+        assert parsed.resolve_model("deepseek/deepseek-reasoner") is not None
+        # Untouched generic example models are removed once user adds real models
+        assert parsed.resolve_model("local/basalt-ada") is None
+        assert parsed.resolve_model("openai/gpt-4o") is None
+        assert dlg.result_primary_model == "deepseek/deepseek-chat"
+    finally:
+        dlg.close()
+
+    # RU dialog + SettingsDialog starts empty (example JSON in placeholder only, 0 active models)
+    dlg_ru = AddModelProviderDialog("", lang="ru")
+    try:
+        assert "URL" in dlg_ru.lbl_status.text() or "провайдер" in dlg_ru.windowTitle().lower()
+    finally:
+        dlg_ru.close()
+
+    sdlg = SettingsDialog(default_settings())
+    try:
+        assert "URL" in sdlg.btn_ai_add_provider.text()
+        assert sdlg.btn_ai_import.text() == "Import JSON…"
+        assert sdlg.ed_opencode_json.toPlainText() == ""
+        assert "basalt-ada" in sdlg.ed_opencode_json.placeholderText()
+        assert sdlg.lbl_ai_json_status.text() == "No models added"
+        # Verify tool path placeholders fit without clipping inside QLineEdit width
+        for ed in (sdlg.ed_nec2c_path, sdlg.ed_brew_path, sdlg.ed_git_path):
+            req_w = ed.fontMetrics().horizontalAdvance(ed.placeholderText()) + 28
+            assert ed.minimumWidth() >= req_w, (
+                f"Placeholder clipped: {ed.minimumWidth()} < {req_w} for {ed.placeholderText()!r}"
+            )
+        # Adding real models updates plural label cleanly in EN & RU
+        sdlg.ed_opencode_json.setPlainText(dlg.result_config_json)
+        assert sdlg.lbl_ai_json_status.text() == "✓ 2 models added"
+        sdlg.retranslate_ui("ru")
+        assert "URL" in sdlg.btn_ai_add_provider.text()
+        assert sdlg.btn_ai_import.text() == "Импорт JSON…"
+        assert sdlg.lbl_ai_json_status.text() == "✓ Добавлено 2 модели"
+        sdlg.btn_ai_reset.click()
+        assert sdlg.lbl_ai_json_status.text() == "Модели не добавлены"
+    finally:
+        sdlg.close()
+
+    # Empty-by-default CopilotPanelWidget lists 0 models (never exposes fake hosted models)
+    from emfieldbench.ui.copilot_panel import CopilotPanelWidget
+
+    empty_panel = CopilotPanelWidget(opencode_json="", lang="en")
+    try:
+        assert empty_panel._parsed.models == []
+        assert "Add Model" in empty_panel.btn_model_picker.text()
+        assert empty_panel.send_message("Hello") is False
+        assert "Settings" in empty_panel.status_lbl.text()
+    finally:
+        empty_panel.close()
+
+
+def test_ai_copilot_reasoning_effort_variants_payload_and_ui(tmp_path: Path) -> None:
+    """Reasoning effort variants, payload wiring, Settings persistence, and Copilot UI."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from PySide6.QtWidgets import QApplication
+
+    from emfieldbench.ai.client import chat_completion_request, run_copilot_turn
+    from emfieldbench.ai.config import ThreadStore, parse_opencode_config
+    from emfieldbench.settings import AppSettings, default_settings, load_settings, save_settings
+    from emfieldbench.ui.copilot_panel import CopilotPanelWidget
+    from emfieldbench.ui.settings_dialog import SettingsDialog
+
+    # 1. OpenCode variants parsing & payload mapping (reasoningEffort -> reasoning_effort)
+    cfg_with_variants = json.dumps(
+        {
+            "model": "local/glimmer",
+            "provider": {
+                "local": {
+                    "name": "Local GPU",
+                    "options": {"baseURL": "http://127.0.0.1:8080/v1", "apiKey": "not-needed"},
+                    "models": {
+                        "glimmer": {
+                            "name": "Muse Glimmer 1.5",
+                            "variants": {
+                                "none": {"reasoningEffort": "none"},
+                                "low": {"reasoningEffort": "low"},
+                                "high": {"reasoningEffort": "high"},
+                                "xhigh": {"reasoningEffort": "xhigh"},
+                            },
+                        },
+                        "mistral": {
+                            "name": "Mistral 5 Nano",
+                            "variants": {
+                                "low": {"reasoningEffort": "low"},
+                                "high": {"reasoningEffort": "high"},
+                                "max": {"reasoningEffort": "max"},
+                            },
+                        },
+                        "plain": {"name": "Plain Model"},
+                    },
+                }
+            },
+        }
+    )
+    parsed = parse_opencode_config(cfg_with_variants)
+    assert parsed.error == ""
+    ep_g = parsed.resolve_model("local/glimmer")
+    ep_m = parsed.resolve_model("local/mistral")
+    ep_p = parsed.resolve_model("local/plain")
+    assert ep_g is not None and ep_m is not None and ep_p is not None
+    assert ep_g.available_effort_levels() == ["auto", "none", "low", "high", "xhigh"]
+    assert ep_m.available_effort_levels() == ["auto", "low", "high", "max"]
+    assert ep_p.available_effort_levels() == ["auto", "none", "low", "medium", "high", "xhigh"]
+    assert ep_g.resolve_effort_payload("auto") == {}
+    assert ep_g.resolve_effort_payload("xhigh") == {"reasoning_effort": "xhigh"}
+    assert ep_p.resolve_effort_payload("high") == {"reasoning_effort": "high"}
+
+    # 2. HTTP payload verification: auto omits reasoning_effort, xhigh sends it
+    captured_bodies: list[dict[str, Any]] = []
+
+    class _ChatStub(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            nbytes = int(self.headers.get("Content-Length") or 0)
+            captured_bodies.append(json.loads(self.rfile.read(nbytes).decode("utf-8")))
+            resp = {
+                "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
+            }
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(resp).encode("utf-8"))
+
+        def log_message(self, *_a: Any) -> None:
+            return
+
+    srv = HTTPServer(("127.0.0.1", 0), _ChatStub)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        ep_live = parse_opencode_config(
+            cfg_with_variants.replace("8080", str(port))
+        ).resolve_model("local/glimmer")
+        assert ep_live is not None
+        chat_completion_request(
+            ep_live, [{"role": "user", "content": "hi"}], reasoning_effort="auto"
+        )
+        assert "reasoning_effort" not in captured_bodies[-1]
+        chat_completion_request(
+            ep_live, [{"role": "user", "content": "hi"}], reasoning_effort="xhigh"
+        )
+        assert captured_bodies[-1]["reasoning_effort"] == "xhigh"
+
+        res = run_copilot_turn(
+            ep_live,
+            [],
+            "hello",
+            tool_schemas=[],
+            tool_executor=lambda _n, _a: {"ok": True},
+            reasoning_effort="high",
+            max_steps=1,
+        )
+        assert res.error is None
+        assert captured_bodies[-1]["reasoning_effort"] == "high"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # 3. Settings persistence round-trip
+    s_path = tmp_path / "settings.json"
+    save_settings(AppSettings(ai_reasoning_effort="xhigh"), s_path)
+    assert load_settings(s_path).ai_reasoning_effort == "xhigh"
+
+    # 4. CopilotPanelWidget + cascading ModelPickerPopup + responsive composer bar
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    from emfieldbench.ui.copilot_popovers import ModelPickerPopup
+
+    emitted: list[str] = []
+    panel = CopilotPanelWidget(
+        thread_store=ThreadStore(tmp_path / "threads"),
+        opencode_json=cfg_with_variants,
+        active_model="local/glimmer",
+        reasoning_effort="xhigh",
+        workspace_dir=str(tmp_path / "ws"),
+    )
+    try:
+        panel.effort_changed.connect(emitted.append)
+        # No separate effort button in composer — effort renders inline inside model button
+        assert not hasattr(panel, "btn_effort_picker")
+        assert "Muse Glimmer 1.5" in panel.btn_model_picker.text()
+        assert "XHigh" in panel.btn_model_picker.text()
+        assert panel._active_effort_choices() == ["auto", "none", "low", "high", "xhigh"]
+
+        # Responsive width: compact (<360px) hides / and context meter; wider reveals them
+        panel.resize(290, 600)
+        panel._update_composer_responsive_layout()
+        assert panel.btn_add_context.isHidden() is False
+        assert panel.btn_model_picker.isHidden() is False
+        assert panel.btn_slash_cmds.isHidden() is True
+        assert panel.btn_context_usage.isHidden() is True
+
+        panel.resize(380, 600)
+        panel._update_composer_responsive_layout()
+        assert panel.btn_slash_cmds.isHidden() is False
+        assert panel.btn_context_usage.isHidden() is True
+
+        panel.resize(480, 600)
+        panel._update_composer_responsive_layout()
+        assert panel.btn_slash_cmds.isHidden() is False
+        assert panel.btn_context_usage.isHidden() is False
+
+        # Double-card ModelPickerPopup: hovering a model updates Thinking effort side card
+        picked_pairs: list[tuple[str, str]] = []
+        popup = ModelPickerPopup(
+            list(parsed.models),
+            "local/glimmer",
+            active_effort="xhigh",
+            pal=panel._palette,
+            lang="en",
+        )
+        try:
+            popup.model_effort_selected.connect(
+                lambda mk, ef: picked_pairs.append((mk, ef))
+            )
+            assert popup._effort_col.isHidden() is False
+            assert popup._hovered_key == "local/glimmer"
+            popup.preview_model_effort("local/mistral")
+            assert popup._hovered_key == "local/mistral"
+            popup._emit_selection("local/mistral", "max")
+            assert picked_pairs == [("local/mistral", "max")]
+        finally:
+            popup.close()
+
+        # Selecting model + effort together updates both state & inline label
+        panel._select_model_and_effort("local/mistral", "max")
+        assert panel._active_model == "local/mistral"
+        assert panel._reasoning_effort == "max"
+        assert "Mistral 5 Nano" in panel.btn_model_picker.text()
+        assert "Max" in panel.btn_model_picker.text()
+        assert emitted[-1] == "max"
+
+        # Switching to a model that does not support max resets safely to auto (still shown!)
+        panel._select_model("local/glimmer")
+        assert panel._reasoning_effort == "auto"
+        assert "Max" not in panel.btn_model_picker.text()
+        assert "Auto" in panel.btn_model_picker.text()
+
+        # RU localization updates inline effort label cleanly (including Auto -> Авто)
+        panel.set_lang("ru")
+        assert "Авто" in panel.btn_model_picker.text()
+        panel.set_reasoning_effort("high")
+        assert "Выс." in panel.btn_model_picker.text()
+
+        # Empty ModelPickerPopup hides Thinking effort side card
+        empty_pop = ModelPickerPopup([], "", pal=panel._palette, lang="en")
+        try:
+            assert empty_pop._effort_col.isHidden() is True
+        finally:
+            empty_pop.close()
+    finally:
+        panel.close()
+
+    sdlg = SettingsDialog(default_settings())
+    try:
+        idx_xh = sdlg.cb_ai_effort.findData("xhigh")
+        assert idx_xh >= 0
+        sdlg.cb_ai_effort.setCurrentIndex(idx_xh)
+        assert sdlg.current_settings().ai_reasoning_effort == "xhigh"
+    finally:
+        sdlg.close()
+
+
+def test_rounded_chart_viewports_and_hidpi_copilot_chevrons() -> None:
+    """All chart/3D viewports use 10px rounded corners and Copilot uses crisp 14-15px chevrons."""
+    from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
+
+    from emfieldbench.settings import default_settings
+    from emfieldbench.ui.controls import VIEWPORT_CORNER_RADIUS
+    from emfieldbench.ui.copilot_popovers import make_chevron_pixmap
+    from emfieldbench.ui.model_import_dialog import AddModelProviderDialog
+    from emfieldbench.ui.multiport_tab import SParamSweepPlot
+    from emfieldbench.ui.pattern_view import PatternPlot
+    from emfieldbench.ui.settings_dialog import SettingsDialog
+    from emfieldbench.ui.smith_view import SmithPlot
+    from emfieldbench.ui.sweep_plot import SweepPlotCanvas
+    from emfieldbench.ui.tdr_view import TdrPlotWidget
+    from emfieldbench.ui.theme import DARK_PALETTE, LIGHT_PALETTE
+    from emfieldbench.ui.viewport_qt import Viewport3D
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    # 1. HiDPI 2x DPR vector chevrons (right & down) render crisply at 15-16px logical size
+    for direction, sz in (("right", 15), ("down", 15), ("right", 16), ("down", 16)):
+        pm = make_chevron_pixmap(direction, "#8E929E", size=sz)
+        assert not pm.isNull()
+        assert pm.devicePixelRatio() == 2.0
+        assert pm.width() == sz * 2 and pm.height() == sz * 2
+
+    # Upgraded QSS arrow dimensions for ComboBox, SettingsCombo, SpinBox, and Export menu
+    from emfieldbench.ui.controls import make_disclosure_icon, make_disclosure_pixmap
+    from emfieldbench.ui.theme import build_qss
+
+    qss_chk = build_qss(DARK_PALETTE)
+    assert "width: 14px;\n        height: 14px;" in qss_chk
+    assert "width: 14px;\n        height: 16px;" in qss_chk
+    assert "width: 11px;\n        height: 7px;" in qss_chk
+    assert "QPushButton#PaneMenuButton::menu-indicator" in qss_chk
+    disc_ic = make_disclosure_icon(True)
+    assert not disc_ic.isNull()
+    disc_pm = make_disclosure_pixmap(False, color="#4A6E96", size=15)
+    assert not disc_pm.isNull() and disc_pm.devicePixelRatio() == 2.0
+
+    # 2. Chart viewports match section background seamlessly, borderless, without harsh 1-bit masks
+    from emfieldbench.ui.theme import THEMES
+
+    for tname, tpal in THEMES.items():
+        assert tpal["vp_bg"] == tpal["panel_bg"], tname
+        assert tpal["plot_bg"] == tpal["panel_bg"], tname
+
+    for cls in (Viewport3D, SweepPlotCanvas, TdrPlotWidget, SParamSweepPlot):
+        w = cls(palette=DARK_PALETTE)
+        try:
+            w.resize(480, 320)
+            w.show()
+            app.processEvents()
+            assert getattr(w, "_rounded_vp", None) is not None, cls.__name__
+            assert w._rounded_vp.radius == VIEWPORT_CORNER_RADIUS == 10.0
+            assert w._rounded_vp.show_border is False
+            assert w._rounded_vp._canvas.mask().isEmpty()
+            w.set_palette(LIGHT_PALETTE)
+            app.processEvents()
+        finally:
+            w.close()
+
+    # Pure QPainter chart viewports render cleanly with 10px rounded clipping
+    for cls in (PatternPlot, SmithPlot):
+        w = cls(palette=LIGHT_PALETTE)
+        try:
+            w.resize(420, 320)
+            pm = w.grab()
+            assert not pm.isNull()
+        finally:
+            w.close()
+
+    # 3. Zero visible QLineEdit placeholder or button clipping in Settings & Add Model (EN & RU)
+    for lang in ("en", "ru"):
+        s = default_settings()
+        s.language = lang
+        dlg = SettingsDialog(s, lang=lang)
+        try:
+            dlg.show()
+            app.processEvents()
+            for mode in ("stdio", "streamable-http"):
+                dlg.cb_mcp_transport.setCurrentIndex(dlg.cb_mcp_transport.findData(mode))
+                app.processEvents()
+                for ed in dlg.findChildren(QLineEdit):
+                    if not ed.isVisible() or not ed.placeholderText():
+                        continue
+                    need = ed.fontMetrics().horizontalAdvance(ed.placeholderText()) + (
+                        28 if ed.isClearButtonEnabled() else 14
+                    )
+                    assert ed.width() >= need, (lang, mode, ed.width(), need, ed.placeholderText())
+                for btn in dlg.findChildren(QPushButton):
+                    if not btn.isVisible() or len(btn.text().strip()) <= 2:
+                        continue
+                    icon_w = btn.iconSize().width() + 6 if not btn.icon().isNull() else 0
+                    need = btn.fontMetrics().horizontalAdvance(btn.text().strip()) + icon_w + 12
+                    assert btn.width() >= need - 2, (lang, mode, btn.width(), need, btn.text())
+        finally:
+            dlg.close()
+
+        mdlg = AddModelProviderDialog("", lang=lang)
+        try:
+            mdlg.show()
+            app.processEvents()
+            for ed in mdlg.findChildren(QLineEdit):
+                if not ed.isVisible() or not ed.placeholderText():
+                    continue
+                need = ed.fontMetrics().horizontalAdvance(ed.placeholderText()) + 14
+                assert ed.width() >= need, (lang, ed.width(), need, ed.placeholderText())
+        finally:
+            mdlg.close()
+
+
+def test_tables_autosize_hover_clear_auto_effort_and_dynamic_effort_card(
+    tmp_path: Path,
+) -> None:
+    """Tables fit full values without truncation; hover clears after popup; Auto effort shows;
+    Thinking effort card dynamically places right / left / overlap so it never disappears."""
+    from PySide6.QtCore import QRect, QSize, Qt
+    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtWidgets import (
+        QApplication,
+        QLabel,
+        QPushButton,
+        QSizePolicy,
+        QTableWidget,
+        QTableWidgetItem,
+        QWidget,
+    )
+
+    from emfieldbench.ai.config import ThreadStore, parse_opencode_config
+    from emfieldbench.ui.controls import autosize_table_columns, polish_data_table
+    from emfieldbench.ui.copilot_panel import CopilotPanelWidget
+    from emfieldbench.ui.copilot_popovers import ModelPickerPopup
+    from emfieldbench.ui.theme import LIGHT_PALETTE
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    # 1. Table autosizing fits every header and numerical cell without truncation
+    tbl = QTableWidget(5, 11)
+    polish_data_table(tbl, row_height=26, alternating=True)
+    headers = [
+        "id", "x1", "y1", "z1", "x2", "y2", "z2", "r [mm]", "seg", "L [m]", "Ø [mm]"
+    ]
+    tbl.setHorizontalHeaderLabels(headers)
+    sample_rows = [
+        ("1", "-3.812", "-5.248", "0", "-3.812", "5.248", "0", "1", "19", "10.496", "2"),
+        ("2", "0", "-5.004", "0", "0", "5.004", "0", "1", "19", "10.008", "2"),
+        ("3", "2.964", "-4.746", "0", "2.964", "4.746", "0", "1", "19", "9.492", "2"),
+        ("4", "8.051", "-4.639", "0", "8.051", "4.639", "0", "1", "19", "9.280", "2"),
+        ("5", "15.206", "-4.534", "0", "15.206", "4.534", "0", "1", "19", "9.068", "2"),
+    ]
+    for r_idx, vals in enumerate(sample_rows):
+        for c_idx, txt in enumerate(vals):
+            tbl.setItem(r_idx, c_idx, QTableWidgetItem(txt))
+    widths = autosize_table_columns(tbl, min_col_w=42, max_col_w=180)
+    assert len(widths) == 11
+    fm = QFontMetrics(tbl.font())
+    hdr_fm = QFontMetrics(tbl.horizontalHeader().font())
+    for c_idx, hdr in enumerate(headers):
+        need = hdr_fm.horizontalAdvance(hdr) + 16
+        for r_idx in range(len(sample_rows)):
+            need = max(need, fm.horizontalAdvance(sample_rows[r_idx][c_idx]) + 16)
+        assert tbl.columnWidth(c_idx) >= need, (c_idx, hdr, tbl.columnWidth(c_idx), need)
+
+    # 2. _ModelPickerButton hugs content, shows Auto effort, and clears stale hover on popup close
+    cfg = json.dumps(
+        {
+            "$schema": "https://opencode.ai/config.json",
+            "provider": {
+                "gpu": {
+                    "name": "RTX 4090",
+                    "options": {"baseURL": "http://127.0.0.1:8080/v1", "apiKey": "k"},
+                    "models": {
+                        "glimmer": {
+                            "name": "Muse Glimmer 1.5 256K",
+                            "limit": {"context": 262144},
+                            "variants": {
+                                "low": {"reasoningEffort": "low"},
+                                "high": {"reasoningEffort": "high"},
+                                "xhigh": {"reasoningEffort": "xhigh"},
+                            },
+                        },
+                        "mistral": {
+                            "name": "Mistral 5 Nano 256K",
+                            "limit": {"context": 262144},
+                        },
+                    },
+                }
+            },
+        }
+    )
+    parsed = parse_opencode_config(cfg)
+    panel = CopilotPanelWidget(
+        palette=LIGHT_PALETTE,
+        lang="en",
+        thread_store=ThreadStore(tmp_path / "threads"),
+        opencode_json=cfg,
+        active_model="gpu/glimmer",
+        reasoning_effort="auto",
+        workspace_dir=str(tmp_path / "ws"),
+    )
+    try:
+        panel.resize(760, 620)
+        panel.show()
+        app.processEvents()
+        btn = panel.btn_model_picker
+        # Hugs content instead of stretching across the entire wide composer bar
+        assert btn.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Maximum
+        assert btn.sizeHint().width() < 420
+        assert btn.width() < 420
+        # Auto effort is explicitly displayed (EN & RU)
+        assert btn._eff_lbl.text() == "Auto"
+        assert not btn._eff_lbl.isHidden()
+        assert btn._chev_lbl.width() == 16
+        # Thread picker uses crisp vector chevron (zero tiny Unicode ▾); folder bar moved to ⋮
+        assert "▾" not in panel.btn_thread_picker.text()
+        assert panel.btn_thread_picker._chev_lbl.width() == 16
+        assert not hasattr(panel, "btn_workspace_folder")
+
+        # Simulate stale macOS hover state before opening popup -> cleared when popup closes
+        closed_hits: list[bool] = []
+        btn.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)
+        pop = ModelPickerPopup(
+            list(parsed.models),
+            "gpu/glimmer",
+            active_effort="auto",
+            pal=LIGHT_PALETTE,
+            lang="en",
+            parent=panel,
+        )
+        pop.closed.connect(lambda: closed_hits.append(True))
+        try:
+            # Active model row displays Auto inline
+            row_labels = [lbl.text() for lbl in pop.card.findChildren(QLabel)]
+            assert "Auto" in row_labels
+            pop.show_anchored(
+                btn,
+                above=True,
+                min_width=320,
+                bounds=QRect(0, 0, 1440, 900),
+                window_bounds=QRect(0, 0, 1200, 800),
+            )
+            app.processEvents()
+            assert pop._effort_col.isVisible() is True
+            pop.close()
+            app.processEvents()
+            assert closed_hits == [True]
+            assert btn.testAttribute(Qt.WidgetAttribute.WA_UnderMouse) is False
+        finally:
+            pop.close()
+
+        # 3. Dynamic placement: right, left (right-docked sidebar), and narrow-screen overlap
+        host = QWidget()
+        host.setGeometry(0, 0, 1200, 800)
+        anchor = QWidget(host)
+
+        # Case A: Left-docked anchor -> Thinking effort opens cleanly to the RIGHT
+        anchor.setGeometry(30, 720, 220, 26)
+        pop_r = ModelPickerPopup(
+            list(parsed.models), "gpu/glimmer", active_effort="xhigh", pal=LIGHT_PALETTE
+        )
+        try:
+            pop_r.show_anchored(
+                anchor,
+                bounds=QRect(0, 0, 1440, 900),
+                window_bounds=QRect(0, 0, 1200, 800),
+            )
+            app.processEvents()
+            assert pop_r.effort_placement == "right"
+            assert pop_r._effort_col.isVisible() is True
+            assert pop_r.width() >= pop_r.card.width() + pop_r._effort_card.width() + 6
+            assert pop_r._effort_col.x() > pop_r.card.x()
+        finally:
+            pop_r.close()
+
+        # Case B: Right-docked AI Copilot anchor -> Thinking effort flips to the LEFT
+        anchor.setGeometry(920, 720, 220, 26)
+        pop_l = ModelPickerPopup(
+            list(parsed.models), "gpu/glimmer", active_effort="xhigh", pal=LIGHT_PALETTE
+        )
+        try:
+            pop_l.show_anchored(
+                anchor,
+                bounds=QRect(0, 0, 1440, 900),
+                window_bounds=QRect(0, 0, 1200, 800),
+            )
+            app.processEvents()
+            assert pop_l.effort_placement == "left"
+            assert pop_l._effort_col.isVisible() is True
+            assert pop_l.width() >= pop_l.card.width() + pop_l._effort_card.width() + 6
+            assert pop_l._effort_col.x() < pop_l.card.x()
+        finally:
+            pop_l.close()
+
+        # Case C: Truly narrow viewport (< main + effort) -> dynamic OVERLAP inside bounds
+        anchor.setGeometry(20, 720, 200, 26)
+        pop_o = ModelPickerPopup(
+            list(parsed.models), "gpu/glimmer", active_effort="high", pal=LIGHT_PALETTE
+        )
+        try:
+            pop_o.show_anchored(
+                anchor,
+                bounds=QRect(0, 0, 440, 800),
+                window_bounds=QRect(0, 0, 440, 800),
+            )
+            app.processEvents()
+            assert pop_o.effort_placement == "overlap"
+            assert pop_o._effort_col.isVisible() is True
+            assert pop_o.width() <= 440 - 16
+            assert pop_o._effort_col.geometry().right() <= pop_o.width()
+            # Hovering another model keeps the overlapping effort card visible & aligned
+            pop_o.preview_model_effort("gpu/mistral")
+            assert pop_o._effort_col.isVisible() is True
+        finally:
+            pop_o.close()
+        # 3. ThreadPickerPopup 3-dots (⋮) cascading card (Pin / Rename / Folder / Delete)
+        from emfieldbench.ui.copilot_popovers import ThreadPickerPopup, make_more_vert_icon
+
+        mv_pm = make_more_vert_icon("#8E929E", size=15).pixmap(QSize(15, 15), 2.0)
+        assert not mv_pm.isNull() and mv_pm.devicePixelRatio() == 2.0
+
+        t1 = panel._current_thread
+        assert t1 is not None
+        t1.title = "Ku-band patch study"
+        panel.thread_store.save_thread(t1)
+        t2 = panel.thread_store.create_thread(model_key="gpu/glimmer")
+        t2.title = "QFH 137.5 MHz"
+        t2.pinned = True
+        panel.thread_store.save_thread(t2)
+
+        folder_events: list[tuple[str, str]] = []
+        pin_events: list[tuple[str, bool]] = []
+        ren_events: list[str] = []
+        del_events: list[str] = []
+        tp = ThreadPickerPopup(
+            [t2, t1],
+            t1.id,
+            pal=LIGHT_PALETTE,
+            lang="en",
+            folder_label_fn=panel._folder_display_for_thread,
+        )
+        tp.folder_action_requested.connect(lambda tid, act: folder_events.append((tid, act)))
+        tp.pin_toggled.connect(lambda tid, val: pin_events.append((tid, val)))
+        tp.rename_requested.connect(ren_events.append)
+        tp.delete_requested.connect(del_events.append)
+        try:
+            # Right-docked anchor -> ⋮ menu opens dynamically to the LEFT (never clipped)
+            anchor.setGeometry(920, 60, 240, 28)
+            tp.show_anchored(
+                anchor,
+                above=False,
+                min_width=300,
+                bounds=QRect(0, 0, 1440, 900),
+                window_bounds=QRect(0, 0, 1200, 800),
+            )
+            app.processEvents()
+            assert len(tp._more_buttons) == 2
+            assert tp._menu_col.isVisible() is False
+
+            # Click ⋮ on t1 -> cascading menu card appears on LEFT with Pin/Rename/Folder/Delete
+            tp._more_buttons[t1.id].click()
+            app.processEvents()
+            assert tp._menu_col.isVisible() is True
+            assert tp.menu_placement == "left"
+            assert tp._menu_col.x() < tp.card.x()
+            menu_btns = [b.text().strip() for b in tp._menu_card.findChildren(QPushButton)]
+            assert any("Pin" in b for b in menu_btns)
+            assert any("Rename" in b for b in menu_btns)
+            assert any("Open Folder" in b for b in menu_btns)
+            assert any("New Project Folder" in b for b in menu_btns)
+            assert any("Choose Thread Folder" in b for b in menu_btns)
+            assert any("Delete" in b for b in menu_btns)
+
+            # Trigger folder action from menu -> emits (tid, action) and closes
+            tp._on_folder(t1.id, "open")
+            assert folder_events == [(t1.id, "open")]
+        finally:
+            tp.close()
+
+        host.close()
+    finally:
+        panel.close()
+
+
+def test_binary_context_limit_and_appearance_color_schemes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1024 binary context tiers (8K..2M) + Appearance color schemes & custom colors."""
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QApplication, QColorDialog, QLabel, QPushButton
+
+    from emfieldbench.ai.config import parse_opencode_config
+    from emfieldbench.ai.context import format_context_limit
+    from emfieldbench.settings import (
+        VALID_COLOR_SCHEMES,
+        AppSettings,
+        load_settings,
+        normalize_hex_color,
+        save_settings,
+    )
+    from emfieldbench.ui.copilot_popovers import ModelPickerPopup
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.settings_dialog import SettingsDialog
+    from emfieldbench.ui.theme import (
+        COLOR_SCHEME_ORDER,
+        DARK_PALETTE,
+        LIGHT_PALETTE,
+        build_qss,
+        resolve_palette,
+    )
+
+    # 1. Binary 1024 context limit formatting + vendor decimal specs
+    assert format_context_limit(4096) == "4K"
+    assert format_context_limit(8192) == "8K"
+    assert format_context_limit(16384) == "16K"
+    assert format_context_limit(32768) == "32K"
+    assert format_context_limit(65536) == "64K"
+    assert format_context_limit(131072) == "128K"
+    assert format_context_limit(262144) == "256K"
+    assert format_context_limit(262000) == "256K"
+    assert format_context_limit(524288) == "512K"
+    assert format_context_limit(524000) == "512K"
+    assert format_context_limit(1048576) == "1M"
+    assert format_context_limit(2097152) == "2M"
+    assert format_context_limit(128000) == "128K"
+    assert format_context_limit(200000) == "200K"
+    assert format_context_limit(1000000) == "1M"
+    assert format_context_limit(0) == ""
+
+    # 2. AppSettings persistence & normalization for color schemes + custom colors
+    assert tuple(VALID_COLOR_SCHEMES) == tuple(COLOR_SCHEME_ORDER)
+    assert normalize_hex_color("#abc") == "#AABBCC"
+    assert normalize_hex_color("4a6e96") == "#4A6E96"
+    assert normalize_hex_color("not-a-color") == ""
+    s_path = tmp_path / "appearance_settings.json"
+    s_in = AppSettings(
+        theme="light",
+        color_scheme="nordic_slate",
+        accent_color="#4a6e96",
+        text_color="#222731",
+        muted_text_color="#626b7a",
+    )
+    save_settings(s_in, s_path)
+    s_out = load_settings(s_path)
+    assert s_out.color_scheme == "nordic_slate"
+    assert s_out.accent_color == "#4A6E96"
+    assert s_out.text_color == "#222731"
+    assert s_out.muted_text_color == "#626B7A"
+
+    # 3. resolve_palette across all curated schemes + custom color contrast derivation
+    for scheme in COLOR_SCHEME_ORDER:
+        for base in ("dark", "dark_gray", "light", "light_gray"):
+            pal = resolve_palette(base, color_scheme=scheme)
+            assert pal["color_scheme"] == scheme
+            assert pal["accent"].startswith("#") and len(pal["accent"]) == 7
+            assert pal["text"].startswith("#") and len(pal["text"]) == 7
+            assert pal["muted"].startswith("#") and len(pal["muted"]) == 7
+    pal_slate_l = resolve_palette("light", color_scheme="nordic_slate")
+    assert pal_slate_l["accent"] != LIGHT_PALETTE["accent"]
+    assert pal_slate_l["accent"] == "#4A6E96"
+    qss_slate = build_qss(pal_slate_l)
+    assert "#4A6E96" in qss_slate
+    assert "rgba(74, 110, 150," in qss_slate
+
+    pal_bright = resolve_palette("dark", accent_color="#FFE066", text_color="#E1E5EC")
+    assert pal_bright["accent_fg"] == "#14161A"
+    assert pal_bright["text"] == "#E1E5EC"
+    assert pal_bright["table_sel_fg"] == "#E1E5EC"
+
+    # 4. ModelPickerPopup shows 256K / 512K (not 262K / 524K) & literal '&' via '&&'
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+    cfg = json.dumps(
+        {
+            "$schema": "https://opencode.ai/config.json",
+            "provider": {
+                "gpu": {
+                    "name": "RTX 4090",
+                    "options": {"baseURL": "http://127.0.0.1:8080/v1", "apiKey": "k"},
+                    "models": {
+                        "q256": {
+                            "name": "Qwen3.8 256K",
+                            "limit": {"context": 262144},
+                        },
+                        "g512": {
+                            "name": "Muse Glimmer 512K",
+                            "limit": {"context": 524288},
+                        },
+                    },
+                }
+            },
+        }
+    )
+    parsed = parse_opencode_config(cfg)
+    pop = ModelPickerPopup(list(parsed.models), "gpu/q256", pal=DARK_PALETTE, lang="en")
+    try:
+        lbl_texts = [lbl.text() for lbl in pop.card.findChildren(QLabel)]
+        assert any("256K" in t for t in lbl_texts)
+        assert any("512K" in t for t in lbl_texts)
+        assert not any("262K" in t or "524K" in t for t in lbl_texts)
+        btn_texts = [b.text() for b in pop.card.findChildren(QPushButton)]
+        assert any("Providers && Models" in t for t in btn_texts)
+    finally:
+        pop.close()
+
+    # 5. SettingsDialog Appearance controls + live WorkbenchWindow color scheme switch
+    dlg = SettingsDialog(AppSettings(theme="light", color_scheme="default"), lang="en")
+    try:
+        dlg.show()
+        app.processEvents()
+        assert dlg.cb_color_scheme.count() == len(COLOR_SCHEME_ORDER)
+        assert dlg.btn_reset_colors.isEnabled() is False
+
+        # Pick Muted Slate Blue scheme
+        idx_slate = dlg.cb_color_scheme.findData("nordic_slate")
+        assert idx_slate >= 0
+        dlg.cb_color_scheme.setCurrentIndex(idx_slate)
+        assert dlg.current_settings().color_scheme == "nordic_slate"
+        assert dlg._pal["accent"] == "#4A6E96"
+
+        # Custom accent + dark text (light mode), then switch to dark -> illegible text clears
+        dlg.set_custom_color("accent", "#5279A0")
+        dlg.set_custom_color("text", "#20242C")
+        assert dlg.btn_reset_colors.isEnabled() is True
+        assert dlg.current_settings().accent_color == "#5279A0"
+        assert dlg.current_settings().text_color == "#20242C"
+
+        dlg.cb_theme.setCurrentIndex(dlg.cb_theme.findData("dark"))
+        assert dlg.current_settings().theme == "dark"
+        assert dlg.current_settings().text_color == ""
+        assert dlg.current_settings().accent_color == "#5279A0"
+
+        # Reset custom colors restores scheme colors and disables Reset button
+        dlg._reset_custom_colors()
+        assert dlg.current_settings().accent_color == ""
+        assert dlg.btn_reset_colors.isEnabled() is False
+
+        # Selecting OR canceling QColorDialog keeps Settings open & visible (macOS AppKit guard)
+        def _fake_color_cancel(*_a: Any, **_kw: Any) -> QColor:
+            dlg.reject()
+            dlg.hide()
+            return QColor()
+
+        monkeypatch.setattr(QColorDialog, "getColor", staticmethod(_fake_color_cancel))
+        dlg.btn_accent_color.click()
+        app.processEvents()
+        assert dlg.isVisible() is True
+        assert dlg._browsing_file is False
+
+        def _fake_color_ok(*_a: Any, **_kw: Any) -> QColor:
+            dlg.reject()
+            dlg.hide()
+            return QColor("#4E6F92")
+
+        monkeypatch.setattr(QColorDialog, "getColor", staticmethod(_fake_color_ok))
+        dlg.btn_accent_color.click()
+        app.processEvents()
+        assert dlg.isVisible() is True
+        assert dlg.current_settings().accent_color == "#4E6F92"
+        assert dlg._pal["accent"] == "#4E6F92"
+
+        # Clicking Done still closes Settings immediately
+        dlg.btn_done.click()
+        app.processEvents()
+        assert dlg.isVisible() is False
+    finally:
+        dlg.close()
+
+    # Live WorkbenchWindow applies color scheme change even when base theme stays unchanged
+    win = build_main_window(
+        settings=AppSettings(theme="light", color_scheme="default"),
+        persist_settings=False,
+    )
+    try:
+        assert win._pal["accent"] == LIGHT_PALETTE["accent"]
+        win._apply_settings_object(
+            AppSettings(theme="light", color_scheme="nordic_slate")
+        )
+        assert win._pal["accent"] == "#4A6E96"
+        assert win._pal["color_scheme"] == "nordic_slate"
+    finally:
+        win.close()
+
+
+def test_legacy_antfieldbench_compat(tmp_path: Path, monkeypatch) -> None:
+    """Legacy .afb.json projects, af_* tool aliases, and ANTFIELDBENCH_* env vars stay supported."""
+    from emfieldbench.ai.tools import dispatch_tool
+    from emfieldbench.io.project import load_project
+    from emfieldbench.model.document import SCHEMA_ID
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.settings import (
+        get_max_surface_rwg_edges,
+        set_max_surface_rwg_edges,
+    )
+
+    # 1. Legacy project schema + version field loads cleanly and upgrades on save
+    doc = preset_document(find_preset("dipole_20m"))
+    legacy_payload = doc.to_dict()
+    legacy_payload["schema"] = "antfieldbench/project@0.1"
+    legacy_payload["meta"]["antfieldbench_version"] = "0.1.0"
+    legacy_payload["meta"].pop("emfieldbench_version", None)
+
+    legacy_file = tmp_path / "legacy_dipole.afb.json"
+    legacy_file.write_text(json.dumps(legacy_payload), encoding="utf-8")
+
+    loaded = load_project(legacy_file)
+    assert loaded.to_dict()["schema"] == SCHEMA_ID
+    assert loaded.meta.emfieldbench_version == "0.1.0"
+    assert len(loaded.antennas) == len(doc.antennas)
+
+    # 2. Legacy af_* tool alias dispatches identically to em_*
+    res_new = dispatch_tool("em_list_catalog", {})
+    res_old = dispatch_tool("af_list_catalog", {})
+    assert res_old["ok"] is True
+    assert res_old == res_new
+
+    # 3. Legacy ANTFIELDBENCH_MAX_RWG_EDGES env var is honored when new var is unset
+    set_max_surface_rwg_edges(None)
+    monkeypatch.delenv("EMFIELDBENCH_MAX_RWG_EDGES", raising=False)
+    monkeypatch.setenv("ANTFIELDBENCH_MAX_RWG_EDGES", "9200")
+    assert get_max_surface_rwg_edges() == 9200
 
 

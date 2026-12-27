@@ -12,15 +12,17 @@ echo "== hermetic suite =="
 QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg uv run pytest -q
 
 echo "== benchmark cards (v2, immutable) =="
-uv run antfieldbench bench benchmarks/cards/*-v2.json
+uv run emfieldbench bench benchmarks/cards/*-v2.json
 
-echo "== live NEC cross-validation (skips cleanly if engine absent) =="
+echo "== live NEC cross-validation (auto-detects managed/PATH nec2c; skips if absent) =="
+if [[ -z "${EMFIELDBENCH_NEC2C:-}" && -x "$HOME/dev-tools/nec2c-master/nec2c" ]]; then
+  export EMFIELDBENCH_NEC2C="$HOME/dev-tools/nec2c-master/nec2c"
+fi
 QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg \
-  ANTFIELDBENCH_NEC2C="${ANTFIELDBENCH_NEC2C:-$HOME/dev-tools/nec2c-master/nec2c}" \
   uv run pytest tests/test_m2e_nec_adapter.py -q
 
 echo "== packaging smoke (build -> fresh venv -> installed CLI) =="
-ANTFIELDBENCH_PACKAGING=1 uv run pytest tests/test_m8h_packaging.py -q
+EMFIELDBENCH_PACKAGING=1 uv run pytest tests/test_m8h_packaging.py -q
 
 echo "== artifacts =="
 rm -rf dist

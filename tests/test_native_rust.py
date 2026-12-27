@@ -7,35 +7,35 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from antfieldbench.constants import EPS0
-from antfieldbench.core.native_rust import (
+from emfieldbench.constants import EPS0
+from emfieldbench.core.native_rust import (
     is_native_rust_available,
     is_native_rust_enabled,
     native_rust_status,
     rust_sommerfeld_assemble_q,
     set_native_rust_enabled,
 )
-from antfieldbench.core.parallel import get_cpu_threads, set_cpu_threads
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.fields.farfield import compute_far_field, compute_surface_far_field
-from antfieldbench.formulation.ground import eps_tilde
-from antfieldbench.formulation.radiation import (
+from emfieldbench.core.parallel import get_cpu_threads, set_cpu_threads
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.fields.farfield import compute_far_field, compute_surface_far_field
+from emfieldbench.formulation.ground import eps_tilde
+from emfieldbench.formulation.radiation import (
     radiation_power,
     radiation_power_real_ground,
 )
-from antfieldbench.formulation.rwg import assemble_rwg_impedance, build_rwg_basis
-from antfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
-from antfieldbench.formulation.sommerfeld import (
+from emfieldbench.formulation.rwg import assemble_rwg_impedance, build_rwg_basis
+from emfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
+from emfieldbench.formulation.sommerfeld import (
     SommerfeldGrid,
     assemble_sommerfeld_remainder,
     assemble_sommerfeld_remainder_galerkin,
     assemble_sommerfeld_remainder_pws,
 )
-from antfieldbench.model.document import GroundSpec
-from antfieldbench.presets import find_preset, preset_document
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.hmat import RwgHierarchicalOperator
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.model.document import GroundSpec
+from emfieldbench.presets import find_preset, preset_document
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.hmat import RwgHierarchicalOperator
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -80,7 +80,7 @@ def test_native_rust_status_and_toggle() -> None:
 def test_native_rust_pws_wire_fp64_parity(preset_key: str) -> None:
     """Rust PWS wire assembly matches pure-Python NumPy to < 1e-12 across wire topologies."""
     if not is_native_rust_available():
-        pytest.skip("antfieldbench_native shared library not built")
+        pytest.skip("emfieldbench_native shared library not built")
 
     doc = preset_document(find_preset(preset_key))
     be = get_backend("galerkin_pws")
@@ -115,7 +115,7 @@ def test_native_rust_rwg_surface_fp64_parity(
 ) -> None:
     """Rust 3D RWG assembly matches pure-Python to < 1e-12 (free, PEC image, sheet loss)."""
     if not is_native_rust_available():
-        pytest.skip("antfieldbench_native shared library not built")
+        pytest.skip("emfieldbench_native shared library not built")
 
     doc = preset_document(find_preset(preset_key))
     if ground_mode is not None:
@@ -154,7 +154,7 @@ def test_native_rust_rwg_surface_fp64_parity(
 def test_native_rust_thread_determinism_and_farfield_parity() -> None:
     """1-thread vs multi-thread Rust is deterministic, and 3D far-field matches Python."""
     if not is_native_rust_available():
-        pytest.skip("antfieldbench_native shared library not built")
+        pytest.skip("emfieldbench_native shared library not built")
 
     # 1. RWG 1T vs Auto threads determinism
     doc_s = preset_document(find_preset("surface_patch_2450"))
@@ -230,7 +230,7 @@ def test_native_rust_thread_determinism_and_farfield_parity() -> None:
 def test_native_rust_radiation_power_and_real_ground_parity() -> None:
     """Rust fused radiation_power & real-ground pattern integral match Python to < 1e-12."""
     if not is_native_rust_available():
-        pytest.skip("antfieldbench_native shared library not built")
+        pytest.skip("emfieldbench_native shared library not built")
 
     doc = preset_document(find_preset("yagi_5el_20m"))
     model = discretize_document(doc, doc.meta.freq_hz)
@@ -285,7 +285,7 @@ def test_native_rust_radiation_power_and_real_ground_parity() -> None:
 def test_native_rust_sommerfeld_fp64_parity_and_far_fallback() -> None:
     """Rust Sommerfeld Q assembly matches Python to < 1e-12 with r1 > r1_max fallback."""
     if not is_native_rust_available():
-        pytest.skip("antfieldbench_native shared library not built")
+        pytest.skip("emfieldbench_native shared library not built")
 
     doc = preset_document(find_preset("dipole_20m"))
     gnd_doc = replace(
@@ -363,7 +363,7 @@ def test_native_rust_sommerfeld_fp64_parity_and_far_fallback() -> None:
 def test_native_rust_pws_hmat_and_matrix_free_parity(backend_name: str) -> None:
     """Rust rectangular PWS kernel & parallel H-Matrix build match Python to < 1e-10."""
     if not is_native_rust_available():
-        pytest.skip("antfieldbench_native shared library not built")
+        pytest.skip("emfieldbench_native shared library not built")
 
     doc = preset_document(find_preset("reflectarray_5x5"))
     be = get_backend(backend_name)
@@ -397,7 +397,7 @@ def test_native_rust_rwg_eval_block_and_hmat_operator(
 ) -> None:
     """RwgHierarchicalOperator eval_block matches dense Z to < 1e-12 with ACA."""
     if not is_native_rust_available():
-        pytest.skip("antfieldbench_native shared library not built")
+        pytest.skip("emfieldbench_native shared library not built")
 
     doc = preset_document(find_preset("surface_patch_2450"))
     ant = doc.antennas[0]
@@ -464,7 +464,7 @@ def test_native_rust_rwg_eval_block_and_hmat_operator(
 def test_native_rust_rwg_hmat_compression_on_aesa() -> None:
     """RwgHierarchicalOperator compresses 19-el AESA memory & preserves matvec accuracy."""
     if not is_native_rust_available():
-        pytest.skip("antfieldbench_native shared library not built")
+        pytest.skip("emfieldbench_native shared library not built")
 
     doc = preset_document(find_preset("leo_ku_hex_aesa_19el"))
     ant = doc.antennas[0]
@@ -498,13 +498,13 @@ def test_native_rust_rwg_hmat_compression_on_aesa() -> None:
 
 
 def test_packaging_specs_include_optional_native_rust_binaries() -> None:
-    """All three PyInstaller platform specs bundle optional antfieldbench/_native binaries."""
+    """All three PyInstaller platform specs bundle optional emfieldbench/_native binaries."""
     for spec_name in (
-        "antfieldbench_macos.spec",
-        "antfieldbench_win_portable.spec",
-        "antfieldbench_linux.spec",
+        "emfieldbench_macos.spec",
+        "emfieldbench_win_portable.spec",
+        "emfieldbench_linux.spec",
     ):
         text = (ROOT / "packaging" / spec_name).read_text(encoding="utf-8")
-        assert 'SRC / "antfieldbench" / "_native"' in text, spec_name
-        assert 'binaries.append((str(_lib), "antfieldbench/_native"))' in text, spec_name
+        assert 'SRC / "emfieldbench" / "_native"' in text, spec_name
+        assert 'binaries.append((str(_lib), "emfieldbench/_native"))' in text, spec_name
         assert "binaries=binaries" in text, spec_name

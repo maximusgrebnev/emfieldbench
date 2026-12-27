@@ -8,16 +8,16 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from antfieldbench.formulation.rwg import (
+from emfieldbench.formulation.rwg import (
     compute_surface_hotspots,
     rwg_triangle_charges,
     rwg_triangle_currents,
 )
-from antfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
-from antfieldbench.presets import find_preset, preset_document
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.gpu_metal.device import is_metal_available
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
+from emfieldbench.presets import find_preset, preset_document
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.gpu_metal.device import is_metal_available
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 
 def _best_surface_backend() -> str:
@@ -56,9 +56,9 @@ def test_rwg_surface_charge_conservation_and_hotspots() -> None:
 def test_3d_surface_phase_animation_inplace_vtk_updates_pixels_and_arrows() -> None:
     """Both Current+Arrows and Charge diverging waves update VTK pixels in-place."""
     pv = pytest.importorskip("pyvista")
-    from antfieldbench.ui.theme import DARK_PALETTE
-    from antfieldbench.ui.view3d import surface_scene
-    from antfieldbench.ui.viewport_qt import (
+    from emfieldbench.ui.theme import DARK_PALETTE
+    from emfieldbench.ui.view3d import surface_scene
+    from emfieldbench.ui.viewport_qt import (
         _compute_surface_arrow_points,
         render_scene_into_plotter,
     )
@@ -170,7 +170,7 @@ def test_gui_3d_surface_current_charge_animation_zero_solve(monkeypatch) -> None
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)

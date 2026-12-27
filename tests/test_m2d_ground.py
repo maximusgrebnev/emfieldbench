@@ -43,18 +43,18 @@ import math
 import numpy as np
 import pytest
 
-from antfieldbench.constants import EPS0
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.fields.farfield import (
+from emfieldbench.constants import EPS0
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.fields.farfield import (
     _directions,
     _segment_pattern,
     _spherical_bases,
     compute_far_field,
     pattern_vector,
 )
-from antfieldbench.fields.nearfield import compute_near_field
-from antfieldbench.fields.pec_image import pec_image_segments
-from antfieldbench.formulation.ground import (
+from emfieldbench.fields.nearfield import compute_near_field
+from emfieldbench.fields.pec_image import pec_image_segments
+from emfieldbench.formulation.ground import (
     PHI_MODES,
     eps_tilde,
     far_field_specular_weights,
@@ -64,9 +64,9 @@ from antfieldbench.formulation.ground import (
     phi_mode_coeffs,
     phi_term_weights,
 )
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 FREQ = 14.05e6
 BACKEND = get_backend("reference_dense")
@@ -99,7 +99,7 @@ def _doc(ground: dict, impedance: str = "pec") -> AntennaDocument:
     reflection-coefficient validity window)."""
     return AntennaDocument.from_dict(
         {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": "m2d_ground", "unit_mode": "m", "freq_hz": FREQ},
             "ground": ground,
             "setup": {"zref_ohm": 50.0, "ground_impedance_mode": impedance},

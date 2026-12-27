@@ -7,20 +7,20 @@ import math
 import numpy as np
 import pytest
 
-from antfieldbench import cli
-from antfieldbench.analysis.feedline import (
+from emfieldbench import cli
+from emfieldbench.analysis.feedline import (
     CABLE_PRESETS,
     FeedlineSpec,
     alpha_np_per_m,
     sweep_transform,
     transform,
 )
-from antfieldbench.analysis.hotspots import charge_density_per_wire, find_hotspots
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.io.project import save_project
-from antfieldbench.presets import find_preset, preset_document
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.analysis.hotspots import charge_density_per_wire, find_hotspots
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.io.project import save_project
+from emfieldbench.presets import find_preset, preset_document
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 # ---------------------------------------------------------------------------
 # 1. Feedline / Balun headless oracles & tamper guards
@@ -166,10 +166,10 @@ def test_hotspots_dipole_and_uniform_wire():
 def test_cli_feedline_and_gui_postproc_trio(tmp_path, capsys, monkeypatch):
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.main_window import build_main_window
 
     doc = preset_document(find_preset("dipole_20m"))
-    proj = tmp_path / "dip.afb.json"
+    proj = tmp_path / "dip.emfb.json"
     save_project(doc, proj)
 
     rc = cli.main(
@@ -315,10 +315,10 @@ def test_cli_feedline_and_gui_postproc_trio(tmp_path, capsys, monkeypatch):
 
 def test_3d_phase_animation_inplace_vtk_updates_pixels():
     pv = pytest.importorskip("pyvista")
-    from antfieldbench.discretization.segment import discretize_document
-    from antfieldbench.ui.theme import LIGHT_PALETTE
-    from antfieldbench.ui.view3d import wires_scene
-    from antfieldbench.ui.viewport_qt import render_scene_into_plotter
+    from emfieldbench.discretization.segment import discretize_document
+    from emfieldbench.ui.theme import LIGHT_PALETTE
+    from emfieldbench.ui.view3d import wires_scene
+    from emfieldbench.ui.viewport_qt import render_scene_into_plotter
 
     doc = preset_document(find_preset("yagi_5el_20m"))
     model = discretize_document(doc, doc.meta.freq_hz)

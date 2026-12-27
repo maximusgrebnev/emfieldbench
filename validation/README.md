@@ -1,4 +1,4 @@
-# AntFieldBench — M1 validation artifacts
+# EMFieldBench — M1 validation artifacts
 
 Evidence layer for the M1 gate (PLAN.md §6, M1 row). Everything here is
 **re-runnable**: the numbers in `docs/M1_VALIDATION.md` must be reproducible
@@ -18,7 +18,7 @@ with the commands below on any machine with the same Python/BLAS stack
 uv run pytest -q                      # full suite incl. tests/test_m1_numerics.py
 uv run ruff check src tests           # lint
 uv run python validation/fidelity_gate.py   # fidelity + envelope numbers
-uv run antfieldbench bench            # v2 cards vs pinned values (rc 0)
+uv run emfieldbench bench            # v2 cards vs pinned values (rc 0)
 ```
 
 ## Vocabulary note (do not "fix")

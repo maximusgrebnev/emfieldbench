@@ -17,22 +17,22 @@ import hashlib
 import numpy as np
 import pytest
 
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.formulation.efie import assemble_impedance
-from antfieldbench.formulation.pws import FORMULATION_PWS_ID, assemble_pws_impedance
-from antfieldbench.formulation.rwg import FORMULATION_RWG_ID, assemble_rwg_impedance
-from antfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
-from antfieldbench.model.document import AntennaDocument
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.gpu_dense import get_cupy
-from antfieldbench.solver.gpu_dense.assembly import (
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.formulation.efie import assemble_impedance
+from emfieldbench.formulation.pws import FORMULATION_PWS_ID, assemble_pws_impedance
+from emfieldbench.formulation.rwg import FORMULATION_RWG_ID, assemble_rwg_impedance
+from emfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
+from emfieldbench.model.document import AntennaDocument
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.gpu_dense import get_cupy
+from emfieldbench.solver.gpu_dense.assembly import (
     TransferAccounting,
     assemble_impedance_device,
     assemble_pws_far_z2_device,
     assemble_rwg_far_s0_device,
 )
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 CUPY = get_cupy()
 HAS_GPU = pytest.mark.skipif(
@@ -46,7 +46,7 @@ FREQ = 14.05e6
 
 def _doc(ground, gim, wires, sources):
     project = {
-        "schema": "antfieldbench/project@0.1",
+        "schema": "emfieldbench/project@0.1",
         "meta": {"name": "m3", "unit_mode": "m", "freq_hz": FREQ},
         "ground": ground,
         "setup": {"zref_ohm": 50.0, "ground_impedance_mode": gim},
@@ -123,14 +123,33 @@ _GROUNDS = {"free": FREE, "perfect": PERFECT, "real": REAL}
 
 @pytest.mark.parametrize("key", sorted(FROZEN_Z_SHA256))
 def test_frozen_z_checksum(key):
-    ground, gim, wire_name = key
-    z = assemble_impedance(_model(_GROUNDS[ground], gim, _WIRES[wire_name]))
-    digest = hashlib.sha256(_z_bytes(z)).hexdigest()
-    assert digest == FROZEN_Z_SHA256[key], (
-        f"Z bytes moved for {key} — the frozen assembly was perturbed; "
-        "this gate must be BROKEN (new section in NUMERICAL_CONVENTIONS §11), "
-        "never silently re-pinned"
+    from emfieldbench.core.native_rust import (
+        is_native_rust_available,
+        set_native_rust_enabled,
     )
+
+    ground, gim, wire_name = key
+    model = _model(_GROUNDS[ground], gim, _WIRES[wire_name])
+    try:
+        # Pinned SHA-256 gates the pure-NumPy reference path bit-for-bit.
+        set_native_rust_enabled(False)
+        z_ref = assemble_impedance(model)
+        digest = hashlib.sha256(_z_bytes(z_ref)).hexdigest()
+        assert digest == FROZEN_Z_SHA256[key], (
+            f"Z bytes moved for {key} — the frozen assembly was perturbed; "
+            "this gate must be BROKEN (new section in NUMERICAL_CONVENTIONS §11), "
+            "never silently re-pinned"
+        )
+        # When native Rust kernels are built, verify FP64 parity (< 1e-14 rel).
+        set_native_rust_enabled(True)
+        if is_native_rust_available():
+            z_rs = assemble_impedance(model)
+            rel = float(
+                np.max(np.abs(z_rs - z_ref)) / max(float(np.max(np.abs(z_ref))), 1e-15)
+            )
+            assert rel < 1e-14, f"Rust vs NumPy Z parity drifted for {key}: rel={rel:.3e}"
+    finally:
+        set_native_rust_enabled(None)
 
 
 @pytest.mark.parametrize(
@@ -203,7 +222,7 @@ def test_pws_far_z2_device_matches_cpu_fp64(ground, gim, wire, tile_rows):
 def test_rwg_far_s0_device_matches_cpu_fp64(tile_rows):
     """Hermetic FP64 check (xp=numpy): GPU RWG-3D far-field assembly matches
     CPU ``assemble_rwg_impedance`` to machine precision (full & row-tiled)."""
-    from antfieldbench.presets import find_preset, preset_document
+    from emfieldbench.presets import find_preset, preset_document
 
     doc = preset_document(find_preset("surface_strip_2m"))
     verts, tris, edges, _feeds, _meta = build_surface_mesh_from_spec(
@@ -327,7 +346,7 @@ def test_live_tiled_vs_full_device_parity():
 @HAS_GPU
 def test_live_yagi_5el_and_surface_fp64_parity():
     """Live CUDA FP64 parity on 5-el DX Yagi (PWS-3.0) and 2 m Strip Dipole (RWG-3D)."""
-    from antfieldbench.presets import find_preset, preset_document
+    from emfieldbench.presets import find_preset, preset_document
 
     yagi = preset_document(find_preset("yagi_5el_20m"))
     p_yagi = SolveProblem(document=yagi, freq_hz=yagi.meta.freq_hz, outputs=("zin", "currents"))
@@ -379,7 +398,7 @@ def _make_fake_cupy(
 
 
 def test_device_report_parses_cupy13_metadata():
-    from antfieldbench.solver.gpu_dense.device import device_report
+    from emfieldbench.solver.gpu_dense.device import device_report
 
     xp = _make_fake_cupy()
     rep = device_report(xp)
@@ -393,7 +412,7 @@ def test_device_report_parses_cupy13_metadata():
 
 
 def test_device_report_fallback_to_unspaced_attributes():
-    from antfieldbench.solver.gpu_dense.device import device_report
+    from emfieldbench.solver.gpu_dense.device import device_report
 
     xp = _make_fake_cupy(
         name="",
@@ -408,7 +427,7 @@ def test_device_report_fallback_to_unspaced_attributes():
 def test_cuda_status_caches_and_resets(monkeypatch):
     import sys
 
-    from antfieldbench.solver.gpu_dense import device as gpu_dev
+    from emfieldbench.solver.gpu_dense import device as gpu_dev
 
     calls = 0
 
@@ -444,8 +463,8 @@ def test_cuda_setup_diagnosis_and_dialog(tmp_path, monkeypatch):
     CudaSetupDialog UI (EN + RU), and suppress_cuda_prompt persistence."""
     import sys
 
-    from antfieldbench.settings import AppSettings, load_settings, save_settings
-    from antfieldbench.solver.gpu_dense import device as gpu_dev
+    from emfieldbench.settings import AppSettings, load_settings, save_settings
+    from emfieldbench.solver.gpu_dense import device as gpu_dev
 
     # 1. Settings persistence for suppress_cuda_prompt
     cfg = tmp_path / "settings.json"
@@ -492,7 +511,7 @@ def test_cuda_setup_diagnosis_and_dialog(tmp_path, monkeypatch):
     monkeypatch.undo()
     from PySide6.QtWidgets import QApplication
 
-    from antfieldbench.ui.cuda_setup_dialog import CudaSetupDialog
+    from emfieldbench.ui.cuda_setup_dialog import CudaSetupDialog
 
     app = QApplication.instance() or QApplication([])
     for lang in ("en", "ru"):
@@ -515,10 +534,10 @@ def test_gpu_dense_multisource_fortran_order_matches_galerkin_pws(monkeypatch):
     """Regression: cuSOLVER returns Fortran-ordered 2D arrays for multi-feed
     models (e.g. tcda_wideband_6el with 6 feeds); calling .view(float64) on a
     Fortran-contiguous complex128 matrix raised ValueError."""
-    from antfieldbench.presets import find_preset, preset_document
-    from antfieldbench.solver import get_backend
-    from antfieldbench.solver.gpu_dense import backend as gpu_backend
-    from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.solver import get_backend
+    from emfieldbench.solver.gpu_dense import backend as gpu_backend
+    from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
     doc = preset_document(find_preset("tcda_wideband_6el"))
     assert len(doc.antennas[0].sources) > 1

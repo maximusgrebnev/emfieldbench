@@ -2,7 +2,7 @@
 
 Gate checklist for this increment:
 
-1. load impedance models (:mod:`antfieldbench.formulation.loads`) verified
+1. load impedance models (:mod:`emfieldbench.formulation.loads`) verified
    against hand-computed closed forms (series RLC, parallel trap with Q,
    R+jX, Laplace rational Z(s)) plus honest guards (lossless trap at exact
    resonance, jw-axis pole);
@@ -31,13 +31,13 @@ import math
 import numpy as np
 import pytest
 
-from antfieldbench.discretization.segment import discretize_document
-from antfieldbench.formulation.efie import assemble_impedance
-from antfieldbench.formulation.loads import load_impedance, trap_self_resonance_hz
-from antfieldbench.model.document import AntennaDocument, ProjectFileError
-from antfieldbench.model.errors import ModelGuardError
-from antfieldbench.solver import get_backend
-from antfieldbench.solver.protocol import SolveProblem, SolverOptions
+from emfieldbench.discretization.segment import discretize_document
+from emfieldbench.formulation.efie import assemble_impedance
+from emfieldbench.formulation.loads import load_impedance, trap_self_resonance_hz
+from emfieldbench.model.document import AntennaDocument, ProjectFileError
+from emfieldbench.model.errors import ModelGuardError
+from emfieldbench.solver import get_backend
+from emfieldbench.solver.protocol import SolveProblem, SolverOptions
 
 FREQ = 14_050_000.0  # the frozen card frequency
 OMEGA = 2.0 * math.pi * FREQ
@@ -48,7 +48,7 @@ BACKEND = get_backend("reference_dense")
 def _dipole_doc(n: int = 41, pulse: str = "C0", loads: list | None = None):
     return AntennaDocument.from_dict(
         {
-            "schema": "antfieldbench/project@0.1",
+            "schema": "emfieldbench/project@0.1",
             "meta": {"name": "dipole", "unit_mode": "m", "freq_hz": FREQ},
             "ground": {"mode": "free"},
             "setup": {"zref_ohm": 50.0},

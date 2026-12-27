@@ -1,7 +1,7 @@
 # AFB-08 — REW-Inspired Interactive Chart UI (Legend, Band Strip, Load Cards, Waterfall)
 
 **Source note:** reconstructed from `Add REW-Inspired Interactive Chart.md`
-(the `AGENT_ANTFIELDBENCH_REW_UI.md` referenced by the Complete Engine plan
+(the `AGENT_EMFIELDBENCH_REW_UI.md` referenced by the Complete Engine plan
 was **not in the zip**). **Depends on:** AFB-01 (compare overlay), AFB-02
 (mask rendering). **Effort:** 4–5 days. **Gate:** §7.
 
@@ -104,7 +104,7 @@ Vertical cards for each active load, miniDSP/REW style:
   Highlight note in help: high-Q ringing appears as a persistent ridge.
   Boundary: AFB-07 owns `Z(x)`; this phase owns only the spectrogram.
 
-- **CLI (`pattern-waterfall`):** `antfieldbench pattern-waterfall <path>
+- **CLI (`pattern-waterfall`):** `emfieldbench pattern-waterfall <path>
   --range F1 F2 N [--cut E|H|az] [--step 5] [--json] [--out FILE.csv]`
   computes the `(n_freq, n_angle)` gain/F/B matrix headlessly via
   `analysis/waterfall.py` (mirroring the GUI Pattern Waterfall view for

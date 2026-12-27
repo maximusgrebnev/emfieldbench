@@ -1,7 +1,7 @@
 # AFB-09 — NanoVNA `.s1p` Live Overlay, Vector Phasing & Trace Arithmetic
 
 **Source note:** reconstructed from `Add NanoVNA .s1p Live Measurement.md`
-(the `AGENT_ANTFIELDBENCH_VNA_ALIGNMENT.md` referenced by the Complete
+(the `AGENT_EMFIELDBENCH_VNA_ALIGNMENT.md` referenced by the Complete
 Engine plan was **not in the zip**). **Depends on:** AFB-05 (per-source
 fields for phasing). **Effort:** 4–5 days. **Gate:** §7.
 
@@ -42,7 +42,7 @@ def gamma_to_z(gamma, z0) -> np.ndarray; def z_to_gamma(z, z0) -> np.ndarray
 **Frozen parsing rules (Audit Fix — Touchstone 1.0 `S` & `Z`):**
 - Header: `# <unit> <param> <format> R <z0>` where `unit ∈ {Hz,kHz,MHz,GHz}`,
   `param ∈ {S, Z}` (1-port — supporting `Z` enables round-tripping
-  AntFieldBench's own `io/exports.py:write_touchstone_s1p` `# Hz Z RI R 1`
+  EMFieldBench's own `io/exports.py:write_touchstone_s1p` `# Hz Z RI R 1`
   exports as well as all NanoVNA `S` files!), `format ∈ {RI, MA, DB}`.
   Missing header ⇒ `ProjectFileError`. Data lines: `freq  v1  v2`; comments
   start with `!`. Blank lines ignored.
@@ -51,7 +51,7 @@ def gamma_to_z(gamma, z0) -> np.ndarray; def z_to_gamma(z, z0) -> np.ndarray
     - `RI`: **`Γ = v1 + 1j * v2` directly** (real/imag of `S11`, NOT `Z`!).
     - `MA`: `Γ = v1 * exp(1j * deg2rad(v2))` (linear magnitude + phase deg).
     - `DB`: `Γ = (10 ** (v1 / 20)) * exp(1j * deg2rad(v2))`.
-  - When `param == "Z"` (e.g. AntFieldBench `# Hz Z RI R 1`):
+  - When `param == "Z"` (e.g. EMFieldBench `# Hz Z RI R 1`):
     - `RI`: `Z = z0_file * (v1 + 1j * v2)`; `MA`/`DB` analogous for `Z / z0_file`;
       then `Γ = (Z − z0_file) / (Z + z0_file)`.
   - **Renormalization to `zref_ohm`** (when `z0_file != zref_ohm`):
@@ -117,8 +117,8 @@ operation selector, result trace in a distinct theme colour.
 ## 6. CLI
 
 ```
-antfieldbench vna-import <file.s1p> [--zref 50] [--json]
-antfieldbench align <path> --weights "1@0deg,1@90deg" [--freq HZ] [--json]
+emfieldbench vna-import <file.s1p> [--zref 50] [--json]
+emfieldbench align <path> --weights "1@0deg,1@90deg" [--freq HZ] [--json]
 ```
 `vna-import` prints freq range, point count, `Z0` file vs target, and
 min-SWR summary. `align` recomputes the superposed pattern summary

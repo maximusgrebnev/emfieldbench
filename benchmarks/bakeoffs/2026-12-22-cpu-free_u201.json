@@ -4,7 +4,7 @@
   "name": "bakeoff-free_u201"
  },
  "env": {
-  "antfieldbench_version": "0.1.0",
+  "emfieldbench_version": "0.1.0",
   "cpus": "arm",
   "dense_memory_cap_bytes": 4294967296,
   "machine": "Mac",
@@ -121,7 +121,7 @@
    }
   }
  ],
- "schema": "antfieldbench/bakeoff@0.1",
+ "schema": "emfieldbench/bakeoff@0.1",
  "specs": [
   {
    "backend": "reference_dense",
