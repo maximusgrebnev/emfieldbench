@@ -385,3 +385,80 @@ def test_gui_mainwindow_scrub_zero_solves_apply_undo_commit_cancel(monkeypatch):
         assert document_model_hash(win.doc) == orig_hash
     finally:
         win.close()
+
+
+def test_param_scrub_user_friendly_units_and_async_worker():
+    """Regression: frequency shows MHz/GHz (not 25650000.000000 Hz), lengths show
+    m/mm with clean decimals, and the real async ComputeWorker path completes
+    without TypeError."""
+    pytest.importorskip("PySide6")
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.param_scrub_bar import (
+        ParamScrubBarWidget,
+        format_scrub_value,
+    )
+
+    app = QApplication.instance() or QApplication([])
+
+    # 1. Engineering unit formatting & SI round-trip in ParamScrubBarWidget
+    doc = dipole()
+    doc.meta.freq_hz = 28.5e6
+    bar = ParamScrubBarWidget()
+    bar.set_document(doc)
+
+    freq_t = parse_param_target("frequency")
+    assert bar.select_target(freq_t)
+    assert bar.param_combo.currentText() == "Frequency [MHz]"
+    # Grouped order puts Frequency, Height, and Wire Lengths ahead of Wire Endpoints
+    all_texts = [bar.param_combo.itemText(i) for i in range(bar.param_combo.count())]
+    assert any("── General ──" in s for s in all_texts)
+    assert any("── Element Lengths ──" in s for s in all_texts)
+    assert any("Wire #1 — Length" in s for s in all_texts)
+    assert all_texts.index("Wire #1 — Length [m]") < all_texts.index("Wire #1 — Start X [m]")
+    bar.set_lang("ru")
+    assert bar.param_combo.currentText() == "Частота [МГц]"
+    bar.set_lang("en")
+    assert bar.min_spin.suffix() == " MHz"
+    assert bar.min_spin.decimals() == 3
+    assert bar.min_spin.value() == pytest.approx(25.65, rel=1e-4)
+    assert bar.max_spin.value() == pytest.approx(31.35, rel=1e-4)
+    assert format_scrub_value(freq_t, 28.5e6) == "28.5 MHz"
+    assert format_scrub_value(freq_t, 11.7e9) == "11.7 GHz"
+
+    emitted: list[tuple] = []
+    bar.precompute_requested.connect(lambda *args: emitted.append(args))
+    bar.steps_spin.setValue(5)
+    bar._on_precompute()
+    assert len(emitted) == 1
+    assert emitted[0][1] == pytest.approx(25.65e6, rel=1e-4)
+    assert emitted[0][2] == pytest.approx(31.35e6, rel=1e-4)
+
+    # Small microwave length (< 0.1 m) switches automatically to mm
+    len_t = parse_param_target("wire:1:length")
+    assert format_scrub_value(len_t, 0.0114) == "11.4 mm"
+    assert format_scrub_value(len_t, 10.0) == "10 m"
+
+    # 2. Real async ComputeWorker path via run_param_scrub_ui(synchronous=False)
+    win = build_main_window(auto_compute=False, lang="en")
+    try:
+        win._adopt(doc, None, None)
+        assert win.open_param_scrub_ui(target=freq_t)
+        assert win.run_param_scrub_ui(freq_t, 27.5e6, 29.5e6, 3, synchronous=False)
+        t0 = time.monotonic()
+        while win._worker is not None and time.monotonic() - t0 < 20.0:
+            app.processEvents()
+            time.sleep(0.015)
+        for _ in range(10):
+            app.processEvents()
+            time.sleep(0.01)
+        assert win._worker is None
+        assert win._scrub_cache is not None
+        assert len(win._scrub_cache.frames) == 3
+        assert "MHz" in win.param_scrub_bar.value_lbl.text()
+    finally:
+        win.close()
+

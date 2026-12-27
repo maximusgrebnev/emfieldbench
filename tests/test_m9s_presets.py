@@ -187,7 +187,6 @@ def test_side_panel_structure_and_info_seam():
         # plus per-tab internal splitters (Elements, Multi-Port, History).
         internal = {
             win.el_splitter,
-            win.multiport_tab.mp_splitter,
             win.multiport_tab.weights_splitter,
             win.history_tab.hist_splitter,
         }

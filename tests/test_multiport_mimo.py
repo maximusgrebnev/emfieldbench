@@ -285,13 +285,16 @@ def test_cli_and_gui_multiport_mimo(tmp_path: Path, capsys, monkeypatch):
         assert abs(init_w[1]) == pytest.approx(1.0, abs=1e-3)
         assert win.multiport_tab.active_table.item(1, 3).text() != "∞"
 
-        # Collapsible sections toggle cleanly (stacked S-matrix / MIMO / Weights / Sweep)
-        for sec_key in ("s_matrix", "mimo_matrix", "weights"):
-            assert win.multiport_tab.is_section_expanded(sec_key) is True
-            win.multiport_tab.set_section_expanded(sec_key, False)
-            assert win.multiport_tab.is_section_expanded(sec_key) is False
-            win.multiport_tab.set_section_expanded(sec_key, True)
-        assert win.multiport_tab.is_section_expanded("sweep") is False
+        # Horizontal sub-tabs switch cleanly between S-matrix / MIMO / Weights / Sweep
+        assert win.multiport_tab.active_subview() == "s_matrix"
+        for sub_key in ("mimo_matrix", "weights", "sweep", "s_matrix"):
+            win.multiport_tab.set_active_subview(sub_key)
+            assert win.multiport_tab.active_subview() == sub_key
+            assert win.multiport_tab.is_section_expanded(sub_key) is True
+        assert win.multiport_tab.tarc_lbl.isHidden() is True
+        win.multiport_tab.set_active_subview("weights")
+        assert win.multiport_tab.tarc_lbl.isHidden() is False
+        assert win.multiport_tab.sweep_clear_pins_btn.isHidden() is True
 
         # Light theme must style Multi-Port canvas & refusal with light palette tokens
         win.apply_theme("light", persist=False)
@@ -321,26 +324,16 @@ def test_cli_and_gui_multiport_mimo(tmp_path: Path, capsys, monkeypatch):
         assert solve_count["n"] == 0
         assert "45.0°" in win.multiport_tab.active_table.item(1, 1).text()
 
-        # Splitter-resizable sections: collapsing top 3 expands Sweep to fill available room
+        # Switching to Sweep sub-tab gives the chart full Results pane height
         win.resize(1200, 820)
         win.multiport_tab.set_sweep_results(
             sweep_s_params(doc, [143.5e6, 144.2e6, 145.0e6])
         )
-        win.multiport_tab.set_section_expanded("sweep", True)
-        for sec_key in ("s_matrix", "mimo_matrix", "weights"):
-            win.multiport_tab.set_section_expanded(sec_key, False)
+        win.multiport_tab.set_active_subview("sweep")
         app.processEvents()
-        sizes = win.multiport_tab.mp_splitter.sizes()
-        assert len(sizes) == 4
-        assert sizes[3] > 320
-        assert sizes[0] <= 42 and sizes[1] <= 42 and sizes[2] <= 42
-        assert win.multiport_tab._mp_tail_stretch.isHidden() is True
-
-        # Collapsing all 4 sections activates tail stretch so cards stay pinned to top
-        win.multiport_tab.set_section_expanded("sweep", False)
-        app.processEvents()
-        assert win.multiport_tab._mp_tail_stretch.isHidden() is False
-        win.multiport_tab.set_section_expanded("sweep", True)
+        assert win.multiport_tab.mp_stack.currentWidget() is win.multiport_tab.sweep_plot
+        assert win.multiport_tab.sweep_clear_pins_btn.isHidden() is False
+        assert win.multiport_tab.sweep_plot.height() > 320
 
         # Interactive S-parameter sweep chart: hover tracker, pin/unpin, no wheel zoom, Fit reset
         plot = win.multiport_tab.sweep_plot
@@ -431,3 +424,56 @@ def test_cli_and_gui_multiport_mimo(tmp_path: Path, capsys, monkeypatch):
         assert win.sweep_clear_pins_btn.isEnabled() is False
     finally:
         win.close()
+
+
+def test_multiport_responsive_columns_and_horizontal_split():
+    """Large multi-port arrays arrange weights into >= 3 responsive columns and
+    place Excitation Weights side-by-side with Active Z/SWR on wide viewports."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    from emfieldbench.analysis.multiport import SParamsResult
+    from emfieldbench.ui.multiport_tab import MultiPortTabWidget, _fmt_freq_mhz
+
+    assert _fmt_freq_mhz(10200.0) == "10.2 GHz"
+    assert _fmt_freq_mhz(14.15) == "14.15 MHz"
+
+    app = QApplication.instance() or QApplication([])
+    n = 16
+    s = np.eye(n, dtype=complex) * (-0.4 + 0.1j)
+    z = 50.0 * np.linalg.solve(np.eye(n) - s, np.eye(n) + s)
+    y = np.linalg.inv(z)
+    sr = SParamsResult(
+        freq_hz=10.0e9,
+        zref_ohm=50.0,
+        z_port=z,
+        y_port=y,
+        s_params=s,
+        active_z=np.full(n, 50.0 + 0j),
+        active_swr=np.ones(n),
+        weights=[1.0 + 0j] * n,
+        provenance={"backend": "rwg_surface"},
+    )
+    mp = MultiPortTabWidget(lang="en")
+    try:
+        mp.resize(1440, 860)
+        mp.show()
+        app.processEvents()
+        mp.set_results(sr, None, None)
+        mp.set_active_subview("weights")
+        app.processEvents()
+        assert mp.weights_splitter.orientation() == Qt.Orientation.Horizontal
+        assert mp._weight_cols >= 3
+        assert "10 GHz" in mp.summary_lbl.text()
+
+        # Narrow pane switches cleanly back to vertical stacking
+        mp.resize(640, 860)
+        app.processEvents()
+        assert mp.weights_splitter.orientation() == Qt.Orientation.Vertical
+    finally:
+        mp.close()
+

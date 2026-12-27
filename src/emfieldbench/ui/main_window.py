@@ -11783,7 +11783,13 @@ def _make_workbench_class():
                 on_ok(cache)
                 return True
 
-            def run(progress, check_cancel):
+            def run(report_progress):
+                worker_ref = self._worker
+                cancel_check = (
+                    worker_ref.is_cancelled
+                    if worker_ref is not None
+                    else (lambda: False)
+                )
                 return build_parametric_cache(
                     doc_snap,
                     target,
@@ -11791,8 +11797,8 @@ def _make_workbench_class():
                     float(v_max),
                     n_steps=int(n_steps),
                     backend_name=backend,
-                    progress_cb=lambda pct, stage: progress(int(pct), stage),
-                    cancel_check=check_cancel,
+                    progress_cb=lambda pct, stage: report_progress(int(pct), stage),
+                    cancel_check=cancel_check,
                 )
 
             return bool(
@@ -11807,7 +11813,7 @@ def _make_workbench_class():
 
         def cancel_param_scrub_ui(self) -> None:
             if self._worker is not None:
-                self._worker.cancel()
+                self._worker.request_cancel()
 
         def _on_scrub_frame_selected(self, idx: int) -> None:
             """Update Smith marker + 2D pattern + readouts from cache ONLY (0 solves)."""
@@ -11846,12 +11852,14 @@ def _make_workbench_class():
                 else:
                     angs = frame.ff_2d.get("az_angles_deg") or frame.ff_2d["azimuth_deg"]
                     gains = frame.ff_2d.get("az_gain_dbi") or frame.ff_2d["gain_dbi"]
-                unit = cache.target.unit()
+                from .param_scrub_bar import format_scrub_value
+
+                val_txt = format_scrub_value(cache.target, frame.value)
                 gmax = frame.max_gain_dbi if frame.max_gain_dbi is not None else 0.0
                 self.pattern_plot.set_cut(
                     angs,
                     gains,
-                    f"scrub {frame.value:g} {unit} · max {gmax:.2f} dBi".strip(),
+                    f"scrub {val_txt} · max {gmax:.2f} dBi".strip(),
                 )
 
         def apply_param_scrub_frame_ui(self, idx: int) -> bool:

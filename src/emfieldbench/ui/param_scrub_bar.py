@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtGui import QColor, QFont, QKeyEvent
 from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFrame,
@@ -27,7 +27,184 @@ from .controls import CleanComboBox
 from .i18n import CATALOG
 from .theme import get_palette
 
-__all__ = ["WheelScrubSlider", "ParamScrubBarWidget", "suggest_param_bounds"]
+__all__ = [
+    "WheelScrubSlider",
+    "ParamScrubBarWidget",
+    "suggest_param_bounds",
+    "display_unit_for_target",
+    "format_scrub_value",
+    "format_param_target_label",
+]
+
+
+def display_unit_for_target(
+    target: ParamTarget, ref_si: float
+) -> tuple[float, str, int, float]:
+    """Return ``(scale_to_display, suffix, decimals, step)`` for user-friendly UI input."""
+    v = abs(float(ref_si)) if math.isfinite(float(ref_si)) else 0.0
+    if target.kind == "frequency":
+        if v >= 1e9:
+            return (1e-9, " GHz", 4, 0.05)
+        if v >= 1e6 or v == 0.0:
+            return (1e-6, " MHz", 3, 0.1)
+        if v >= 1e3:
+            return (1e-3, " kHz", 2, 1.0)
+        return (1.0, " Hz", 1, 10.0)
+    if target.kind in ("height_z", "wire_coord"):
+        if 0.0 < v < 0.1:
+            return (1e3, " mm", 2, 0.5)
+        return (1.0, " m", 3, 0.1)
+    if target.kind == "source_value":
+        if target.param == "phase_deg":
+            return (1.0, "°", 1, 5.0)
+        return (1.0, " V", 3, 0.1)
+    if target.kind == "load_value":
+        if target.param == "c_f":
+            if v == 0.0 or v < 1e-9:
+                return (1e12, " pF", 2, 1.0)
+            if v < 1e-6:
+                return (1e9, " nF", 2, 0.5)
+            return (1e6, " µF", 3, 0.1)
+        if target.param == "l_h":
+            if v == 0.0 or v < 1e-6:
+                return (1e9, " nH", 2, 5.0)
+            if v < 1e-3:
+                return (1e6, " µH", 3, 0.1)
+            return (1e3, " mH", 3, 0.1)
+        if target.param == "l_uh":
+            return (1.0, " µH", 3, 0.1)
+        if target.param == "c_pf":
+            return (1.0, " pF", 2, 1.0)
+        if target.param == "q":
+            return (1.0, "", 1, 5.0)
+        return (1.0, " Ω", 2, 1.0)
+    unit = target.unit()
+    return (1.0, f" {unit}" if unit else "", 3, 0.1)
+
+
+def format_param_target_label(
+    target: ParamTarget,
+    *,
+    lang: str = "en",
+    ref_si: float | None = None,
+) -> str:
+    """Human-friendly bilingual label for a scrub :class:`ParamTarget`."""
+    ru = lang == "ru"
+    unit_str = ""
+    if ref_si is not None:
+        _sc, suf, _dec, _st = display_unit_for_target(target, ref_si)
+        unit_str = suf.strip()
+    else:
+        _sc, suf, _dec, _st = display_unit_for_target(target, 0.0)
+        unit_str = suf.strip()
+    if ru:
+        unit_map = {
+            "GHz": "ГГц",
+            "MHz": "МГц",
+            "kHz": "кГц",
+            "Hz": "Гц",
+            "mm": "мм",
+            "m": "м",
+            "V": "В",
+            "Ω": "Ом",
+            "pF": "пФ",
+            "nF": "нФ",
+            "µF": "мкФ",
+            "nH": "нГн",
+            "µH": "мкГн",
+            "mH": "мГн",
+        }
+        unit_disp = unit_map.get(unit_str, unit_str)
+    else:
+        unit_disp = unit_str
+    u_tag = f" [{unit_disp}]" if unit_disp else ""
+
+    if target.kind == "frequency":
+        return f"{'Частота' if ru else 'Frequency'}{u_tag}"
+    if target.kind == "height_z":
+        return f"{'Высота над землёй (Z)' if ru else 'Height above ground (Z)'}{u_tag}"
+    if target.kind == "wire_coord":
+        wid = target.wire_id
+        w_lbl = f"Провод #{wid}" if ru else f"Wire #{wid}"
+        if target.axis == "length":
+            return f"{w_lbl} — {'Длина' if ru else 'Length'}{u_tag}"
+        ep = (
+            ("Начало" if target.endpoint == "p1" else "Конец")
+            if ru
+            else ("Start" if target.endpoint == "p1" else "End")
+        )
+        ax = str(target.axis or "").upper()
+        return f"{w_lbl} — {ep} {ax}{u_tag}"
+    if target.kind == "source_value":
+        s_idx = (target.source_index or 0) + 1
+        s_lbl = f"Источник #{s_idx}" if ru else f"Source #{s_idx}"
+        if target.param == "phase_deg":
+            return f"{s_lbl} — {'Фаза' if ru else 'Phase'}{u_tag}"
+        return f"{s_lbl} — {'Амплитуда' if ru else 'Amplitude'}{u_tag}"
+    if target.kind == "load_value":
+        l_idx = (target.load_index or 0) + 1
+        l_lbl = f"Нагрузка #{l_idx}" if ru else f"Load #{l_idx}"
+        names = {
+            "r_ohm": ("Сопротивление R", "Resistance R"),
+            "x_ohm": ("Реактивность X", "Reactance X"),
+            "l_h": ("Индуктивность L", "Inductance L"),
+            "l_uh": ("Индуктивность L", "Inductance L"),
+            "c_f": ("Ёмкость C", "Capacitance C"),
+            "c_pf": ("Ёмкость C", "Capacitance C"),
+            "q": ("Добротность Q", "Q-Factor"),
+        }
+        p_ru, p_en = names.get(
+            str(target.param or ""), (str(target.param or ""), str(target.param or ""))
+        )
+        return f"{l_lbl} — {p_ru if ru else p_en}{u_tag}"
+    return format_param_target(target)
+
+
+def _group_scrub_targets(
+    targets: list[ParamTarget], *, lang: str = "en"
+) -> list[tuple[str, list[ParamTarget]]]:
+    """Order targets into engineer-friendly groups (most commonly tuned first)."""
+    ru = lang == "ru"
+    general: list[ParamTarget] = []
+    lengths: list[ParamTarget] = []
+    src_loads: list[ParamTarget] = []
+    endpoints: list[ParamTarget] = []
+
+    # Place Frequency first, Height second inside General
+    for t in targets:
+        if t.kind == "frequency":
+            general.insert(0, t)
+        elif t.kind == "height_z":
+            general.append(t)
+        elif t.kind == "wire_coord" and t.axis == "length":
+            lengths.append(t)
+        elif t.kind in ("source_value", "load_value"):
+            src_loads.append(t)
+        else:
+            endpoints.append(t)
+
+    groups: list[tuple[str, list[ParamTarget]]] = []
+    if general:
+        groups.append(("Общие" if ru else "General", general))
+    if lengths:
+        groups.append(("Длины элементов" if ru else "Element Lengths", lengths))
+    if src_loads:
+        groups.append(("Источники и нагрузки" if ru else "Sources & Loads", src_loads))
+    if endpoints:
+        groups.append(("Концы проводов" if ru else "Wire Endpoints", endpoints))
+    return groups
+
+
+def format_scrub_value(target: ParamTarget, value_si: float) -> str:
+    """Format an SI scrub parameter value in crisp engineering units."""
+    scale, suffix, decimals, _step = display_unit_for_target(target, value_si)
+    scaled = float(value_si) * scale
+    if not math.isfinite(scaled):
+        return "—"
+    num = f"{scaled:.{decimals}f}".rstrip("0").rstrip(".")
+    if num in ("", "-0"):
+        num = "0"
+    return f"{num}{suffix}"
 
 
 def suggest_param_bounds(target: ParamTarget, current: float) -> tuple[float, float]:
@@ -114,6 +291,8 @@ class ParamScrubBarWidget(QFrame):
         self._cache: ParametricCache | None = None
         self._current_idx = 0
         self._busy = False
+        self._unit_scale = 1.0
+        self._unit_suffix = ""
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         root = QVBoxLayout(self)
@@ -125,17 +304,19 @@ class ParamScrubBarWidget(QFrame):
         row1.setSpacing(6)
         self._param_lbl = QLabel(self)
         self.param_combo = CleanComboBox(self)
-        self.param_combo.setMinimumWidth(140)
+        self.param_combo.setMinimumWidth(205)
+        self.param_combo.setMaxVisibleItems(16)
+        self.param_combo.view().setMinimumWidth(255)
         self._min_lbl = QLabel(self)
         self.min_spin = QDoubleSpinBox(self)
         self.min_spin.setRange(-1e12, 1e12)
-        self.min_spin.setDecimals(6)
-        self.min_spin.setMinimumWidth(96)
+        self.min_spin.setDecimals(3)
+        self.min_spin.setMinimumWidth(116)
         self._max_lbl = QLabel(self)
         self.max_spin = QDoubleSpinBox(self)
         self.max_spin.setRange(-1e12, 1e12)
-        self.max_spin.setDecimals(6)
-        self.max_spin.setMinimumWidth(96)
+        self.max_spin.setDecimals(3)
+        self.max_spin.setMinimumWidth(116)
         self._steps_lbl = QLabel(self)
         self.steps_spin = QSpinBox(self)
         self.steps_spin.setRange(3, 101)
@@ -223,11 +404,15 @@ class ParamScrubBarWidget(QFrame):
 
     def set_lang(self, lang: str) -> None:
         self._lang = lang if lang in CATALOG else "en"
+        if self._doc is not None:
+            self.set_document(self._doc)
         self._retranslate()
 
     def set_palette(self, pal: dict) -> None:
         self._pal = pal
         self._apply_palette()
+        if self._doc is not None:
+            self.set_document(self._doc)
 
     def _retranslate(self) -> None:
         self._param_lbl.setText(self._tr("scrub_param", "Parameter"))
@@ -264,30 +449,67 @@ class ParamScrubBarWidget(QFrame):
         self.cancel_btn.setVisible(self._busy)
         self._sync_frame_controls()
 
+    def _add_param_group_header(self, title: str) -> None:
+        self.param_combo.addItem(f"── {title} ──", None)
+        idx = self.param_combo.count() - 1
+        model = self.param_combo.model()
+        if hasattr(model, "item"):
+            it = model.item(idx)
+            if it is not None:
+                it.setFlags(Qt.ItemFlag.NoItemFlags)
+                fnt = QFont(it.font())
+                fnt.setBold(True)
+                it.setFont(fnt)
+                acc = str(self._pal.get("accent", "#2E8BFF"))
+                it.setForeground(QColor(acc))
+
+    def _find_target_index(self, target: ParamTarget) -> int:
+        want = format_param_target(target)
+        for i in range(self.param_combo.count()):
+            data = self.param_combo.itemData(i)
+            if isinstance(data, ParamTarget) and format_param_target(data) == want:
+                return i
+        return -1
+
     def set_document(self, doc) -> None:
         self._doc = doc
-        prev_spec = (
-            format_param_target(self.param_combo.currentData())
-            if self.param_combo.currentData() is not None
-            else None
-        )
+        prev_target = self.param_combo.currentData()
         self.param_combo.blockSignals(True)
         self.param_combo.clear()
+        first_selectable = -1
         if doc is not None and not getattr(doc, "has_surface", False):
-            for t in enumerate_doc_targets(doc):
-                self.param_combo.addItem(format_param_target(t), t)
-        if prev_spec is not None:
-            idx = self.param_combo.findText(prev_spec)
-            if idx >= 0:
-                self.param_combo.setCurrentIndex(idx)
+            raw_targets = enumerate_doc_targets(doc)
+            for grp_title, grp_items in _group_scrub_targets(
+                raw_targets, lang=self._lang
+            ):
+                self._add_param_group_header(grp_title)
+                for t in grp_items:
+                    try:
+                        ref_si = get_param_value(doc, t)
+                    except Exception:
+                        ref_si = None
+                    lbl = format_param_target_label(
+                        t, lang=self._lang, ref_si=ref_si
+                    )
+                    self.param_combo.addItem(lbl, t)
+                    if first_selectable < 0:
+                        first_selectable = self.param_combo.count() - 1
+        sel_idx = (
+            self._find_target_index(prev_target)
+            if isinstance(prev_target, ParamTarget)
+            else -1
+        )
+        if sel_idx >= 0:
+            self.param_combo.setCurrentIndex(sel_idx)
+        elif first_selectable >= 0:
+            self.param_combo.setCurrentIndex(first_selectable)
         self.param_combo.blockSignals(False)
         self._populate_bounds_for_current()
 
     def select_target(self, target: ParamTarget, doc=None) -> bool:
         if doc is not None:
             self.set_document(doc)
-        spec = format_param_target(target)
-        idx = self.param_combo.findText(spec)
+        idx = self._find_target_index(target)
         if idx < 0:
             return False
         self.param_combo.blockSignals(True)
@@ -299,6 +521,17 @@ class ParamScrubBarWidget(QFrame):
     def _on_target_changed(self, _idx: int) -> None:
         self._populate_bounds_for_current()
 
+    def _configure_spin_units(self, target: ParamTarget, ref_si: float) -> None:
+        scale, suffix, decimals, step = display_unit_for_target(target, ref_si)
+        self._unit_scale = float(scale)
+        self._unit_suffix = str(suffix)
+        for sp in (self.min_spin, self.max_spin):
+            sp.blockSignals(True)
+            sp.setDecimals(int(decimals))
+            sp.setSingleStep(float(step))
+            sp.setSuffix(self._unit_suffix)
+            sp.blockSignals(False)
+
     def _populate_bounds_for_current(self) -> None:
         target = self.param_combo.currentData()
         if target is None or self._doc is None:
@@ -306,8 +539,10 @@ class ParamScrubBarWidget(QFrame):
         try:
             cur = get_param_value(self._doc, target)
             lo, hi = suggest_param_bounds(target, cur)
-            self.min_spin.setValue(lo)
-            self.max_spin.setValue(hi)
+            ref = max(abs(cur), abs(lo), abs(hi))
+            self._configure_spin_units(target, ref)
+            self.min_spin.setValue(lo * self._unit_scale)
+            self.max_spin.setValue(hi * self._unit_scale)
         except Exception:
             return
 
@@ -362,8 +597,12 @@ class ParamScrubBarWidget(QFrame):
         if steps % 2 == 0:
             steps += 1
             self.steps_spin.setValue(steps)
+        scale = self._unit_scale if self._unit_scale > 0 else 1.0
         self.precompute_requested.emit(
-            target, float(self.min_spin.value()), float(self.max_spin.value()), steps
+            target,
+            float(self.min_spin.value()) / scale,
+            float(self.max_spin.value()) / scale,
+            steps,
         )
 
     def _sync_frame_controls(self) -> None:
@@ -394,8 +633,7 @@ class ParamScrubBarWidget(QFrame):
             self.refusal_lbl.setVisible(False)
             return
         frame = self._cache.frames[self._current_idx]
-        unit = self._cache.target.unit()
-        self.value_lbl.setText(f"{frame.value:g} {unit}".strip())
+        self.value_lbl.setText(format_scrub_value(self._cache.target, frame.value))
         if frame.status == "refused":
             self.metrics_lbl.setText("Zin —  SWR —  Ga —  F/B —")
             self.refusal_lbl.setText(

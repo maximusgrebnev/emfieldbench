@@ -1,21 +1,18 @@
 """AFB-05 §5 — Multi-Port / MIMO output tab widget.
 
-Vertically stacked, splitter-resizable collapsible sections (matching the
-Elements tab's ``QSplitter`` + ``SectionToggle`` disclosure pattern) so large
-N×N arrays (8×8, 16×16 AESA) get full panel width and any remaining expanded
-section — especially the S-Parameter Frequency Sweep chart — expands to fill
-all available vertical space when sibling sections are collapsed:
+Horizontal segmented sub-tabs (matching the Sweep and 3D View sub-tab bars)
+give each full-width view 100% of the Results pane height so large N×N arrays
+(19-el / 37-el / 64-el AESA) display dozens of rows without vertical cramping:
 1. S-Parameter Matrix (|S_ij| dB + phase°)
 2. MIMO ECC / Diversity Gain
-3. Excitation Weights & Active Port Impedance (seeded from model sources, with
-   From Sources / Uniform / P1 Only quick presets; zero-solver-call updates)
-4. S-Parameter Frequency Sweep (interactive chart with cursor-anchored wheel
-   zoom, 4-way drag/arrow pan, hover crosshair + readout, click-to-pin points
-   with collision-free ``FreeSpacePlacer`` plates, double-click / Fit reset,
+3. Excitation Weights & Active Port Impedance (responsive multi-column weights
+   beside Active Z / Active SWR on wide viewports; zero-solver-call updates)
+4. S-Parameter Frequency Sweep (interactive chart with 4-way drag/arrow pan,
+   hover crosshair + readout, click-to-pin plates, double-click / Fit reset,
    and dynamic resize-to-fit)
 
-Single-source documents (or 3D surface models) show an honest refusal card
-instead of an empty table. All chrome strings come from ``i18n.CATALOG``
+Single-source documents (or single-port 3D surfaces) show an honest refusal
+card instead of empty tables. All chrome strings come from ``i18n.CATALOG``
 (EN/RU); all colors come from ``theme.py`` palette tokens (all 4 themes).
 """
 from __future__ import annotations
@@ -27,7 +24,7 @@ from typing import Any
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -42,6 +39,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSplitter,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -49,7 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 from .chart_plates import FreeSpacePlacer
-from .controls import autosize_table_columns, make_disclosure_icon, polish_data_table
+from .controls import autosize_table_columns, polish_data_table
 from .i18n import CATALOG
 from .theme import LIGHT_PALETTE
 
@@ -61,6 +59,19 @@ def _fmt_db(value: float) -> str:
     if value is None or (isinstance(value, float) and math.isinf(value) and value < 0):
         return "-inf"
     return f"{value:.1f}"
+
+
+def _fmt_freq_mhz(freq_mhz: float) -> str:
+    """Format frequency without awkward scientific notation (e.g. 10.20 GHz or 14.15 MHz)."""
+    f = float(freq_mhz)
+    if not math.isfinite(f):
+        return "—"
+    if abs(f) >= 1000.0:
+        ghz = f / 1000.0
+        txt = f"{ghz:.3f}".rstrip("0").rstrip(".")
+        return f"{txt} GHz"
+    txt = f"{f:.3f}".rstrip("0").rstrip(".")
+    return f"{txt} MHz"
 
 
 class SParamSweepPlot(QWidget):
@@ -378,7 +389,7 @@ class SParamSweepPlot(QWidget):
         tr["vline"].set_xdata([fx, fx])
         tr["vline"].set_visible(True)
 
-        lines = [f"f = {fx:.4g} MHz"]
+        lines = [f"f = {_fmt_freq_mhz(fx)}"]
         anchor_y = None
         for dot, (lbl, vals, _col) in zip(tr["dots"], self._traces, strict=True):
             yv = float(vals[idx])
@@ -676,7 +687,7 @@ class SParamSweepPlot(QWidget):
             best_idx = int(np.argmin(s11_vals))
             if best_idx not in self._pinned_indices:
                 bx, by = float(f_mhz[best_idx]), float(s11_vals[best_idx])
-                b_txt = f"Min S11 {by:.1f} dB\n@ {bx:.4g} MHz"
+                b_txt = f"Min S11 {by:.1f} dB\n@ {_fmt_freq_mhz(bx)}"
                 ann = self._make_plate_annotation(
                     bx, by, b_txt, color=s11_col, marker="D", ms=5.5, zorder=7
                 )
@@ -687,7 +698,7 @@ class SParamSweepPlot(QWidget):
                 continue
             px = float(f_mhz[p_idx])
             py = float(self._traces[0][1][p_idx]) if self._traces else 0.0
-            p_lines = [f"{px:.4g} MHz"]
+            p_lines = [_fmt_freq_mhz(px)]
             for lbl, vals, _col in self._traces[:3]:
                 p_lines.append(f"{lbl} {float(vals[p_idx]):.1f} dB")
             p_txt = "\n".join(p_lines)
@@ -761,14 +772,13 @@ class SParamSweepPlot(QWidget):
 
 
 class MultiPortTabWidget(QWidget):
-    """Multi-Port / MIMO output tab with splitter-resizable collapsible sections."""
+    """Multi-Port / MIMO output tab with horizontal segmented sub-tabs."""
 
     compute_requested = Signal()
     export_touchstone_requested = Signal()
     weights_changed = Signal(object)  # emits list[complex]
 
     _SECTION_KEYS = ("s_matrix", "mimo_matrix", "weights", "sweep")
-    _HDR_H = 38
 
     def __init__(
         self,
@@ -786,10 +796,23 @@ class MultiPortTabWidget(QWidget):
         self._sweep: list = []
         self._source_weights: list[complex] = []
         self._weight_spins: list[tuple[QDoubleSpinBox, QDoubleSpinBox]] = []
-        self._sections: dict[str, dict[str, Any]] = {}
+        self._weight_cells: list[QWidget] = []
+        self._weight_cols: int = 0
+        self._active_subview: str = "s_matrix"
+        self._subtab_btns: dict[str, QPushButton] = {}
         self._build_ui()
         self.apply_palette(self._pal)
         self.retranslate_ui(self._lang)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._sync_weights_layout_orientation()
+        self._relayout_weight_grid()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._sync_weights_layout_orientation()
+        self._relayout_weight_grid()
 
     def _tr(self, key: str, fallback: str) -> str:
         return CATALOG.get(self._lang, CATALOG["en"]).get(key, fallback)
@@ -798,150 +821,35 @@ class MultiPortTabWidget(QWidget):
         return str(self._pal.get(key, fallback))
 
     # ------------------------------------------------------------------
-    # Collapsible splitter sections (same pattern as Elements tab el_splitter)
+    # Horizontal sub-tabs (matching Sweep & 3D View SegTrack pattern)
     # ------------------------------------------------------------------
 
-    def _make_section(
-        self,
-        key: str,
-        title_key: str,
-        title_fallback: str,
-        header_widgets: list[QWidget],
-        body: QWidget,
-        *,
-        min_h: int,
-        default_h: int,
-        expanded: bool = True,
-    ) -> QFrame:
-        card = QFrame()
-        card.setObjectName("InfoCard")
-        slay = QVBoxLayout(card)
-        slay.setContentsMargins(8, 6, 8, 6)
-        slay.setSpacing(6)
+    def active_subview(self) -> str:
+        return self._active_subview
 
-        hdr_bar = QFrame(card)
-        hdr_bar.setObjectName("SectionHeaderBar")
-        hdr_bar.setFixedHeight(30)
-        hrow = QHBoxLayout(hdr_bar)
-        hrow.setContentsMargins(6, 2, 6, 2)
-        hrow.setSpacing(6)
-        tbtn = QPushButton("", hdr_bar)
-        tbtn.setObjectName("SectionToggle")
-        tbtn.setFlat(True)
-        tbtn.setCursor(Qt.CursorShape.PointingHandCursor)
-        tbtn.setFixedHeight(26)
-        tbtn.setIconSize(QSize(14, 14))
-        tbtn.clicked.connect(
-            lambda _=False, k=key: self.set_section_expanded(
-                k, not self.is_section_expanded(k)
-            )
-        )
-        hrow.addWidget(tbtn)
-        hrow.addStretch(1)
-        for hw in header_widgets:
-            hrow.addWidget(hw)
-        slay.addWidget(hdr_bar)
-        slay.addWidget(body, 1)
-
-        if expanded:
-            card.setMinimumHeight(int(min_h))
-            card.setMaximumHeight(16777215)
-            body.setVisible(True)
-        else:
-            body.setVisible(False)
-            card.setMinimumHeight(self._HDR_H)
-            card.setMaximumHeight(self._HDR_H)
-
-        self._sections[key] = {
-            "card": card,
-            "toggle_btn": tbtn,
-            "body": body,
-            "title_key": title_key,
-            "title_fallback": title_fallback,
-            "expanded": bool(expanded),
-            "min_h": int(min_h),
-            "default_h": int(default_h),
-            "saved_h": int(default_h),
-        }
-        self._refresh_section_header(key)
-        return card
-
-    def _refresh_section_header(self, key: str) -> None:
-        entry = self._sections.get(key)
-        if not entry:
+    def set_active_subview(self, key: str) -> None:
+        if key not in self._SECTION_KEYS:
             return
-        icon_col = (
-            self._pal_get("accent", "#2E8BFF")
-            if entry["expanded"]
-            else self._pal_get("text", "#ECEEF2")
-        )
-        tbtn: QPushButton = entry["toggle_btn"]
-        tbtn.setIcon(
-            make_disclosure_icon(entry["expanded"], color=icon_col, size=16)
-        )
-        tbtn.setIconSize(QSize(16, 16))
-        title = self._tr(entry["title_key"], entry["title_fallback"]).replace("&", "&&")
-        tbtn.setText(title)
+        self._active_subview = key
+        idx = self._SECTION_KEYS.index(key)
+        self.mp_stack.setCurrentIndex(idx)
+        for k, btn in self._subtab_btns.items():
+            btn.setChecked(k == key)
+        self.tarc_lbl.setVisible(key == "weights")
+        self.sweep_clear_pins_btn.setVisible(key == "sweep")
+        if key == "weights":
+            self._sync_weights_layout_orientation()
+            self._relayout_weight_grid(force=True)
+        elif key == "sweep":
+            self.sweep_plot._relayout_plates(force=True)
 
+    # Backwards-compatible aliases for callers using the previous section API
     def is_section_expanded(self, key: str) -> bool:
-        entry = self._sections.get(key)
-        return bool(entry["expanded"]) if entry else True
+        return self._active_subview == key
 
     def set_section_expanded(self, key: str, expanded: bool) -> None:
-        sections = self._sections
-        if key not in sections:
-            return
-        keys = self._SECTION_KEYS
-        cur_sizes = self.mp_splitter.sizes()
-        for i, k in enumerate(keys):
-            ent = sections[k]
-            if ent["expanded"] and i < len(cur_sizes) and cur_sizes[i] > self._HDR_H + 12:
-                ent["saved_h"] = int(cur_sizes[i])
-
-        entry = sections[key]
-        want = bool(expanded)
-        entry["expanded"] = want
-        hdr_h = self._HDR_H
-        if want:
-            entry["card"].setMinimumHeight(int(entry["min_h"]))
-            entry["card"].setMaximumHeight(16777215)
-            entry["body"].setVisible(True)
-        else:
-            entry["body"].setVisible(False)
-            entry["card"].setMinimumHeight(hdr_h)
-            entry["card"].setMaximumHeight(hdr_h)
-        self._refresh_section_header(key)
-        self._redistribute_splitter(cur_sizes)
-
-    def _redistribute_splitter(self, prev_sizes: list[int] | None = None) -> None:
-        sections = self._sections
-        keys = self._SECTION_KEYS
-        hdr_h = self._HDR_H
-        any_exp = any(sections[k]["expanded"] for k in keys)
-        self._mp_tail_stretch.setVisible(not any_exp)
-
-        prev_sum = sum(prev_sizes) if prev_sizes else 0
-        total_h = max(prev_sum, self.mp_splitter.height(), 560)
-        if not any_exp:
-            new_sizes = [hdr_h for _ in keys]
-        else:
-            fixed = sum(hdr_h for k in keys if not sections[k]["expanded"])
-            avail = max(total_h - fixed, 160)
-            exp_keys = [k for k in keys if sections[k]["expanded"]]
-            weights = [
-                max(int(sections[k]["saved_h"]), int(sections[k]["min_h"]))
-                for k in exp_keys
-            ]
-            w_sum = sum(weights) or 1
-            alloc = {
-                k: max(int(sections[k]["min_h"]), int(round(avail * w / w_sum)))
-                for k, w in zip(exp_keys, weights, strict=True)
-            }
-            new_sizes = [
-                alloc[k] if sections[k]["expanded"] else hdr_h for k in keys
-            ]
-        self.mp_splitter.setSizes(new_sizes)
-        self.mp_splitter.updateGeometry()
+        if expanded and key in self._SECTION_KEYS:
+            self.set_active_subview(key)
 
     # ------------------------------------------------------------------
     # UI construction
@@ -949,8 +857,8 @@ class MultiPortTabWidget(QWidget):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(8, 8, 8, 8)
-        root.setSpacing(8)
+        root.setContentsMargins(0, 4, 0, 0)
+        root.setSpacing(6)
 
         # -- top toolbar row ------------------------------------------------
         toolbar = QHBoxLayout()
@@ -966,6 +874,10 @@ class MultiPortTabWidget(QWidget):
         self.include_sweep_chk.setChecked(False)
         self.summary_lbl = QLabel()
         self.summary_lbl.setObjectName("MutedLabel")
+        self.summary_lbl.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.summary_lbl.setContentsMargins(0, 0, 4, 0)
         toolbar.addWidget(self.compute_btn)
         toolbar.addWidget(self.export_btn)
         toolbar.addWidget(self.include_sweep_chk)
@@ -994,46 +906,65 @@ class MultiPortTabWidget(QWidget):
         self._refusal_box.setVisible(False)
         root.addWidget(self._refusal_box, 1)
 
-        # -- main vertical splitter container (like Elements tab) -----------
+        # -- main tabbed content container ----------------------------------
         self._content_widget = QWidget()
         self._content_widget.setObjectName("TabPage")
         content_lay = QVBoxLayout(self._content_widget)
         content_lay.setContentsMargins(0, 0, 0, 0)
-        content_lay.setSpacing(0)
+        content_lay.setSpacing(6)
 
-        self.mp_splitter = QSplitter(Qt.Orientation.Vertical)
-        self.mp_splitter.setChildrenCollapsible(False)
-        self.mp_splitter.setHandleWidth(6)
+        # Horizontal sub-tab pill bar (matches Sweep & 3D View bars)
+        sub_bar = QHBoxLayout()
+        sub_bar.setContentsMargins(0, 0, 0, 0)
+        sub_bar.setSpacing(6)
+        seg_track = QFrame(self._content_widget)
+        seg_track.setObjectName("SegTrack")
+        seg_track.setFixedHeight(28)
+        seg_lay = QHBoxLayout(seg_track)
+        seg_lay.setContentsMargins(3, 2, 3, 2)
+        seg_lay.setSpacing(2)
+        for key in self._SECTION_KEYS:
+            btn = QPushButton("", seg_track)
+            btn.setObjectName("SegButton")
+            btn.setCheckable(True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(
+                lambda _=False, k=key: self.set_active_subview(k)
+            )
+            seg_lay.addWidget(btn)
+            self._subtab_btns[key] = btn
+        self.btn_tab_s_matrix = self._subtab_btns["s_matrix"]
+        self.btn_tab_mimo = self._subtab_btns["mimo_matrix"]
+        self.btn_tab_weights = self._subtab_btns["weights"]
+        self.btn_tab_sweep = self._subtab_btns["sweep"]
+        sub_bar.addWidget(seg_track)
+        sub_bar.addStretch(1)
 
-        # Section 1: S-Parameter Matrix (full width, resizable)
+        # Right-aligned contextual widgets for active sub-tab
+        self.tarc_lbl = QLabel()
+        self.tarc_lbl.setObjectName("MutedLabel")
+        self.tarc_lbl.setContentsMargins(0, 0, 4, 0)
+        sub_bar.addWidget(self.tarc_lbl)
+
+        self.sweep_clear_pins_btn = QPushButton()
+        self.sweep_clear_pins_btn.setObjectName("ToolButton")
+        self.sweep_clear_pins_btn.setFixedHeight(26)
+        self.sweep_clear_pins_btn.setEnabled(False)
+        sub_bar.addWidget(self.sweep_clear_pins_btn)
+        content_lay.addLayout(sub_bar)
+
+        # Stacked full-height views
+        self.mp_stack = QStackedWidget(self._content_widget)
+
+        # Page 0: S-Parameter Matrix (100% height & width)
         self.s_table = self._make_table(min_h=84)
-        self.s_sec = self._make_section(
-            "s_matrix",
-            "mp_s_matrix",
-            "S-Parameter Matrix",
-            [],
-            self.s_table,
-            min_h=124,
-            default_h=210,
-            expanded=True,
-        )
-        self.mp_splitter.addWidget(self.s_sec)
+        self.mp_stack.addWidget(self.s_table)
 
-        # Section 2: MIMO ECC / Diversity Gain (full width, resizable)
+        # Page 1: MIMO ECC / Diversity Gain (100% height & width)
         self.mimo_table = self._make_table(min_h=84)
-        self.mimo_sec = self._make_section(
-            "mimo_matrix",
-            "mp_mimo_matrix",
-            "MIMO ECC / Diversity Gain",
-            [],
-            self.mimo_table,
-            min_h=124,
-            default_h=210,
-            expanded=True,
-        )
-        self.mp_splitter.addWidget(self.mimo_sec)
+        self.mp_stack.addWidget(self.mimo_table)
 
-        # Section 3: Excitation Weights + Active Port Impedance & SWR
+        # Page 2: Excitation Weights + Active Port Impedance & SWR
         self.btn_from_sources = QPushButton()
         self.btn_from_sources.setObjectName("ToolButton")
         self.btn_from_sources.setFixedHeight(26)
@@ -1046,10 +977,9 @@ class MultiPortTabWidget(QWidget):
         self.btn_port1.setObjectName("ToolButton")
         self.btn_port1.setFixedHeight(26)
         self.btn_port1.clicked.connect(self.apply_port1_weights)
-        self.tarc_lbl = QLabel()
-        self.tarc_lbl.setObjectName("MutedLabel")
 
         weights_body = QWidget()
+        weights_body.setObjectName("TabPage")
         w_lay = QVBoxLayout(weights_body)
         w_lay.setContentsMargins(0, 0, 0, 0)
         w_lay.setSpacing(6)
@@ -1065,8 +995,8 @@ class MultiPortTabWidget(QWidget):
 
         self._weights_host = QWidget()
         self._weights_lay = QGridLayout(self._weights_host)
-        self._weights_lay.setContentsMargins(2, 2, 2, 2)
-        self._weights_lay.setHorizontalSpacing(14)
+        self._weights_lay.setContentsMargins(2, 2, 4, 2)
+        self._weights_lay.setHorizontalSpacing(10)
         self._weights_lay.setVerticalSpacing(5)
         self._weights_lay.setAlignment(
             Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
@@ -1084,37 +1014,23 @@ class MultiPortTabWidget(QWidget):
         self.active_table = self._make_table(min_h=72)
         self.active_table.setColumnCount(4)
         self.active_table.verticalHeader().setVisible(False)
-        for ci, cw in enumerate((64, 132, 148, 96)):
-            self.active_table.setColumnWidth(ci, cw)
+        self._configure_active_table_columns()
 
         self.weights_splitter = QSplitter(Qt.Orientation.Vertical)
         self.weights_splitter.setChildrenCollapsible(False)
-        self.weights_splitter.setHandleWidth(5)
+        self.weights_splitter.setHandleWidth(6)
         self.weights_splitter.addWidget(self._weights_scroll)
         self.weights_splitter.addWidget(self.active_table)
-        self.weights_splitter.setStretchFactor(0, 0)
-        self.weights_splitter.setStretchFactor(1, 1)
-        self.weights_splitter.setSizes([84, 160])
-        w_lay.addWidget(self.weights_splitter, 1)
-
-        self.weights_sec = self._make_section(
-            "weights",
-            "mp_weights",
-            "Excitation Weights (Zero-Solve Active Metrics)",
-            [self.tarc_lbl],
-            weights_body,
-            min_h=168,
-            default_h=240,
-            expanded=True,
+        self.weights_splitter.setStretchFactor(0, 3)
+        self.weights_splitter.setStretchFactor(1, 2)
+        self.weights_splitter.setSizes([240, 220])
+        self.weights_splitter.splitterMoved.connect(
+            lambda *_a: self._relayout_weight_grid()
         )
-        self.mp_splitter.addWidget(self.weights_sec)
+        w_lay.addWidget(self.weights_splitter, 1)
+        self.mp_stack.addWidget(weights_body)
 
-        # Section 4: Interactive S-Parameter Frequency Sweep (fits available room!)
-        self.sweep_clear_pins_btn = QPushButton()
-        self.sweep_clear_pins_btn.setObjectName("ToolButton")
-        self.sweep_clear_pins_btn.setFixedHeight(24)
-        self.sweep_clear_pins_btn.setEnabled(False)
-
+        # Page 3: Interactive S-Parameter Frequency Sweep (100% height & width)
         self.sweep_plot = SParamSweepPlot(palette=self._pal, lang=self._lang)
         self.sweep_fig = self.sweep_plot.fig
         self.sweep_canvas = self.sweep_plot.canvas
@@ -1123,34 +1039,11 @@ class MultiPortTabWidget(QWidget):
         self.sweep_plot.pins_changed.connect(
             lambda count: self.sweep_clear_pins_btn.setEnabled(count > 0)
         )
+        self.mp_stack.addWidget(self.sweep_plot)
 
-        self.sweep_sec = self._make_section(
-            "sweep",
-            "mp_sweep_title",
-            "S-Parameter Frequency Sweep",
-            [self.sweep_clear_pins_btn],
-            self.sweep_plot,
-            min_h=170,
-            default_h=240,
-            expanded=False,
-        )
-        self.mp_splitter.addWidget(self.sweep_sec)
-
-        self.mp_splitter.setStretchFactor(0, 3)
-        self.mp_splitter.setStretchFactor(1, 3)
-        self.mp_splitter.setStretchFactor(2, 3)
-        self.mp_splitter.setStretchFactor(3, 4)
-        self.mp_splitter.setSizes([210, 210, 240, self._HDR_H])
-        content_lay.addWidget(self.mp_splitter, 1)
-
-        self._mp_tail_stretch = QWidget()
-        self._mp_tail_stretch.setSizePolicy(
-            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding
-        )
-        self._mp_tail_stretch.setVisible(False)
-        content_lay.addWidget(self._mp_tail_stretch, 1)
-
+        content_lay.addWidget(self.mp_stack, 1)
         root.addWidget(self._content_widget, 1)
+        self.set_active_subview("s_matrix")
 
     def _make_table(self, *, min_h: int = 84) -> QTableWidget:
         table = QTableWidget()
@@ -1246,8 +1139,6 @@ class MultiPortTabWidget(QWidget):
         self._update_active_metrics()
         if sweep_results is not None:
             self.set_sweep_results(sweep_results)
-            if len(sweep_results) >= 2:
-                self.set_section_expanded("sweep", True)
         else:
             self.sweep_plot.set_sweep(self._sweep)
 
@@ -1395,6 +1286,69 @@ class MultiPortTabWidget(QWidget):
     # Excitation weights (zero solver calls — cached S-matrix only)
     # ------------------------------------------------------------------
 
+    def _configure_active_table_columns(self) -> None:
+        hdr = self.active_table.horizontalHeader()
+        hdr.setStretchLastSection(False)
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        self.active_table.setColumnWidth(0, 56)
+        for ci in (1, 2, 3):
+            hdr.setSectionResizeMode(ci, QHeaderView.ResizeMode.Stretch)
+
+    def _sync_weights_layout_orientation(self) -> None:
+        """Place Excitation Weights beside Active Z/SWR on wide viewports (>= 920 px)
+        and stack them vertically on narrower panes so neither table gets stretched
+        across an empty horizontal void."""
+        wide = self.width() >= 920
+        want = Qt.Orientation.Horizontal if wide else Qt.Orientation.Vertical
+        if self.weights_splitter.orientation() != want:
+            self.weights_splitter.setOrientation(want)
+            if wide:
+                self._weights_scroll.setMaximumHeight(16777215)
+                tot = max(self.width() - 32, 880)
+                self.weights_splitter.setSizes([int(tot * 0.58), int(tot * 0.42)])
+            else:
+                self._apply_vertical_weights_height()
+
+    def _apply_vertical_weights_height(self) -> None:
+        n = len(self._weight_cells)
+        cols = max(1, self._weight_cols or 2)
+        n_rows = max(1, (n + cols - 1) // cols)
+        pref_h = min(190, max(42, n_rows * 32 + 8))
+        self._weights_scroll.setMaximumHeight(pref_h)
+        cur_w = self.weights_splitter.sizes()
+        tot_w = max(sum(cur_w), pref_h + 120)
+        self.weights_splitter.setSizes([pref_h, max(tot_w - pref_h, 96)])
+
+    def _compute_weight_cols(self) -> int:
+        n = len(self._weight_cells)
+        if n <= 1:
+            return max(1, n)
+        vp_w = self._weights_scroll.viewport().width()
+        if vp_w < 120:
+            # Before first showEvent, estimate from widget width
+            base = max(self.width() - 40, 560)
+            vp_w = int(base * 0.56) if self.width() >= 920 else base
+        cell_stride = 204  # compact port cell (~194 px) + 10 px gap
+        cols = max(2, min(n, 8, (vp_w + 10) // cell_stride))
+        return cols
+
+    def _relayout_weight_grid(self, *, force: bool = False) -> None:
+        if not self._weight_cells:
+            self._weight_cols = 0
+            return
+        cols = self._compute_weight_cols()
+        if not force and cols == self._weight_cols:
+            return
+        self._weight_cols = cols
+        while self._weights_lay.count():
+            self._weights_lay.takeAt(0)
+        for i, cell in enumerate(self._weight_cells):
+            self._weights_lay.addWidget(cell, i // cols, i % cols)
+        if self.weights_splitter.orientation() == Qt.Orientation.Horizontal:
+            self._weights_scroll.setMaximumHeight(16777215)
+        else:
+            self._apply_vertical_weights_height()
+
     def _rebuild_weight_spins(
         self, s_result, *, preferred_weights: list[complex] | None = None
     ) -> None:
@@ -1410,27 +1364,33 @@ class MultiPortTabWidget(QWidget):
             w = item.widget()
             if w is not None:
                 w.deleteLater()
+        for old in self._weight_cells:
+            old.deleteLater()
+        self._weight_cells = []
         self._weight_spins = []
+        self._weight_cols = 0
 
-        cols = 2 if n > 2 else n
         for i in range(n):
             cell = QWidget(self._weights_host)
+            cell.setSizePolicy(
+                QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+            )
             row = QHBoxLayout(cell)
             row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(6)
+            row.setSpacing(4)
             port_lbl = QLabel(f"P{i + 1}:")
-            port_lbl.setMinimumWidth(28)
+            port_lbl.setFixedWidth(30)
             amp = QDoubleSpinBox()
             amp.setRange(0.0, 100.0)
             amp.setSingleStep(0.1)
             amp.setDecimals(3)
-            amp.setMinimumWidth(82)
+            amp.setFixedWidth(76)
             phase = QDoubleSpinBox()
             phase.setRange(-180.0, 180.0)
             phase.setSingleStep(5.0)
             phase.setDecimals(1)
             phase.setSuffix("°")
-            phase.setMinimumWidth(88)
+            phase.setFixedWidth(80)
             amp.setValue(abs(init_w[i]))
             phase.setValue(math.degrees(math.atan2(init_w[i].imag, init_w[i].real)))
             amp.valueChanged.connect(self._on_weight_edited)
@@ -1438,16 +1398,11 @@ class MultiPortTabWidget(QWidget):
             row.addWidget(port_lbl)
             row.addWidget(amp)
             row.addWidget(phase)
-            row.addStretch(1)
-            self._weights_lay.addWidget(cell, i // cols, i % cols)
+            self._weight_cells.append(cell)
             self._weight_spins.append((amp, phase))
 
-        n_rows = max(1, (n + cols - 1) // cols)
-        pref_h = min(220, max(40, n_rows * 33 + 8))
-        self._weights_scroll.setMaximumHeight(pref_h)
-        cur_w = self.weights_splitter.sizes()
-        tot_w = max(sum(cur_w), pref_h + 120)
-        self.weights_splitter.setSizes([pref_h, max(tot_w - pref_h, 96)])
+        self._sync_weights_layout_orientation()
+        self._relayout_weight_grid(force=True)
 
     def _on_weight_edited(self, *_args) -> None:
         """Re-evaluate active_* / TARC from the cached S-matrix — ZERO solver calls."""
@@ -1508,8 +1463,8 @@ class MultiPortTabWidget(QWidget):
                 it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 it.setForeground(fg_col)
                 self.active_table.setItem(i, col, it)
-            self.active_table.setRowHeight(i, 28)
-        autosize_table_columns(self.active_table, min_col_w=64, max_col_w=240)
+            self.active_table.setRowHeight(i, 26)
+        self._configure_active_table_columns()
 
         if math.isfinite(tarc):
             tarc_db = _fmt_db(20.0 * math.log10(tarc)) if tarc > 0 else "-inf"
@@ -1517,7 +1472,7 @@ class MultiPortTabWidget(QWidget):
         else:
             self.tarc_lbl.setText("TARC —")
 
-        parts = [f"{n}×{n}", f"{s_result.freq_hz / 1e6:.2f} MHz"]
+        parts = [f"{n}×{n}", _fmt_freq_mhz(s_result.freq_hz / 1e6)]
         if n >= 2:
             isos = [
                 s_result.isolation_db(i, j)
@@ -1560,8 +1515,6 @@ class MultiPortTabWidget(QWidget):
         self.summary_lbl.setStyleSheet(f"color: {muted};")
         self.sweep_plot.set_palette(self._pal)
 
-        for key in list(self._sections):
-            self._refresh_section_header(key)
         if self._s_result is not None:
             self._populate_s_table(self._s_result)
             self._populate_mimo_table(self._mimo)
@@ -1569,6 +1522,7 @@ class MultiPortTabWidget(QWidget):
 
     def retranslate_ui(self, lang: str) -> None:
         self._lang = lang
+        ru = lang == "ru"
         self.compute_btn.setText(self._tr("mp_compute", "Compute S-Params / MIMO"))
         self.export_btn.setText(self._tr("mp_export_snp", "Export .sNp…"))
         self.include_sweep_chk.setText(self._tr("mp_include_sweep", "Include Sweep"))
@@ -1580,8 +1534,18 @@ class MultiPortTabWidget(QWidget):
         self.sweep_clear_pins_btn.setText(
             self._tr("mp_btn_clear_pins", "Clear Pins")
         )
-        for key in list(self._sections):
-            self._refresh_section_header(key)
+        tab_labels = {
+            "s_matrix": self._tr("mp_s_matrix", "S-Parameter Matrix"),
+            "mimo_matrix": self._tr("mp_mimo_matrix", "MIMO ECC / Diversity"),
+            "weights": (
+                "Веса и Active Z" if ru else "Excitation & Active Z"
+            ),
+            "sweep": (
+                "Частотный свип" if ru else "Frequency Sweep"
+            ),
+        }
+        for key, btn in self._subtab_btns.items():
+            btn.setText(tab_labels[key].replace("&", "&&"))
         self.active_table.setHorizontalHeaderLabels(
             [
                 self._tr("mp_col_port", "Port"),
