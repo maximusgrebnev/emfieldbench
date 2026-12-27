@@ -6,12 +6,16 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   test:
-    name: pytest (${{ matrix.os }}, py${{ matrix.python }})
+    name: pytest & packaging (${{ matrix.os }}, py${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -19,7 +23,7 @@ jobs:
         os: [ubuntu-latest, macos-15, windows-latest]
         python: ["3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Install uv
         run: pip install uv
       - name: Sync (core + dev, CPU-only)
@@ -31,12 +35,16 @@ jobs:
           QT_QPA_PLATFORM: "offscreen"
           MPLBACKEND: "Agg"
         run: uv run pytest -q
+      - name: Packaging smoke (build/install/run)
+        env:
+          EMFIELDBENCH_PACKAGING: "1"
+        run: uv run pytest tests/test_m8h_packaging.py -q
 
   gui-smoke:
     name: GUI smoke (offscreen, ubuntu)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Install uv
         run: pip install uv
       - name: Qt offscreen system deps (Ubuntu)
@@ -68,21 +76,3 @@ jobs:
           tests/test_ground_presets_and_popup_hover.py
           tests/test_context_help_and_docs.py
           tests/test_runtime_portable.py -q
-
-  packaging:
-    name: packaging smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install uv
-        run: pip install uv
-      - name: Sync (dev)
-        run: uv sync --group dev
-      - name: Build/install/run the built artifact
-        env:
-          EMFIELDBENCH_PACKAGING: "1"
-        run: uv run pytest tests/test_m8h_packaging.py -q

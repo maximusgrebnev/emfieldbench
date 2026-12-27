@@ -50,10 +50,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -71,7 +71,7 @@ jobs:
           QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg "$BIN" solve benchmarks/bakeoffs/decks/free_u41.emfb.json
 
       - name: Upload macOS .dmg artifact (${{ matrix.arch }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: EMFieldBench-macOS-${{ matrix.arch }}
           path: dist/release/*macos-${{ matrix.arch }}.dmg
