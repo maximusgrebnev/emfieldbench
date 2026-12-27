@@ -509,6 +509,7 @@ def test_cuda_setup_diagnosis_and_dialog(tmp_path, monkeypatch):
 
     # 5. CudaSetupDialog renders cleanly in EN and RU with both install actions
     monkeypatch.undo()
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.ui.cuda_setup_dialog import CudaSetupDialog

@@ -234,10 +234,10 @@ def test_viewport_cross_kind_camera_isolation_headless_and_gl_mock(monkeypatch):
 
 
 def test_expanded_floor_options_and_adaptive_rings():
-    from emfieldbench.ui.view3d import reference_net_scene
-
     _ensure_qapp()
+    pytest.importorskip("pyvista")
     from emfieldbench.ui.main_window import build_main_window
+    from emfieldbench.ui.view3d import reference_net_scene
 
     win = build_main_window(auto_compute=False)
     try:

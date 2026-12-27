@@ -33,6 +33,7 @@ def _zin(doc, freq=FREQ):
 
 
 def test_inverse_chart_math_exact():
+    pytest.importorskip("PySide6")
     from emfieldbench.ui.smith_view import (
         smith_gamma,
         smith_z_from_gamma,

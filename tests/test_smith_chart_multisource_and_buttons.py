@@ -214,6 +214,7 @@ def test_gui_smith_pad_refusal_after_resonate_clears_stale_state_and_keeps_banne
     or axial helix) must clear the stale Resonate Apply button and preview
     overlay, show the honest refusal in the Smith HUD, and NOT flip the top
     project sync banner into a red error state."""
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.ui.main_window import build_main_window

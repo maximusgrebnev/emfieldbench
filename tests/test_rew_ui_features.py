@@ -11,6 +11,7 @@ import pytest
 
 
 def _qapp():
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     return QApplication.instance() or QApplication([])
@@ -137,6 +138,7 @@ def test_crosshair_interpolation_midpoint_and_out_of_range():
 
 
 def test_load_reactance_resonance_and_solver_zin_shift():
+    pytest.importorskip("PySide6")
     from emfieldbench.formulation.loads import load_impedance
     from emfieldbench.model.document import AntennaDocument
     from emfieldbench.solver import get_backend
@@ -510,11 +512,12 @@ def test_gui_offscreen_legend_band_ribbon_tdr_waterfall_and_load_cards():
 
 
 def test_waterfall_scene_and_offscreen_png_export(tmp_path):
+    _qapp()
+    pytest.importorskip("pyvista")
     from emfieldbench.analysis.waterfall import compute_pattern_waterfall
     from emfieldbench.ui.view3d import waterfall_scene
     from emfieldbench.ui.viewport_qt import Viewport3D, format_scene_summary
 
-    _qapp()
     doc = _preset_doc("yagi_5el_20m")
     res = compute_pattern_waterfall(
         doc, np.linspace(13.87e6, 14.43e6, 9), cut="az", step_deg=15.0
@@ -550,9 +553,9 @@ def test_waterfall_scene_and_offscreen_png_export(tmp_path):
 def test_results_header_export_all_chart_types_and_applicability(tmp_path):
     """RESULTS header Export ▾ adapts to every chart tab/sub-mode/geometry,
     hides when inapplicable, and writes valid PNG/CSV/STL/MIMO files."""
+    app = _qapp()
     from emfieldbench.ui.main_window import build_main_window
 
-    app = _qapp()
     win = build_main_window(auto_compute=False)
     win.resize(1360, 860)
     win.show()

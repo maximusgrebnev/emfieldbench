@@ -108,6 +108,7 @@ def test_csv(tmp_path):
 
 
 def test_gui_widget():
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.ui.tdr_view import TdrPlotWidget
@@ -184,6 +185,7 @@ def test_cli_tdr_end_to_end(tmp_path, capsys):
 
 
 def test_gui_mainwindow_sweep_tdr_subview(monkeypatch):
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     import emfieldbench.solver as solver_mod

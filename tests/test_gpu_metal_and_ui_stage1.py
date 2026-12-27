@@ -215,6 +215,7 @@ def test_settings_toggle_pinned_project_and_ground_tooltips(tmp_path: Path):
     - opening a project referencing an experimental backend pins it temporarily;
     - per-item ToolTipRole & active one-line Ground hint in EN and RU.
     """
+    pytest.importorskip("PySide6")
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
@@ -349,6 +350,7 @@ def test_settings_toggle_pinned_project_and_ground_tooltips(tmp_path: Path):
 def test_preset_reference_specs_complete_and_compare_dialog(monkeypatch):
     """All 56 built-in presets have textbook/datasheet target values, and
     CompareSolversDialog includes gpu_metal when available + renders target card."""
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.preset_references import (
@@ -562,6 +564,7 @@ def test_compare_platform_subtitle_cuda_main_and_no_clipping(monkeypatch):
     """Verify platform-aware Compare Solvers subtitle, CUDA gpu_dense main-tier
     inclusion in comparisons, unclipped Settings combo width, and wrapped
     CompareSolversDialog row heights."""
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.ui import compare_dialog as cdlg
@@ -672,6 +675,7 @@ def test_compare_platform_subtitle_cuda_main_and_no_clipping(monkeypatch):
 def test_single_default_solver_from_settings_applied_initially(tmp_path):
     """Verify Settings' single default_backend (factory default: galerkin_pws)
     is applied on startup, New Project, Preset switch, and unsolved project open."""
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.io.project import save_project

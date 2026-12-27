@@ -1782,6 +1782,7 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
 
 def test_configurable_rwg_edge_limit_settings_ram_bounds_and_ui(tmp_path: Path) -> None:
     """Dense RWG cap defaults to 8500 (covers 5x5 subdiv 4 & 6x6 subdiv 3), scales by RAM."""
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.formulation.rwg import (
@@ -1957,6 +1958,7 @@ def test_open_local_project_and_zref_updates_preserve_full_setup(tmp_path: Path)
 
 def test_top_preset_combo_resets_to_custom_when_geometry_unrelated(tmp_path: Path) -> None:
     """Top preset selector switches to Custom / Manual when loaded/mutated geometry diverges."""
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.ai.tools import dispatch_tool
@@ -2026,6 +2028,7 @@ def test_top_preset_combo_resets_to_custom_when_geometry_unrelated(tmp_path: Pat
 
 def test_copilot_slash_commands_context_meter_and_auto_compaction(tmp_path: Path) -> None:
     """Slash commands, live context usage meter, manual /compact, and auto-compaction."""
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.ai.client import run_copilot_turn
@@ -2268,6 +2271,7 @@ def test_copilot_slash_commands_context_meter_and_auto_compaction(tmp_path: Path
 
 def test_wire_table_selection_and_batch_bar_reset_on_project_load(tmp_path: Path) -> None:
     """Column selections & batch bar (× 1.4 Proportional) clear when loading another project."""
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.ai.tools import dispatch_tool
@@ -2385,6 +2389,7 @@ def test_mcp_streamable_http_and_sse_transport_dispatch(capsys) -> None:
         mcp_server.run_mcp_server(_FakeMcpV2(), transport="streamable-http", port=70000)
 
     # Real installed mcp SDK builds a live Starlette streamable-http ASGI app
+    pytest.importorskip("mcp")
     srv = mcp_server.create_mcp_server()
     if hasattr(srv, "streamable_http_app"):
         asgi_app = srv.streamable_http_app(streamable_http_path="/mcp", host="127.0.0.1")
@@ -2529,6 +2534,7 @@ def test_settings_dialog_mcp_harness_buttons_and_i18n(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Settings dialog exposes one-click Add/Update/Remove/Copy buttons for all 6 harnesses."""
+    pytest.importorskip("PySide6")
     import tomllib
 
     from PySide6.QtWidgets import QApplication
@@ -2744,6 +2750,7 @@ def test_general_provider_url_api_key_upsert_discovery_and_json_import() -> None
 
 def test_add_model_provider_dialog_and_settings_wiring() -> None:
     """AddModelProviderDialog adds URL+API-key & multi-fetched models in EN & RU."""
+    pytest.importorskip("PySide6")
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QLineEdit
 
@@ -2841,6 +2848,7 @@ def test_add_model_provider_dialog_and_settings_wiring() -> None:
 
 def test_ai_copilot_reasoning_effort_variants_payload_and_ui(tmp_path: Path) -> None:
     """Reasoning effort variants, payload wiring, Settings persistence, and Copilot UI."""
+    pytest.importorskip("PySide6")
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -3057,6 +3065,7 @@ def test_ai_copilot_reasoning_effort_variants_payload_and_ui(tmp_path: Path) -> 
 
 def test_rounded_chart_viewports_and_hidpi_copilot_chevrons() -> None:
     """All chart/3D viewports use 10px rounded corners and Copilot uses crisp 14-15px chevrons."""
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
 
     from emfieldbench.settings import default_settings
@@ -3173,6 +3182,7 @@ def test_tables_autosize_hover_clear_auto_effort_and_dynamic_effort_card(
 ) -> None:
     """Tables fit full values without truncation; hover clears after popup; Auto effort shows;
     Thinking effort card dynamically places right / left / overlap so it never disappears."""
+    pytest.importorskip("PySide6")
     from PySide6.QtCore import QRect, QSize, Qt
     from PySide6.QtGui import QFontMetrics
     from PySide6.QtWidgets import (
@@ -3445,6 +3455,7 @@ def test_binary_context_limit_and_appearance_color_schemes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """1024 binary context tiers (8K..2M) + Appearance color schemes & custom colors."""
+    pytest.importorskip("PySide6")
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QApplication, QColorDialog, QLabel, QPushButton
 

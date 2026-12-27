@@ -502,6 +502,7 @@ def test_adaptive_null_steering_array_physics_and_multiport():
 
 
 def test_all_tables_have_interactive_draggable_column_dividers():
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication, QHeaderView
 
     from emfieldbench.ui.compare_dialog import CompareSolversDialog

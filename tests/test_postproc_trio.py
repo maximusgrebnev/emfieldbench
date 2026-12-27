@@ -164,10 +164,6 @@ def test_hotspots_dipole_and_uniform_wire():
 
 
 def test_cli_feedline_and_gui_postproc_trio(tmp_path, capsys, monkeypatch):
-    from PySide6.QtWidgets import QApplication
-
-    from emfieldbench.ui.main_window import build_main_window
-
     doc = preset_document(find_preset("dipole_20m"))
     proj = tmp_path / "dip.emfb.json"
     save_project(doc, proj)
@@ -189,6 +185,11 @@ def test_cli_feedline_and_gui_postproc_trio(tmp_path, capsys, monkeypatch):
     cli_data = json.loads(capsys.readouterr().out)
     assert cli_data["line_loss_db"] < 0.0
     assert 0.0 < cli_data["delivered_power_fraction"] < 1.0
+
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from emfieldbench.ui.main_window import build_main_window
 
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)

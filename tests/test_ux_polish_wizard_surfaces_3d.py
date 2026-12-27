@@ -11,28 +11,31 @@ from __future__ import annotations
 import math
 
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import QApplication
 
-from emfieldbench.discretization.segment import discretize_document
-from emfieldbench.formulation.rwg_meshes import (
+pytest.importorskip("PySide6")
+
+from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QWheelEvent  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from emfieldbench.discretization.segment import discretize_document  # noqa: E402
+from emfieldbench.formulation.rwg_meshes import (  # noqa: E402
     SURFACE_TEMPLATES,
     build_surface_mesh_from_spec,
     default_surface_params,
 )
-from emfieldbench.model import builders
-from emfieldbench.model.document import SurfaceSpec
-from emfieldbench.model.parametric import (
+from emfieldbench.model import builders  # noqa: E402
+from emfieldbench.model.document import SurfaceSpec  # noqa: E402
+from emfieldbench.model.parametric import (  # noqa: E402
     parametric_controls_state,
     retessellate_parametric,
 )
-from emfieldbench.ui.build_dialog import TEMPLATE_SPECS
-from emfieldbench.ui.controls import CheckedCategoryComboBox
-from emfieldbench.ui.element_preview import ElementPreviewWidget
-from emfieldbench.ui.main_window import build_main_window
-from emfieldbench.ui.pattern_view import PatternPlot
-from emfieldbench.ui.smith_view import SmithPlot
+from emfieldbench.ui.build_dialog import TEMPLATE_SPECS  # noqa: E402
+from emfieldbench.ui.controls import CheckedCategoryComboBox  # noqa: E402
+from emfieldbench.ui.element_preview import ElementPreviewWidget  # noqa: E402
+from emfieldbench.ui.main_window import build_main_window  # noqa: E402
+from emfieldbench.ui.pattern_view import PatternPlot  # noqa: E402
+from emfieldbench.ui.smith_view import SmithPlot  # noqa: E402
 
 
 def _make_wheel_event(pos: QPointF, *, px_y: int = 0, ang_y: int = 0) -> QWheelEvent:

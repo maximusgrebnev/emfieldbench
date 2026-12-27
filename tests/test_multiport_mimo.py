@@ -217,10 +217,6 @@ def test_touchstone_snp_roundtrip_and_guards(tmp_path: Path):
 
 
 def test_cli_and_gui_multiport_mimo(tmp_path: Path, capsys, monkeypatch):
-    from PySide6.QtWidgets import QApplication
-
-    from emfieldbench.ui.main_window import build_main_window
-
     doc = preset_document(find_preset("turnstile_2m"))
     proj = tmp_path / "turn.emfb.json"
     save_project(doc, proj)
@@ -256,6 +252,11 @@ def test_cli_and_gui_multiport_mimo(tmp_path: Path, capsys, monkeypatch):
     assert cli.main(["s-params", str(dip_p)]) == 2
 
     # GUI offscreen: single-source shows honest refusal; 2-source renders & zero-solve weights
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from emfieldbench.ui.main_window import build_main_window
+
     app = QApplication.instance() or QApplication([])
     win = build_main_window(auto_compute=False)
     try:

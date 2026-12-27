@@ -1634,6 +1634,7 @@ def test_sweep_zoom_disabled_1deg_net_edges_and_main_thread_vtk(
     import threading
     from types import SimpleNamespace
 
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench import presets as P
@@ -1800,6 +1801,7 @@ def test_banner_clean_currents_ma_ua_batched_vtk_heavy_10_to_5_and_progress() ->
        runs with live linear progress updates (banner_progress &
        v3d_progress_bar).
     """
+    pytest.importorskip("PySide6")
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
@@ -2014,6 +2016,7 @@ def test_ground_plane_3d_toggle_and_one_action_altitude_controls() -> None:
        View (live recalc + Ground checkbox toggle), and modal Editor (with
        z=0 toggle and Undo/Redo).
     """
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench import presets as P
@@ -2306,6 +2309,7 @@ def test_ground_orientation_switcher_and_wires_ground_projection():
        + `Orient`), and Modal Editor `Orient` switcher + Undo all work cleanly
        and stay enabled even in Free space.
     """
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench import presets as P
@@ -2443,6 +2447,7 @@ def test_3d_1to1_height_scale_and_camera_tracking_across_height_swings():
        viewing direction and leaving same-bounds close-up zooms untouched.
     """
     import numpy as np
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench import presets as P
@@ -2586,6 +2591,8 @@ def test_polarization_math_multifeed_turnstile_radial_star_and_gui():
     )
     from emfieldbench.solver import get_backend
     from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    pytest.importorskip("PySide6")
+    pytest.importorskip("pyvista")
     from emfieldbench.ui.view3d import pattern_scene
     from emfieldbench.ui.viewport_qt import format_scene_summary
 
@@ -2778,6 +2785,8 @@ def test_collapsible_preset_groups_3d_height_indicator_and_realworld_presets(tmp
     from emfieldbench.settings import AppSettings, load_settings, save_settings
     from emfieldbench.solver import get_backend
     from emfieldbench.solver.protocol import SolveProblem, SolverOptions
+    pytest.importorskip("PySide6")
+    pytest.importorskip("pyvista")
     from emfieldbench.ui.view3d import (
         ground_plane_scene,
         height_indicator_scene,
@@ -2999,6 +3008,7 @@ def test_log_blank_lines_and_auto_apply_ground_orient_single_row():
     3. 3D View keeps ONLY the Ground visibility checkbox (no ground/h/orient
        value controls on the chart toolbar).
     """
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication, QPushButton
 
     from emfieldbench.ui.main_window import build_main_window
@@ -3109,6 +3119,7 @@ def test_chart_fullscreen_and_detachable_multi_monitor_window():
        detached window, re-docks smoothly on closeEvent or Dock or layout click,
        and supports live EN/RU translation.
     """
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.ui.main_window import build_main_window
@@ -3227,6 +3238,7 @@ def test_banner_stop_button_appears_after_15s_and_cancels_cleanly():
     """
     import time
 
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.ui.main_window import build_main_window
@@ -3315,6 +3327,7 @@ def test_typed_build_antenna_wizard_all_32_templates_and_editor_integration():
     5. Tools -> Optimizer logs real res.swr / res.evals and refreshes smart
        bounds from active doc on reopen.
     """
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication, QLineEdit
 
     from emfieldbench.model import builders
@@ -3461,6 +3474,7 @@ def test_wire_table_single_click_inline_edit_vs_double_click_modal_editor():
     """
     import time
 
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QAbstractItemView, QApplication
 
     from emfieldbench.ui.main_window import build_main_window
@@ -3544,6 +3558,7 @@ def test_inline_table_auto_apply_and_apply_edits_removed():
     3. Inline cell edits in Elements (src_table / ld_table) also auto-apply
        on change and silently no-op on unchanged / Escape.
     """
+    pytest.importorskip("PySide6")
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import (
@@ -3731,6 +3746,7 @@ def test_gpu_dense_labels_marked_experimental_in_all_catalogs():
     with [CPU] or [GPU], and CUDA (gpu_dense) is a primary main solver without
     an (Experimental) suffix."""
     from emfieldbench.ui.i18n import CATALOG
+    pytest.importorskip("PySide6")
     from emfieldbench.ui.settings_dialog import _STRINGS
 
     cpu_keys = (
@@ -3765,6 +3781,7 @@ def test_solve_tab_method_names_and_typed_elements_dialogs():
     3. Elements tab has typed zero-JSON SourceEditDialog & LoadEditDialog
        (rjx, rlc, trap with live f0, laplace) and auto-apply remove actions.
     """
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QAbstractItemView, QApplication, QPushButton
 
     from emfieldbench.ui.elements_dialog import (
@@ -3959,6 +3976,7 @@ def test_3d_upper_hemisphere_camera_framing_and_free_pan_controls():
        with live EN/RU localization and Viewport3D sync.
     """
     import numpy as np
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.analysis.derived import gain_dbi
@@ -4070,6 +4088,7 @@ def test_nec2c_disabled_when_missing_and_settings_install_remove(
     import shutil as _shutil
     import stat as _stat
 
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.solver.nec2c import (
@@ -4407,6 +4426,7 @@ def test_compare_solvers_dialog_and_use_selected():
     """Verify CompareSolversDialog runs Galerkin v2 + Pulse v1 (+ NEC-2 if
     installed), supports 2x mesh refinement, localizes cleanly in RU, and
     switches the main window's solver method via Use Selected Method."""
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.ui.main_window import build_main_window
@@ -4704,6 +4724,7 @@ def test_rwg_3d_surface_backend_and_solid_meshes():
     workbench integration (no separate patch dialog)."""
     import numpy as np
     import pytest
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.formulation.conductor import WIRE_MATERIALS
@@ -4970,6 +4991,7 @@ def test_unified_3d_surface_presets_roundtrip_wizard_and_compare(tmp_path):
     AddElementDialog wizard build, CompareSolversDialog, and honest refusal on
     wire-only backends."""
     import pytest
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench.discretization.segment import discretize_document
@@ -5044,6 +5066,7 @@ def test_unified_3d_surface_presets_roundtrip_wizard_and_compare(tmp_path):
 def test_3d_grid_axis_mm_precision_and_ground_camera_upright():
     """Small SHF/UHF antennas display crisp mm axis ticks (never rounded to
     0.0) and switching from free space to real/PEC ground always keeps +Z up."""
+    pytest.importorskip("PySide6")
     from emfieldbench.ui.viewport_qt import (
         Viewport3D,
         _adapt_camera_for_bounds,
@@ -5214,6 +5237,7 @@ def test_preset_defaults_no_save_grouped_solvers_cuda_and_tool_paths(
     import stat as _stat
     from pathlib import Path
 
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
 
     from emfieldbench import presets as P

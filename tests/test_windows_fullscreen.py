@@ -12,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 def test_windows_fullscreen_border_sets_ws_border(monkeypatch):
     """The native workaround must preserve existing styles and be idempotent."""
+    pytest.importorskip("PySide6")
     from emfieldbench.ui import main_window
 
     get_style = Mock(return_value=0x00010000)

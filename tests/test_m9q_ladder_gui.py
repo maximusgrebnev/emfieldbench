@@ -40,10 +40,10 @@ def _open(win):
 
 
 def test_defaults_and_refusal_on_small_deck():
+    _qapp()
     from emfieldbench.io.project import load_project
     from emfieldbench.ui.main_window import build_main_window
 
-    _qapp()
     win = build_main_window(DECK)
     try:
         _dlg, report, tgt, pos, _ev, run, apply_btn = _open(win)
@@ -59,10 +59,10 @@ def test_defaults_and_refusal_on_small_deck():
 
 
 def test_bad_input_refused_without_touching_anything():
+    _qapp()
     from emfieldbench.io.project import load_project
     from emfieldbench.ui.main_window import build_main_window
 
-    _qapp()
     win = build_main_window(DECK)
     try:
         _dlg, report, tgt, _pos, _ev, run, apply_btn = _open(win)

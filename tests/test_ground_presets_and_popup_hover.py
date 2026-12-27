@@ -14,6 +14,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
+
+pytest.importorskip("PySide6")
+
 from PySide6.QtCore import QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QCursor, QPainter, QPixmap  # noqa: E402
 from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionViewItem  # noqa: E402
