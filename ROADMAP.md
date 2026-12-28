@@ -112,10 +112,10 @@
 
 ---
 
-## 🚧 Active Track — `v0.2.0` Design-Iteration Workbench (`AFB-01`…`AFB-10`)
+## ✅ Shipped — `v0.2.0` Design-Iteration Workbench (`AFB-01`…`AFB-10`, 10/10 Shipped)
 
 > **Master Agent Plan & Audited Specs:** [docs/plans/v0.2.0/README.md](docs/plans/v0.2.0/README.md)
-> Turns EMFieldBench from a solver workbench into a full design-iteration
+> Turned EMFieldBench from a solver workbench into a full design-iteration
 > workbench with **zero solver kernel changes** — all 10 phases are headless
 > core/analysis, I/O, UI, or orchestration on top of the verified MoM core.
 
@@ -136,14 +136,15 @@
   optional top-level `head`, `branches`, `revisions`; `AFB-02` adds optional
   `setup.limits` (excluded from `document_model_hash` so mask edits don't
   invalidate EM solves).
-- **Release gate:** version bumps `0.1.1 → 0.2.0` only after `AFB-10` with full
-  `pytest`, `ruff`, headless-purity, and `test_m9c_i18n.py` green.
+- **Shipped release gate:** `v0.2.0` shipped with full `pytest`, `ruff`,
+  headless-purity, and `test_m9c_i18n.py` green, plus macOS Homebrew cask /
+  `.dmg`, Windows portable `.exe`/`.zip` (`-HostCuda`), and Linux `.AppImage` / `.tar.gz`.
 
 ---
 
-## 🚧 Next Track — `v0.3.0` (`AFB-11`), M10 Remainder & M11
+## 🚧 Active Track — `v0.3.0` Scale, Native Kernels, Trust & Dielectric MoM (`AFB-11`…`AFB-15`, M10 Pt 2)
 
-### `AFB-11` — CAD Mesh Import (`.stl`/`.obj`) & Parametric Arbitrary-Ring Custom AESA
+### `AFB-11` — CAD Mesh Import (`.stl`/`.obj`) & Parametric Arbitrary-Ring Custom AESA *(core landed; GUI dialog & parity tests finishing)*
 
 - **Audited Spec:** [AFB-11_CAD_Mesh_Import_Custom_AESA.md](docs/plans/v0.3.0/specs/AFB-11_CAD_Mesh_Import_Custom_AESA.md)
 - **Module A (CAD Mesh Import):** Pure headless ASCII/binary `.stl` & `.obj` parser (`io/cad_mesh.py`), spatial vertex welding, 4-gate `validate_rwg_mesh` (`MeshValidationError`), `imported_mesh` `SurfaceSpec` (+ `zlib+base64` option for `>5k` triangles), `--feed-xyz` / 3D edge-pick / `.obj` two-group bridge feeds, CLI `import-mesh`, and GUI import preview dialog.
@@ -161,31 +162,78 @@
 - **3D Surface H-Matrix Backend (`20k–60k+` edges):** Wire `RwgHierarchicalOperator` + block-Jacobi / near-block ILU preconditioned GMRES into `HmatBackend`, plus multi-level cluster tree & native Rust ABI v3 ACA/matvec to unlock 12-ring 469-element AESAs and fine CAD meshes beyond the dense RAM/VRAM ceiling.
 - **GPU Mixed-Precision & Hybrid Speedups:** RTX 4090 `FP32` LU + `FP64` iterative refinement (exploiting 64× FP32/FP64 TFLOPS while preserving `< 1e-12` accuracy), RWG sweep mesh/basis caching, and Rust PWS near-pair offload inside `gpu_metal` / `gpu_dense`.
 
-### M10 — Multi-port arrays & matching networks
+### `AFB-14` — Engineering Trust, 1-Click Mesh Convergence & Measured Hardware Benchmarks
 
-- **Part 1 (✅ done — delivered by `AFB-05` in `v0.2.0`):** Multi-port `Y`/`Z`/`S`
+- **1-Click Mesh Convergence Verification (`emfieldbench verify-mesh` + GUI "Verify Mesh"):** Automatically re-solves the active model at refined discretization (`~1.4×` denser wire segments, RWG triangles, or volumetric tetrahedra) and stamps `Δ|S11|`, `ΔZin`, `ΔGain`, `ΔAR`, and power-balance residual directly into the Results bar and PDF report dossier — bringing automated adaptive-convergence confidence to every solve.
+- **Explicit Validity Envelope & Physics-Regime Audit:** Automatic trust diagnostics on every solve and export flagging thin-wire radius/spacing violations, coarse RWG edges (`> λ/10`), power-balance drift (`> 1%`), unmodeled dielectric substrate approximations when PEC-only MoM is applied to planar patches, and solver conditioning warnings.
+- **Public Measured-Hardware & Cross-Solver Benchmark Suite:** Versioned benchmark cards and overlay plots comparing EMFieldBench against published IEEE/NASA **VNA + anechoic chamber measurements** (standard gain horn, microstrip patch on Rogers/FR-4, cavity-backed slot, helix, Yagi, canonical Mie dielectric sphere) and cross-validated against `nec2c`, **Palace (FEM)**, and **openEMS (FDTD)** with explicit per-observable error bars.
+
+### `AFB-15` — Native Dielectric & Planar Substrate MoM (PMCHWT & 2.5D Multilayer)
+
+- **PMCHWT Homogeneous 3D Dielectric RWG MoM:** Coupled electric + magnetic surface currents `(J_s, M_s)` on triangular surface meshes extending the native Rust + Apple Metal + NVIDIA CUDA MoM stack to finite homogeneous dielectric bodies (`ε_r`, `tan δ`, `μ_r`) — unlocking radomes, dielectric lenses, dielectric resonator antennas (DRAs), plastic device housings, and finite patch substrates with zero volumetric air-box meshing.
+- **2.5D Multilayer Planar Green's Function MoM:** Stratified planar dielectric stackups (FR-4, Rogers RO4350B / RT5880, Isola, Megtron, prepreg/core/soldermask) with vertical via/probe transitions for fast full-wave modeling of microstrip patches, stacked patches, CPW lines, and planar phased arrays.
+
+### M10 — Multi-Port Arrays & External Matching / Circuit Cascade
+
+- **Part 1 (✅ shipped — delivered by `AFB-05` in `v0.2.0`):** Multi-port `Y`/`Z`/`S`
   matrix (reciprocity-gated `S_ij = S_ji`, passivity `I − SᴴS > 0`, radiation
   power balance `P_rad = ½ aᴴ(I − SᴴS)a`, IEEE `Z0`-terminated MIMO ECC/DG/TARC,
-  Touchstone `.sNp` export, `s-params` CLI, and Multi-Port / MIMO GUI tab).
-- **Part 2 (post-`v0.2.0`):** External **2-port L / Pi / T / stub ABCD matching
-  network** synthesizer with component Q/loss efficiency and live Smith/SWR
-  overlay; exact cascade & energy-conservation gates. Do not mark M10 complete
-  until Part 2 lands.
+  Touchstone `.sNp` export, `s-params` CLI, and horizontal sub-tab Multi-Port / MIMO GUI).
+- **Part 2 (active `v0.3.x`):** External **2-port L / Pi / T / stub ABCD matching
+  network** & RF front-end cascade synthesizer with finite component `Q`/loss
+  efficiency, vendor Touchstone `.s2p` SMD part insertion, and live Smith/SWR
+  overlay; exact cascade & energy-conservation gates.
 
-### M11 — 3D full-wave EM & scale
+---
 
-- **Track J1** — external **3D Volumetric FEM/FDTD adapter**
-  (Palace/MFEM + Gmsh; optional openEMS): subprocess-only, honest
-  refusal when the external solver/mesher is absent, full provenance.
-- **Wire-to-surface junctions** (attachment basis coupling native RWG
-  surfaces to the wire engine).
-- **MLFMA/FMM large-N acceleration** (thin-wire-compatible fast
-  multipole path, benchmarked against dense on overlapping sizes).
-- **RTX 4090 CUDA FP64 / mixed-precision benchmark publication**
-  (stock vs unlocked profiles reported separately; accuracy always
-  paired with performance).
-- **Native desktop installers**: Windows MSI · Linux AppImage
-  *(macOS DMG and Windows portable `-HostCuda`/`-BundleCuda` already landed)*.
+## 🔭 Next Track — `v0.4.0` (M11) External Volumetric 3D Solvers (Palace FEM & openEMS FDTD) + Commercial PCB, Dielectric, Enclosure & Chip-Routing Ecosystem
+
+> **Goal:** Expand EMFieldBench from an open-boundary metal antenna MoM workbench into a **multi-physics commercial RF engineering platform** covering multilayer PCBs, inhomogeneous dielectrics, metallic/plastic device enclosures, and IC/package routing — using battle-tested open-source volumetric engines first while building the full commercial hardware modeling UX.
+
+### `AFB-16` (M11 Track J1) — External Volumetric 3D Full-Wave Backends: Palace (FEM) & openEMS (FDTD)
+
+- **Subprocess-Isolated External Solver Adapters (zero GPL linking, Apache-2.0 clean):** Mirroring the verified `nec2c` adapter architecture — auto-detection, guided setup dialog, honest refusal with diagnostics when absent, and full provenance (solver version, mesh cells/tets, polynomial order, PML/ABC layers, residual/energy decay):
+  - **Palace (AWS / MFEM, Apache-2.0) + Gmsh (`--backend palace_fem`):** 3D tetrahedral `H(curl)` Nédélec FEM with inhomogeneous & dispersive/anisotropic dielectrics (`ε_r`, `tan δ`, `μ_r`, `σ`), PML/ABC radiation boundaries, lumped & wave/eigenmode ports, adaptive frequency sweeps, multi-port `S_ij`, volumetric 3D `E`/`H` field slices, and Stratton-Chu near-to-far-field radiation patterns.
+  - **openEMS (FDTD, GPL-3.0 user-installed subprocess, `--backend openems_fdtd`):** Graded Cartesian Yee FDTD for broadband transient excitation, wideband PCB/microstrip/enclosure solves, native multi-port TDR, lossy metals & dispersive materials (Debye/Lorentz/Drude), and NF2FF far-field extraction.
+- **Canonical Result & Workbench Unification:** Both external solvers map directly into EMFieldBench's canonical `Solution`, `MultiPortResult`, and `FieldDataset` contracts — so Smith charts, Sweeps, TDR, MIMO ECC/DG/TARC, Limit Masks, Tolerance Monte Carlo, VNA `.s1p` overlays, PyVista 3D slice/isosurface viewers, PDF reports, and AI Copilot / MCP tools work identically across MoM, Palace FEM, and openEMS FDTD.
+- **Native MoM Coupling & Scale Companions (M11 remainder):**
+  - **Wire-to-surface junctions:** Attachment basis coupling native `rwg_surface` meshes to `galerkin_pws` thin wires (probe-fed patches, coax pins, mast-mounted arrays).
+  - **MLFMA / FMM large-N acceleration:** Multilevel fast multipole path benchmarked against dense FP64 on overlapping sizes.
+  - **RTX 4090 CUDA FP64 / mixed-precision benchmark publication** & **Windows MSI** installer *(macOS Homebrew/`.dmg`, Windows portable, and Linux `.AppImage`/`.tar.gz` already shipped)*.
+
+### `AFB-18` — Commercial RF Hardware Ecosystem: Modern PCBs, Complex Dielectrics, Device Enclosures & Chip/Routing Integration
+
+| Pillar | Planned Capabilities |
+| :--- | :--- |
+| **1. New Preset Categories** | • **Multilayer RF PCBs & Planar Feeds:** Inset-fed & aperture-coupled microstrip patches on FR-4 / Rogers RO4350B / RT5880, GCPW & differential microstrip feed networks, via-fenced SMA/SMP end-launches, meandered IFA/PIFA & chip-antenna PCB evaluation boards (2.4/5/6 GHz Wi-Fi, BLE, UWB, GNSS, 5G FR1/FR2), Wilkinson / branch-line / Butler planar dividers, and SIW (Substrate-Integrated Waveguide) slot arrays.<br/>• **Complex Dielectrics & Radomes:** A-sandwich / C-sandwich radome-covered phased arrays, Dielectric Resonator Antennas (DRA), Fresnel/Luneburg dielectric lenses, conformal antennas on composite shells, and lossy tissue/phantom proximity models (wearables & SAR near-field).<br/>• **Device Enclosures, Shielding & EMI/EMC:** IoT/handheld plastic + metal-chassis enclosures with battery/display keep-outs, slotted metallic RF shield cans (Shielding Effectiveness), heatsink/chassis coupling, cavity resonances, and 77 GHz automotive radar behind painted bumper fascia.<br/>• **Chip, Package & Routing Co-Design:** QFN/BGA/WLCSP RFIC launch transitions, wirebond & flip-chip bump launches, RF front-end (PA / LNA / switch / balun / matching network) pad-to-antenna channels, differential RF pairs, and embedded 0201/0402 SMD lumped/Touchstone `.s2p` landing pads. |
+| **2. EDA, Mechanical CAD & Chip Integrations (`io/`, CLI, MCP)** | • **PCB Layout Import:** Headless native parsers for **KiCad (`.kicad_pcb`)**, **IPC-2581**, **ODB++**, and **Gerber RS-274X + Excellon Drill** — automatic layer-stackup import, copper polygons/traces, stitched via arrays, board cutouts, and selective RF net extraction.<br/>• **3D Mechanical & Enclosure CAD:** **STEP (`.step`/`.stp`)** & **IGES** solid B-Rep assembly import (via OpenCASCADE / Gmsh boundary) alongside `.stl`/`.obj`, preserving per-body material/solid group assignments (enclosure, shield can, heatsink, radome, PCB core).<br/>• **Chip, Package & Circuit Co-Simulation:** Multi-port **Touchstone `.sNp` black-box sub-blocks** (vendor SMD passives, baluns, couplers, MMIC/PA/LNA/filter/IC packages), **IBIS / SPICE netlist port coupling**, and automated EM–circuit co-simulation combining solved 3D EM `S`-matrices with schematic matching and IC port networks.<br/>• **RF Material & Stackup Library:** Curated, citation-backed dispersive material database (Rogers, Isola, Panasonic Megtron, FR-4, PTFE, alumina, ABS/PC/PEEK radome polymers, Hammerstad/Huray copper surface roughness, solder, aluminum/steel). |
+| **3. Interactive Editors & Volumetric Visualization (`ui/`)** | • **Multilayer PCB Stackup & Layer Editor:** Visual cross-section editor for copper layers, prepreg/core dielectrics (`h`, `ε_r`, `tan δ`, roughness), drill/via pairs (through, blind, buried, microvia), and per-layer visibility/transparency in 2D/3D.<br/>• **3D Solid, Enclosure & Dielectric Volume Editor:** Parametric & Boolean solid modeling (extrude, shell, union, subtract, intersect for enclosures/radomes/cutouts), per-body material inspector, volumetric mesh preview with local refinement boxes, and interactive **3D volumetric E/H/SAR slice-plane & isosurface viewers**.<br/>• **RF Routing, Port & Chip-Launch Editor:** Interactive microstrip/CPW/stripline trace routing with live `Z0` calculator, automatic via-fence/stitching generator, wave-port / lumped-gap / coaxial-pin / IC-pad port placement on PCB nets, and schematic-to-EM port binding. |
+
+---
+
+## 🚀 Long-Term Track — `v1.0+` (M12) First-Party Native Volumetric 3D FEM & FDTD Engines (`AFB-17`)
+
+> **Goal:** Eliminate external-solver friction by owning a **first-party, Apache-2.0, GPU-accelerated volumetric FEM + FDTD solver stack** built directly into `native/emfieldbench_native/` (Rust) + Apple Silicon Metal + NVIDIA CUDA — delivering a single unified multi-solver engine (`MoM + PMCHWT + FDTD + FEM`) out of the box with zero third-party solver installation required.
+
+### `AFB-17` (M12 / Track J4) — First-Party Native 3D FDTD & 3D FEM Engines
+
+- **Phase 1 — Native 3D Volumetric FDTD Engine (`fdtd_native`, Rust + Metal + CUDA):**
+  - Graded non-uniform Cartesian Yee grid with sub-cell conformal PEC/dielectric averaging and thin-sheet copper/resistive-surface models.
+  - Convolutional Perfectly Matched Layer (**CPML**) absorbing boundaries, dispersive Debye / Lorentz / Drude material updates, lumped/microstrip/waveguide excitations, and on-the-fly **Near-to-Far-Field (NTFF)** frequency transforms.
+  - Massive GPU parallelism via **Apple Metal compute shaders** and **NVIDIA CUDA C++ kernels** (natural `O(N)` memory & stencil bandwidth scaling) for broadband PCB, enclosure, TDR, and EMI/EMC simulations.
+- **Phase 2 — Native 3D Volumetric FEM Engine (`fem_native`, Rust + Metal + CUDA):**
+  - Higher-order curl-conforming **Nédélec (`H(curl)`)** tetrahedral finite elements on `emfieldbench/project@0.2` volumetric meshes.
+  - **Automated Adaptive `h`-Refinement Loop:** Residual/flux error estimator refining high-field regions (via launches, edges, slots, feed gaps) until port `Δ|S_ij|` converges below the user's tolerance — identical confidence workflow to commercial adaptive FEM solvers.
+  - Sparse direct + algebraic multigrid / domain-decomposition Krylov solvers (Rust + `cuDSS`/`cuSPARSE`/Metal), PML boundaries, eigenmode wave ports, and **Hybrid FEM–BI (Boundary Integral)** coupling our native RWG MoM engine for exact open-space radiation truncation.
+- **Continuous Cross-Validation Gate:** Both `fdtd_native` and `fem_native` must pass the full 6-layer verification pyramid against analytical cavity/waveguide/Mie oracles, IEEE measured hardware benchmarks (`AFB-14`), and external **Palace (FEM)** / **openEMS (FDTD)** reference runs (`AFB-16`) before promotion to default production status.
+
+### Multi-Physics Solver Architecture Trajectory
+
+| Problem Class | Native MoM (`v0.2–v0.3`) | External Volumetric (`v0.4 / M11`) | First-Party Multi-Solver (`v1.0+ / M12`) |
+| :--- | :--- | :--- | :--- |
+| **Wires, arrays, dishes, reflectors, horns (open space / ground)** | `galerkin_pws` · `rwg_surface` · `gpu_metal` · `gpu_dense` · `hmat` ✅ | Cross-check (`nec2c`, Palace, openEMS) | Native Rust/Metal/CUDA MoM + H-Matrix / MLFMA |
+| **Radomes, lenses, homogeneous dielectric substrates** | `AFB-15` PMCHWT RWG & 2.5D Multilayer MoM | `AFB-16` Palace FEM / openEMS FDTD | Native PMCHWT MoM + `fem_native` / `fdtd_native` |
+| **Multilayer PCBs, RF routing, IC/package launches, lossy enclosures** | — *(honest refusal / PEC-only warning)* | **`AFB-16` Palace (FEM) + openEMS (FDTD)** + `AFB-18` EDA/CAD/Editors | **`AFB-17` Native `fdtd_native` & `fem_native`** + Hybrid FEM–BI |
 
 ---
 

@@ -1,17 +1,19 @@
 # EMFieldBench Feature Matrix & Capability Map
 
-Source of truth for *what* EMFieldBench delivers across milestones M0–M11:
-core solver capabilities, wire & 3D surface modeling, analysis, optimization,
+Source of truth for *what* EMFieldBench delivers across milestones M0–M12:
+core solver capabilities, wire & 3D surface modeling, planned volumetric FEM/FDTD
+& commercial PCB/dielectric/enclosure/chip workflows, analysis, optimization,
 I/O, and desktop/CLI workbench workflows.
 
-**Milestone tags follow the revised roadmap in [PLAN.md §7](../PLAN.md) (M0–M11).**
-Solver-research milestones M3–M7 (GPU baseline, Tensor Core / mixed precision,
-matrix-free iterative, FMM/MLFMA, hierarchical low-rank, algorithm bake-off) run
-in parallel with product work and feed integration in M8; hardening/release is
-M9; post-1.x expansion covers coherent phased arrays + 2-port L/Pi/T matching
-(M10) and 3D full-wave EM — 3D surface MoM & 3D volumetric FEM (M11).
+**Milestone tags follow the revised roadmap in [PLAN.md §7](../PLAN.md) & [ROADMAP.md](../ROADMAP.md) (M0–M12).**
+Solver-research milestones M3–M7 run in parallel with product work and feed
+integration in M8–M9; `v0.2.0` (`AFB-01`…`AFB-10`) and `AFB-12` (Rust native
+kernels) have shipped; upcoming tracks cover scale/trust/dielectric MoM
+(`v0.3.x`, M10 Pt 2), external volumetric FEM/FDTD (`Palace` / `openEMS`) +
+commercial PCB/dielectric/enclosure/chip-routing ecosystem (`v0.4.0`, M11), and
+first-party native Rust/Metal/CUDA 3D FEM & FDTD engines (`v1.0+`, M12).
 
-Legend: **M0–M11** = milestones · 🆕 = modern workbench extension · ⚠️ = semantic
+Legend: **M0–M12** = milestones · 🆕 = modern workbench extension · ⚠️ = semantic
 difference to document · ❌ = deliberately out of scope (see notes).
 
 ## Recent Shipped Updates
@@ -151,20 +153,23 @@ difference to document · ❌ = deliberately out of scope (see notes).
 | Parametric optimizer | CLI `optimize` (M8b frozen contract) + GUI Optimizer window (M9e): bounded endpoint params (add/remove rows), EVERY eval a full gated solve, budget overrun = visible refusal (nothing applied), Apply-best through undoable history with stale-document guard, displayed answer = fresh verification solve | M8/M9 | Non-SWR goals, radius/polar variables, evolutionary explore: ARCHITECTURE optimizer taxonomy, follow-on |
 | Interface localization (EN/RU) | Workbench chrome + Settings + 6-tab Docs EN/RU (`Settings ▸ Language`, `--lang`), live switch, leak-scan gated; action log + core diagnostics English BY DESIGN (CLI parity transcript) | M9c | 2D/Sweep canvas prose translated too; report dossier EN/RU since M8e |
 
-## 11. Explicit non-goals / deferred
+## 11. Planned Multi-Physics, Trust & Commercial RF Hardware Roadmap (M10 Pt 2 – M12)
 
-- ❌ Distributing proprietary third-party antenna libraries or assets.
-- ❌ Email-activation/proprietary licensing model.
-- 🆕 **M10 (post-1.x roadmap, PLAN.md §7):** Coherent multi-source phased arrays
-  (simultaneous `V_k ∠ φ_k` superposition, active `Zin` / `S_ij`, beam steering)
-  and external 2-port L / Pi / T / stub ABCD matching network synthesis.
-- 🆕 **M11 (post-1.x roadmap, PLAN.md §4 Strategy J & §7):** 3D full-wave
-  electromagnetic solvers — 3D volumetric FEM (Track J1 external Palace/MFEM +
-  Gmsh / optional openEMS adapter with PML, dielectrics, lumped/wave ports,
-  Stratton-Chu far-field; Track J3 native Python Nédélec reference) and 3D
-  surface MoM (Track J2 RWG triangular patches + wire-to-surface junctions).
-  Thin-wire 1.x scope stays strictly wire MoM (including thin-wire FMM/MLFMA
-  under M6, Strategy E).
+| Capability | Planned Design / Scope | Target | Notes |
+|---|---|---|---|
+| **Trust & 1-Click Mesh Convergence (`AFB-14`)** | Automated refined-mesh `verify-mesh` (`Δ\|S11\|`, `ΔZin`, `ΔGain`, `ΔAR`), explicit Validity Envelope badges/warnings in UI & PDF reports, and IEEE/NASA measured VNA + anechoic benchmark suite | `v0.3.x` | Eliminates silent approximation risks; brings adaptive-convergence trust signals to MoM & volumetric solves |
+| **Native Dielectric & Planar Substrate MoM (`AFB-15`)** | PMCHWT homogeneous 3D dielectric `(J_s, M_s)` RWG MoM (radomes, lenses, DRAs, plastic enclosures) + 2.5D multilayer planar Green's functions (FR-4/Rogers PCB patches & arrays) | `v0.3.x` | Reuses Rust + Metal + CUDA dense/H-Matrix MoM core without requiring an air box |
+| **External Volumetric 3D FEM & FDTD (`AFB-16`)** | Subprocess-only **Palace (AWS/MFEM) + Gmsh** 3D tetrahedral FEM (`--backend palace_fem`) and **openEMS** graded Yee FDTD (`--backend openems_fdtd`) with PML/CPML, inhomogeneous/dispersive dielectrics, wave/lumped ports, Stratton-Chu/NF2FF | `v0.4.0` (M11) | Zero GPL linking; honest absence refusal; maps into canonical `Solution` / `MultiPortResult` / `FieldDataset` & 3D slice viewer |
+| **Commercial RF Presets: PCBs, Dielectrics, Enclosures & Chips (`AFB-18`)** | Multilayer PCB patches/GCPW/SIW/chip-antenna eval boards; radomes/DRAs/lenses/body phantoms; handheld/IoT/automotive enclosures & RF shield cans; QFN/BGA/wirebond RFIC launches & SMD matching channels | `v0.4.0` (M11) | Expands preset library beyond open-boundary metal antennas |
+| **EDA, Mechanical CAD & Chip Integrations (`AFB-18`)** | KiCad `.kicad_pcb`, IPC-2581, ODB++, Gerber RS-274X + Excellon drill; STEP/IGES 3D assemblies with per-body material groups; Touchstone `.sNp` SMD/IC black-box blocks, IBIS/SPICE port coupling, EM–circuit cascade, dispersive RF material/stackup catalog | `v0.4.0` (M11) | Headless `io/` parsers + CLI + MCP tools |
+| **PCB Stackup, Enclosure & RF Routing Editors (`AFB-18`)** | Visual Multilayer PCB Stackup & Via-Pair Editor; 3D Solid/Enclosure/Dielectric Boolean & Material Editor; interactive microstrip/CPW/stripline RF Router with live `Z0`, automatic via-fence stitching, wave/lumped/coax/IC-pad ports, and 3D E/H/SAR slice/isosurface viewers | `v0.4.0` (M11) | Full GUI/CLI parity and EN/RU localization |
+| **First-Party Native 3D FDTD & FEM Engines (`AFB-17`)** | Apache-2.0 first-party Rust + Apple Metal + NVIDIA CUDA **`fdtd_native`** (graded Yee, CPML, dispersive materials, NTFF) and **`fem_native`** (higher-order Nédélec `H(curl)`, adaptive `h`-refinement `Δ\|S_ij|` loop, AMG/sparse solve, Hybrid FEM–BI radiation coupling) | `v1.0+` (M12) | Zero external solver dependencies; gated against analytical oracles, measured hardware, and Palace/openEMS parity |
+
+## 12. Explicit non-goals / semantic notes
+
+- ❌ Distributing proprietary third-party antenna libraries, vendor PDKs, or closed-source binaries.
+- ❌ Email-activation/proprietary licensing model or online telemetry.
+- 🆕 **M10 Part 2 (`v0.3.x`, [ROADMAP.md](../ROADMAP.md)):** External 2-port L / Pi / T / stub ABCD & Touchstone `.s2p` matching network synthesis (M10 Part 1 multi-port `Y`/`Z`/`S` & MIMO shipped in `v0.2.0` `AFB-05`).
 - ⚠️ MININEC PEC-ground impedance semantics for low antennas: kept for
   compatibility — M2d-A ships PEC-image Z semantics (Z on the PEC
   image, ground contact refused); real-ground-Z (NEC2-style Sommerfeld

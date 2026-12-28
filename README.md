@@ -192,7 +192,7 @@ uv run pytest -q
 
 Browse the complete **[Documentation Bundle Index](docs/README.md)**:
 
-1. **[PLAN.md](PLAN.md)** & **[ROADMAP.md](ROADMAP.md)** — master engineering plan, living roadmap, and **[v0.2.0 Agent Plan](docs/plans/v0.2.0/README.md)**.
+1. **[PLAN.md](PLAN.md)** & **[ROADMAP.md](ROADMAP.md)** — master engineering plan, living roadmap (including upcoming **1-click mesh convergence & hardware benchmarks**, **native PMCHWT / 2.5D dielectric MoM**, external **Palace FEM / openEMS FDTD** adapters, **PCB / complex dielectric / device enclosure / chip-routing** presets, EDA integrations & editors, and **first-party native Rust/Metal/CUDA 3D FEM & FDTD** engines), and **[v0.2.0 Agent Plan](docs/plans/v0.2.0/README.md)**.
 2. **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** & **[docs/MODULES_REFERENCE.md](docs/MODULES_REFERENCE.md)** — layered architecture and complete module catalog.
 3. **[docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)**, **[docs/AI_MCP.md](docs/AI_MCP.md)** & **[docs/BATCH_AND_PRODUCTION.md](docs/BATCH_AND_PRODUCTION.md)** — all 30 CLI subcommands, built-in AI Copilot & MCP server (`emfieldbench mcp`), headless batch pipelines, CUDA runs, and CI gates.
 4. **[docs/FILE_FORMATS.md](docs/FILE_FORMATS.md)** — native `.emfb.json`, clean-room `.maa` interop, Excel/CSV wire tables, Touchstone `.s1p`/`.sNp`, and PDF reports.
