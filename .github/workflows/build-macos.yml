@@ -69,6 +69,8 @@ jobs:
           lipo -info "$BIN"
           QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg "$BIN" --help >/dev/null
           QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg "$BIN" solve benchmarks/bakeoffs/decks/free_u41.emfb.json
+          printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1.0"}}}\n' \
+            | QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg "$BIN" mcp | grep -q '"EMFieldBench"'
 
       - name: Upload macOS .dmg artifact (${{ matrix.arch }})
         uses: actions/upload-artifact@v7

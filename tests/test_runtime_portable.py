@@ -156,3 +156,63 @@ def test_ensure_utf8_stdio_reconfigures_legacy_stream(monkeypatch):
     monkeypatch.setattr(sys, "stderr", _Utf8Stream())
     runtime.ensure_utf8_stdio()
     assert calls == [{"encoding": "utf-8", "errors": "replace"}]
+
+
+def test_portable_entrypoint_covers_all_cli_subcommands_including_mcp(capsys):
+    """emfieldbench_entry.py dispatches every CLI subcommand (including mcp) without Qt."""
+    import importlib.util
+
+    from emfieldbench.cli import build_parser
+
+    entry_path = Path(__file__).resolve().parents[1] / "packaging" / "emfieldbench_entry.py"
+    spec = importlib.util.spec_from_file_location("emfieldbench_entry_mcp", entry_path)
+    mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(mod)
+
+    parser = build_parser()
+    subcommands: set[str] = set()
+    for action in parser._actions:
+        if hasattr(action, "choices") and isinstance(action.choices, dict):
+            subcommands.update(action.choices.keys())
+    assert "mcp" in subcommands
+    assert subcommands.issubset(mod._CLI_SUBCOMMANDS)
+
+    rc = mod.main(["mcp", "--status"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "opencode" in out
+
+
+def test_resolve_mcp_command_when_frozen_prefers_app_or_appimage(monkeypatch, tmp_path):
+    """Frozen desktop builds resolve MCP command to the binary itself (or APPIMAGE)."""
+    from emfieldbench.ai.config import resolve_mcp_command
+
+    fake_bin = tmp_path / "EMFieldBench.app" / "Contents" / "MacOS" / "EMFieldBench"
+    fake_bin.parent.mkdir(parents=True)
+    fake_bin.write_bytes(b"")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(fake_bin))
+    monkeypatch.delenv("APPIMAGE", raising=False)
+
+    assert resolve_mcp_command() == [str(fake_bin), "mcp"]
+
+    fake_appimage = tmp_path / "EMFieldBench-v0.2.1-linux-x86_64.AppImage"
+    fake_appimage.write_bytes(b"")
+    monkeypatch.setenv("APPIMAGE", str(fake_appimage))
+    assert resolve_mcp_command() == [str(fake_appimage), "mcp"]
+
+
+def test_packaging_specs_bundle_mcp_runtime():
+    """All three platform specs collect mcp, anyio backends, and jsonschema schemas."""
+    root = Path(__file__).resolve().parents[1]
+    for spec_name in (
+        "emfieldbench_macos.spec",
+        "emfieldbench_linux.spec",
+        "emfieldbench_win_portable.spec",
+    ):
+        txt = (root / "packaging" / spec_name).read_text(encoding="utf-8")
+        assert 'collect_submodules(\n        "mcp"' in txt
+        assert "jsonschema_specifications" in txt
+        assert "anyio._backends._asyncio" in txt
+

@@ -133,14 +133,22 @@ def create_mcp_server(*, include_extended: bool = True) -> Any:
     the universal RF engineering guide resources (``emfieldbench://guides/*``)
     and parameterized workflow prompts.
     """
+    from emfieldbench import __version__
     from emfieldbench.ai.client import ANTENNA_COPILOT_SYSTEM_PROMPT
     from emfieldbench.ai.tools import EXTENDED_TOOL_NAMES, REQUIRED_TOOL_NAMES
 
     server_cls = _import_mcp_server_cls()
     try:
-        srv = server_cls("EMFieldBench", instructions=ANTENNA_COPILOT_SYSTEM_PROMPT)
+        srv = server_cls(
+            "EMFieldBench",
+            instructions=ANTENNA_COPILOT_SYSTEM_PROMPT,
+            version=__version__,
+        )
     except TypeError:
-        srv = server_cls("EMFieldBench")
+        try:
+            srv = server_cls("EMFieldBench", instructions=ANTENNA_COPILOT_SYSTEM_PROMPT)
+        except TypeError:
+            srv = server_cls("EMFieldBench")
 
     import emfieldbench.ai.tools as tools_module
 
