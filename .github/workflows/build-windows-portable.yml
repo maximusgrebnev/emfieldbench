@@ -50,10 +50,10 @@ jobs:
           if (-not $mode) { $mode = "both" }
           $cuda = "${{ github.event.inputs.cuda_mode }}"
           if (-not $cuda) { $cuda = "host_cuda" }
-          $extra = @()
-          if ($cuda -eq "host_cuda") { $extra += "-HostCuda" }
-          elseif ($cuda -eq "bundle_cuda") { $extra += "-BundleCuda" }
-          .\packaging\build_windows_portable.ps1 -Mode $mode @extra
+          $params = @{ Mode = $mode }
+          if ($cuda -eq "host_cuda") { $params.HostCuda = $true }
+          elseif ($cuda -eq "bundle_cuda") { $params.BundleCuda = $true }
+          .\packaging\build_windows_portable.ps1 @params
 
       - name: Smoke-test compiled Windows portable executable
         shell: pwsh
