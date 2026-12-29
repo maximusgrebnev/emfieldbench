@@ -404,6 +404,7 @@ class AppSettings:
     show_history_panel: bool = False
     auto_compute_on_preset: bool = True
     auto_save_project: bool = True
+    timestamp_filenames: bool = True
     show_experimental_solvers: bool = False
     last_export_dir: str = ""
     collapsed_preset_groups: list[str] = field(default_factory=list)
@@ -479,6 +480,7 @@ class AppSettings:
             show_history_panel=bool(self.show_history_panel),
             auto_compute_on_preset=bool(self.auto_compute_on_preset),
             auto_save_project=bool(self.auto_save_project),
+            timestamp_filenames=bool(self.timestamp_filenames),
             show_experimental_solvers=bool(self.show_experimental_solvers),
             last_export_dir=last_exp,
             collapsed_preset_groups=collapsed_groups,

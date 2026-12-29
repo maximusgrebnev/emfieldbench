@@ -118,6 +118,28 @@ def make_copy_icon(color: str, size: int = 13) -> QIcon:
     return QIcon(pm)
 
 
+def make_download_icon(color: str, size: int = 13) -> QIcon:
+    """Crisp 2x HiDPI download arrow into tray icon for saving .md / artifact files."""
+    pm, p = _new_hidpi_pixmap(size)
+    s = float(size)
+    pen = QPen(QColor(color), 1.3)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    cx = s * 0.50
+    p.drawLine(QPointF(cx, s * 0.14), QPointF(cx, s * 0.62))
+    p.drawLine(QPointF(cx - s * 0.21, s * 0.43), QPointF(cx, s * 0.64))
+    p.drawLine(QPointF(cx + s * 0.21, s * 0.43), QPointF(cx, s * 0.64))
+    tray = QPainterPath()
+    tray.moveTo(s * 0.16, s * 0.66)
+    tray.lineTo(s * 0.16, s * 0.84)
+    tray.lineTo(s * 0.84, s * 0.84)
+    tray.lineTo(s * 0.84, s * 0.66)
+    p.drawPath(tray)
+    p.end()
+    return QIcon(pm)
+
+
 def make_stop_icon(color: str, size: int = 12) -> QIcon:
     """Crisp 2x HiDPI rounded stop-square icon matching muted Antigravity style."""
     pm, p = _new_hidpi_pixmap(size)
@@ -1273,23 +1295,23 @@ _EFFORT_LABELS_EN: dict[str, tuple[str, str]] = {
 }
 
 _EFFORT_LABELS_RU: dict[str, tuple[str, str]] = {
-    "auto": ("Авто", "По умолчанию модели"),
-    "none": ("Выкл", "Без рассуждений"),
-    "minimal": ("Мин.", "Минимально"),
-    "low": ("Низк.", "Быстро"),
-    "medium": ("Средн.", "Баланс"),
-    "high": ("Выс.", "Глубоко"),
+    "auto": ("Auto", "По умолчанию модели"),
+    "none": ("Off", "Без рассуждений"),
+    "minimal": ("Minimal", "Минимально"),
+    "low": ("Low", "Быстро"),
+    "medium": ("Medium", "Баланс"),
+    "high": ("High", "Глубоко"),
     "xhigh": ("XHigh", "Макс. глубина"),
-    "max": ("Макс.", "Максимальный бюджет"),
+    "max": ("Max", "Максимальный бюджет"),
 }
 
 
 def format_effort_label(level: str, lang: str = "en") -> str:
-    """Return short pill label for a reasoning effort level."""
+    """Return canonical untranslated pill label for a reasoning effort level."""
+    del lang  # Reasoning effort levels stay in canonical English across locales.
     key = str(level or "auto").strip().lower() or "auto"
-    table = _EFFORT_LABELS_RU if str(lang).lower().startswith("ru") else _EFFORT_LABELS_EN
-    if key in table:
-        return table[key][0]
+    if key in _EFFORT_LABELS_EN:
+        return _EFFORT_LABELS_EN[key][0]
     return key.capitalize()
 
 
@@ -1380,6 +1402,7 @@ class ThreadPickerPopup(_FloatingPopover):
     new_thread_requested = Signal()
     pin_toggled = Signal(str, bool)
     rename_requested = Signal(str)
+    export_md_requested = Signal(str)
     delete_requested = Signal(str)
     folder_action_requested = Signal(str, str)
 
@@ -1669,6 +1692,11 @@ class ThreadPickerPopup(_FloatingPopover):
             lambda _=False, t_id=tid: self._on_rename(t_id),
             icon=make_pencil_icon(muted, 13),
         )
+        _add_item(
+            "Скачать диалог (.md)…" if self._ru else "Export as Markdown (.md)…",
+            lambda _=False, t_id=tid: self._on_export_md(t_id),
+            icon=make_download_icon(muted, 13),
+        )
 
         # 2. Folder section (moved from AI Copilot panel header)
         _add_sep()
@@ -1875,6 +1903,10 @@ class ThreadPickerPopup(_FloatingPopover):
     def _on_rename(self, tid: str) -> None:
         self.close()
         self.rename_requested.emit(tid)
+
+    def _on_export_md(self, tid: str) -> None:
+        self.close()
+        self.export_md_requested.emit(tid)
 
     def _on_folder(self, tid: str, action: str) -> None:
         self.close()

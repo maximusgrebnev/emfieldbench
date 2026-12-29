@@ -52,6 +52,8 @@ __all__ = [
     "default_opencode_config_paths",
     "resolve_ai_workspace_root",
     "resolve_mcp_command",
+    "sanitize_english_folder_segment",
+    "format_thread_markdown",
     "thread_artifacts_dir",
     "build_opencode_mcp_snippet",
     "build_claude_cursor_mcp_snippet",
@@ -1045,12 +1047,12 @@ def resolve_mcp_command(command: str = "emfieldbench") -> list[str]:
     found = shutil.which(cmd)
     if found:
         return [found, "mcp"]
-    exe_dir = Path(sys.executable).resolve().parent
     names = (f"{cmd}.exe", cmd) if os.name == "nt" else (cmd,)
-    for name in names:
-        cand = exe_dir / name
-        if cand.is_file() and os.access(cand, os.X_OK):
-            return [str(cand), "mcp"]
+    for exe_dir in (Path(sys.executable).parent, Path(sys.executable).resolve().parent):
+        for name in names:
+            cand = exe_dir / name
+            if cand.is_file() and os.access(cand, os.X_OK):
+                return [str(cand), "mcp"]
     return [sys.executable, "-m", "emfieldbench.mcp_server"]
 
 
@@ -1151,21 +1153,147 @@ class ChatThread:
         )
 
 
-def _slugify_folder_name(title: str, *, max_len: int = 32) -> str:
-    raw = str(title or "").strip().lower()
-    out: list[str] = []
-    prev_sep = False
-    for ch in raw:
-        if ch.isalnum():
-            out.append(ch)
-            prev_sep = False
-        elif not prev_sep and out:
-            out.append("-")
-            prev_sep = True
-    slug = "".join(out).strip("-")[:max_len].strip("-")
-    if not slug or slug in ("new-chat", "новый-диалог"):
-        return "thread"
+_RU_TO_EN_SLUG_STEMS: tuple[tuple[str, str], ...] = (
+    ("антен", "antenna"),
+    ("дипол", "dipole"),
+    ("яги", "yagi"),
+    ("патч", "patch"),
+    ("решет", "array"),
+    ("решёт", "array"),
+    ("фазир", "phased"),
+    ("рупор", "horn"),
+    ("спирал", "helix"),
+    ("рамк", "loop"),
+    ("квадрат", "quad"),
+    ("биквад", "biquad"),
+    ("монопол", "monopole"),
+    ("вертик", "vertical"),
+    ("соглас", "match"),
+    ("отчет", "report"),
+    ("отчёт", "report"),
+    ("диалог", "dialog"),
+    ("сводк", "summary"),
+    ("сравн", "compare"),
+    ("заметк", "notes"),
+    ("ггц", "ghz"),
+    ("мгц", "mhz"),
+    ("кгц", "khz"),
+)
+
+_CYR_TRANSLIT = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e",
+    "ж": "zh", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m",
+    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+    "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sch",
+    "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+}
+
+
+def sanitize_english_folder_segment(
+    segment: str, *, max_len: int = 40, fallback: str = "antenna"
+) -> str:
+    """Convert any text into a clean ASCII English folder/file stem ``[a-z0-9-]``."""
+    raw = str(segment or "").strip().lower()
+    if not raw:
+        return fallback
+    tokens = re.findall(r"[a-z0-9]+|[\u0400-\u04ff]+", raw)
+    mapped: list[str] = []
+    for tok in tokens:
+        if tok.isascii():
+            mapped.append(tok)
+            continue
+        matched = ""
+        for stem, eng in _RU_TO_EN_SLUG_STEMS:
+            if tok.startswith(stem):
+                matched = eng
+                break
+        if matched:
+            mapped.append(matched)
+        else:
+            tr_tok = "".join(_CYR_TRANSLIT.get(ch, "") for ch in tok)
+            if tr_tok:
+                mapped.append(tr_tok)
+    slug = "-".join(mapped).strip("-")[:max_len].strip("-")
+    if not slug or slug in ("new-chat", "novyy-dialog", "dialog-new"):
+        return fallback
     return slug
+
+
+def _slugify_folder_name(title: str, *, max_len: int = 32) -> str:
+    return sanitize_english_folder_segment(title, max_len=max_len, fallback="thread")
+
+
+def format_thread_markdown(
+    thread: ChatThread, *, app_name: str = "EMFieldBench"
+) -> str:
+    """Render a :class:`ChatThread` as a clean, downloadable Markdown document."""
+    title = str(thread.title or "Untitled Chat").strip() or "Untitled Chat"
+    lines: list[str] = [f"# {title}", ""]
+    meta: list[str] = [f"- **App:** {app_name}"]
+    if thread.model_key:
+        meta.append(f"- **Model:** `{thread.model_key}`")
+    if thread.updated_at or thread.created_at:
+        meta.append(f"- **Updated:** `{thread.updated_at or thread.created_at}`")
+    if thread.artifacts_dir:
+        meta.append(f"- **Folder:** `{thread.artifacts_dir}`")
+    lines.extend(meta)
+    lines.append("")
+
+    for m in thread.messages:
+        if not isinstance(m, dict):
+            continue
+        role = str(m.get("role") or "")
+        if role == "user":
+            if m.get("_compacted"):
+                lines.append("## Context Summary (Compacted)")
+                lines.append("")
+                lines.append(str(m.get("content") or "").strip())
+                lines.append("")
+                continue
+            disp = str(m.get("_display_text") or m.get("content") or "").strip()
+            if not disp:
+                continue
+            lines.append("## User")
+            lines.append("")
+            lines.append(disp)
+            lines.append("")
+        elif role == "assistant":
+            txt = str(m.get("content") or "").strip()
+            tool_calls = m.get("tool_calls")
+            if isinstance(tool_calls, list) and tool_calls:
+                names = [
+                    str((tc.get("function") or {}).get("name") or "")
+                    for tc in tool_calls
+                    if isinstance(tc, dict)
+                ]
+                names = [n for n in names if n and n != "em_ask_user"]
+                if txt:
+                    lines.append(f"> {txt}")
+                    lines.append("")
+                if names:
+                    lines.append(f"*Tools:* {', '.join(f'`{n}`' for n in names)}")
+                    lines.append("")
+                continue
+            if txt:
+                lines.append("## Assistant")
+                lines.append("")
+                lines.append(txt)
+                lines.append("")
+        elif role == "tool":
+            tname = str(m.get("name") or "")
+            if not tname or tname == "em_ask_user":
+                continue
+            try:
+                res = json.loads(str(m.get("content") or "{}"))
+            except Exception:
+                res = {}
+            if isinstance(res, dict) and res.get("ok") is True:
+                out_p = res.get("path") or res.get("out_path")
+                if isinstance(out_p, str) and out_p.strip():
+                    lines.append(f"- `{tname}` → `{Path(out_p).name}`")
+                    lines.append("")
+
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def resolve_ai_workspace_root(configured_dir: str | Path | None = None) -> Path:

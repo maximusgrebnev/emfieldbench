@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import ctypes
+import datetime
 import math
 import re
 import sys
@@ -57,7 +58,7 @@ from ..settings import (
 )
 from .i18n import CATALOG
 from .pattern_view import PatternPlot
-from .theme import THEME_ORDER, build_qss, resolve_palette
+from .theme import THEME_ORDER, build_menu_qss, build_qss, resolve_palette
 from .workers import ComputeWorker
 
 BACKENDS = VALID_BACKENDS
@@ -206,6 +207,8 @@ def _make_workbench_class():
         make_undo_icon,
         polish_data_table,
         polish_menu_popup,
+        set_global_menu_qss,
+        sync_app_theme_palette,
     )
     from .smith_view import SmithPlot, smith_gamma, smith_z_from_gamma
     from .sweep_plot import SweepPlotCanvas
@@ -640,8 +643,16 @@ def _make_workbench_class():
             pal = self._resolve_active_palette(name)
             self._pal = pal
             self._settings.theme = pal["name"]
+            sync_app_theme_palette(pal)
             qss = build_qss(pal)
             self.setStyleSheet(qss)
+            is_dark = bool(pal.get("is_dark", True))
+            set_global_menu_qss(
+                build_menu_qss(pal),
+                fg=str(pal["text"]),
+                sel_fg=str(pal.get("accent_fg", "#FFFFFF")),
+                dis_fg="#6B7080" if is_dark else "#9EA4B0",
+            )
             if hasattr(self, "_theme_actions"):
                 for k, act in self._theme_actions.items():
                     act.setChecked(k == pal["name"])
@@ -2160,7 +2171,7 @@ def _make_workbench_class():
         def _save_log_file(self) -> None:
             path, _ = QFileDialog.getSaveFileName(
                 self, self.T("log_save_title"),
-                str(self._default_save_dir(for_export=True) / "emfieldbench.log"),
+                self._default_export_path("emfieldbench", ".log", for_export=True),
                 "Text Logs (*.txt *.log);;All files (*)",
             )
             if not path:
@@ -8285,7 +8296,7 @@ def _make_workbench_class():
             path_str, _ = QFileDialog.getSaveFileName(
                 self,
                 self.T("mp_export_snp"),
-                f"antenna.{ext}",
+                self._default_export_path("antenna", f".{ext}", for_export=True),
                 f"Touchstone (*.{ext});;All files (*)",
             )
             if not path_str:
@@ -11913,14 +11924,15 @@ def _make_workbench_class():
                 return False
             if path is None:
                 stem = (
-                    Path(self.project_path).stem
+                    Path(self.project_path).name.removesuffix(".emfb.json")
                     if getattr(self, "project_path", None)
                     else "antenna"
                 )
+                stem = Path(stem).stem or "antenna"
                 path, _ = QFileDialog.getSaveFileName(
                     self,
                     self.T("dlg_export_wires"),
-                    str(default_documents_dir() / f"{stem}_wires.xlsx"),
+                    self._default_export_path(f"{stem}_wires", ".xlsx", for_export=True),
                     "Excel Workbook (*.xlsx);;CSV UTF-8 (*.csv);;"
                     "TSV (*.tsv)",
                 )
@@ -14973,6 +14985,30 @@ def _make_workbench_class():
                 self._settings.last_export_dir = str(folder)
                 self._save_settings_if_enabled()
 
+        def _stamped_filename(
+            self,
+            stem: str,
+            ext: str,
+            *,
+            now: datetime.datetime | None = None,
+        ) -> str:
+            """Return ``<stem>_YYYYMMDD_HHMMSS<ext>`` when timestamping is enabled."""
+            clean_ext = ext if (not ext or ext.startswith(".")) else f".{ext}"
+            if getattr(self._settings, "timestamp_filenames", True):
+                ts = (now or datetime.datetime.now()).strftime("%Y%m%d_%H%M%S")
+                return f"{stem}_{ts}{clean_ext}"
+            return f"{stem}{clean_ext}"
+
+        def _default_export_path(
+            self,
+            stem: str,
+            ext: str,
+            *,
+            for_export: bool = True,
+        ) -> str:
+            base_dir = self._default_save_dir(for_export=for_export)
+            return str(base_dir / self._stamped_filename(stem, ext))
+
         def _default_project_save_path(self) -> str:
             if self.project_path:
                 return str(Path(self.project_path))
@@ -14987,9 +15023,10 @@ def _make_workbench_class():
                 slug = "antenna"
             if self.doc is not None:
                 f_mhz = self._active_freq_hz() / 1e6
-                fname = f"emfieldbench_{slug}_{f_mhz:g}MHz{PROJECT_EXTENSION}"
+                stem = f"emfieldbench_{slug}_{f_mhz:g}MHz"
             else:
-                fname = f"emfieldbench_{slug}{PROJECT_EXTENSION}"
+                stem = f"emfieldbench_{slug}"
+            fname = self._stamped_filename(stem, PROJECT_EXTENSION)
             return str(base_dir / fname)
 
         def _dialog_open(self) -> None:
@@ -15025,7 +15062,7 @@ def _make_workbench_class():
         def _dialog_export_maa(self) -> None:
             path, _ = QFileDialog.getSaveFileName(
                 self, self.T("dlg_export_maa"),
-                str(self._default_save_dir(for_export=True) / "model.maa"),
+                self._default_export_path("model", ".maa", for_export=True),
                 "Wire antenna models (*.maa)",
             )
             if path:
@@ -15066,7 +15103,7 @@ def _make_workbench_class():
                 return
             path, _ = QFileDialog.getSaveFileName(
                 self, self.T("dlg_export_pdf"),
-                str(Path(self._start_dir() or ".") / "report.pdf"),
+                self._default_export_path("report", ".pdf", for_export=True),
                 "PDF documents (*.pdf)")
             if not path:
                 return
@@ -15109,7 +15146,7 @@ def _make_workbench_class():
                 return
             path, _ = QFileDialog.getSaveFileName(
                 self, self.T("dlg_export_s1p"),
-                str(Path(self._start_dir() or ".") / "antenna.s1p"),
+                self._default_export_path("antenna", ".s1p", for_export=True),
                 "Touchstone 1-port (*.s1p)")
             if not path:
                 return
@@ -15140,7 +15177,7 @@ def _make_workbench_class():
                 return
             path, _ = QFileDialog.getSaveFileName(
                 self, self.T("dlg_export_csv"),
-                str(Path(self._start_dir() or ".") / "sweep.csv"),
+                self._default_export_path("sweep", ".csv", for_export=True),
                 "CSV files (*.csv)")
             if not path:
                 return
@@ -15189,7 +15226,7 @@ def _make_workbench_class():
                 return
             path, _ = QFileDialog.getSaveFileName(
                 self, self.T("dlg_export_csv"),
-                str(Path(self._start_dir() or ".") / "currents.csv"),
+                self._default_export_path("currents", ".csv", for_export=True),
                 "CSV files (*.csv)")
             if not path:
                 return
@@ -15255,7 +15292,7 @@ def _make_workbench_class():
                 return
             path, _ = QFileDialog.getSaveFileName(
                 self, self.T("dlg_export_csv"),
-                str(Path(self._start_dir() or ".") / "farfield.csv"),
+                self._default_export_path("farfield", ".csv", for_export=True),
                 "CSV files (*.csv)")
             if not path:
                 return
@@ -15276,7 +15313,7 @@ def _make_workbench_class():
             path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.T("res_exp_png"),
-                str(Path(self._start_dir() or ".") / "pattern_2d.png"),
+                self._default_export_path("pattern_2d", ".png", for_export=True),
                 "PNG images (*.png)",
             )
             if not path:
@@ -15297,7 +15334,7 @@ def _make_workbench_class():
             path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.T("res_exp_pat_cut_csv"),
-                str(Path(self._start_dir() or ".") / "pattern_cut.csv"),
+                self._default_export_path("pattern_cut", ".csv", for_export=True),
                 "CSV files (*.csv)",
             )
             if not path:
@@ -15325,7 +15362,7 @@ def _make_workbench_class():
             path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.T("res_exp_png"),
-                str(Path(self._start_dir() or ".") / f"{stem}.png"),
+                self._default_export_path(stem, ".png", for_export=True),
                 "PNG images (*.png)",
             )
             if not path:
@@ -15363,7 +15400,7 @@ def _make_workbench_class():
             path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.T("res_exp_surf_currents_csv"),
-                str(Path(self._start_dir() or ".") / "surface_currents.csv"),
+                self._default_export_path("surface_currents", ".csv", for_export=True),
                 "CSV files (*.csv)",
             )
             if not path:
@@ -15393,7 +15430,7 @@ def _make_workbench_class():
             path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.T("res_exp_mesh_stl"),
-                str(Path(self._start_dir() or ".") / "antenna_mesh.stl"),
+                self._default_export_path("antenna_mesh", ".stl", for_export=True),
                 "STL 3D Mesh (*.stl)",
             )
             if not path:
@@ -15414,7 +15451,7 @@ def _make_workbench_class():
             path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.T("res_exp_png"),
-                str(Path(self._start_dir() or ".") / "smith_chart.png"),
+                self._default_export_path("smith_chart", ".png", for_export=True),
                 "PNG images (*.png)",
             )
             if not path:
@@ -15435,7 +15472,7 @@ def _make_workbench_class():
             path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.T("res_exp_png"),
-                str(Path(self._start_dir() or ".") / "sweep_swr.png"),
+                self._default_export_path("sweep_swr", ".png", for_export=True),
                 "PNG images (*.png)",
             )
             if not path:
@@ -15457,11 +15494,11 @@ def _make_workbench_class():
                 hasattr(self, "tdr_plot")
                 and getattr(self.tdr_plot, "_view_mode", "profile") == "spectrogram"
             )
-            fname = "tdr_wavelet.png" if is_spec else "tdr_profile.png"
+            stem = "tdr_wavelet" if is_spec else "tdr_profile"
             path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.T("res_exp_png"),
-                str(Path(self._start_dir() or ".") / fname),
+                self._default_export_path(stem, ".png", for_export=True),
                 "PNG images (*.png)",
             )
             if not path:
@@ -15483,12 +15520,12 @@ def _make_workbench_class():
                 hasattr(self, "tdr_plot")
                 and getattr(self.tdr_plot, "_view_mode", "profile") == "spectrogram"
             )
-            fname = "tdr_wavelet.csv" if is_spec else "tdr_profile.csv"
+            stem = "tdr_wavelet" if is_spec else "tdr_profile"
             title = self.T("res_exp_wavelet_csv" if is_spec else "res_exp_tdr_csv")
             path, _ = QFileDialog.getSaveFileName(
                 self,
                 title,
-                str(Path(self._start_dir() or ".") / fname),
+                self._default_export_path(stem, ".csv", for_export=True),
                 "CSV files (*.csv)",
             )
             if not path:
@@ -15512,7 +15549,7 @@ def _make_workbench_class():
             path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.T("res_exp_mimo_csv"),
-                str(Path(self._start_dir() or ".") / "multiport_s_mimo.csv"),
+                self._default_export_path("multiport_s_mimo", ".csv", for_export=True),
                 "CSV files (*.csv)",
             )
             if not path:
@@ -15534,7 +15571,7 @@ def _make_workbench_class():
             path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.T("res_exp_sparam_png"),
-                str(Path(self._start_dir() or ".") / "sparam_sweep.png"),
+                self._default_export_path("sparam_sweep", ".png", for_export=True),
                 "PNG images (*.png)",
             )
             if not path:
@@ -15564,6 +15601,60 @@ def build_main_window(
         persist_settings=persist_settings,
         auto_compute=auto_compute,
     )
+
+
+def build_file_open_filter(parent=None):
+    """Create a macOS Finder QEvent.FileOpen filter for EMFieldBench project/antenna files."""
+    from PySide6.QtCore import QEvent, QObject
+
+    class _EMFileOpenFilter(QObject):
+        def __init__(self, _parent=None) -> None:
+            super().__init__(_parent)
+            self._window = None
+            self._pending: list[Path] = []
+
+        def _is_supported(self, p: Path) -> bool:
+            return p.is_file() and p.suffix.lower() in (".json", ".emfb", ".maa", ".mma", ".nec")
+
+        def _dispatch(self, p: Path) -> bool:
+            if self._window is None or not self._is_supported(p):
+                return False
+            suf = p.suffix.lower()
+            if suf in (".maa", ".mma"):
+                ok = bool(self._window.import_maa(str(p)))
+            else:
+                ok = bool(self._window.open_project(str(p)))
+            if ok:
+                if self._window.isMinimized():
+                    self._window.showNormal()
+                self._window.raise_()
+                self._window.activateWindow()
+            return ok
+
+        def attach(self, window) -> bool:
+            self._window = window
+            opened_any = False
+            while self._pending:
+                if self._dispatch(self._pending.pop(0)):
+                    opened_any = True
+            return opened_any
+
+        def eventFilter(self, obj, event) -> bool:  # noqa: N802
+            if event.type() == QEvent.Type.FileOpen:
+                raw_fn = getattr(event, "file", None)
+                fp = str(raw_fn() if callable(raw_fn) else "").strip()
+                if fp:
+                    p = Path(fp).expanduser()
+                    if self._is_supported(p):
+                        if self._window is None:
+                            self._pending.append(p)
+                        else:
+                            self._dispatch(p)
+                        event.accept()
+                        return True
+            return super().eventFilter(obj, event)
+
+    return _EMFileOpenFilter(parent)
 
 
 def run_gui(project_path: str | None = None, lang: str | None = None) -> int:
@@ -15602,6 +15693,9 @@ def run_gui(project_path: str | None = None, lang: str | None = None) -> int:
 
     install_global_no_wheel_guard(app)
     install_global_popup_polish(app)
+    file_open_filter = build_file_open_filter(app)
+    app.installEventFilter(file_open_filter)
+    app._emfb_file_open_filter = file_open_filter
     win = build_main_window(
         project_path,
         lang=active_lang,
@@ -15611,7 +15705,8 @@ def run_gui(project_path: str | None = None, lang: str | None = None) -> int:
         auto_compute=saved.auto_compute_on_preset,
     )
     win.show()
-    if project_path is None:
+    opened_from_finder = file_open_filter.attach(win)
+    if project_path is None and not opened_from_finder:
         win._load_preset_by_key("yagi_5el_20m",
                                 force_auto=saved.auto_compute_on_preset)
     elif saved.auto_compute_on_preset:

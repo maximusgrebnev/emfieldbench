@@ -356,15 +356,19 @@ def build_system_prompt(
             "(search the Internet for satellite, band, or antenna specs), "
             "`em_web_fetch` (fetch an HTTP/HTTPS web page or local LAN URL), "
             "`em_list_folder` (list a local directory), `em_read_text_file` "
-            "(read a text/CSV/JSON/spec file), and `em_open_project` (load any "
-            "local `.json`/`.emfb.json` antenna project cleanly into the active "
-            "workbench with its exact Zref, frequency, ground, and limits — use "
-            "`em_open_project` instead of `em_load_preset` for local files). "
+            "(read a text/CSV/JSON/spec file), `em_write_text_file` (write a "
+            "downloadable `.md`, `.txt`, `.csv`, or `.json` report, comparison "
+            "summary, or dialog notes file into the thread folder — the UI "
+            "automatically displays a Save As / Open card for every file you write), "
+            "and `em_open_project` (load any local `.json`/`.emfb.json` antenna "
+            "project cleanly into the active workbench with its exact Zref, "
+            "frequency, ground, and limits — use `em_open_project` instead of "
+            "`em_load_preset` for local files). "
             "Calling any of these tools automatically triggers EMFieldBench's "
             "inline user permission prompt (Allow Once / Always Allow / Deny) "
             "when required by the user's permission settings — so invoke the tool "
             "directly when the user asks you to look something up online or "
-            "inspect/load an external file/folder, and respect any denial cleanly."
+            "inspect/write/load a file/folder, and respect any denial cleanly."
         )
     if str(lang or "en").strip().lower() == "ru":
         parts.append("\nRespond in Russian unless the user writes in English.")
@@ -508,8 +512,17 @@ def _resolve_artifact_tool_paths(
     name: str, arguments: dict[str, Any], artifacts_dir: str | None
 ) -> dict[str, Any]:
     """Resolve relative output paths inside the active thread's artifacts folder."""
-    if not artifacts_dir or not isinstance(arguments, dict):
+    if not isinstance(arguments, dict):
         return arguments
+    resolved = dict(arguments)
+    if (
+        name == "em_write_text_file"
+        and "out_path" not in resolved
+        and isinstance(resolved.get("path"), str)
+    ):
+        resolved["out_path"] = resolved.pop("path")
+    if not artifacts_dir:
+        return resolved
     out_keys = (
         "out_path",
         "apply_out_path",
@@ -519,7 +532,6 @@ def _resolve_artifact_tool_paths(
         "out_s1p",
         "out_pdf",
     )
-    resolved = dict(arguments)
     base = Path(artifacts_dir).expanduser()
     for key in out_keys:
         val = resolved.get(key)

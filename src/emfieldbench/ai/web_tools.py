@@ -20,11 +20,13 @@ from pathlib import Path
 from typing import Any
 
 __all__ = [
+    "ALLOWED_WRITE_TEXT_EXTENSIONS",
     "INTERACTIVE_EXTRA_TOOL_NAMES",
     "INTERACTIVE_EXTRA_TOOL_SCHEMAS",
     "em_list_folder",
     "em_open_project",
     "em_read_text_file",
+    "em_write_text_file",
     "em_web_fetch",
     "em_web_search",
     "dispatch_interactive_tool",
@@ -36,9 +38,29 @@ INTERACTIVE_EXTRA_TOOL_NAMES: frozenset[str] = frozenset(
         "em_web_fetch",
         "em_list_folder",
         "em_read_text_file",
+        "em_write_text_file",
         "em_open_project",
     }
 )
+
+ALLOWED_WRITE_TEXT_EXTENSIONS: frozenset[str] = frozenset(
+    {
+        ".md",
+        ".markdown",
+        ".txt",
+        ".csv",
+        ".tsv",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".log",
+        ".maa",
+        ".nec",
+        ".s1p",
+        ".s2p",
+    }
+)
+_MAX_WRITE_BYTES = 2 * 1024 * 1024
 
 _USER_AGENT = "EMFieldBench/0.3 (+https://github.com/EMFieldBench)"
 _MAX_FETCH_BYTES = 262_144
@@ -349,6 +371,90 @@ def em_read_text_file(path: str, max_chars: int = 8000) -> dict[str, Any]:
     }
 
 
+def _normalize_new_text_output_path(path: Path) -> Path:
+    """Keep existing parent dirs intact while normalizing newly created non-ASCII names to ASCII."""
+    from .config import sanitize_english_folder_segment
+
+    p = path.expanduser()
+    existing_parent = p.parent
+    pending_dirs: list[str] = []
+    while existing_parent != existing_parent.parent and not existing_parent.exists():
+        pending_dirs.append(existing_parent.name)
+        existing_parent = existing_parent.parent
+    cur = existing_parent
+    for seg in reversed(pending_dirs):
+        if not seg.isascii():
+            seg = sanitize_english_folder_segment(seg, max_len=40, fallback="notes")
+        cur = cur / seg
+    stem = p.stem
+    suf = p.suffix.lower()
+    if not stem.isascii():
+        stem = sanitize_english_folder_segment(stem, max_len=48, fallback="report")
+    return cur / f"{stem}{suf}"
+
+
+def em_write_text_file(
+    out_path: str,
+    content: str,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Write a downloadable UTF-8 Markdown, text, CSV, JSON, or antenna note file to disk."""
+    raw = str(out_path or "").strip()
+    if not raw:
+        return {"ok": False, "error": "out_path must be non-empty", "error_type": "ValueError"}
+    if not isinstance(content, str):
+        return {"ok": False, "error": "content must be a UTF-8 string", "error_type": "TypeError"}
+    if "\x00" in content:
+        return {
+            "ok": False,
+            "error": "content must be plain text (NUL bytes are not allowed)",
+            "error_type": "ValueError",
+        }
+    target = Path(raw).expanduser()
+    suffix = target.suffix.lower()
+    if not suffix:
+        target = target.with_name(target.name + ".md")
+        suffix = ".md"
+    if suffix not in ALLOWED_WRITE_TEXT_EXTENSIONS:
+        allowed_s = ", ".join(sorted(ALLOWED_WRITE_TEXT_EXTENSIONS))
+        return {
+            "ok": False,
+            "path": str(target),
+            "error": f"unsupported file extension {suffix!r}; allowed: {allowed_s}",
+            "error_type": "ValueError",
+        }
+    target = _normalize_new_text_output_path(target)
+    if target.exists() and not overwrite:
+        return {
+            "ok": False,
+            "path": str(target),
+            "error": f"file already exists and overwrite=False: {target}",
+            "error_type": "FileExistsError",
+        }
+    text = content if (not content or content.endswith("\n")) else (content + "\n")
+    encoded = text.encode("utf-8")
+    if len(encoded) > _MAX_WRITE_BYTES:
+        return {
+            "ok": False,
+            "path": str(target),
+            "error": f"content exceeds max size ({_MAX_WRITE_BYTES} bytes)",
+            "error_type": "ValueError",
+        }
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(encoded)
+    except OSError as exc:
+        return {"ok": False, "path": str(target), "error": str(exc), "error_type": "OSError"}
+    return {
+        "ok": True,
+        "path": str(target),
+        "filename": target.name,
+        "size_bytes": len(encoded),
+        "lines": text.count("\n"),
+        "downloadable": True,
+    }
+
+
 def em_open_project(
     source_path: str,
     target_path: str | None = None,
@@ -480,6 +586,39 @@ INTERACTIVE_EXTRA_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "em_write_text_file",
+            "description": (
+                "Write a downloadable Markdown (.md), text (.txt), CSV (.csv), JSON (.json), "
+                "or RF/antenna note file (e.g. design summary, comparison report, trade-study "
+                "table, dialog transcript) into the thread folder so the user can download it."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "out_path": {
+                        "type": "string",
+                        "description": (
+                            "Destination filename or path using English ASCII characters "
+                            "(e.g. 'summary.md', 'antenna_report.md', 'dialog.md'). "
+                            "Relative paths are placed in the active thread folder."
+                        ),
+                    },
+                    "content": {
+                        "type": "string",
+                        "description": "Full UTF-8 text or Markdown content to write.",
+                    },
+                    "overwrite": {
+                        "type": "boolean",
+                        "description": "Overwrite if the file already exists (default true).",
+                    },
+                },
+                "required": ["out_path", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "em_open_project",
             "description": (
                 "Load an existing local EMFieldBench project file (.json or .emfb.json) "
@@ -509,6 +648,7 @@ _EXTRA_DISPATCH = {
     "em_web_fetch": em_web_fetch,
     "em_list_folder": em_list_folder,
     "em_read_text_file": em_read_text_file,
+    "em_write_text_file": em_write_text_file,
     "em_open_project": em_open_project,
 }
 

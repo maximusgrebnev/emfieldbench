@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/maximusgrebnev/emfieldbench/releases/latest"><strong>Downloads (v0.2.0)</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/maximusgrebnev/emfieldbench/releases/latest"><strong>Downloads (v0.2.1)</strong></a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md"><strong>Changelog</strong></a> &nbsp;·&nbsp;
   <a href="ROADMAP.md"><strong>Roadmap</strong></a> &nbsp;·&nbsp;
   <a href="docs/AI_MCP.md"><strong>AI Copilot &amp; MCP</strong></a> &nbsp;·&nbsp;
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.2.0-111113.svg" alt="Version 0.2.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.2.1-111113.svg" alt="Version 0.2.1" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-3776ab.svg" alt="Python 3.12+" /></a>
   <a href="#measured-benchmarks"><img src="https://img.shields.io/badge/compute-Rust%20%7C%20Apple%20Metal%20%7C%20CUDA%20FP64-76b900.svg" alt="Compute Backends" /></a>
   <a href="#architecture--verification-discipline"><img src="https://img.shields.io/badge/interface-PySide6%20%2B%20VTK%20%7C%20Headless%20CLI%20%2B%20MCP-555555.svg" alt="Interface" /></a>
@@ -228,7 +228,7 @@ Or build native macOS `.app` bundles and compressed drag-to-Applications `.dmg` 
 ./packaging/build_macos_dmg.sh --arch both
 ```
 
-Outputs `dist/release/EMFieldBench-v0.2.0-macos-arm64.dmg` and `dist/release/EMFieldBench-v0.2.0-macos-x86_64.dmg`. Inside a macOS `.app` bundle, settings, custom presets, and AI workspace data persist in `~/.emfieldbench/` and `~/Library/Application Support/emfieldbench/` across upgrades without modifying the `.app` bundle. Automated CI builds for both architectures run via [.github/workflows/build-macos.yml](.github/workflows/build-macos.yml).
+Outputs `dist/release/EMFieldBench-v0.2.1-macos-arm64.dmg` and `dist/release/EMFieldBench-v0.2.1-macos-x86_64.dmg`. Inside a macOS `.app` bundle, settings, custom presets, and AI workspace data persist in `~/.emfieldbench/` and `~/Library/Application Support/emfieldbench/` across upgrades without modifying the `.app` bundle. Automated CI builds for both architectures run via [.github/workflows/build-macos.yml](.github/workflows/build-macos.yml).
 
 ### Windows Portable (`.exe` / `.zip` — x64, Optional CUDA)
 
@@ -239,7 +239,7 @@ EMFieldBench supports zero-install portable packaging for Windows 10/11 (x64):
   ```powershell
   .\packaging\build_windows_portable.ps1 -Mode both
   ```
-  Outputs both a single-file portable executable (`dist\release\EMFieldBench-Portable-v0.2.0-win64.exe`) and a fast-launch portable archive (`dist\release\EMFieldBench-Portable-v0.2.0-win64.zip`) with `SHA256SUMS-windows.txt` (pass `-HostCuda` or `-BundleCuda` to include NVIDIA CUDA FP64 support).
+  Outputs both a single-file portable executable (`dist\release\EMFieldBench-Portable-v0.2.1-win64.exe`) and a fast-launch portable archive (`dist\release\EMFieldBench-Portable-v0.2.1-win64.zip`) with `SHA256SUMS-windows.txt` (pass `-HostCuda` or `-BundleCuda` to include NVIDIA CUDA FP64 support).
 - **Automated Cloud Build:** [.github/workflows/build-windows-portable.yml](.github/workflows/build-windows-portable.yml) builds and smoke-tests native Windows x64 binaries on `windows-latest`.
 
 ### Linux (`.AppImage` & Portable `.tar.gz`)
@@ -250,7 +250,7 @@ EMFieldBench supports native Linux packaging (Ubuntu/Debian/Fedora/Arch, X11 & W
   ```bash
   ./packaging/build_linux.sh --mode both
   ```
-  Outputs a fast-launch portable archive (`dist/release/EMFieldBench-v0.2.0-linux-<arch>.tar.gz`) and a self-contained `dist/release/EMFieldBench-v0.2.0-linux-<arch>.AppImage` with `SHA256SUMS-linux.txt`.
+  Outputs a fast-launch portable archive (`dist/release/EMFieldBench-v0.2.1-linux-<arch>.tar.gz`) and a self-contained `dist/release/EMFieldBench-v0.2.1-linux-<arch>.AppImage` with `SHA256SUMS-linux.txt`.
 - **Desktop launcher & file associations:** Extract the tarball and run `./install_desktop_entry.sh` (no `sudo` needed) to register the application icon, launcher, and `.emfb.json` / `.maa` MIME associations under `~/.local/share/`.
 - **Data persistence:** Extracted portable tarballs store user data inside `EMFieldBench_Data/` beside the binary; `.AppImage` builds persist settings and caches under `~/.emfieldbench/` across upgrades.
 - **Automated Cloud Build:** [.github/workflows/build-linux.yml](.github/workflows/build-linux.yml) builds and smoke-tests Linux x86_64 `.AppImage` and `.tar.gz` artifacts on `ubuntu-24.04`.
@@ -268,8 +268,8 @@ Prebuilt desktop releases are currently **unsigned / ad-hoc signed** (not yet Ap
 - **Windows Defender SmartScreen:** Until Authenticode signing is active, Windows may display *"Windows protected your PC"* / *"Unknown publisher"* on newly downloaded releases. Verify the SHA-256 checksum against `SHA256SUMS-windows.txt`, then click **More info → Run anyway**.
 - **Linux `.AppImage`:** Verify against `SHA256SUMS-linux.txt`, mark executable, and run:
   ```bash
-  chmod +x EMFieldBench-v0.2.0-linux-x86_64.AppImage
-  ./EMFieldBench-v0.2.0-linux-x86_64.AppImage
+  chmod +x EMFieldBench-v0.2.1-linux-x86_64.AppImage
+  ./EMFieldBench-v0.2.1-linux-x86_64.AppImage
   ```
 
 ## Code Signing Policy & Privacy

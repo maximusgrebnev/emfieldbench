@@ -79,10 +79,10 @@ SLASH_COMMANDS: tuple[SlashCommandSpec, ...] = (
     SlashCommandSpec(
         name="export",
         category="session",
-        desc_en="Export the full session transcript as JSON",
-        desc_ru="Экспортировать историю диалога в JSON",
-        arg_hint_en="[path.json]",
-        arg_hint_ru="[путь.json]",
+        desc_en="Export the full session transcript as Markdown (.md) or JSON",
+        desc_ru="Экспортировать диалог в Markdown (.md) или JSON",
+        arg_hint_en="[dialog.md | path.json]",
+        arg_hint_ru="[dialog.md | путь.json]",
     ),
     SlashCommandSpec(
         name="cd",

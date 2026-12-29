@@ -17,6 +17,7 @@ import html
 import json
 import math
 import re
+import shutil
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -58,9 +59,11 @@ from ..ai.config import (
     ChatThread,
     ParsedOpenCodeConfig,
     ThreadStore,
+    format_thread_markdown,
     normalize_ai_effort,
     parse_opencode_config,
     resolve_ai_workspace_root,
+    sanitize_english_folder_segment,
     thread_artifacts_dir,
 )
 from ..ai.context import (
@@ -87,6 +90,7 @@ from .copilot_popovers import (
     make_chevron_pixmap,
     make_context_ring_icon,
     make_copy_icon,
+    make_download_icon,
     make_model_pixmap,
     make_pin_icon,
     make_send_arrow_icon,
@@ -175,12 +179,30 @@ def _fmt_relative_ts(iso_ts: str | None, *, ru: bool) -> str:
     return f"{d} д назад" if ru else f"{d}d ago"
 
 
+def _truncate_summary(text: str, limit: int = 120) -> str:
+    s = " ".join(str(text or "").split())
+    if len(s) <= limit:
+        return s
+    cut = s[: max(1, limit - 1)]
+    sp = cut.rfind(" ")
+    if sp >= limit // 2:
+        cut = cut[:sp]
+    return cut.rstrip(" ,;:-(") + "…"
+
+
 def _trace_summary(result: Any) -> str:
     if not isinstance(result, dict):
         return ""
     if result.get("ok") is False:
         err = str(result.get("error") or result.get("error_type") or "failed")
-        return err.splitlines()[0][:120]
+        return _truncate_summary(err.splitlines()[0], 120)
+    if result.get("downloadable") and result.get("filename"):
+        sz = result.get("size_bytes")
+        sz_s = (
+            f"{int(sz) / 1024.0:.1f} KB" if isinstance(sz, (int, float)) and sz >= 1024
+            else (f"{int(sz)} B" if isinstance(sz, (int, float)) else "")
+        )
+        return f"{result['filename']} · {sz_s}" if sz_s else str(result["filename"])
     parts: list[str] = []
     if result.get("swr") is not None:
         with contextlib.suppress(TypeError, ValueError):
@@ -219,9 +241,9 @@ def _trace_summary(result: Any) -> str:
     if not parts and isinstance(result.get("model_hash"), str) and result["model_hash"]:
         parts.append(f"hash {result['model_hash'][:10]}…")
     if parts:
-        return " · ".join(parts)[:150]
+        return _truncate_summary(" · ".join(parts), 150)
     try:
-        return json.dumps(result, ensure_ascii=False, default=str)[:120]
+        return _truncate_summary(json.dumps(result, ensure_ascii=False, default=str), 120)
     except Exception:
         return ""
 
@@ -814,10 +836,10 @@ class _ToolStepWidget(QFrame):
         self._detail.setWordWrap(True)
         self._detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._detail.setStyleSheet(
-            f"background: {card_bg}; color: {text_col}; "
+            f"QLabel {{ background: {card_bg}; color: {text_col}; "
             f"border: 1px solid {hairline}; border-radius: 7px; "
             f"padding: 7px 9px; font-family: {MONO_FONT_FAMILY}; "
-            "font-size: 10px;"
+            "font-size: 10px; }"
         )
         self._detail.setVisible(False)
         lay.addWidget(self._detail)
@@ -1477,9 +1499,9 @@ class _PermissionCardWidget(QFrame):
             tgt_lbl.setWordWrap(True)
             tgt_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             tgt_lbl.setStyleSheet(
-                f"background: {pill_bg}; color: {fg}; border: 1px solid {border}; "
+                f"QLabel {{ background: {pill_bg}; color: {fg}; border: 1px solid {border}; "
                 "border-radius: 6px; padding: 5px 8px; "
-                f"font-family: {MONO_FONT_FAMILY}; font-size: 10.5px;"
+                f"font-family: {MONO_FONT_FAMILY}; font-size: 10.5px; }}"
             )
             lay.addWidget(tgt_lbl)
 
@@ -2338,6 +2360,7 @@ class CopilotPanelWidget(QWidget):
         popup.new_thread_requested.connect(self.new_thread)
         popup.pin_toggled.connect(self._on_pin_thread)
         popup.rename_requested.connect(self._on_rename_thread)
+        popup.export_md_requested.connect(self._on_export_thread_md_by_id)
         popup.folder_action_requested.connect(self._on_thread_folder_action)
         popup.delete_requested.connect(self._on_delete_thread_by_id)
         self._active_popup = popup
@@ -2372,6 +2395,9 @@ class CopilotPanelWidget(QWidget):
                 self._current_thread = updated
             self._sync_thread_picker_label()
             self._sync_workspace_label()
+
+    def _on_export_thread_md_by_id(self, tid: str) -> None:
+        self.export_thread_markdown(thread_id=tid, dest_path=None)
 
     def _on_delete_thread_by_id(self, tid: str) -> None:
         self.thread_store.delete_thread(tid)
@@ -2659,6 +2685,7 @@ class CopilotPanelWidget(QWidget):
 
         work_items: list[tuple[str, Any]] = []
         mutated_names: list[str] = []
+        download_files: list[str] = []
 
         def _flush_work(duration_s: float | None = None):
             if not work_items:
@@ -2696,11 +2723,13 @@ class CopilotPanelWidget(QWidget):
             if role == "user" and m.get("_compacted"):
                 _flush_work()
                 mutated_names.clear()
+                download_files.clear()
                 self._add_compacted_card(m)
                 continue
             if role == "user":
                 _flush_work()
                 mutated_names.clear()
+                download_files.clear()
                 disp = str(m.get("_display_text") or m.get("content") or "")
                 raw_att = m.get("_attachments")
                 att_labels = raw_att if isinstance(raw_att, list) else []
@@ -2725,9 +2754,11 @@ class CopilotPanelWidget(QWidget):
                         self._add_assistant_reply(
                             txt.strip(),
                             mutated_tools=list(mutated_names),
+                            download_files=list(download_files),
                             iso_ts=str(ts) if isinstance(ts, str) else None,
                         )
                     mutated_names.clear()
+                    download_files.clear()
                     ask_payload = m.get("_ask_card")
                     if (
                         isinstance(ask_payload, dict)
@@ -2756,6 +2787,10 @@ class CopilotPanelWidget(QWidget):
                 work_items.append(("tool", (tname, res, ok, args_by_id.get(cid))))
                 if ok and tname in MUTATING_TOOL_NAMES:
                     mutated_names.append(tname)
+                if ok:
+                    for dlp in self._extract_downloadable_paths(tname, res):
+                        if dlp not in download_files:
+                            download_files.append(dlp)
 
         _flush_work()
         self._ensure_trailing_stretch()
@@ -2870,8 +2905,8 @@ class CopilotPanelWidget(QWidget):
         lbl.setWordWrap(True)
         lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lbl.setStyleSheet(
-            f"background: transparent; border: none; color: {fg}; "
-            "font-size: 12.5px; font-weight: 400;"
+            f"QLabel {{ background: transparent; border: none; color: {fg}; "
+            "font-size: 12.5px; font-weight: 400; }"
         )
         blay.addWidget(lbl)
         rlay.addWidget(bubble, 0, Qt.AlignmentFlag.AlignRight)
@@ -2928,16 +2963,196 @@ class CopilotPanelWidget(QWidget):
         lbl.setWordWrap(True)
         lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lbl.setStyleSheet(
-            f"background: transparent; border: none; color: {muted}; "
-            "padding: 1px 0px; font-size: 11.5px;"
+            f"QLabel {{ background: transparent; border: none; color: {muted}; "
+            "padding: 1px 0px; font-size: 11.5px; }"
         )
         return lbl
+
+    @staticmethod
+    def _extract_downloadable_paths(tool_name: str, res: dict[str, Any]) -> list[str]:
+        if not isinstance(res, dict) or res.get("ok") is not True:
+            return []
+        dl_exts = (
+            ".md", ".markdown", ".txt", ".csv", ".tsv", ".s1p", ".s2p",
+            ".maa", ".nec", ".pdf", ".svg", ".stl", ".yaml", ".yml", ".log",
+        )
+        out: list[str] = []
+        is_explicit = bool(res.get("downloadable")) or tool_name == "em_write_text_file"
+        for key in ("path", "out_path", "output_path", "dest_path", "out_s1p", "out_pdf"):
+            val = res.get(key)
+            if not isinstance(val, str) or not val.strip():
+                continue
+            p = Path(val.strip()).expanduser()
+            if is_explicit or p.suffix.lower() in dl_exts:
+                sp = str(p)
+                if sp not in out:
+                    out.append(sp)
+        return out
+
+    @staticmethod
+    def _fmt_file_size(path: Path) -> str:
+        try:
+            n = path.stat().st_size
+        except OSError:
+            return ""
+        if n < 1024:
+            return f"{n} B"
+        if n < 1024 * 1024:
+            return f"{n / 1024.0:.1f} KB"
+        return f"{n / (1024.0 * 1024.0):.1f} MB"
+
+    def _save_file_as_dialog(self, src_path: Path, btn: QPushButton | None = None) -> Path | None:
+        if not src_path.is_file():
+            return None
+        suf = src_path.suffix.lower()
+        filt_map = {
+            ".md": "Markdown (*.md);;All files (*)",
+            ".markdown": "Markdown (*.md *.markdown);;All files (*)",
+            ".txt": "Text (*.txt);;All files (*)",
+            ".csv": "CSV (*.csv);;All files (*)",
+            ".json": "JSON (*.json);;All files (*)",
+            ".s1p": "Touchstone (*.s1p);;All files (*)",
+            ".s2p": "Touchstone (*.s2p);;All files (*)",
+            ".maa": "Antenna Wire Deck (*.maa);;All files (*)",
+            ".nec": "NEC2 Deck (*.nec);;All files (*)",
+            ".pdf": "PDF (*.pdf);;All files (*)",
+            ".stl": "STL Mesh (*.stl);;All files (*)",
+        }
+        dlg_title = "Сохранить файл как" if self._ru() else "Save File As"
+        default_dir = Path.home() / "Downloads"
+        if not default_dir.is_dir():
+            default_dir = src_path.parent
+        chosen, _ = QFileDialog.getSaveFileName(
+            self,
+            dlg_title,
+            str(default_dir / src_path.name),
+            filt_map.get(suf, "All files (*)"),
+        )
+        if not chosen:
+            return None
+        dest = Path(chosen)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.resolve(strict=False) != src_path.resolve(strict=False):
+            shutil.copy2(src_path, dest)
+        if btn is not None:
+            orig = btn.text()
+            btn.setText("✓")
+            QTimer.singleShot(1400, lambda b=btn, t=orig: b.setText(t))
+        return dest
+
+    def _save_reply_markdown_dialog(
+        self, md_text: str, btn: QPushButton | None = None, orig_icon: QIcon | None = None
+    ) -> Path | None:
+        folder = self.current_thread_artifacts_dir(create=True)
+        slug = sanitize_english_folder_segment(
+            self._current_thread.title if self._current_thread else "copilot",
+            max_len=28,
+        )
+        default_name = f"{slug}_note.md"
+        dlg_title = "Сохранить ответ как Markdown" if self._ru() else "Save Response as Markdown"
+        chosen, _ = QFileDialog.getSaveFileName(
+            self,
+            dlg_title,
+            str(folder / default_name),
+            "Markdown (*.md);;Text (*.txt);;All files (*)",
+        )
+        if not chosen:
+            return None
+        dest = Path(chosen)
+        if not dest.suffix:
+            dest = dest.with_suffix(".md")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        body = md_text if md_text.endswith("\n") else (md_text + "\n")
+        dest.write_text(body, encoding="utf-8")
+        if btn is not None:
+            btn.setIcon(QIcon())
+            btn.setText("✓")
+            QTimer.singleShot(
+                1400,
+                lambda b=btn, ic=orig_icon: (
+                    b.setText(""),
+                    b.setIcon(ic) if ic is not None else None,
+                ),
+            )
+        return dest
+
+    def _build_download_file_card(self, file_path: str, parent: QWidget) -> QFrame:
+        pal = self._palette
+        is_dark = bool(pal.get("is_dark", True))
+        fg = pal.get("text", "#ECEEF2")
+        muted = pal.get("muted", "#8E929E")
+        accent = pal.get("accent", "#2E8BFF")
+        pill_bg = pal.get("pill_bg", "#23252E") if is_dark else "#F4F6FA"
+        border = pal.get("border", "#30333F") if is_dark else "#DCE1EA"
+        p = Path(file_path).expanduser()
+
+        card = QFrame(parent)
+        card.setObjectName("CopilotDownloadCard")
+        card.setStyleSheet(
+            f"QFrame#CopilotDownloadCard {{ background: {pill_bg}; "
+            f"border: 1px solid {border}; border-radius: 8px; }}"
+        )
+        clay = QHBoxLayout(card)
+        clay.setContentsMargins(10, 6, 8, 6)
+        clay.setSpacing(8)
+
+        lbl_ic = QLabel(card)
+        lbl_ic.setPixmap(make_download_icon(accent, 14).pixmap(QSize(14, 14)))
+        lbl_ic.setStyleSheet("background: transparent; border: none;")
+        clay.addWidget(lbl_ic, 0)
+
+        meta_col = QVBoxLayout()
+        meta_col.setContentsMargins(0, 0, 0, 0)
+        meta_col.setSpacing(1)
+        lbl_name = QLabel(p.name, card)
+        lbl_name.setToolTip(str(p))
+        lbl_name.setStyleSheet(
+            f"background: transparent; border: none; color: {fg}; "
+            f"font-family: {MONO_FONT_FAMILY}; font-size: 11px; font-weight: 600;"
+        )
+        meta_col.addWidget(lbl_name)
+        sz = self._fmt_file_size(p)
+        sub_txt = sz if sz else ("Файл создан" if self._ru() else "Generated file")
+        lbl_sub = QLabel(sub_txt, card)
+        lbl_sub.setStyleSheet(
+            f"background: transparent; border: none; color: {muted}; font-size: 10px;"
+        )
+        meta_col.addWidget(lbl_sub)
+        clay.addLayout(meta_col, 1)
+
+        btn_style = (
+            f"QPushButton {{ background: transparent; border: 1px solid {border}; "
+            f"border-radius: 6px; color: {fg}; font-size: 11px; font-weight: 500; "
+            "padding: 3px 8px; } "
+            f"QPushButton:hover {{ border-color: {accent}; color: {accent}; }}"
+        )
+        btn_save = QPushButton("Скачать…" if self._ru() else "Save As…", card)
+        btn_save.setObjectName("CopilotDownloadSaveBtn")
+        btn_save.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_save.setStyleSheet(btn_style)
+        btn_save.setEnabled(p.is_file())
+        btn_save.clicked.connect(
+            lambda _=False, src=p, b=btn_save: self._save_file_as_dialog(src, b)
+        )
+        clay.addWidget(btn_save, 0)
+
+        btn_open = QPushButton("Открыть" if self._ru() else "Open", card)
+        btn_open.setObjectName("CopilotDownloadOpenBtn")
+        btn_open.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_open.setStyleSheet(btn_style)
+        btn_open.setEnabled(p.is_file())
+        btn_open.clicked.connect(
+            lambda _=False, src=p: QDesktopServices.openUrl(QUrl.fromLocalFile(str(src)))
+        )
+        clay.addWidget(btn_open, 0)
+        return card
 
     def _add_assistant_reply(
         self,
         text: str,
         *,
         mutated_tools: list[str] | None = None,
+        download_files: list[str] | None = None,
         iso_ts: str | None = None,
     ):
         """Left-aligned borderless Antigravity assistant response + change strip + footer."""
@@ -2987,9 +3202,13 @@ class CopilotPanelWidget(QWidget):
             clay.addWidget(lbl_tags, 1)
             wlay.addWidget(chg_bar)
 
+        if download_files:
+            for dl_path in list(dict.fromkeys(download_files)):
+                wlay.addWidget(self._build_download_file_card(dl_path, wrap))
+
         foot = QHBoxLayout()
         foot.setContentsMargins(0, 0, 0, 0)
-        foot.setSpacing(8)
+        foot.setSpacing(6)
 
         copy_ic = make_copy_icon(muted, 13)
         btn_copy = QPushButton("", wrap)
@@ -3019,6 +3238,28 @@ class CopilotPanelWidget(QWidget):
 
         btn_copy.clicked.connect(_copy_reply)
         foot.addWidget(btn_copy, 0)
+
+        dl_ic = make_download_icon(muted, 13)
+        btn_save_md = QPushButton("", wrap)
+        btn_save_md.setObjectName("CopilotReplySaveMdBtn")
+        btn_save_md.setIconSize(QSize(13, 13))
+        btn_save_md.setIcon(dl_ic)
+        btn_save_md.setFlat(True)
+        btn_save_md.setFixedSize(22, 20)
+        btn_save_md.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_save_md.setToolTip(
+            "Скачать ответ как .md" if self._ru() else "Save response as .md"
+        )
+        btn_save_md.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: none; color: {muted}; "
+            f"font-size: 11px; padding: 0px; }} QPushButton:hover {{ color: {fg}; }}"
+        )
+        btn_save_md.clicked.connect(
+            lambda _=False, payload=text, b=btn_save_md, ic=dl_ic: self._save_reply_markdown_dialog(
+                payload, b, ic
+            )
+        )
+        foot.addWidget(btn_save_md, 0)
 
         rel = _fmt_relative_ts(iso_ts, ru=self._ru())
         if rel:
@@ -3127,9 +3368,9 @@ class CopilotPanelWidget(QWidget):
         lbl.setWordWrap(True)
         lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lbl.setStyleSheet(
-            f"background-color: {bg}; color: {fg}; "
+            f"QLabel {{ background-color: {bg}; color: {fg}; "
             f"border: 1px solid {fg}; border-radius: 9px; "
-            "padding: 7px 10px; font-size: 11.5px;"
+            "padding: 7px 10px; font-size: 11.5px; }"
         )
         self._add_card(lbl)
 
@@ -3143,9 +3384,9 @@ class CopilotPanelWidget(QWidget):
         lbl.setWordWrap(True)
         lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lbl.setStyleSheet(
-            f"background-color: {bg}; color: {fg}; "
+            f"QLabel {{ background-color: {bg}; color: {fg}; "
             f"border: 1px solid {bd}; border-radius: 9px; "
-            "padding: 6px 10px; font-size: 11.5px;"
+            "padding: 6px 10px; font-size: 11.5px; }"
         )
         self._add_card(lbl)
 
@@ -3212,8 +3453,8 @@ class CopilotPanelWidget(QWidget):
         detail.setWordWrap(True)
         detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         detail.setStyleSheet(
-            f"background: transparent; border: none; color: {fg}; "
-            "font-size: 11px; padding: 2px 2px 2px 2px;"
+            f"QLabel {{ background: transparent; border: none; color: {fg}; "
+            "font-size: 11px; padding: 2px 2px 2px 2px; }"
         )
         detail.setVisible(False)
         blay.addWidget(detail)
@@ -3515,8 +3756,52 @@ class CopilotPanelWidget(QWidget):
         )
         return forked
 
+    def export_thread_markdown(
+        self,
+        *,
+        thread_id: str | None = None,
+        dest_path: str | Path | None = None,
+    ) -> Path | None:
+        """Export a conversation thread as a downloadable Markdown (.md) file."""
+        thread = (
+            self.thread_store.load_thread(thread_id)
+            if thread_id
+            else self._current_thread
+        )
+        if thread is None:
+            return None
+        folder = thread_artifacts_dir(thread, self._workspace_dir, create=True)
+        slug = sanitize_english_folder_segment(thread.title or "dialog", max_len=32)
+        default_file = folder / f"{slug}_{thread.id[:8]}.md"
+        if dest_path is None:
+            dlg_title = (
+                "Экспортировать диалог в Markdown"
+                if self._ru()
+                else "Export Conversation as Markdown"
+            )
+            chosen, _ = QFileDialog.getSaveFileName(
+                self,
+                dlg_title,
+                str(default_file),
+                "Markdown (*.md);;All files (*)",
+            )
+            if not chosen:
+                return None
+            out = Path(chosen)
+        else:
+            out = Path(str(dest_path).strip()).expanduser()
+            if not out.is_absolute():
+                out = folder / out
+        if not out.suffix:
+            out = out.with_suffix(".md")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(format_thread_markdown(thread, app_name="EMFieldBench"), encoding="utf-8")
+        if self._current_thread is not None and thread.id == self._current_thread.id:
+            self._add_card(self._build_download_file_card(str(out), self._chat_inner))
+        return out
+
     def export_current_thread(self, dest_path: str | None = None) -> Path | None:
-        """Export the full current thread transcript to JSON."""
+        """Export the full current thread transcript as Markdown (.md) or JSON."""
         thread = self._current_thread
         if thread is None:
             return None
@@ -3526,20 +3811,25 @@ class CopilotPanelWidget(QWidget):
                 out = self.current_thread_artifacts_dir(create=True) / out
         else:
             folder = self.current_thread_artifacts_dir(create=True)
-            out = folder / f"transcript_{thread.id}.json"
+            out = folder / f"dialog_{thread.id[:8]}.md"
         out.parent.mkdir(parents=True, exist_ok=True)
-        payload = thread.to_dict()
-        payload["context_usage"] = {
-            "used_tokens": self.current_context_usage().used_tokens,
-            "context_limit": self.current_context_usage().context_limit,
-            "percent": round(self.current_context_usage().percent, 2),
-        }
-        out.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        self._add_info_card(
-            f"⬇ История экспортирована в {out}"
-            if self._ru()
-            else f"⬇ Transcript exported to {out}"
-        )
+        if out.suffix.lower() == ".json":
+            payload = thread.to_dict()
+            payload["context_usage"] = {
+                "used_tokens": self.current_context_usage().used_tokens,
+                "context_limit": self.current_context_usage().context_limit,
+                "percent": round(self.current_context_usage().percent, 2),
+            }
+            out.write_text(
+                json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+        else:
+            if not out.suffix:
+                out = out.with_suffix(".md")
+            out.write_text(
+                format_thread_markdown(thread, app_name="EMFieldBench"), encoding="utf-8"
+            )
+        self._add_card(self._build_download_file_card(str(out), self._chat_inner))
         return out
 
     def clear_current_thread(self) -> bool:

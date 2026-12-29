@@ -4,6 +4,17 @@ Format: milestone-level entries (commit-level detail lives in `git log`;
 benchmark-card and numerical-conventions changes are governed by the
 immutability rules in PLAN/AGENTS and not rewritten here).
 
+## [0.2.1] — 2026-12-29
+
+- **Downloadable Markdown / Text Files in AI Copilot:**
+  - Added permission-gated `em_write_text_file` tool (`ai/web_tools.py`, `ai/permissions.py`, `ai/client.py`) with inline downloadable file cards (`Save As…` / `Open`), per-reply `Save as .md` button, thread `⋮` menu `Export as Markdown (.md)…`, and `/export` defaulting to Markdown (`format_thread_markdown` in `ai/config.py`).
+- **Date-Time Filenames Setting & macOS Finder FileOpen:**
+  - Added `timestamp_filenames` setting (`settings.py`, `ui/settings_dialog.py`, `ui/main_window.py`, `ui/waterfall_view.py`) for automatic timestamped default project and export filenames.
+  - Added macOS Finder double-click (`QEvent.FileOpen`) handling in `ui/main_window.py` to open `.emfb.json` / `.afb.json` / `.maa` projects directly.
+- **UI & Theme Polish:**
+  - Fixed transparent right-click context menus on selectable `QLabel`s, Light-theme text selection highlights, and dark-mode standard menu icon contrast (`ui/theme.py`, `ui/controls.py`, `ui/copilot_panel.py`).
+  - Fixed `CleanComboBox` width clipping on long Appearance labels, removed unintended translation of Thinking Effort labels, and switched AI tool error header summaries to clean word-boundary truncation with `…`.
+
 ## [0.2.0] — 2026-12-27
 
 - **EMFieldBench Rebrand, Monochrome Studio Icon & Appearance System:**

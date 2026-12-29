@@ -3040,11 +3040,11 @@ def test_ai_copilot_reasoning_effort_variants_payload_and_ui(tmp_path: Path) -> 
         assert "Max" not in panel.btn_model_picker.text()
         assert "Auto" in panel.btn_model_picker.text()
 
-        # RU localization updates inline effort label cleanly (including Auto -> Авто)
+        # RU localization keeps reasoning effort labels in canonical English (Auto / High / XHigh)
         panel.set_lang("ru")
-        assert "Авто" in panel.btn_model_picker.text()
+        assert "Auto" in panel.btn_model_picker.text()
         panel.set_reasoning_effort("high")
-        assert "Выс." in panel.btn_model_picker.text()
+        assert "High" in panel.btn_model_picker.text()
 
         # Empty ModelPickerPopup hides Thinking effort side card
         empty_pop = ModelPickerPopup([], "", pal=panel._palette, lang="en")
@@ -3691,5 +3691,162 @@ def test_legacy_antfieldbench_compat(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("EMFIELDBENCH_MAX_RWG_EDGES", raising=False)
     monkeypatch.setenv("ANTFIELDBENCH_MAX_RWG_EDGES", "9200")
     assert get_max_surface_rwg_edges() == 9200
+
+
+def test_copilot_write_downloadable_markdown_and_export(tmp_path: Path) -> None:
+    """Copilot em_write_text_file tool, download card, reply .md button & thread .md export."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication, QFrame, QPushButton
+
+    from emfieldbench.ai.client import run_copilot_turn
+    from emfieldbench.ai.config import ModelEndpoint, ThreadStore, format_thread_markdown
+    from emfieldbench.ai.permissions import classify_tool_permissions
+    from emfieldbench.ai.tools import OPENAI_TOOL_SCHEMAS, dispatch_tool
+    from emfieldbench.ai.web_tools import dispatch_interactive_tool, em_write_text_file
+    from emfieldbench.ui.copilot_panel import CopilotPanelWidget
+    from emfieldbench.ui.copilot_popovers import ThreadPickerPopup
+    from emfieldbench.ui.theme import DARK_PALETTE
+
+    _app = QApplication.instance() or QApplication([])
+
+    ws = tmp_path / "em_ws"
+    ws.mkdir()
+    r_ok = em_write_text_file(str(ws / "antenna_summary"), "# Yagi 5el 20m\n\nGain: 10.4 dBi")
+    assert r_ok["ok"] is True
+    assert r_ok["downloadable"] is True
+    assert r_ok["filename"] == "antenna_summary.md"
+    assert Path(r_ok["path"]).read_text(encoding="utf-8").startswith("# Yagi 5el 20m")
+
+    r_cyr = dispatch_interactive_tool(
+        "em_write_text_file",
+        {"out_path": str(ws / "отчёт_яги.md"), "content": "# Отчёт\nГотово."},
+    )
+    assert r_cyr["ok"] is True
+    assert Path(r_cyr["path"]).name.isascii() and Path(r_cyr["path"]).suffix == ".md"
+
+    assert em_write_text_file(str(ws / "antenna_summary.md"), "x", overwrite=False)["ok"] is False
+    assert em_write_text_file(str(ws / "bad.py"), "import os")["ok"] is False
+
+    chk_in = classify_tool_permissions(
+        "em_write_text_file", {"out_path": str(ws / "dialog.md")}, artifacts_dir=str(ws)
+    )
+    assert chk_in and chk_in[0]["scope"] == "workspace_write" and chk_in[0]["action"] == "write"
+    chk_out = classify_tool_permissions(
+        "em_write_text_file", {"out_path": str(tmp_path / "outside.md")}, artifacts_dir=str(ws)
+    )
+    assert chk_out and chk_out[0]["scope"] == "external_files" and chk_out[0]["action"] == "write"
+
+    ep = ModelEndpoint(
+        key="local/test",
+        provider_id="local",
+        provider_name="Local",
+        model_id="test",
+        model_name="Test",
+        base_url="http://127.0.0.1:11434/v1",
+    )
+    step = {"n": 0}
+
+    def fake_req(_ep, _msgs, **_kw):
+        step["n"] += 1
+        if step["n"] == 1:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "call_em_md",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "em_write_text_file",
+                                        "arguments": json.dumps(
+                                            {
+                                                "path": "dialog.md",
+                                                "content": "# Antenna Notes\n\nSWR 1.12",
+                                            }
+                                        ),
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            }
+        return {"choices": [{"message": {"role": "assistant", "content": "Created `dialog.md`."}}]}
+
+    res = run_copilot_turn(
+        ep,
+        [],
+        "Create dialog.md",
+        tool_schemas=OPENAI_TOOL_SCHEMAS,
+        tool_executor=dispatch_tool,
+        artifacts_dir=str(ws),
+        interactive_tools=True,
+        permission_policy={
+            "workspace_write": "auto",
+            "external_files": "deny",
+            "local_network": "auto",
+            "internet": "ask",
+        },
+        request_fn=fake_req,
+    )
+    assert not res.error
+    assert (ws / "dialog.md").is_file()
+
+    store = ThreadStore(tmp_path / "threads")
+    panel = CopilotPanelWidget(
+        palette=DARK_PALETTE,
+        lang="en",
+        thread_store=store,
+        workspace_dir=str(tmp_path / "ai_ws"),
+    )
+    try:
+        th = panel._current_thread
+        assert th is not None
+        th.title = "Yagi 20m Trade Study"
+        th.messages = [
+            {"role": "user", "content": "Create dialog.md"},
+            *res.new_messages,
+        ]
+        store.save_thread(th)
+        panel._render_thread()
+        assert len(panel._chat_inner.findChildren(QFrame, "CopilotDownloadCard")) >= 1
+        assert len(panel._chat_inner.findChildren(QPushButton, "CopilotReplySaveMdBtn")) >= 1
+
+        md_out = panel.export_thread_markdown(dest_path=tmp_path / "yagi_chat.md")
+        assert md_out is not None and md_out.is_file()
+        assert "# Yagi 20m Trade Study" in md_out.read_text(encoding="utf-8")
+        assert "# Yagi 20m Trade Study" in format_thread_markdown(th)
+
+        pop = ThreadPickerPopup([th], th.id, pal=DARK_PALETTE, lang="en", parent=panel)
+        try:
+            got: list[str] = []
+            pop.export_md_requested.connect(got.append)
+            pop.open_thread_menu(th.id)
+            pop._on_export_md(th.id)
+            assert got == [th.id]
+        finally:
+            pop.close()
+    finally:
+        panel.close()
+
+
+def test_copilot_trace_summary_clean_truncation():
+    """Error summaries in _ToolStepWidget headers truncate cleanly on word boundaries."""
+    pytest.importorskip("PySide6")
+    from emfieldbench.ui.copilot_panel import _trace_summary
+
+    long_err = (
+        "geometry validation failed: two wire segments intersect near the feedpoint "
+        "inside the dipole arm (minimum separation exceeded), which cannot be meshed."
+    )
+    s = _trace_summary({"ok": False, "error": long_err})
+    assert len(s) <= 120
+    assert s.endswith("…")
+    assert not s.endswith("wh…")
+
+
 
 

@@ -11,6 +11,7 @@ Adapted from FilterBench ``ui/controls.py`` (Apache-2.0).
 """
 from __future__ import annotations
 
+import contextlib
 import math
 from typing import Any
 
@@ -220,8 +221,120 @@ def _polish_combo_container(popup: QWidget) -> None:
     )
 
 
+def _recolor_icon_pixmap(pm: QPixmap, color: QColor) -> QPixmap:
+    out = QPixmap(pm.size())
+    out.setDevicePixelRatio(pm.devicePixelRatio())
+    out.fill(Qt.GlobalColor.transparent)
+    p = QPainter(out)
+    p.drawPixmap(0, 0, pm)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+    p.fillRect(out.rect(), color)
+    p.end()
+    return out
+
+
+def _tint_standard_menu_icons(
+    menu: QMenu,
+    fg_hex: str,
+    sel_fg_hex: str,
+    dis_fg_hex: str,
+) -> None:
+    """Ensure monochrome/standard Qt context-menu icons match the active Light/Dark theme."""
+    if not fg_hex:
+        return
+    key = (fg_hex, sel_fg_hex, dis_fg_hex)
+    fg_c = QColor(fg_hex)
+    sel_c = QColor(sel_fg_hex or "#FFFFFF")
+    dis_c = QColor(dis_fg_hex or fg_hex)
+    for act in menu.actions():
+        if act.isSeparator():
+            continue
+        base_ic = getattr(act, "_emfb_orig_icon", None)
+        if base_ic is None:
+            ic = act.icon()
+            if ic.isNull():
+                continue
+            if not (ic.isMask() or bool(ic.name())):
+                continue
+            base_ic = QIcon(ic)
+            act._emfb_orig_icon = base_ic
+        if getattr(act, "_emfb_icon_theme_key", None) == key:
+            continue
+        pm = base_ic.pixmap(QSize(16, 16))
+        if pm.isNull():
+            continue
+        tinted = QIcon()
+        tinted.addPixmap(_recolor_icon_pixmap(pm, fg_c), QIcon.Mode.Normal, QIcon.State.Off)
+        tinted.addPixmap(_recolor_icon_pixmap(pm, fg_c), QIcon.Mode.Normal, QIcon.State.On)
+        tinted.addPixmap(_recolor_icon_pixmap(pm, sel_c), QIcon.Mode.Active, QIcon.State.Off)
+        tinted.addPixmap(_recolor_icon_pixmap(pm, sel_c), QIcon.Mode.Active, QIcon.State.On)
+        tinted.addPixmap(_recolor_icon_pixmap(pm, dis_c), QIcon.Mode.Disabled, QIcon.State.Off)
+        act.setIcon(tinted)
+        act._emfb_icon_theme_key = key
+
+
+def set_global_menu_qss(
+    qss: str,
+    *,
+    fg: str = "",
+    sel_fg: str = "#FFFFFF",
+    dis_fg: str = "",
+    app: QApplication | None = None,
+) -> None:
+    """Persist the active theme's QMenu stylesheet and icon colors on ``QApplication``."""
+    target_app = app or QApplication.instance()
+    if target_app is None:
+        return
+    target_app._emfb_menu_qss = str(qss or "")
+    target_app._emfb_menu_icon_colors = (str(fg or ""), str(sel_fg or "#FFFFFF"), str(dis_fg or ""))
+    for tl in target_app.topLevelWidgets():
+        if isinstance(tl, QMenu) and not isinstance(tl.parent(), QMenuBar):
+            polish_menu_popup(tl)
+
+
+def sync_app_theme_palette(
+    pal: dict[str, Any],
+    app: QApplication | None = None,
+) -> None:
+    """Sync QApplication's QPalette and Qt6 colorScheme hint with the active Light/Dark theme."""
+    target_app = app or QApplication.instance()
+    if target_app is None:
+        return
+    is_dark = bool(pal.get("is_dark", True))
+    hints = target_app.styleHints() if hasattr(target_app, "styleHints") else None
+    if hints is not None and hasattr(hints, "setColorScheme") and hasattr(Qt, "ColorScheme"):
+        with contextlib.suppress(Exception):
+            hints.setColorScheme(Qt.ColorScheme.Dark if is_dark else Qt.ColorScheme.Light)
+    from .theme import _blend_hex
+
+    popup_bg = str(pal.get("popup_bg", pal["card_bg"]))
+    sel_bg = QColor(
+        _blend_hex(
+            str(pal["accent"]),
+            str(pal.get("card_bg", pal["window_bg"])) if is_dark else popup_bg,
+            0.42 if is_dark else 0.24,
+        )
+    )
+    sel_fg = QColor(str(pal["text"]))
+    win_bg = QColor(str(pal["window_bg"]))
+    base_bg = QColor(str(pal.get("input_bg", popup_bg)))
+    txt_fg = QColor(str(pal["text"]))
+    qpal = target_app.palette()
+    for grp in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
+        qpal.setColor(grp, QPalette.ColorRole.Window, win_bg)
+        qpal.setColor(grp, QPalette.ColorRole.WindowText, txt_fg)
+        qpal.setColor(grp, QPalette.ColorRole.Base, base_bg)
+        qpal.setColor(grp, QPalette.ColorRole.Text, txt_fg)
+        btn_bg = QColor(str(pal.get("pill_bg", base_bg.name())))
+        qpal.setColor(grp, QPalette.ColorRole.Button, btn_bg)
+        qpal.setColor(grp, QPalette.ColorRole.ButtonText, txt_fg)
+        qpal.setColor(grp, QPalette.ColorRole.Highlight, sel_bg)
+        qpal.setColor(grp, QPalette.ColorRole.HighlightedText, sel_fg)
+    target_app.setPalette(qpal)
+
+
 def polish_menu_popup(menu: QMenu) -> QMenu:
-    """Remove opaque square corners behind rounded QMenu popups."""
+    """Remove opaque square corners and prevent parent CSS from blanking QMenu popups."""
     if not getattr(menu, "_emfb_popup_polished", False):
         menu._emfb_popup_polished = True
         menu.setWindowFlags(
@@ -231,6 +344,14 @@ def polish_menu_popup(menu: QMenu) -> QMenu:
         )
         menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         menu.setAutoFillBackground(False)
+    app = QApplication.instance()
+    if app is not None and not getattr(menu, "_emfb_custom_menu_qss", False):
+        menu_qss = getattr(app, "_emfb_menu_qss", "")
+        if menu_qss and menu.styleSheet() != menu_qss:
+            menu.setStyleSheet(menu_qss)
+        ic_cols = getattr(app, "_emfb_menu_icon_colors", None)
+        if isinstance(ic_cols, tuple) and len(ic_cols) == 3:
+            _tint_standard_menu_icons(menu, ic_cols[0], ic_cols[1], ic_cols[2])
     return menu
 
 
@@ -303,7 +424,7 @@ class GlobalPopupPolishFilter(QObject):
             finally:
                 self._polishing.discard(oid)
             return False
-        if etype == QEvent.Type.Polish:
+        if etype in (QEvent.Type.Polish, QEvent.Type.Show):
             if isinstance(obj, QMenu):
                 if not isinstance(obj.parent(), QMenuBar):
                     self._polishing.add(oid)
@@ -311,7 +432,7 @@ class GlobalPopupPolishFilter(QObject):
                         polish_menu_popup(obj)
                     finally:
                         self._polishing.discard(oid)
-            elif cls_name == "QComboBoxPrivateContainer":
+            elif etype == QEvent.Type.Polish and cls_name == "QComboBoxPrivateContainer":
                 self._polishing.add(oid)
                 try:
                     _polish_combo_container(obj)
@@ -678,26 +799,35 @@ class CleanComboBox(QComboBox):
 
     def _align_right_min_width(self) -> int:
         fm = self.fontMetrics()
+        icon_pad = (
+            (max(self.iconSize().width(), 12) + 10)
+            if not self.iconSize().isEmpty()
+            else 0
+        )
         max_w = 0
         for i in range(self.count()):
             txt = self.itemText(i)
             if txt:
-                max_w = max(max_w, fm.horizontalAdvance(txt))
+                extra = icon_pad if not self.itemIcon(i).isNull() else 0
+                max_w = max(max_w, fm.horizontalAdvance(txt) + extra)
         # Account for SettingsCombo/QComboBox left+right padding, drop-down
         # chevron subcontrol width, borders, and medium-weight font metrics.
         return max_w + 64 if max_w > 0 else 0
 
     def sizeHint(self):  # noqa: N802
         sz = super().sizeHint()
-        if self._align_right and not self.isEditable():
+        if not self.isEditable() and (
+            self._align_right
+            or self.sizeAdjustPolicy()
+            == QComboBox.SizeAdjustPolicy.AdjustToContents
+        ):
             sz.setWidth(max(sz.width(), self._align_right_min_width()))
         return sz
 
     def minimumSizeHint(self):  # noqa: N802
         sz = super().minimumSizeHint()
         if (
-            self._align_right
-            and not self.isEditable()
+            not self.isEditable()
             and self.sizeAdjustPolicy()
             == QComboBox.SizeAdjustPolicy.AdjustToContents
         ):

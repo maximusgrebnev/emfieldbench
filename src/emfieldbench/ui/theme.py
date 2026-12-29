@@ -516,6 +516,48 @@ def resolve_palette(
     return pal
 
 
+def build_menu_qss(pal: dict[str, Any]) -> str:
+    """Return standalone rounded QMenu stylesheet immune to parent QLabel/QWidget CSS cascade."""
+    is_dark = bool(pal.get("is_dark", True))
+    popup_bg = pal.get("popup_bg", pal["card_bg"])
+    hairline = pal.get("hairline", pal["border"])
+    accent_fg = pal.get("accent_fg", "#FFFFFF")
+    dis_fg = "rgba(242, 242, 247, 0.34)" if is_dark else "rgba(29, 29, 31, 0.35)"
+    return (
+        f"QMenu {{\n"
+        f"    background-color: {popup_bg};\n"
+        f"    color: {pal['text']};\n"
+        f"    border: 1px solid {pal['border']};\n"
+        f"    border-radius: 10px;\n"
+        f"    padding: 5px;\n"
+        f"    font-family: {UI_FONT_FAMILY};\n"
+        f"    font-size: 12px;\n"
+        f"}}\n"
+        f"QMenu::item {{\n"
+        f"    background-color: transparent;\n"
+        f"    color: {pal['text']};\n"
+        f"    padding: 5px 22px 5px 12px;\n"
+        f"    border-radius: 6px;\n"
+        f"}}\n"
+        f"QMenu::icon {{\n"
+        f"    padding-left: 4px;\n"
+        f"}}\n"
+        f"QMenu::item:selected:enabled {{\n"
+        f"    background-color: {pal['accent']};\n"
+        f"    color: {accent_fg};\n"
+        f"}}\n"
+        f"QMenu::item:disabled {{\n"
+        f"    color: {dis_fg};\n"
+        f"    background-color: transparent;\n"
+        f"}}\n"
+        f"QMenu::separator {{\n"
+        f"    height: 1px;\n"
+        f"    background-color: {hairline};\n"
+        f"    margin: 4px 8px;\n"
+        f"}}\n"
+    )
+
+
 def build_qss(pal: dict[str, Any]) -> str:
     """Generate the calibrated Qt6 stylesheet from a theme palette."""
     accent_fg = pal.get("accent_fg", "#FFFFFF")
@@ -554,6 +596,12 @@ def build_qss(pal: dict[str, Any]) -> str:
     )
     table_sel_fg = pal.get("table_sel_fg", pal["text"])
     popup_bg = pal.get("popup_bg", pal["card_bg"])
+    text_sel_bg = _blend_hex(
+        pal["accent"],
+        pal.get("card_bg", pal["window_bg"]) if is_dark else popup_bg,
+        0.42 if is_dark else 0.24,
+    )
+    text_sel_fg = pal["text"]
     err_bg = ("rgba(255, 69, 58, 0.14)" if is_dark
               else "rgba(215, 0, 21, 0.09)")
     err_border = ("rgba(255, 69, 58, 0.38)" if is_dark
@@ -580,6 +628,11 @@ def build_qss(pal: dict[str, Any]) -> str:
         color: {pal['text']};
         font-family: {UI_FONT_FAMILY};
         font-size: 12px;
+    }}
+    QLabel, QLineEdit, QPlainTextEdit, QTextEdit, QTextBrowser,
+    QSpinBox, QDoubleSpinBox {{
+        selection-background-color: {text_sel_bg};
+        selection-color: {text_sel_fg};
     }}
     QWidget#RowWrap, QWidget#SidebarInner, QWidget#TabPage,
     QWidget#AgPopoverHost {{
@@ -613,8 +666,12 @@ def build_qss(pal: dict[str, Any]) -> str:
     }}
     QMenu::item {{
         background-color: transparent;
+        color: {pal['text']};
         padding: 5px 22px 5px 12px;
         border-radius: 6px;
+    }}
+    QMenu::icon {{
+        padding-left: 4px;
     }}
     QMenu::item:selected:enabled {{
         background-color: {pal['accent']};

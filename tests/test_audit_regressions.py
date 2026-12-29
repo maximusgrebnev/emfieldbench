@@ -6151,3 +6151,79 @@ def test_editor_multi_select_batch_split_merge_and_collapsible():
             sdlg.close()
     finally:
         win.close()
+
+
+def test_timestamp_filenames_setting_and_macos_file_open_filter(tmp_path):
+    """Verify EMFieldBench timestamp_filenames setting, SettingsDialog, and Finder FileOpen."""
+    import re
+    from pathlib import Path
+    pytest.importorskip("PySide6")
+    from PySide6.QtGui import QFileOpenEvent
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    from emfieldbench.settings import AppSettings, load_settings, save_settings
+    from emfieldbench.ui.main_window import build_file_open_filter, build_main_window
+    from emfieldbench.ui.settings_dialog import SettingsDialog
+
+    app = QApplication.instance() or QApplication([])
+
+    # 1. AppSettings default & JSON round-trip
+    assert AppSettings().timestamp_filenames is True
+    cfg_path = tmp_path / "settings.json"
+    save_settings(AppSettings(timestamp_filenames=False), cfg_path)
+    loaded = load_settings(cfg_path)
+    assert loaded.timestamp_filenames is False
+    save_settings(AppSettings(timestamp_filenames=True), cfg_path)
+    assert load_settings(cfg_path).timestamp_filenames is True
+
+    # 2. SettingsDialog switch works in EN and RU
+    dlg = SettingsDialog(AppSettings(timestamp_filenames=True), lang="en")
+    try:
+        assert dlg.sw_timestamp.isChecked() is True
+        dlg.sw_timestamp.setChecked(False)
+        assert dlg.current_settings().timestamp_filenames is False
+    finally:
+        dlg.close()
+
+    dlg_ru = SettingsDialog(
+        AppSettings(language="ru", timestamp_filenames=True), lang="ru"
+    )
+    try:
+        assert any(
+            "дата и время" in lbl.text().lower()
+            for lbl in dlg_ru.findChildren(QLabel)
+        )
+    finally:
+        dlg_ru.close()
+
+    # 3. MainWindow save & export default paths respect timestamp_filenames
+    win = build_main_window(auto_compute=False, persist_settings=False)
+    try:
+        win._settings.timestamp_filenames = True
+        p_proj_ts = Path(win._default_project_save_path()).name
+        p_exp_ts = Path(win._default_export_path("report", ".pdf", for_export=True)).name
+        assert re.search(r"_\d{8}_\d{6}\.emfb\.json$", p_proj_ts), p_proj_ts
+        assert re.fullmatch(r"report_\d{8}_\d{6}\.pdf", p_exp_ts), p_exp_ts
+
+        win._settings.timestamp_filenames = False
+        p_proj_plain = Path(win._default_project_save_path()).name
+        p_exp_plain = Path(win._default_export_path("report", ".pdf", for_export=True)).name
+        assert not re.search(r"_\d{8}_\d{6}", p_proj_plain), p_proj_plain
+        assert p_exp_plain == "report.pdf"
+
+        # 4. macOS Finder QFileOpenEvent opens .emfb.json both pre-attach and post-attach
+        win._load_preset_by_key("yagi_5el_20m", force_auto=False)
+        proj_a = tmp_path / "finder_a.emfb.json"
+        proj_b = tmp_path / "finder_b.emfb.json"
+        win.save_project(str(proj_a))
+        win.save_project(str(proj_b))
+        assert proj_a.exists() and proj_b.exists()
+        filt = build_file_open_filter()
+        assert filt.eventFilter(app, QFileOpenEvent(str(proj_a))) is True
+        filt.attach(win)
+        assert Path(win.project_path) == proj_a
+        assert filt.eventFilter(app, QFileOpenEvent(str(proj_b))) is True
+        assert Path(win.project_path) == proj_b
+    finally:
+        win.close()
+

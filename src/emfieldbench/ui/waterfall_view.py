@@ -608,11 +608,18 @@ class PatternWaterfallWidget(QWidget):
         self.hud_lbl.setText(txt if txt else self._tr("wf_empty"))
 
     # -- export ----------------------------------------------------------
+    def _default_waterfall_path(self, ext: str) -> str:
+        win = self.window()
+        fn = getattr(win, "_default_export_path", None)
+        if callable(fn):
+            return str(fn("waterfall", ext, for_export=True))
+        return f"waterfall{ext}"
+
     def export_csv(self) -> None:
         if self.result is None:
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, self._tr("wf_btn_export_csv"), "waterfall.csv", "CSV (*.csv)"
+            self, self._tr("wf_btn_export_csv"), self._default_waterfall_path(".csv"), "CSV (*.csv)"
         )
         if not path:
             return
@@ -622,7 +629,7 @@ class PatternWaterfallWidget(QWidget):
         if self.result is None or self.viewport.scene is None:
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, self._tr("wf_btn_export_png"), "waterfall.png", "PNG (*.png)"
+            self, self._tr("wf_btn_export_png"), self._default_waterfall_path(".png"), "PNG (*.png)"
         )
         if not path:
             return

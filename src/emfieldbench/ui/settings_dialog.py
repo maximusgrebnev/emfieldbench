@@ -166,8 +166,8 @@ _STRINGS: dict[str, dict[str, str]] = {
             "Default reasoning effort sent to models that support thinking "
             "levels (also switchable live in the AI Copilot chat bar)."
         ),
-        "eff_auto": "Auto (Model Default)",
-        "eff_none": "None (Off)",
+        "eff_auto": "Auto",
+        "eff_none": "Off",
         "eff_low": "Low",
         "eff_medium": "Medium",
         "eff_high": "High",
@@ -278,6 +278,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "desc_auto_save": ("Automatically save changes after a brief pause "
                            "once a project has been saved to disk (never "
                            "prompts for unsaved projects)."),
+        "lbl_timestamp_filenames": "Date/Time Stamp Filenames",
+        "desc_timestamp_filenames": (
+            "Append a YYYYMMDD_HHMMSS date/time stamp to default project "
+            "(.emfb.json) and export filenames to prevent accidental overwrites."
+        ),
         "lbl_backend": "Default Solver Method",
         "desc_backend": ("Calculation method selected for new sessions "
                          "(PWS Exact-Kernel is the default high-accuracy "
@@ -478,13 +483,13 @@ _STRINGS: dict[str, dict[str, str]] = {
             "Уровень глубины рассуждений по умолчанию для моделей с поддержкой "
             "thinking/effort (также переключается прямо в панели ИИ-чата)."
         ),
-        "eff_auto": "Авто (по умолчанию)",
-        "eff_none": "Выкл. (None)",
-        "eff_low": "Низкий (Low)",
-        "eff_medium": "Средний (Medium)",
-        "eff_high": "Высокий (High)",
-        "eff_xhigh": "Очень высокий (XHigh)",
-        "eff_max": "Максимум (Max)",
+        "eff_auto": "Auto",
+        "eff_none": "Off",
+        "eff_low": "Low",
+        "eff_medium": "Medium",
+        "eff_high": "High",
+        "eff_xhigh": "XHigh",
+        "eff_max": "Max",
         "lbl_ai_opencode_json": "Провайдеры и модели ИИ",
         "desc_ai_opencode_json": (
             "Добавьте любой локальный или облачный OpenAI-совместимый сервер "
@@ -592,6 +597,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "desc_auto_save": ("Автоматически сохранять изменения после короткой "
                            "паузы, если проект уже был сохранён на диск "
                            "(без диалогов для новых проектов)."),
+        "lbl_timestamp_filenames": "Дата и время в именах файлов",
+        "desc_timestamp_filenames": (
+            "Добавлять штамп YYYYMMDD_HHMMSS к именам новых файлов проектов "
+            "(.emfb.json) и экспортов, чтобы избежать случайной перезаписи."
+        ),
         "lbl_backend": "Метод расчёта по умолчанию",
         "desc_backend": ("Метод расчёта для новых сеансов (PWS с точным "
                          "цилиндрическим ядром — основной высокоточный решатель; "
@@ -943,6 +953,7 @@ class SettingsDialog(QDialog):
         )
         self.sw_auto_compute = self._make_switch()
         self.sw_auto_save = self._make_switch()
+        self.sw_timestamp = self._make_switch()
         self._add_section("sec_solver", [
             ("lbl_backend", "desc_backend", self.cb_backend),
             ("lbl_cpu_threads", "desc_cpu_threads", self.cb_cpu_threads),
@@ -952,6 +963,8 @@ class SettingsDialog(QDialog):
             ("lbl_zref", "desc_zref", self.cb_zref),
             ("lbl_auto_compute", "desc_auto_compute", self.sw_auto_compute),
             ("lbl_auto_save", "desc_auto_save", self.sw_auto_save),
+            ("lbl_timestamp_filenames", "desc_timestamp_filenames",
+             self.sw_timestamp),
         ])
 
         # ---- Section 3: External Solvers & Tool Paths ----
@@ -2940,6 +2953,7 @@ class SettingsDialog(QDialog):
             self.sw_transcript.setChecked(bool(s.show_transcript))
             self.sw_auto_compute.setChecked(bool(s.auto_compute_on_preset))
             self.sw_auto_save.setChecked(bool(s.auto_save_project))
+            self.sw_timestamp.setChecked(bool(s.timestamp_filenames))
             rwg_val = max(
                 MIN_SURFACE_RWG_EDGES,
                 min(HARD_MAX_SURFACE_RWG_EDGES, int(s.max_surface_rwg_edges)),
@@ -3004,6 +3018,7 @@ class SettingsDialog(QDialog):
             show_history_panel=bool(getattr(self, "_show_history_panel", False)),
             auto_compute_on_preset=bool(self.sw_auto_compute.isChecked()),
             auto_save_project=bool(self.sw_auto_save.isChecked()),
+            timestamp_filenames=bool(self.sw_timestamp.isChecked()),
             show_experimental_solvers=bool(
                 self.sw_show_experimental.isChecked()
             ),

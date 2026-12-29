@@ -23,7 +23,7 @@ ICON_ICNS = ASSETS / "emfieldbench_icon.icns"
 
 _pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
 _m = re.search(r'^version\s*=\s*"([^"]+)"', _pyproject, re.M)
-APP_VERSION = os.environ.get("EMFIELDBENCH_VERSION", _m.group(1) if _m else "0.2.0").strip()
+APP_VERSION = os.environ.get("EMFIELDBENCH_VERSION", _m.group(1) if _m else "0.2.1").strip()
 APP_NAME = "EMFieldBench"
 TARGET_ARCH = os.environ.get("EMFIELDBENCH_TARGET_ARCH", "").strip() or None
 
