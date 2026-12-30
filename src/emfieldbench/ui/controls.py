@@ -137,19 +137,22 @@ class ToggleSwitch(QCheckBox):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         c = _theme_colors(self._pal)
+        inst = bool(self._pal.get("instrument_mode", False))
         enabled = self.isEnabled()
         checked = self.isChecked()
         tw, th = float(self._track_w), float(self._track_h)
         y0 = (self.height() - th) / 2.0
         x0 = 1.0
         track_rect = QRectF(x0, y0, tw, th)
-        radius = th / 2.0
+        radius = 2.0 if inst else (th / 2.0)
 
         if checked:
             bg_col = QColor(
                 c["accent_hover"] if (self._hovered and enabled)
                 else c["accent"]
             )
+        elif inst:
+            bg_col = QColor("#2C1A05" if (self._hovered and enabled) else "#1E1103")
         else:
             bg_col = QColor(
                 c["track_off_hover"] if (self._hovered and enabled)
@@ -158,23 +161,35 @@ class ToggleSwitch(QCheckBox):
         if not enabled:
             bg_col.setAlpha(110)
 
-        p.setPen(Qt.NoPen)
+        if inst:
+            bd_col = c["accent"] if checked else self._pal.get("border", "#5A360B")
+            p.setPen(QPen(QColor(bd_col), 1.0))
+        else:
+            p.setPen(Qt.NoPen)
         p.setBrush(bg_col)
         p.drawRoundedRect(track_rect, radius, radius)
 
-        margin = 2.0
+        margin = 2.5 if inst else 2.0
         knob_d = th - 2.0 * margin
         knob_x = (x0 + tw - margin - knob_d) if checked else (x0 + margin)
         knob_y = y0 + margin
 
-        p.setBrush(QColor(0, 0, 0, 42 if enabled else 20))
-        p.drawEllipse(QRectF(knob_x, knob_y + 0.8, knob_d, knob_d))
+        if inst:
+            knob_col = QColor("#070401" if checked else self._pal.get("text", "#FFB81C"))
+            if not enabled:
+                knob_col.setAlpha(140)
+            p.setPen(Qt.NoPen)
+            p.setBrush(knob_col)
+            p.drawRect(QRectF(knob_x, knob_y, knob_d, knob_d))
+        else:
+            p.setBrush(QColor(0, 0, 0, 42 if enabled else 20))
+            p.drawEllipse(QRectF(knob_x, knob_y + 0.8, knob_d, knob_d))
 
-        knob_col = QColor(c["knob"])
-        if not enabled:
-            knob_col.setAlpha(190)
-        p.setBrush(knob_col)
-        p.drawEllipse(QRectF(knob_x, knob_y, knob_d, knob_d))
+            knob_col = QColor(c["knob"])
+            if not enabled:
+                knob_col.setAlpha(190)
+            p.setBrush(knob_col)
+            p.drawEllipse(QRectF(knob_x, knob_y, knob_d, knob_d))
 
         txt = self.text().replace("&&", "&")
         if txt:
@@ -842,7 +857,9 @@ class CleanComboBox(QComboBox):
         opt = QStyleOptionComboBox()
         self.initStyleOption(opt)
         text = opt.currentText
+        icon = QIcon(opt.currentIcon)
         opt.currentText = ""
+        opt.currentIcon = QIcon()
         painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, opt)
         edit_rect = self.style().subControlRect(
             QStyle.ComplexControl.CC_ComboBox,
@@ -852,8 +869,18 @@ class CleanComboBox(QComboBox):
         )
         text_rect = edit_rect.adjusted(0, 0, -2, 0)
         fm = painter.fontMetrics()
+        icon_w = 0
+        icon_h = 0
+        icon_gap = 6
+        if not icon.isNull():
+            isz = self.iconSize()
+            icon_w = isz.width() if isz.width() > 0 else 16
+            icon_h = isz.height() if isz.height() > 0 else 16
+            avail_text_w = max(0, text_rect.width() - icon_w - icon_gap)
+        else:
+            avail_text_w = max(0, text_rect.width())
         elided = fm.elidedText(
-            text, Qt.TextElideMode.ElideRight, max(0, text_rect.width())
+            text, Qt.TextElideMode.ElideRight, avail_text_w
         )
         painter.drawItemText(
             text_rect,
@@ -863,6 +890,24 @@ class CleanComboBox(QComboBox):
             elided,
             QPalette.ColorRole.ButtonText,
         )
+        if not icon.isNull() and icon_w > 0:
+            tw = min(avail_text_w, fm.horizontalAdvance(elided))
+            ix = text_rect.right() - tw - icon_gap - icon_w + 1
+            iy = text_rect.top() + (text_rect.height() - icon_h) // 2
+            mode = (
+                QIcon.Mode.Normal
+                if self.isEnabled()
+                else QIcon.Mode.Disabled
+            )
+            icon.paint(
+                painter,
+                int(ix),
+                int(iy),
+                int(icon_w),
+                int(icon_h),
+                Qt.AlignmentFlag.AlignCenter,
+                mode,
+            )
 
     def wheelEvent(self, event) -> None:  # noqa: N802
         event.ignore()
@@ -2011,6 +2056,10 @@ def make_cmap_swatch_icon(
     try:
         from matplotlib import colormaps as mpl_cmaps
 
+        if cmap_name == "sodium_amber":
+            from .theme import ensure_sodium_colormap
+
+            ensure_sodium_colormap()
         cm = mpl_cmaps[cmap_name]
         n_stops = 16
         for i in range(n_stops + 1):

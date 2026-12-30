@@ -26,7 +26,7 @@ from ..analysis.waterfall import compute_tdr_spectrogram
 from .chart_plates import FreeSpacePlacer
 from .controls import CleanComboBox
 from .i18n import CATALOG
-from .theme import DARK_PALETTE
+from .theme import DARK_PALETTE, ensure_sodium_colormap
 
 _VF_PRESETS = [
     ("tdr_vf_free", "Free space (1.00)", 1.0),
@@ -623,6 +623,15 @@ class TdrPlotWidget(QWidget):
                     finite_z = np.asarray(p.z_ohm, dtype=float)
                     finite_z = finite_z[np.isfinite(finite_z)]
                     yv = float(np.nanmedian(finite_z)) if finite_z.size else 0.0
+                inst = bool(pal.get("instrument_mode", False))
+                tdr_arrow: dict[str, Any] = dict(
+                    arrowstyle="-",
+                    color=pal["accent"],
+                    lw=0.95 if inst else 0.85,
+                    alpha=0.92 if inst else 0.85,
+                )
+                if inst:
+                    tdr_arrow["connectionstyle"] = "angle,angleA=0,angleB=90,rad=0"
                 ann = ax.annotate(
                     f"{x:.2f} m",
                     xy=(x, yv),
@@ -630,20 +639,19 @@ class TdrPlotWidget(QWidget):
                     textcoords="axes fraction",
                     fontsize=7.6,
                     fontweight="bold",
+                    family="monospace" if inst else "sans-serif",
                     color=pal["text"],
                     ha="center",
                     va="center",
                     zorder=8,
                     bbox=dict(
-                        boxstyle="round,pad=0.28",
-                        facecolor=pal["card_bg"],
+                        boxstyle="square,pad=0.26" if inst else "round,pad=0.28",
+                        facecolor="#0B0601" if inst else pal["card_bg"],
                         edgecolor=pal["accent"],
-                        linewidth=0.95,
-                        alpha=0.92,
+                        linewidth=1.1 if inst else 0.95,
+                        alpha=0.95 if inst else 0.92,
                     ),
-                    arrowprops=dict(
-                        arrowstyle="-", color=pal["accent"], lw=0.85, alpha=0.85
-                    ),
+                    arrowprops=tdr_arrow,
                 )
                 ann.set_in_layout(False)
                 items.append((ann, x, yv, f"{x:.2f} m"))
@@ -775,12 +783,14 @@ class TdrPlotWidget(QWidget):
         p_db = spec.power_db[order, :]
         vmax = float(np.nanmax(p_db))
         vmin = max(vmax - 40.0, float(np.nanmin(p_db)))
+        inst = bool(pal.get("instrument_mode", False))
+        cmap_name = ensure_sodium_colormap() if inst else "inferno"
         mesh = ax.pcolormesh(
             t_ns,
             f_sorted,
             p_db,
             shading="auto",
-            cmap="inferno",
+            cmap=cmap_name,
             vmin=vmin,
             vmax=vmax,
         )

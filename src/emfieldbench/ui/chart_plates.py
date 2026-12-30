@@ -507,11 +507,9 @@ def draw_qpainter_plate(
     font,
     draw_leader: bool = True,
     alpha: int = 232,
+    instrument_mode: bool = False,
 ):
-    """Draw a FilterBench-style rounded callout plate with leader line via QPainter.
-
-    Returns the drawn ``QRectF`` so callers/tests can verify zero plate overlap.
-    """
+    """Draw a FilterBench-style rounded callout plate (or sharp sodium HUD box) with leader."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFontMetricsF, QPen
 
@@ -538,15 +536,23 @@ def draw_qpainter_plate(
         ex = max(rect.left(), min(anchor_pt.x(), rect.right()))
         ey = max(rect.top(), min(anchor_pt.y(), rect.bottom()))
         lcol = QColor(bcol)
-        lcol.setAlpha(195)
-        p.setPen(QPen(lcol, 1.05))
-        p.drawLine(anchor_pt, QPointF(ex, ey))
+        lcol.setAlpha(220 if instrument_mode else 195)
+        p.setPen(QPen(lcol, 1.1 if instrument_mode else 1.05))
+        if instrument_mode:
+            elbow = QPointF(ex, anchor_pt.y())
+            p.drawLine(anchor_pt, elbow)
+            p.drawLine(elbow, QPointF(ex, ey))
+        else:
+            p.drawLine(anchor_pt, QPointF(ex, ey))
 
-    bg = QColor(bg_color)
-    bg.setAlpha(alpha)
+    bg = QColor("#0B0601" if instrument_mode else bg_color)
+    bg.setAlpha(244 if instrument_mode else alpha)
     p.setBrush(bg)
-    p.setPen(QPen(bcol, 1.1))
-    p.drawRoundedRect(rect, 5.0, 5.0)
+    p.setPen(QPen(bcol, 1.15 if instrument_mode else 1.1))
+    if instrument_mode:
+        p.drawRect(rect)
+    else:
+        p.drawRoundedRect(rect, 5.0, 5.0)
 
     p.setPen(QPen(QColor(text_color)))
     y_cur = rect.top() + pad_y

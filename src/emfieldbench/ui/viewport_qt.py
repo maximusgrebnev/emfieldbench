@@ -25,7 +25,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from .theme import DARK_PALETTE
+from .theme import DARK_PALETTE, ensure_sodium_colormap
 from .view3d import ground_plane_scene, reference_net_scene
 
 _VTK_FONT_CACHE: dict[bool, str | None] = {}
@@ -79,7 +79,7 @@ VALID_MESH_STYLES = ("solid", "net", "triangulated", "wireframe")
 CMAP_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "v3d_cmap_grp_uniform",
-        ("inferno", "plasma", "viridis", "magma", "cividis"),
+        ("inferno", "plasma", "viridis", "magma", "cividis", "sodium_amber"),
     ),
     (
         "v3d_cmap_grp_em",
@@ -90,6 +90,7 @@ CMAP_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("RdYlBu_r", "coolwarm", "hot", "gnuplot2", "YlGnBu"),
     ),
 )
+ensure_sodium_colormap()
 VALID_CMAPS: tuple[str, ...] = tuple(
     cm for _grp_key, items in CMAP_GROUPS for cm in items
 )

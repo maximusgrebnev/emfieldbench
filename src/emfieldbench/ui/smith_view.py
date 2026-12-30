@@ -586,9 +586,15 @@ class SmithPlot(QWidget):
         # Sweep trace: engine dataset verbatim
         if self._gammas:
             trace_col = QColor(pal.get("smith_trace", "#5E9EFF"))
+            pts = [self._to_px(cx, cy, rr, g) for g in self._gammas]
+            if pal.get("instrument_mode", False):
+                glow_col = QColor(trace_col)
+                glow_col.setAlpha(46)
+                p.setPen(QPen(glow_col, 6.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                for a, b in zip(pts, pts[1:], strict=False):
+                    p.drawLine(a, b)
             p.setPen(QPen(trace_col, 2.0, Qt.SolidLine,
                           Qt.RoundCap, Qt.RoundJoin))
-            pts = [self._to_px(cx, cy, rr, g) for g in self._gammas]
             for a, b in zip(pts, pts[1:], strict=False):
                 p.drawLine(a, b)
             mark_col = QColor(pal.get("smith_high", "#FF6B5B"))
@@ -763,6 +769,7 @@ class SmithPlot(QWidget):
                         bg_color=pal["card_bg"],
                         text_color=pal["text"],
                         font=plate_font,
+                        instrument_mode=bool(pal.get("instrument_mode", False)),
                     )
                     self._last_plate_rects.append(rect)
 
@@ -801,6 +808,7 @@ class SmithPlot(QWidget):
                 text_color=pal["text"],
                 font=plate_font,
                 alpha=245,
+                instrument_mode=bool(pal.get("instrument_mode", False)),
             )
 
         # Title + footnote + live hover / zoom readout

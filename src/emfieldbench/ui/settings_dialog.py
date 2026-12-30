@@ -231,7 +231,9 @@ _STRINGS: dict[str, dict[str, str]] = {
                       "documentation between English and Russian. "
                       "The CLI-parity transcript stays English."),
         "lbl_theme": "Base Theme",
-        "desc_theme": "Switch between Dark, Dark Gray, Light, and Light Gray.",
+        "desc_theme": (
+            "Switch between Dark, Dark Gray, Sodium Vapor, Light, and Light Gray."
+        ),
         "lbl_color_scheme": "Color Scheme",
         "desc_color_scheme": (
             "Choose a calibrated palette for UI controls and text — including "
@@ -412,6 +414,7 @@ _STRINGS: dict[str, dict[str, str]] = {
                       "normalization on new projects."),
         "theme_dark": "Dark",
         "theme_dark_gray": "Dark Gray",
+        "theme_sodium_amber": "Sodium Vapor",
         "theme_light": "Light",
         "theme_light_gray": "Light Gray",
         "lay_split": "Split (Model | Results)",
@@ -549,8 +552,8 @@ _STRINGS: dict[str, dict[str, str]] = {
                       "встроенной справки между английским и русским. "
                       "Журнал команд CLI остаётся на английском."),
         "lbl_theme": "Базовая тема",
-        "desc_theme": ("Выбор между Тёмной, Тёмно-серой, Светлой и "
-                       "Светло-серой основой интерфейса."),
+        "desc_theme": ("Выбор между Тёмной, Тёмно-серой, Натриевым янтарём, "
+                       "Светлой и Светло-серой основой интерфейса."),
         "lbl_color_scheme": "Цветовая схема",
         "desc_color_scheme": (
             "Калиброванные палитры акцента и текста — включая спокойные, "
@@ -730,6 +733,7 @@ _STRINGS: dict[str, dict[str, str]] = {
                       "диаграммы Смита в новых проектах."),
         "theme_dark": "Тёмная",
         "theme_dark_gray": "Тёмно-серая",
+        "theme_sodium_amber": "Натриевый янтарь",
         "theme_light": "Светлая",
         "theme_light_gray": "Светло-серая",
         "lay_split": "Разделить (Модель | Результаты)",

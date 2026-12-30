@@ -78,7 +78,7 @@ def normalize_ai_effort(value: Any) -> str:
     return "auto"
 
 
-VALID_THEMES = ("dark", "dark_gray", "light", "light_gray")
+VALID_THEMES = ("dark", "dark_gray", "sodium_amber", "light", "light_gray")
 VALID_COLOR_SCHEMES: tuple[str, ...] = (
     "default",
     "nordic_slate",

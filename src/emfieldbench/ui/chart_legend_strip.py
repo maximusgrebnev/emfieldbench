@@ -153,17 +153,19 @@ class ChartLegendStrip(QFrame):
         self._swatches[key].setStyleSheet(style)
 
     def _style_pill(self, *, accent: bool) -> None:
+        inst = bool(self._palette.get("instrument_mode", False))
         if accent:
             bg = self._color("accent", "#0A84FF")
-            fg = "#FFFFFF"
+            fg = self._color("accent_fg", "#FFFFFF")
             border = bg
         else:
             bg = self._color("pill_bg", "#2C2C2E")
             fg = self._color("muted", "#98989D")
             border = self._color("border", "#38383A")
+        rad = "2px" if inst else "6px"
         self.pill_label.setStyleSheet(
             f"QLabel {{ background-color: {bg}; color: {fg}; border: 1px solid {border};"
-            " border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 600; }"
+            f" border-radius: {rad}; padding: 2px 8px; font-size: 11px; font-weight: 700; }}"
         )
 
     # -- public API -------------------------------------------------------

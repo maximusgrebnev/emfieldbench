@@ -640,6 +640,11 @@ class PatternPlot(QWidget):
                     p.setBrush(fill_col)
                     p.drawPolygon(fill_poly)
                 p.setBrush(Qt.NoBrush)
+                if pal.get("instrument_mode", False):
+                    glow_col = QColor(pen.color())
+                    glow_col.setAlpha(46)
+                    p.setPen(QPen(glow_col, 6.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                    p.drawPolyline(poly)
                 p.setPen(pen)
                 p.drawPolyline(poly)
 
@@ -817,6 +822,7 @@ class PatternPlot(QWidget):
                     bg_color=pal["card_bg"],
                     text_color=pal["text"],
                     font=plate_font,
+                    instrument_mode=bool(pal.get("instrument_mode", False)),
                 )
                 self._last_plate_rects.append(rect)
 
@@ -851,6 +857,7 @@ class PatternPlot(QWidget):
                 text_color=pal["text"],
                 font=plate_font,
                 alpha=245,
+                instrument_mode=bool(pal.get("instrument_mode", False)),
             )
 
         # Overlay legend card (top-right) when comparing V/H or RHCP/LHCP

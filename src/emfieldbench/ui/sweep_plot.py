@@ -587,14 +587,35 @@ class SweepPlotCanvas(QWidget):
     def clear(self) -> None:
         self.set_sweep(None)
 
+    def _is_instrument(self) -> bool:
+        return bool(self._pal.get("instrument_mode", False))
+
+    def _plot_glow_under(self, ax, xs, ys, *, color: str, lw: float, zorder: float = 4.0) -> None:
+        if not self._is_instrument():
+            return
+        ax.plot(
+            xs, ys, color=color, lw=lw + 3.4, alpha=0.14,
+            solid_capstyle="round", label="_nolegend_", zorder=max(1.0, zorder - 0.35),
+        )
+        ax.plot(
+            xs, ys, color=color, lw=lw + 1.5, alpha=0.28,
+            solid_capstyle="round", label="_nolegend_", zorder=max(1.1, zorder - 0.18),
+        )
+
     def _make_plate_annotation(self, ax, x: float, y: float, text: str,
                                *, color: str, marker: str = "o",
                                ms: float = 5.5, zorder: int = 8):
         pal = self._pal
+        inst = self._is_instrument()
         ax.plot(
-            [x], [y], marker=marker, ms=ms, mfc=color,
+            [x], [y], marker="s" if (inst and marker == "o") else marker, ms=ms, mfc=color,
             mec=pal["plot_bg"], mew=1.2, linestyle="none", zorder=zorder,
         )
+        arrow_kw: dict[str, Any] = dict(
+            arrowstyle="-", color=color, lw=0.95 if inst else 0.85, alpha=0.92 if inst else 0.85
+        )
+        if inst:
+            arrow_kw["connectionstyle"] = "angle,angleA=0,angleB=90,rad=0"
         ann = ax.annotate(
             text,
             xy=(x, y),
@@ -602,18 +623,19 @@ class SweepPlotCanvas(QWidget):
             textcoords="axes fraction",
             fontsize=7.6,
             fontweight="bold",
+            family="monospace" if inst else "sans-serif",
             color=pal["text"],
             ha="center",
             va="center",
             zorder=zorder + 1,
             bbox=dict(
-                boxstyle="round,pad=0.28",
-                facecolor=pal["card_bg"],
+                boxstyle="square,pad=0.26" if inst else "round,pad=0.28",
+                facecolor="#0B0601" if inst else pal["card_bg"],
                 edgecolor=color,
-                linewidth=0.95,
-                alpha=0.92,
+                linewidth=1.1 if inst else 0.95,
+                alpha=0.95 if inst else 0.92,
             ),
-            arrowprops=dict(arrowstyle="-", color=color, lw=0.85, alpha=0.85),
+            arrowprops=arrow_kw,
         )
         ann.set_in_layout(False)
         return ann
@@ -675,35 +697,57 @@ class SweepPlotCanvas(QWidget):
         if not ovs:
             return
         trans = ax_z.get_xaxis_transform()
+        inst = bool(pal.get("instrument_mode", False))
         for ov in ovs:
             w = max(ov.f_stop_mhz - ov.f_start_mhz, 0.0)
-            rect = Rectangle(
-                (ov.f_start_mhz, 0.91),
-                w,
-                0.09,
-                transform=trans,
-                facecolor=ov.band.color,
-                edgecolor="none",
-                alpha=0.72 if pal.get("is_dark", True) else 0.78,
-                zorder=6,
-                clip_on=True,
-            )
+            if inst:
+                rect = Rectangle(
+                    (ov.f_start_mhz, 0.915),
+                    w,
+                    0.085,
+                    transform=trans,
+                    facecolor="#1E1103",
+                    edgecolor=pal["accent"],
+                    hatch="////",
+                    linewidth=0.9,
+                    alpha=0.92,
+                    zorder=6,
+                    clip_on=True,
+                )
+            else:
+                rect = Rectangle(
+                    (ov.f_start_mhz, 0.91),
+                    w,
+                    0.09,
+                    transform=trans,
+                    facecolor=ov.band.color,
+                    edgecolor="none",
+                    alpha=0.72 if pal.get("is_dark", True) else 0.78,
+                    zorder=6,
+                    clip_on=True,
+                )
             ax_z.add_patch(rect)
             if ov.show_label:
                 mid = 0.5 * (ov.f_start_mhz + ov.f_stop_mhz)
-                ax_z.text(
-                    mid,
-                    0.955,
-                    ov.band.name,
+                lbl_kw: dict[str, Any] = dict(
                     transform=trans,
-                    color="#FFFFFF",
-                    fontsize=7.2,
+                    color=pal.get("accent_fg", "#070401") if inst else "#FFFFFF",
+                    fontsize=7.0 if inst else 7.2,
                     fontweight="bold",
                     ha="center",
                     va="center",
                     zorder=7,
                     clip_on=True,
                 )
+                if inst:
+                    lbl_kw["family"] = "monospace"
+                    lbl_kw["bbox"] = dict(
+                        boxstyle="square,pad=0.14",
+                        facecolor=pal["accent"],
+                        edgecolor=pal["accent"],
+                        linewidth=0.6,
+                    )
+                ax_z.text(mid, 0.955, ov.band.name, **lbl_kw)
 
     def _redraw(self) -> None:
         pal = self._pal
@@ -756,12 +800,28 @@ class SweepPlotCanvas(QWidget):
         self._fig.subplots_adjust(left=0.13, right=0.87, top=0.90,
                                   bottom=0.14, hspace=0.22)
 
+        inst = self._is_instrument()
         for ax in (ax_z, ax_s):
             ax.set_facecolor(pal["axes_bg"])
-            ax.grid(True, color=pal["grid"], linewidth=0.7, alpha=0.85)
+            if inst:
+                ax.grid(
+                    True,
+                    which="major",
+                    color=pal.get("grid_major", pal["grid"]),
+                    linewidth=0.75,
+                    alpha=0.92,
+                )
+                ax.grid(True, which="minor", color=pal["grid"], linewidth=0.45, alpha=0.75)
+            else:
+                ax.grid(True, color=pal["grid"], linewidth=0.7, alpha=0.85)
             ax.tick_params(colors=pal["muted"], labelsize=8.5)
+            if inst:
+                for lbl in ax.get_xticklabels() + ax.get_yticklabels():
+                    lbl.set_family("monospace")
             for sp in ax.spines.values():
                 sp.set_color(pal["spine"])
+                if inst:
+                    sp.set_linewidth(1.0)
 
         has_baseline = (
             self._baseline_ds is not None
@@ -785,6 +845,8 @@ class SweepPlotCanvas(QWidget):
             if show_primary
             else []
         )
+        if show_primary:
+            self._plot_glow_under(ax_z, f_mhz, r_ohm, color=r_col, lw=1.9, zorder=4)
         if show_base:
             bpts = self._baseline_ds.points
             bf = np.array([p.freq_hz / 1e6 for p in bpts], dtype=float)
@@ -803,6 +865,8 @@ class SweepPlotCanvas(QWidget):
             if show_primary
             else []
         )
+        if show_primary:
+            self._plot_glow_under(ax_x, f_mhz, x_ohm, color=x_col, lw=1.7, zorder=3)
         if show_base:
             bpts = self._baseline_ds.points
             bf = np.array([p.freq_hz / 1e6 for p in bpts], dtype=float)
@@ -884,6 +948,7 @@ class SweepPlotCanvas(QWidget):
         if show_primary:
             ax_s.plot(f_mhz, swr_plot, color=swr_col, lw=2.0, marker="o",
                       ms=3.2, zorder=4)
+            self._plot_glow_under(ax_s, f_mhz, swr_plot, color=swr_col, lw=2.0, zorder=4)
         if show_base:
             bpts = self._baseline_ds.points
             bf = np.array([p.freq_hz / 1e6 for p in bpts], dtype=float)
@@ -1010,6 +1075,22 @@ class SweepPlotCanvas(QWidget):
             s_items.append((ann, f_hi, 2.0, lbl_bw))
             ax_s.plot([f_lo], [2.0], marker="s", ms=4.8, mfc=swr_col,
                       mec=pal["plot_bg"], mew=1.1, linestyle="none", zorder=8)
+            if inst and f_hi > f_lo:
+                ax_s.add_patch(
+                    Rectangle(
+                        (f_lo, 0.935),
+                        f_hi - f_lo,
+                        0.065,
+                        transform=ax_s.get_xaxis_transform(),
+                        facecolor="#1F1203",
+                        edgecolor=pal["accent"],
+                        hatch="////",
+                        linewidth=0.85,
+                        alpha=0.88,
+                        zorder=6,
+                        clip_on=True,
+                    )
+                )
 
         for pin_n, pi in enumerate(self._pinned_indices, start=1):
             fx, sv = float(f_mhz[pi]), float(swr[pi])
@@ -1058,8 +1139,10 @@ class SweepPlotCanvas(QWidget):
                 family="monospace", color=pal["text"], visible=False,
                 zorder=22,
                 bbox=dict(
-                    boxstyle="round,pad=0.38", facecolor=pal["card_bg"],
-                    edgecolor=accent, linewidth=1.1, alpha=0.95,
+                    boxstyle="square,pad=0.36" if inst else "round,pad=0.38",
+                    facecolor="#0B0601" if inst else pal["card_bg"],
+                    edgecolor=accent, linewidth=1.15 if inst else 1.1,
+                    alpha=0.96 if inst else 0.95,
                 ),
             )
             c.set_in_layout(False)
@@ -1067,23 +1150,27 @@ class SweepPlotCanvas(QWidget):
 
         callout_z = _make_callout(ax_z, f_init, r_init)
         callout_s = _make_callout(ax_s, f_init, s_init)
+        pill_fg = pal.get("accent_fg", "#070401") if inst else "#FFFFFF"
+        pill_box = "square,pad=0.20" if inst else "round,pad=0.22"
+        pill_box_y = "square,pad=0.18" if inst else "round,pad=0.20"
         x_pill = ax_s.text(
             f_init,
             0.0,
             "",
             transform=ax_s.get_xaxis_transform(),
             fontsize=7.3,
+            family="monospace" if inst else "sans-serif",
             fontweight="bold",
-            color="#FFFFFF",
+            color=pill_fg,
             ha="center",
             va="top",
             visible=False,
             zorder=25,
             bbox=dict(
-                boxstyle="round,pad=0.22",
+                boxstyle=pill_box,
                 facecolor=accent,
                 edgecolor="none",
-                alpha=0.95,
+                alpha=0.96,
             ),
         )
         y_pill_z = ax_z.text(
@@ -1092,17 +1179,18 @@ class SweepPlotCanvas(QWidget):
             "",
             transform=ax_z.get_yaxis_transform(),
             fontsize=7.2,
+            family="monospace" if inst else "sans-serif",
             fontweight="bold",
-            color="#FFFFFF",
+            color=pill_fg,
             ha="right",
             va="center",
             visible=False,
             zorder=25,
             bbox=dict(
-                boxstyle="round,pad=0.20",
+                boxstyle=pill_box_y,
                 facecolor=r_col,
                 edgecolor="none",
-                alpha=0.95,
+                alpha=0.96,
             ),
         )
         y_pill_s = ax_s.text(
@@ -1111,17 +1199,18 @@ class SweepPlotCanvas(QWidget):
             "",
             transform=ax_s.get_yaxis_transform(),
             fontsize=7.2,
+            family="monospace" if inst else "sans-serif",
             fontweight="bold",
-            color="#FFFFFF",
+            color=pill_fg,
             ha="right",
             va="center",
             visible=False,
             zorder=25,
             bbox=dict(
-                boxstyle="round,pad=0.20",
+                boxstyle=pill_box_y,
                 facecolor=swr_col,
                 edgecolor="none",
-                alpha=0.95,
+                alpha=0.96,
             ),
         )
         self._tracker = {
