@@ -859,3 +859,98 @@ def test_ai_mcp_imported_mesh_workflow_and_surface_editor(tmp_path):
         if dlg is not None:
             dlg.close()
         win.close()
+
+
+def test_advanced_cad_mesh_examples_and_design_for_yield(tmp_path):
+    """Every advanced CAD OBJ example must validate cleanly with 0 warnings,
+    auto-detect exact multi-port Two-Group Bridge feeds, and solve via RWG MoM;
+    the real-ground Design-for-Yield project must solve and run em_tolerance."""
+    from emfieldbench.ai.tools import dispatch_tool
+
+    repo_root = Path(__file__).resolve().parents[1]
+    cad_dir = repo_root / "examples" / "cad_meshes"
+
+    expected_examples = [
+        ("sotm_phased_array_2x2_10000mhz_mm.obj", 10.0e9, 8),
+        ("hex_patch_aesa_7el_10000mhz_mm.obj", 10.0e9, 14),
+        ("vivaldi_eggcrate_2x2_5800mhz_mm.obj", 5.8e9, 12),
+        ("patch_seq_rot_array_2x2_5800mhz_mm.obj", 5.8e9, 4),
+        ("stacked_patch_array_2x2_5800mhz_mm.obj", 5.8e9, 4),
+        ("gnss_choke_patch_1575mhz_mm.obj", 1575.42e6, 1),
+        ("patch_truncated_cp_2450mhz_mm.obj", 2450.0e6, 1),
+    ]
+
+    for fname, freq_hz, expected_ports in expected_examples:
+        mesh_path = cad_dir / fname
+        assert mesh_path.is_file(), f"Missing CAD example: {mesh_path}"
+        mesh = load_cad_mesh(mesh_path, unit="mm")
+        edges, report = validate_rwg_mesh(
+            mesh.vertices_m, mesh.triangles, freq_hz=freq_hz
+        )
+        assert not report.warnings, f"{fname} had warnings: {report.warnings}"
+        groups = sorted((mesh.groups or {}).keys())
+        assert len(groups) == 2, f"{fname} expected 2 OBJ groups, got {groups}"
+        bridge_edges = find_bridge_feed_edges(
+            mesh.triangles, edges, mesh.groups, groups[0], groups[1]
+        )
+        assert len(bridge_edges) == expected_ports, (
+            f"{fname}: expected {expected_ports} bridge ports, got {len(bridge_edges)}"
+        )
+
+    # Full import + solve + em_align + em_s_params smoke on representative arrays
+    sotm_proj = tmp_path / "sotm.emfb.json"
+    imp_sotm = dispatch_tool(
+        "em_import_cad_mesh",
+        {
+            "mesh_path": str(cad_dir / "sotm_phased_array_2x2_10000mhz_mm.obj"),
+            "out_path": str(sotm_proj),
+            "freq_hz": 10.0e9,
+            "unit": "mm",
+        },
+    )
+    assert imp_sotm["ok"] is True and len(imp_sotm["feeds"]) == 8
+    sp = dispatch_tool("em_s_params", {"project_path": str(sotm_proj), "freq_hz": 10.0e9})
+    assert sp["ok"] is True and sp["n_ports"] == 8
+
+    # Single-port RHCP truncated patch must show AR < 1 dB out of the box
+    cp_proj = tmp_path / "cp_patch.emfb.json"
+    imp_cp = dispatch_tool(
+        "em_import_cad_mesh",
+        {
+            "mesh_path": str(cad_dir / "patch_truncated_cp_2450mhz_mm.obj"),
+            "out_path": str(cp_proj),
+            "freq_hz": 2450.0e6,
+            "unit": "mm",
+        },
+    )
+    assert imp_cp["ok"] is True and len(imp_cp["feeds"]) == 1
+    sol_cp = dispatch_tool("em_solve", {"project_path": str(cp_proj), "include_farfield": True})
+    assert sol_cp["ok"] is True
+    assert sol_cp["polarization"]["sense"] == "RHCP"
+    assert sol_cp["polarization"]["ar_db"] < 1.0
+
+    # Design-for-Yield real-ground project solves and runs Monte Carlo em_tolerance
+    yield_proj = (
+        repo_root
+        / "examples"
+        / "design_for_yield"
+        / "yagi_3el_435mhz_realgnd_yield.emfb.json"
+    )
+    assert yield_proj.is_file()
+    sol_y = dispatch_tool("em_solve", {"project_path": str(yield_proj), "include_farfield": True})
+    assert sol_y["ok"] is True and sol_y["max_gain_dbi"] > 10.0
+    tol_y = dispatch_tool(
+        "em_tolerance",
+        {
+            "project_path": str(yield_proj),
+            "specs": [
+                "wire_length:1:0.004:normal",
+                "wire_length:2:0.004:normal",
+                "wire_length:3:0.004:normal",
+            ],
+            "trials": 10,
+            "seed": 42,
+        },
+    )
+    assert tol_y["ok"] is True and tol_y["n_ok"] == 10
+

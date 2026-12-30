@@ -831,6 +831,39 @@ PRESET_REFERENCE_SPECS: dict[str, dict[str, str]] = {
             "broadside peak (<0.5 dB loss) and >45 dB spatial null at +28°."
         ),
     },
+    "patch_corp_1x4_5800": {
+        "zin": "38–65",
+        "swr": "1.1–1.7 (50 Ω)",
+        "gain_dbi": "14.5–17.0",
+        "fb_db": "18–28",
+        "source": "Balanis §14 / Pozar §7.2 (Equal-Path Corporate-Fed Patch Array)",
+        "note": (
+            "Single-port 1×4 microstrip patch array driven by a full-wave 3D "
+            "binary H-tree corporate feed network (50 Ω / 70.7 Ω / λ/4 transformers)."
+        ),
+    },
+    "corp_divider_1to2_5800": {
+        "zin": "42–60 (S11 < −15 dB)",
+        "swr": "1.05–1.5 (50 Ω, 3-port S-params)",
+        "gain_dbi": "−3.4 to −3.0 dB (S21/S31 split)",
+        "fb_db": "N/A (3-port feed network)",
+        "source": "Pozar §7.2 (Lossless Microstrip T-Junction + λ/4 Transformer Divider)",
+        "note": (
+            "Full-wave 3-port 1-to-2 microstrip corporate power divider "
+            "(S11 ≈ −21 dB, S21 ≈ S31 ≈ −3.2 dB, S32 ≈ −6 dB)."
+        ),
+    },
+    "corp_divider_1to4_5800": {
+        "zin": "38–65 (S11 < −14 dB)",
+        "swr": "1.1–1.6 (50 Ω, 5-port S-params)",
+        "gain_dbi": "−6.8 to −6.0 dB (S21..S51 split)",
+        "fb_db": "N/A (5-port feed network)",
+        "source": "Pozar §7.2 (2-Stage Binary Microstrip Corporate Feed Network)",
+        "note": (
+            "Full-wave 5-port 1-to-4 binary corporate feed network "
+            "(S11 ≈ −17 dB, S21..S51 ≈ −6.3 dB, <3° phase spread)."
+        ),
+    },
 }
 
 

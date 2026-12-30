@@ -1596,6 +1596,70 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                         "taper_db": 0.0,
                         "mesh_subdiv": 3.0,
                     }}}),
+    # ---- Corporate Feed Networks & Power Dividers (3D RWG) ---------------
+    _builtin(
+        "patch_corp_1x4_5800", "Microstrip & Patch",
+        "1×4 Corporate-Fed Patch Array · 5.8 GHz (H-Tree)",
+        "1×4 Corporate-Fed Microstrip Patch Array · 5.8 GHz (Binary H-Tree)",
+        "3D RWG · Single 50 Ω Feed · SWR 1.35",
+        "Single-port 1×4 planar microstrip patch array driven through a physical "
+        "equal-path binary H-tree corporate feed network (50 Ω trunk → 70.7 Ω "
+        "T-junction branches → λ/4 impedance transformers) over a finite ground "
+        "plane — +16.3 dBi broadside beam, F/B 22.6 dB, and SWR 1.35 at 5.8 GHz.",
+        {"template": "surface", "freq_hz": 5.8e9,
+         "kwargs": {"kind": "patch_corp_array", "zref_ohm": 50.0,
+                    "params": {
+                        "layout": 1.0,
+                        "patch_l_m": 0.02419,
+                        "patch_w_m": 0.02584,
+                        "pitch_x_m": 0.03722,
+                        "pitch_y_m": 0.04652,
+                        "qwt_len_m": 0.01241,
+                        "line_w_m": 0.00680,
+                        "qwt_w_m": 0.00200,
+                        "height_m": 0.00140,
+                        "ground_pad_m": 0.01292,
+                    }}}),
+    _builtin(
+        "corp_divider_1to2_5800", "Microstrip & Patch",
+        "1-to-2 Corporate Power Divider · 5.8 GHz (3-Port)",
+        "1-to-2 Microstrip Corporate Power Divider · 5.8 GHz (λ/4 T-Junction, 3-Port)",
+        "3D RWG · 3-Port S-Params · −3.2 dB Split",
+        "Full-wave 3D microstrip 1-to-2 reactive corporate feed T-junction power "
+        "divider with quarter-wave 70.7 Ω matching arms over a finite ground plane — "
+        "evaluate with Multi-Port / S-Params: S11 ≈ −21 dB, S21 = S31 ≈ −3.2 dB, "
+        "and < 0.2° phase balance at 5.8 GHz.",
+        {"template": "surface", "freq_hz": 5.8e9,
+         "kwargs": {"kind": "corporate_power_divider", "zref_ohm": 50.0,
+                    "params": {
+                        "n_ways": 2.0,
+                        "qwt_len_m": 0.01292,
+                        "branch_pitch_m": 0.01551,
+                        "line_w_m": 0.00490,
+                        "qwt_w_m": 0.00280,
+                        "height_m": 0.00100,
+                        "ground_pad_m": 0.01137,
+                    }}}),
+    _builtin(
+        "corp_divider_1to4_5800", "Microstrip & Patch",
+        "1-to-4 Corporate Feed Network · 5.8 GHz (5-Port)",
+        "1-to-4 Microstrip Corporate Power Divider Tree · 5.8 GHz (5-Port)",
+        "3D RWG · 5-Port S-Params · −6.3 dB Split",
+        "Two-stage binary 1-to-4 microstrip corporate feed network (50 Ω input → "
+        "two 70.7 Ω λ/4 split stages → four equal-path 50 Ω output ports) solved "
+        "in full-wave 3D RWG — S11 ≈ −17 dB and S21..S51 ≈ −6.3 dB with < 3° "
+        "phase spread at 5.8 GHz.",
+        {"template": "surface", "freq_hz": 5.8e9,
+         "kwargs": {"kind": "corporate_power_divider", "zref_ohm": 50.0,
+                    "params": {
+                        "n_ways": 4.0,
+                        "qwt_len_m": 0.01292,
+                        "branch_pitch_m": 0.01137,
+                        "line_w_m": 0.00490,
+                        "qwt_w_m": 0.00280,
+                        "height_m": 0.00100,
+                        "ground_pad_m": 0.01137,
+                    }}}),
 ]
 
 

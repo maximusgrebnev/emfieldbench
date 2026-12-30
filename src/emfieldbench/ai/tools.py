@@ -20,6 +20,7 @@ from .tools_core import (
 )
 from .tools_extended import (
     em_align,
+    em_corporate_feed,
     em_edit_antenna,
     em_import_cad_mesh,
     em_list_catalog,
@@ -54,6 +55,7 @@ EXTENDED_TOOL_NAMES: tuple[str, ...] = (
     "em_tdr",
     "em_vna_import",
     "em_align",
+    "em_corporate_feed",
 )
 
 ALL_TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
@@ -77,6 +79,7 @@ ALL_TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "em_tdr": em_tdr,
     "em_vna_import": em_vna_import,
     "em_align": em_align,
+    "em_corporate_feed": em_corporate_feed,
 }
 
 MUTATING_TOOL_NAMES: frozenset[str] = frozenset(
@@ -92,6 +95,7 @@ MUTATING_TOOL_NAMES: frozenset[str] = frozenset(
         "em_rev_branch",
         "em_rev_commit",
         "em_align",
+        "em_corporate_feed",
     }
 )
 
@@ -232,6 +236,7 @@ __all__ = [
     "em_align",
     "em_build_template",
     "em_check_limits",
+    "em_corporate_feed",
     "em_edit_antenna",
     "em_import_cad_mesh",
     "em_inspect_project",

@@ -77,15 +77,15 @@ def _rhcp_lhcp_ar_db(ff) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def test_all_8_driven_and_patch_presets_registered_and_guard_clean():
-    assert len(P.BUILTIN_PRESETS) == 96
+    assert len(P.BUILTIN_PRESETS) == 99
     assert SURFACE_TEMPLATES == DOC_SURFACE_TEMPLATES
-    assert len(SURFACE_TEMPLATES) == 20
+    assert len(SURFACE_TEMPLATES) == 22
 
     by_key = {e["key"]: e for e in P.BUILTIN_PRESETS}
     driven = [e for e in P.BUILTIN_PRESETS if e["group"] == "Driven Arrays"]
     patches = [e for e in P.BUILTIN_PRESETS if e["group"] == "Microstrip & Patch"]
     assert len(driven) == 9
-    assert len(patches) == 9
+    assert len(patches) == 12
 
     for key in NEW_DRIVEN_KEYS:
         assert key in by_key

@@ -89,12 +89,12 @@ def test_ai_and_mcp_modules_are_headless():
 
 def test_tool_registry_and_openai_schemas():
     assert len(REQUIRED_TOOL_NAMES) == 11
-    assert len(EXTENDED_TOOL_NAMES) == 9
-    assert len(ALL_TOOL_FUNCTIONS) == 20
+    assert len(EXTENDED_TOOL_NAMES) == 10
+    assert len(ALL_TOOL_FUNCTIONS) == 21
     assert set(REQUIRED_TOOL_NAMES) | set(EXTENDED_TOOL_NAMES) == set(ALL_TOOL_FUNCTIONS)
     assert set(MUTATING_TOOL_NAMES) <= set(ALL_TOOL_FUNCTIONS)
     schema_names = [s["function"]["name"] for s in OPENAI_TOOL_SCHEMAS]
-    assert len(schema_names) == 20
+    assert len(schema_names) == 21
     assert set(schema_names) == set(ALL_TOOL_FUNCTIONS)
 
 
@@ -4467,10 +4467,168 @@ def test_em_inspect_project_find_edges_locates_cad_throats(tmp_path: Path) -> No
     assert insp["ok"] is True, insp
     ms = insp["document"]["antennas"][0]["surface"]["mesh_summary"]
     assert ms["active_feeds"] and ms["active_feeds"][0]["boundary_endpoints"] == 0
+    assert "voltage_v" in ms["active_feeds"][0] and "phase_deg" in ms["active_feeds"][0]
     found_ids = {row["edge_idx"] for row in insp["matched_edges"]}
     # All 4 slot throat centerlines (edges 123, 248, 373, 487) are found in one call
     assert {123, 248, 373, 487}.issubset(found_ids)
     assert insp["n_total_rwg_edges"] == 489
+
+    # em_update_geometry accepts canonical voltage_v/phase_deg and normalizes v_re/v_im
+    from emfieldbench.ai.tools_core import em_update_geometry
+
+    u_ok = em_update_geometry(
+        str(out_p),
+        surface={"feeds": [{"edge_idx": 123, "v_re": 0.0, "v_im": 1.0}]},
+    )
+    assert u_ok["ok"] is True, u_ok
+    insp_f = em_inspect_project(str(out_p))
+    af0 = insp_f["document"]["antennas"][0]["surface"]["mesh_summary"]["active_feeds"][0]
+    assert af0["edge_idx"] == 123
+    assert abs(af0["voltage_v"] - 1.0) < 1e-6
+    assert abs(af0["phase_deg"] - 90.0) < 1e-6
+
+    # em_align works natively on multi-feed imported_mesh CAD arrays
+    from emfieldbench.ai.tools_extended import em_align
+
+    assert em_update_geometry(
+        str(out_p),
+        surface={
+            "feeds": [
+                {"edge_idx": ei, "voltage_v": 1.0, "phase_deg": 0.0}
+                for ei in (123, 248, 373, 487)
+            ]
+        },
+    )["ok"]
+    aligned_p = tmp_path / "vivaldi_aligned.emfb.json"
+    al = em_align(
+        str(out_p),
+        weights="1@0deg,1@45deg,1@90deg,1@135deg",
+        freq_hz=5.8e9,
+        apply_out_path=str(aligned_p),
+    )
+    assert al["ok"] is True, al
+    assert al["n_ports"] == 4
+    assert al["swr"] is not None and al["max_gain_dbi"] is not None
+    assert aligned_p.is_file()
+    assert [f["phase_deg"] for f in al["applied_feeds"]] == [0.0, 45.0, 90.0, 135.0]
+
+    # Zero-weight ports are treated as passive shorted bridges (leaving driven center elements)
+    al_zero = em_align(
+        str(out_p),
+        weights="0@0deg,1@0deg,1@0deg,0@0deg",
+        freq_hz=5.8e9,
+    )
+    assert al_zero["ok"] is True, al_zero
+    assert al_zero["n_ports"] == 2
+    assert [f["edge_idx"] for f in al_zero["applied_feeds"]] == [248, 373]
+    assert al_zero["disabled_feed_edges"] == [123, 487]
+
+    # Committed revisions must omit bulky embedded model_snapshot payloads
+    from emfieldbench.ai.tools_core import em_rev_branch, em_rev_commit
+
+    assert em_rev_branch(str(out_p), "rev_test")["ok"] is True
+    assert em_rev_commit(str(out_p), "c1")["ok"] is True
+    assert em_rev_commit(str(out_p), "c2")["ok"] is True
+    assert em_rev_commit(str(out_p), "c3")["ok"] is True
+    insp_rev = em_inspect_project(str(out_p))
+    assert insp_rev["ok"] is True
+    revs = insp_rev["document"]["revisions"]
+    assert len(revs) == 3
+    for rv in revs.values():
+        assert "model_snapshot" not in rv
+        assert rv.get("snapshot_omitted") is True
+    assert len(json.dumps(insp_rev)) < 4500
+
+
+def test_copilot_finish_reason_length_triggers_mid_turn_compaction_retry() -> None:
+    """When fit-max-tokens truncates near 100% context (finish_reason='length'),
+    run_copilot_turn compacts mid-turn and retries instead of saving a cut-off sentence."""
+    from emfieldbench.ai.client import run_copilot_turn
+    from emfieldbench.ai.config import ModelEndpoint
+
+    ep = ModelEndpoint(
+        key="local/nano-128",
+        provider_id="local",
+        provider_name="RTX 4090",
+        model_id="nano-128",
+        model_name="Nano 128K",
+        base_url="http://127.0.0.1:8089/v1",
+        api_key="k",
+        context_limit=16_000,
+    )
+    calls: list[int] = []
+
+    def fake_req(_ep, msgs, **_kw):
+        calls.append(len(msgs))
+        if len(calls) == 1:
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": "Inspecting project.",
+                            "tool_calls": [
+                                {
+                                    "id": "tc1",
+                                    "type": "function",
+                                    "function": {"name": "em_inspect_project", "arguments": "{}"},
+                                }
+                            ],
+                        },
+                    }
+                ],
+                "usage": {"prompt_tokens": 4000, "completion_tokens": 40, "total_tokens": 4040},
+            }
+        if len(calls) == 2:
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "length",
+                        "message": {
+                            "role": "assistant",
+                            "content": "I am making one final",
+                        },
+                    }
+                ],
+                "usage": {"prompt_tokens": 15920, "completion_tokens": 80, "total_tokens": 16000},
+            }
+        return {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {
+                        "role": "assistant",
+                        "content": "Completed full verified summary after compaction.",
+                    },
+                }
+            ],
+            "usage": {"prompt_tokens": 3500, "completion_tokens": 90, "total_tokens": 3590},
+        }
+
+    events: list[dict[str, Any]] = []
+    res = run_copilot_turn(
+        ep,
+        [
+            {"role": "user", "content": "earlier turn " + ("x" * 1200)},
+            {"role": "assistant", "content": "earlier answer " + ("y" * 1200)},
+        ],
+        "continue and finish",
+        tool_schemas=[],
+        tool_executor=lambda _n, _a: {"ok": True, "blob": "z" * 12000},
+        auto_compact=True,
+        on_event=events.append,
+        request_fn=fake_req,
+    )
+    assert res.error is None
+    assert len(calls) == 3
+    assert res.final_text == "Completed full verified summary after compaction."
+    assert any(ev.get("type") == "compacted" for ev in events)
+    assert not any(
+        m.get("role") == "assistant" and m.get("content") == "I am making one final"
+        for m in res.new_messages
+    )
+
 
 
 

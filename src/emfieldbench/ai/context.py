@@ -50,10 +50,11 @@ verified facts from the conversation:
 1. **Goal & Requirements:** target frequency/band, polarization, SWR/gain/F/B/AR
    limits, form factor, and any user preferences.
 2. **Current Antenna & Files:** exact file paths (`.emfb.json`, `.json`, `.s1p`),
-   template/topology, key geometry dimensions (mm/m), `Zref`, and revision
-   branch/commit IDs.
+   template/topology, baseline vs latest physical bounding box (`extent_mm` in mm
+   and cumulative X/Y/Z scale factors), `Zref`, and revision branch/commit IDs.
 3. **Verified Solver Results:** exact tool-returned numbers (Zin, SWR, Max Gain,
-   F/B, AR/Pol, bandwidth, mesh edge count) and what failed or hit guards.
+   Realized Gain / mismatch loss, F/B, AR/Pol, TARC / active SWR caveats,
+   bandwidth, mesh edge count) and what failed or hit guards.
 4. **Open Decisions & Next Steps:** what remains to be tuned, swept, or verified.
 
 Never invent solver numbers or file paths. Keep it compact (under ~450 words).
@@ -371,13 +372,27 @@ def _deterministic_compact_summary(
             if isinstance(data, dict):
                 ok = data.get("ok") is True
                 bits: list[str] = []
-                keys = ("path", "out_path", "freq_hz", "swr", "max_gain_dbi", "fb_db", "passed")
+                keys = (
+                    "path",
+                    "out_path",
+                    "freq_hz",
+                    "extent_mm",
+                    "swr",
+                    "max_gain_dbi",
+                    "realized_gain_dbi",
+                    "tarc",
+                    "tarc_mismatch_loss_db",
+                    "fb_db",
+                    "passed",
+                )
                 for key in keys:
                     if data.get(key) is not None:
                         bits.append(f"{key}={data[key]}")
                 if isinstance(data.get("zin_ohm"), dict):
                     z = data["zin_ohm"]
                     bits.append(f"zin={z.get('re')} + j{z.get('im')}")
+                if data.get("active_impedance_note"):
+                    bits.append(f"note={str(data['active_impedance_note'])[:140]}")
                 if not ok and data.get("error"):
                     bits.append(f"error={str(data['error'])[:120]}")
                 if bits:

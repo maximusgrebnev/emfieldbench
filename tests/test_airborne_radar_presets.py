@@ -173,8 +173,8 @@ def _solve_cut(
 
 
 def test_catalog_groups_refs_and_i18n():
-    assert len(P.BUILTIN_PRESETS) == 96
-    assert len(SURFACE_TEMPLATES) == 20
+    assert len(P.BUILTIN_PRESETS) == 99
+    assert len(SURFACE_TEMPLATES) == 22
     by_key = {e["key"]: e for e in P.BUILTIN_PRESETS}
     for key, expected_grp in AIRBORNE_RADAR_KEYS.items():
         assert key in by_key, f"Missing preset {key}"

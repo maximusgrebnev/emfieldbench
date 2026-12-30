@@ -870,7 +870,369 @@ def build_radar_series_patch(
     }
 
 
+# ---------------------------------------------------------------------------
+# 6. Corporate-Fed Microstrip Patch Array & Planar Corporate Power Divider
+# ---------------------------------------------------------------------------
+
+
+def _build_conformal_microstrip_mesh(
+    rects: list[tuple[float, float, float, float]],
+    port_specs: list[tuple[float, float, float, complex]],
+    *,
+    height_m: float,
+    ground_pad_m: float,
+    max_step_top_m: float,
+    max_step_gnd_m: float,
+    single_port_group: bool = False,
+) -> tuple[
+    np.ndarray,
+    np.ndarray,
+    list[RwgEdge],
+    list[tuple[int, complex]],
+    list[list[tuple[int, complex]]],
+]:
+    """Build a watertight conformal microstrip trace + finite-ground RWG mesh.
+
+    ``rects`` are ``(x0, x1, y0, y1)`` copper regions at ``z = height_m``.
+    ``port_specs`` are ``(px0, px1, py, voltage_complex)`` vertical probe ribbons
+    connecting ``z = 0`` to ``z = height_m``. Every station is unified onto a
+    shared grid so all T-junctions, transformers, and patches are strictly
+    conformal with zero T-junction cracks.
+    """
+    mb = _MeshBuilder(tol=1e-7)
+
+    xs_raw: list[float] = []
+    ys_raw: list[float] = []
+    for x0, x1, y0, y1 in rects:
+        xs_raw.extend([float(x0), float(x1)])
+        ys_raw.extend([float(y0), float(y1)])
+    for px0, px1, py, _v in port_specs:
+        xs_raw.extend([float(px0), float(px1)])
+        ys_raw.append(float(py))
+
+    xs = _refine_breaks(xs_raw, max_step_top_m)
+    ys = _refine_breaks(ys_raw, max_step_top_m)
+
+    top_v: dict[tuple[int, int], int] = {}
+
+    def _get_top(ix: int, iy: int) -> int:
+        k = (ix, iy)
+        vid = top_v.get(k)
+        if vid is None:
+            vid = mb.add_vertex(float(xs[ix]), float(ys[iy]), float(height_m))
+            top_v[k] = vid
+        return vid
+
+    for ix in range(len(xs) - 1):
+        mx = 0.5 * (float(xs[ix]) + float(xs[ix + 1]))
+        for iy in range(len(ys) - 1):
+            my = 0.5 * (float(ys[iy]) + float(ys[iy + 1]))
+            if any(
+                r[0] - 1e-9 <= mx <= r[1] + 1e-9
+                and r[2] - 1e-9 <= my <= r[3] + 1e-9
+                for r in rects
+            ):
+                mb.add_quad(
+                    _get_top(ix, iy),
+                    _get_top(ix + 1, iy),
+                    _get_top(ix + 1, iy + 1),
+                    _get_top(ix, iy + 1),
+                )
+
+    # Resolve each port to an exact single adjacent station interval [ix_a, ix_a+1]
+    # on the top copper sheet so the ground grid shares identical probe endpoints.
+    resolved_ports: list[tuple[int, int, int, float, float, float, complex]] = []
+    xg_raw: list[float] = [float(xs[0]) - ground_pad_m, float(xs[-1]) + ground_pad_m]
+    yg_raw: list[float] = [float(ys[0]) - ground_pad_m, float(ys[-1]) + ground_pad_m]
+    for px0, px1, py, volt in port_specs:
+        ix0 = int(np.argmin(np.abs(xs - px0)))
+        ix1 = int(np.argmin(np.abs(xs - px1)))
+        iy0 = int(np.argmin(np.abs(ys - py)))
+        if ix1 <= ix0:
+            ix1 = min(len(xs) - 1, ix0 + 1)
+        # If the strip spans multiple top cells, pick the central cell that exists
+        mid_a = (ix0 + ix1) // 2
+        if mid_a >= ix1:
+            mid_a = ix0
+        if (mid_a, iy0) not in top_v or (mid_a + 1, iy0) not in top_v:
+            for cand in range(ix0, ix1):
+                if (cand, iy0) in top_v and (cand + 1, iy0) in top_v:
+                    mid_a = cand
+                    break
+        xa = float(xs[mid_a])
+        xb = float(xs[mid_a + 1])
+        yp = float(ys[iy0])
+        xg_raw.extend([xa, xb])
+        yg_raw.append(yp)
+        resolved_ports.append((mid_a, mid_a + 1, iy0, xa, xb, yp, complex(volt)))
+
+    xg = _refine_breaks(xg_raw, max_step_gnd_m)
+    yg = _refine_breaks(yg_raw, max_step_gnd_m)
+    g_grid = mb.add_grid(xg, yg, 0.0)
+
+    raw_ports: list[tuple[tuple[int, int], complex]] = []
+    for ix_a, ix_b, iy0, xa, xb, yp, volt in resolved_ports:
+        gix0 = int(np.argmin(np.abs(xg - xa)))
+        gix1 = int(np.argmin(np.abs(xg - xb)))
+        giy0 = int(np.argmin(np.abs(yg - yp)))
+        # Add vertical probe across [gix0, gix1] (single cell since xa, xb are adjacent)
+        if gix1 == gix0 + 1:
+            m_lo, m_hi = mb.add_vertical_probe(
+                g_grid[giy0][gix0],
+                g_grid[giy0][gix1],
+                top_v[(ix_a, iy0)],
+                top_v[(ix_b, iy0)],
+            )
+        else:
+            m_lo, m_hi = mb.add_vertical_probe(
+                g_grid[giy0][gix0],
+                g_grid[giy0][gix0 + 1],
+                top_v[(ix_a, iy0)],
+                top_v[(ix_b, iy0)],
+            )
+        raw_ports.append(((m_lo, m_hi), volt))
+
+    verts, tris, edges = mb.finalize()
+    emap = _edge_lookup(edges)
+    z_up = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    feeds: list[tuple[int, complex]] = []
+    for (ml, mh), volt in raw_ports:
+        ek = (ml, mh) if ml < mh else (mh, ml)
+        feeds.append(_orient_single_edge(verts, tris, edges, emap[ek], z_up, volt))
+
+    port_groups = [list(feeds)] if single_port_group else [[f] for f in feeds]
+    return verts, tris, edges, feeds, port_groups
+
+
+def build_patch_corp_array(
+    freq_hz: float,
+    *,
+    layout: int = 1,
+    patch_l_m: float | None = None,
+    patch_w_m: float | None = None,
+    pitch_x_m: float | None = None,
+    pitch_y_m: float | None = None,
+    qwt_len_m: float | None = None,
+    line_w_m: float | None = None,
+    qwt_w_m: float | None = None,
+    height_m: float | None = None,
+    ground_pad_m: float | None = None,
+    mesh_subdiv: int = 1,
+) -> tuple[
+    np.ndarray,
+    np.ndarray,
+    list[RwgEdge],
+    list[tuple[int, complex]],
+    dict[str, Any],
+]:
+    """Single-port corporate-fed microstrip patch array (1×2, 1×4, or 2×2).
+
+    ``layout`` selects the physical corporate feed network topology:
+    ``0 = 1×2 Corporate Pair``, ``1 = 1×4 Binary Corporate Tree`` (exact equal
+    path length to all 4 elements), ``2 = 2×2 Planar Corporate Array``.
+    """
+    lam = C0 / float(freq_hz)
+    lay = max(0, min(2, int(round(layout))))
+    pl = float(patch_l_m) if patch_l_m is not None else 0.468 * lam
+    pw = float(patch_w_m) if patch_w_m is not None else 0.500 * lam
+    h = float(height_m) if height_m is not None else 0.0271 * lam
+    w50 = float(line_w_m) if line_w_m is not None else 0.1316 * lam
+    w_qwt = float(qwt_w_m) if qwt_w_m is not None else 0.0387 * lam
+    w70 = max(w_qwt * 1.15, min(w50 * 0.85, 0.56 * w50))
+    w_qwt = min(w_qwt, w70 * 0.85)
+    q_len = float(qwt_len_m) if qwt_len_m is not None else 0.240 * lam
+    q_len = max(q_len, w70 * 1.6)
+    px = max(
+        float(pitch_x_m) if pitch_x_m is not None else 0.720 * lam,
+        pw + max(0.08 * lam, w70 * 1.4),
+    )
+    py = max(
+        float(pitch_y_m) if pitch_y_m is not None else 0.900 * lam,
+        pl + q_len + max(0.08 * lam, w70 * 1.4),
+    )
+    gpad = float(ground_pad_m) if ground_pad_m is not None else 0.250 * lam
+    stub_in = 0.140 * lam
+
+    rects: list[tuple[float, float, float, float]] = []
+    if lay == 0:
+        # 1x2 single-stage corporate pair
+        dx = 0.5 * px
+        rects.append((-0.5 * w50, 0.5 * w50, -stub_in, 0.5 * w70))
+        rects.append((-dx - 0.5 * w70, dx + 0.5 * w70, -0.5 * w70, 0.5 * w70))
+        for cx in (-dx, dx):
+            rects.append((cx - 0.5 * w_qwt, cx + 0.5 * w_qwt, 0.5 * w70, q_len))
+            rects.append((cx - 0.5 * pw, cx + 0.5 * pw, q_len, q_len + pl))
+        n_elements = 2
+        layout_label = "1x2"
+    elif lay == 1:
+        # 1x4 equal-path binary H-tree corporate array
+        dx1 = px
+        dy1 = max(0.140 * lam, w70 * 2.0)
+        dx2 = 0.5 * px
+        y1 = dy1
+        y_pbot = y1 + q_len
+        rects.append((-0.5 * w50, 0.5 * w50, -stub_in, 0.5 * w70))
+        rects.append((-dx1 - 0.5 * w70, dx1 + 0.5 * w70, -0.5 * w70, 0.5 * w70))
+        for sx in (-dx1, dx1):
+            rects.append((sx - 0.5 * w50, sx + 0.5 * w50, 0.5 * w70, y1 + 0.5 * w70))
+            rects.append(
+                (sx - dx2 - 0.5 * w70, sx + dx2 + 0.5 * w70, y1 - 0.5 * w70, y1 + 0.5 * w70)
+            )
+            for cx in (sx - dx2, sx + dx2):
+                rects.append((cx - 0.5 * w_qwt, cx + 0.5 * w_qwt, y1 + 0.5 * w70, y_pbot))
+                rects.append((cx - 0.5 * pw, cx + 0.5 * pw, y_pbot, y_pbot + pl))
+        n_elements = 4
+        layout_label = "1x4"
+    else:
+        # 2x2 planar corporate-fed patch array (two 1x2 corporate rows fed in phase)
+        dx = 0.5 * px
+        rects.append((-0.5 * w50, 0.5 * w50, -stub_in, py + 0.5 * w70))
+        for yb in (0.0, py):
+            rects.append((-dx - 0.5 * w70, dx + 0.5 * w70, yb - 0.5 * w70, yb + 0.5 * w70))
+            for cx in (-dx, dx):
+                rects.append((cx - 0.5 * w_qwt, cx + 0.5 * w_qwt, yb + 0.5 * w70, yb + q_len))
+                rects.append((cx - 0.5 * pw, cx + 0.5 * pw, yb + q_len, yb + q_len + pl))
+        n_elements = 4
+        layout_label = "2x2"
+
+    ports = [(-0.5 * w70, 0.5 * w70, -stub_in, 1.0 + 0.0j)]
+    sub = max(1, min(3, int(round(mesh_subdiv))))
+    scale_step = 1.0 / (0.55 + 0.45 * float(sub))
+    verts, tris, edges, feeds, port_groups = _build_conformal_microstrip_mesh(
+        rects,
+        ports,
+        height_m=h,
+        ground_pad_m=gpad,
+        max_step_top_m=0.115 * lam * scale_step,
+        max_step_gnd_m=0.165 * lam * scale_step,
+        single_port_group=True,
+    )
+    return verts, tris, edges, feeds, {
+        "kind": "patch_corp_array",
+        "layout": lay,
+        "layout_label": layout_label,
+        "n_elements": n_elements,
+        "patch_l_m": pl,
+        "patch_w_m": pw,
+        "pitch_x_m": px,
+        "pitch_y_m": py,
+        "qwt_len_m": q_len,
+        "line_w_m": w50,
+        "qwt_w_m": w_qwt,
+        "height_m": h,
+        "ground_pad_m": gpad,
+        "mesh_subdiv": sub,
+        "port_edge_groups": port_groups,
+        "wavelength_m": lam,
+    }
+
+
+def build_corporate_power_divider(
+    freq_hz: float,
+    *,
+    n_ways: int = 2,
+    qwt_len_m: float | None = None,
+    branch_pitch_m: float | None = None,
+    line_w_m: float | None = None,
+    qwt_w_m: float | None = None,
+    height_m: float | None = None,
+    ground_pad_m: float | None = None,
+    mesh_subdiv: int = 1,
+) -> tuple[
+    np.ndarray,
+    np.ndarray,
+    list[RwgEdge],
+    list[tuple[int, complex]],
+    dict[str, Any],
+]:
+    """Full-wave 3D RWG planar 1-to-2 (3-port) or 1-to-4 (5-port) microstrip
+    corporate power divider with quarter-wave ``70.7 Ω`` impedance transformers.
+
+    Port 1 is the common ``50 Ω`` input probe; Ports ``2..n_ways+1`` are equal-path
+    ``50 Ω`` output probes extracted as independent multi-port S-parameter ports.
+    """
+    lam = C0 / float(freq_hz)
+    nw = 4 if int(round(n_ways)) >= 3 else 2
+    h = float(height_m) if height_m is not None else 0.01935 * lam
+    w50 = float(line_w_m) if line_w_m is not None else 0.0948 * lam
+    w70 = float(qwt_w_m) if qwt_w_m is not None else 0.0542 * lam
+    w70 = max(0.012 * lam, min(w70, w50 * 0.85))
+    q_len = float(qwt_len_m) if qwt_len_m is not None else 0.250 * lam
+    bp = float(branch_pitch_m) if branch_pitch_m is not None else (
+        0.300 * lam if nw == 2 else 0.220 * lam
+    )
+    bp = max(bp, w50 * 1.8)
+    gpad = float(ground_pad_m) if ground_pad_m is not None else 0.220 * lam
+
+    stub_in = 0.140 * lam
+    stub_out = 0.140 * lam
+    v_out = complex(1.0 / math.sqrt(float(nw)), 0.0)
+
+    rects: list[tuple[float, float, float, float]] = []
+    ports: list[tuple[float, float, float, complex]] = [
+        (-0.5 * w70, 0.5 * w70, -stub_in, 1.0 + 0.0j)
+    ]
+
+    if nw == 2:
+        dx = 0.5 * bp
+        dy_arm = max(w70 * 1.6, q_len - dx)
+        rects.append((-0.5 * w50, 0.5 * w50, -stub_in, 0.5 * w70))
+        rects.append((-dx - 0.5 * w70, dx + 0.5 * w70, -0.5 * w70, 0.5 * w70))
+        for ox in (-dx, dx):
+            rects.append((ox - 0.5 * w70, ox + 0.5 * w70, 0.5 * w70, dy_arm))
+            rects.append((ox - 0.5 * w50, ox + 0.5 * w50, dy_arm, dy_arm + stub_out))
+            ports.append((ox - 0.5 * w70, ox + 0.5 * w70, dy_arm + stub_out, v_out))
+    else:
+        dx2 = 0.5 * bp
+        dx1 = bp
+        dy1 = max(w70 * 1.6, q_len - dx1)
+        mid_stub = 0.080 * lam
+        dy2 = max(w70 * 1.6, q_len - dx2)
+        y1 = dy1 + mid_stub
+        y2 = y1 + dy2
+        rects.append((-0.5 * w50, 0.5 * w50, -stub_in, 0.5 * w70))
+        rects.append((-dx1 - 0.5 * w70, dx1 + 0.5 * w70, -0.5 * w70, 0.5 * w70))
+        for sx in (-dx1, dx1):
+            rects.append((sx - 0.5 * w70, sx + 0.5 * w70, 0.5 * w70, dy1))
+            rects.append((sx - 0.5 * w50, sx + 0.5 * w50, dy1, y1 + 0.5 * w70))
+            rects.append(
+                (sx - dx2 - 0.5 * w70, sx + dx2 + 0.5 * w70, y1 - 0.5 * w70, y1 + 0.5 * w70)
+            )
+            for ox in (sx - dx2, sx + dx2):
+                rects.append((ox - 0.5 * w70, ox + 0.5 * w70, y1 + 0.5 * w70, y2))
+                rects.append((ox - 0.5 * w50, ox + 0.5 * w50, y2, y2 + stub_out))
+                ports.append((ox - 0.5 * w70, ox + 0.5 * w70, y2 + stub_out, v_out))
+
+    sub = max(1, min(3, int(round(mesh_subdiv))))
+    scale_step = 1.0 / (0.55 + 0.45 * float(sub))
+    verts, tris, edges, feeds, port_groups = _build_conformal_microstrip_mesh(
+        rects,
+        ports,
+        height_m=h,
+        ground_pad_m=gpad,
+        max_step_top_m=0.095 * lam * scale_step,
+        max_step_gnd_m=0.145 * lam * scale_step,
+        single_port_group=False,
+    )
+    return verts, tris, edges, feeds, {
+        "kind": "corporate_power_divider",
+        "n_ways": nw,
+        "n_ports": nw + 1,
+        "qwt_len_m": q_len,
+        "branch_pitch_m": bp,
+        "line_w_m": w50,
+        "qwt_w_m": w70,
+        "height_m": h,
+        "ground_pad_m": gpad,
+        "mesh_subdiv": sub,
+        "port_edge_groups": port_groups,
+        "wavelength_m": lam,
+    }
+
+
 __all__ = [
+    "build_corporate_power_divider",
+    "build_patch_corp_array",
     "build_patch_eshaped",
     "build_patch_seq_rot_array",
     "build_patch_truncated_cp",

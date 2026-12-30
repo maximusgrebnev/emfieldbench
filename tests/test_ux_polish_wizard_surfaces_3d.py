@@ -121,6 +121,8 @@ def test_surface_mesh_subdivision_and_wire_reflector_parametric():
         "conformal_cyl_patch": ("n_elements",),
         "vivaldi_eggcrate": ("n_axial",),
         "adaptive_null_array": ("n_elements",),
+        "patch_corp_array": ("mesh_subdiv",),
+        "corporate_power_divider": ("mesh_subdiv",),
     }
     for tpl in SURFACE_TEMPLATES:
         defs = default_surface_params(tpl, freq)

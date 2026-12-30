@@ -266,21 +266,38 @@ class _PreviewCanvas(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         is_dark = bool(self._pal.get("is_dark", True))
+        inst = bool(self._pal.get("instrument_mode", False))
 
-        bg = QColor("#14171F" if is_dark else "#FFFFFF")
-        border = QColor("#2D3240" if is_dark else "#D6DBE4")
-        grid_col = QColor(255, 255, 255, 22) if is_dark else QColor(20, 30, 50, 22)
-        gnd_fill = QColor(186, 154, 118, 34) if is_dark else QColor(184, 150, 110, 42)
-        gnd_line = QColor(186, 154, 118, 88) if is_dark else QColor(156, 122, 84, 96)
-        exist_col = QColor("#7B8498" if is_dark else "#8E98AA")
-        new_col = QColor("#38A1FF" if is_dark else "#0071E3")
-        ep_fill = QColor("#FFFFFF")
-        feed_col = QColor("#FF453A" if is_dark else "#E03131")
-        text_col = QColor("#ECEFF5" if is_dark else "#1D2433")
-        muted_col = QColor("#98A1B3" if is_dark else "#5E687B")
-        pill_bg = QColor(20, 23, 31, 205) if is_dark else QColor(246, 248, 252, 225)
-        err_bg = QColor(72, 22, 24, 225) if is_dark else QColor(255, 236, 236, 235)
-        err_col = QColor("#FF6B6B" if is_dark else "#C92A2A")
+        if inst:
+            bg = QColor(str(self._pal.get("plot_bg", "#070401")))
+            border = QColor(str(self._pal.get("border", "#5A360B")))
+            grid_col = QColor(255, 184, 28, 30)
+            gnd_fill = QColor(186, 122, 34, 38)
+            gnd_line = QColor(186, 122, 34, 105)
+            exist_col = QColor("#8F5E1E")
+            new_col = QColor("#FFCC33")
+            ep_fill = QColor("#FFF5CC")
+            feed_col = QColor("#FF5E1A")
+            text_col = QColor(str(self._pal.get("text", "#FFB81C")))
+            muted_col = QColor(str(self._pal.get("muted", "#9C6112")))
+            pill_bg = QColor(17, 10, 2, 225)
+            err_bg = QColor(68, 22, 4, 230)
+            err_col = QColor(str(self._pal.get("err_color", "#FF5714")))
+        else:
+            bg = QColor("#14171F" if is_dark else "#FFFFFF")
+            border = QColor("#2D3240" if is_dark else "#D6DBE4")
+            grid_col = QColor(255, 255, 255, 22) if is_dark else QColor(20, 30, 50, 22)
+            gnd_fill = QColor(186, 154, 118, 34) if is_dark else QColor(184, 150, 110, 42)
+            gnd_line = QColor(186, 154, 118, 88) if is_dark else QColor(156, 122, 84, 96)
+            exist_col = QColor("#7B8498" if is_dark else "#8E98AA")
+            new_col = QColor("#38A1FF" if is_dark else "#0071E3")
+            ep_fill = QColor("#FFFFFF")
+            feed_col = QColor("#FF453A" if is_dark else "#E03131")
+            text_col = QColor("#ECEFF5" if is_dark else "#1D2433")
+            muted_col = QColor("#98A1B3" if is_dark else "#5E687B")
+            pill_bg = QColor(20, 23, 31, 205) if is_dark else QColor(246, 248, 252, 225)
+            err_bg = QColor(72, 22, 24, 225) if is_dark else QColor(255, 236, 236, 235)
+            err_col = QColor("#FF6B6B" if is_dark else "#C92A2A")
 
         w_px, h_px = float(self.width()), float(self.height())
         frame_r = QRectF(0.5, 0.5, w_px - 1.0, h_px - 1.0)
@@ -462,7 +479,7 @@ class _PreviewCanvas(QWidget):
         # 3. Draw feedpoint markers
         for fp in self._feed_points:
             sp, _ = _to_screen(fp)
-            p.setPen(QPen(QColor("#FFFFFF"), 1.5))
+            p.setPen(QPen(QColor("#FFF0A8" if inst else "#FFFFFF"), 1.5))
             p.setBrush(QBrush(feed_col))
             r_f = 4.6
             diamond = QPolygonF([
@@ -480,11 +497,19 @@ class _PreviewCanvas(QWidget):
         triad_font.setPointSize(9)
         triad_font.setBold(True)
         p.setFont(triad_font)
-        triad = [
-            ((1.0, 0.0, 0.0), "X", QColor("#FF5C5C")),
-            ((0.0, 1.0, 0.0), "Y", QColor("#34C759")),
-            ((0.0, 0.0, 1.0), "Z", QColor("#3B82F6")),
-        ]
+        triad = (
+            [
+                ((1.0, 0.0, 0.0), "X", QColor("#FF7722")),
+                ((0.0, 1.0, 0.0), "Y", QColor("#FFCC33")),
+                ((0.0, 0.0, 1.0), "Z", QColor("#FFF0A8")),
+            ]
+            if inst
+            else [
+                ((1.0, 0.0, 0.0), "X", QColor("#FF5C5C")),
+                ((0.0, 1.0, 0.0), "Y", QColor("#34C759")),
+                ((0.0, 0.0, 1.0), "Z", QColor("#3B82F6")),
+            ]
+        )
         triad_proj = []
         for vec, lbl, col in triad:
             u = self._dot(vec, right)

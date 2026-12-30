@@ -66,9 +66,11 @@ SURFACE_TEMPLATES = (
     "conformal_cyl_patch",
     "vivaldi_eggcrate",
     "adaptive_null_array",
+    "patch_corp_array",
+    "corporate_power_divider",
 )
 #: Imported external 3D CAD surface mesh template (AFB-11). Kept outside
-#: ``SURFACE_TEMPLATES`` so parametric template enumerations stay at 20.
+#: ``SURFACE_TEMPLATES`` so parametric template enumerations stay explicit.
 IMPORTED_MESH_TEMPLATE = "imported_mesh"
 ALL_SURFACE_TEMPLATES = SURFACE_TEMPLATES + (IMPORTED_MESH_TEMPLATE,)
 CAD_MESH_FORMATS = ("stl", "obj")

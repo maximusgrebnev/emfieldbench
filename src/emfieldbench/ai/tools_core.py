@@ -246,6 +246,69 @@ def _bw_2to1_hz(freqs_hz: np.ndarray, swr: np.ndarray) -> float:
     return _bw_at_swr_hz(freqs_hz, swr, swr_limit=2.0)
 
 
+def _document_extent_mm(
+    doc: AntennaDocument,
+    freq_hz: float,
+    *,
+    prebuilt_verts: np.ndarray | None = None,
+) -> dict[str, list[float]] | None:
+    """Compute physical 3D bounding box & extent [mm] for wires, surfaces, or CAD meshes."""
+    try:
+        pts: np.ndarray | None = None
+        if prebuilt_verts is not None and len(prebuilt_verts) > 0:
+            pts = np.asarray(prebuilt_verts, dtype=float)
+        elif _is_native_surface(doc) and doc.primary_surface is not None:
+            spec = doc.primary_surface
+            if (
+                str(spec.template or "").strip().lower() == "imported_mesh"
+                and spec.vertices_m
+            ):
+                pts = np.asarray(spec.vertices_m, dtype=float)
+            else:
+                v_m, _t, _e, _f, _meta = build_surface_mesh_from_spec(
+                    spec, float(doc.meta.freq_hz)
+                )
+                if len(v_m) > 0:
+                    pts = np.asarray(v_m, dtype=float)
+        else:
+            scale = (
+                299_792_458.0 / max(float(freq_hz), 1.0)
+                if str(getattr(doc.meta, "unit_mode", "m")).strip().lower() == "lambda"
+                else 1.0
+            )
+            coords: list[list[float]] = []
+            for ant in doc.antennas:
+                for w in ant.wires:
+                    coords.append(
+                        [
+                            float(w.p1.x) * scale,
+                            float(w.p1.y) * scale,
+                            float(w.p1.z) * scale,
+                        ]
+                    )
+                    coords.append(
+                        [
+                            float(w.p2.x) * scale,
+                            float(w.p2.y) * scale,
+                            float(w.p2.z) * scale,
+                        ]
+                    )
+            if coords:
+                pts = np.asarray(coords, dtype=float)
+        if pts is None or pts.ndim != 2 or pts.shape[0] == 0 or pts.shape[1] < 3:
+            return None
+        vmin = pts[:, :3].min(axis=0) * 1000.0
+        vmax = pts[:, :3].max(axis=0) * 1000.0
+        ext = vmax - vmin
+        return {
+            "bbox_min_mm": [round(float(x), 3) for x in vmin],
+            "bbox_max_mm": [round(float(x), 3) for x in vmax],
+            "extent_mm": [round(float(x), 3) for x in ext],
+        }
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _solve_single_point(
     doc: AntennaDocument,
     *,
@@ -384,13 +447,24 @@ def _solve_single_point(
         "precision": getattr(sol.provenance, "precision", "fp64"),
         "model_hash": document_model_hash(doc),
     }
-    return {
+    mismatch_loss_db: float | None = None
+    realized_gain_dbi: float | None = None
+    if math.isfinite(swr) and swr >= 1.0:
+        gamma = (swr - 1.0) / (swr + 1.0)
+        m_eff = max(1e-12, 1.0 - gamma * gamma)
+        mismatch_loss_db = _jfloat(10.0 * math.log10(m_eff))
+        if max_gain is not None and mismatch_loss_db is not None:
+            realized_gain_dbi = _jfloat(max_gain + mismatch_loss_db)
+    ext_info = _document_extent_mm(doc, freq)
+    out_sol: dict[str, Any] = {
         "ok": True,
         "freq_hz": freq,
         "zref_ohm": zref,
         "zin_ohm": {"re": _jfloat(zin.real), "im": _jfloat(zin.imag)},
         "swr": _jfloat(swr),
+        "mismatch_loss_db": mismatch_loss_db,
         "max_gain_dbi": max_gain,
+        "realized_gain_dbi": realized_gain_dbi,
         "max_gain_dir_deg": max_dir,
         "fb_db": fb_val,
         "polarization": pol_info,
@@ -398,6 +472,9 @@ def _solve_single_point(
         "mesh": mesh_info,
         "provenance": prov,
     }
+    if ext_info is not None:
+        out_sol["extent_mm"] = ext_info["extent_mm"]
+    return out_sol
 
 
 _BUILD_SURFACE_KWARGS = frozenset({
@@ -804,8 +881,8 @@ def _compact_imported_mesh_dict(
                             if len(active_feeds_info) < max_listed:
                                 info = _describe_rwg_edge(verts, _edges, ei, bverts)
                                 if isinstance(f, dict):
-                                    info["v_re"] = _jfloat(f.get("v_re", 1.0))
-                                    info["v_im"] = _jfloat(f.get("v_im", 0.0))
+                                    info["voltage_v"] = _jfloat(f.get("voltage_v", 1.0))
+                                    info["phase_deg"] = _jfloat(f.get("phase_deg", 0.0))
                                 active_feeds_info.append(info)
                     n_ports = _count_contiguous_feed_ports(_edges, valid_e)
                     summary["n_ports"] = int(n_ports)
@@ -832,6 +909,21 @@ def _compact_imported_mesh_dict(
                 if err_s not in errors:
                     errors.append(err_s)
         surf_d["mesh_summary"] = summary
+
+    # Strip full embedded model snapshots from revision history so em_inspect_project
+    # never dumps tens of KB of duplicated mesh/wire JSON per commit.
+    revs = dd.get("revisions")
+    if isinstance(revs, dict) and revs:
+        compact_revs: dict[str, Any] = {}
+        for rk, rv in revs.items():
+            if isinstance(rv, dict):
+                entry = {k: v for k, v in rv.items() if k != "model_snapshot"}
+                if "model_snapshot" in rv:
+                    entry["snapshot_omitted"] = True
+                compact_revs[rk] = entry
+            else:
+                compact_revs[rk] = rv
+        dd["revisions"] = compact_revs
     return dd
 
 
@@ -857,6 +949,7 @@ def em_inspect_project(
             warnings = [str(w) for w in audit_res.warnings]
         min_da: float | None = None
         effective_surface_params: dict[str, float] = {}
+        prebuilt_verts: np.ndarray | None = None
         if not _is_native_surface(doc):
             try:
                 model = discretize_document(doc, float(doc.meta.freq_hz))
@@ -869,9 +962,10 @@ def em_inspect_project(
             str(doc.primary_surface.template or "").strip().lower() != "imported_mesh"
         ):
             try:
-                _v, _t, _e, _f, s_meta = build_surface_mesh_from_spec(
+                v_m, _t, _e, _f, s_meta = build_surface_mesh_from_spec(
                     doc.primary_surface, float(doc.meta.freq_hz)
                 )
+                prebuilt_verts = v_m
                 c_warns, effective_surface_params = _extract_surface_clamp_warnings(
                     doc, s_meta
                 )
@@ -885,6 +979,9 @@ def em_inspect_project(
             surf_d = doc_payload["antennas"][0].get("surface")
             if isinstance(surf_d, dict):
                 surf_d["effective_params"] = effective_surface_params
+        ext_info = _document_extent_mm(
+            doc, float(doc.meta.freq_hz), prebuilt_verts=prebuilt_verts
+        )
         out_insp: dict[str, Any] = {
             "ok": True,
             "path": str(project_path),
@@ -897,6 +994,12 @@ def em_inspect_project(
             },
             "min_delta_over_a": min_da,
         }
+        if ext_info is not None:
+            out_insp["extent_mm"] = ext_info["extent_mm"]
+            out_insp["bbox_mm"] = {
+                "min": ext_info["bbox_min_mm"],
+                "max": ext_info["bbox_max_mm"],
+            }
         if isinstance(find_edges, dict):
             matched, n_tot = _query_surface_edges(doc, find_edges)
             out_insp["matched_edges"] = matched
@@ -938,6 +1041,25 @@ def em_update_geometry(
             surf_in = dict(surface)
             surf_in.pop("mesh_summary", None)
             surf_in.pop("raw_mesh_omitted", None)
+            if isinstance(surf_in.get("feeds"), list):
+                norm_feeds: list[Any] = []
+                for item in surf_in["feeds"]:
+                    if isinstance(item, dict) and ("v_re" in item or "v_im" in item):
+                        fi_d = {
+                            k: v
+                            for k, v in item.items()
+                            if k not in ("v_re", "v_im")
+                        }
+                        v_re = float(item.get("v_re", 1.0))
+                        v_im = float(item.get("v_im", 0.0))
+                        fi_d.setdefault("voltage_v", math.hypot(v_re, v_im))
+                        fi_d.setdefault(
+                            "phase_deg", math.degrees(math.atan2(v_im, v_re))
+                        )
+                        norm_feeds.append(fi_d)
+                    else:
+                        norm_feeds.append(item)
+                surf_in["feeds"] = norm_feeds
             existing = ant.get("surface")
             same_imported = (
                 isinstance(existing, dict)

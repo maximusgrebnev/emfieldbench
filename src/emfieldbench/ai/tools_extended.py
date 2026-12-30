@@ -8,6 +8,7 @@ and vector alignment.
 """
 from __future__ import annotations
 
+import cmath
 import contextlib
 import math
 from pathlib import Path
@@ -20,6 +21,7 @@ from ..analysis.alignment import (
     build_alignment_basis,
     phases_from_weights,
 )
+from ..analysis.corporate_feed import synthesize_corporate_feed
 from ..analysis.derived import reflection_coefficient
 from ..analysis.limits import parse_limits
 from ..analysis.multiport import (
@@ -58,7 +60,7 @@ from ..model.elements import (
     scale_antenna_geometry,
     scale_surface_params,
 )
-from ..model.errors import MeshValidationError
+from ..model.errors import MeshValidationError, ModelGuardError
 from ..model.ground_presets import GROUND_PRESETS
 from ..model.hashing import document_model_hash
 from ..presets import all_presets
@@ -75,6 +77,7 @@ from .tools_core import (
     _is_native_surface,
     _jfloat,
     _resolve_backend,
+    _solve_single_point,
     _validate_doc_guards,
 )
 
@@ -147,31 +150,97 @@ def em_list_catalog(
             wire_tpls = sorted(t for t in TEMPLATE_BUILDERS if t != "surface")
             surf_tpls = sorted(SURFACE_TEMPLATES)
             if q:
-                wire_tpls = [t for t in wire_tpls if q in t.lower()]
-                surf_tpls = [t for t in surf_tpls if q in t.lower()]
+                q_tokens = [
+                    tok for tok in q.replace("-", " ").replace("_", " ").split()
+                    if len(tok) >= 2 and tok not in ("and", "the", "for", "with")
+                ]
+
+                def _match_tpl(name: str) -> bool:
+                    hay = name.lower().replace("_", " ")
+                    if q in name.lower() or q in hay:
+                        return True
+                    return bool(q_tokens) and any(t in hay for t in q_tokens)
+
+                wire_tpls = [t for t in wire_tpls if _match_tpl(t)]
+                surf_tpls = [t for t in surf_tpls if _match_tpl(t)]
             out["wire_templates"] = wire_tpls
             out["surface_templates"] = surf_tpls
             if k == "templates":
                 out["surface_param_specs"] = _surface_param_specs_dict(q)
 
         if k in ("all", "presets"):
-            presets_out = []
+            q_tokens = [
+                tok for tok in q.replace("-", " ").replace("_", " ").split()
+                if len(tok) >= 2 and tok not in ("and", "the", "for", "with")
+            ] if q else []
+            exact_hits: list[dict[str, Any]] = []
+            token_all_hits: list[dict[str, Any]] = []
+            token_any_hits: list[dict[str, Any]] = []
             for p in all_presets():
                 key = str(p.get("key", ""))
                 title = str(p.get("title", ""))
                 group = str(p.get("group", ""))
-                if q and q not in f"{key} {title} {group}".lower():
-                    continue
-                presets_out.append(
-                    {
-                        "key": key,
-                        "title": title,
-                        "group": group,
-                        "freq_mhz": _jfloat(p.get("freq_mhz")),
-                    }
+                summary = str(p.get("summary", ""))
+                badge = str(p.get("badge", ""))
+                design = p.get("design") or {}
+                tpl_kind = str(
+                    (design.get("kwargs") or {}).get("kind") or design.get("template") or ""
                 )
+                entry = {
+                    "key": key,
+                    "title": title,
+                    "group": group,
+                    "freq_mhz": _jfloat(p.get("freq_mhz")),
+                }
+                if not q:
+                    exact_hits.append(entry)
+                    continue
+                hay = f"{key} {title} {group} {summary} {badge} {tpl_kind}".lower()
+                hay_norm = hay.replace("_", " ").replace("-", " ")
+                if q in hay or q in hay_norm:
+                    exact_hits.append(entry)
+                elif q_tokens and all(t in hay_norm for t in q_tokens):
+                    token_all_hits.append(entry)
+                elif q_tokens and any(t in hay_norm for t in q_tokens):
+                    token_any_hits.append(entry)
+            presets_out = (
+                exact_hits + token_all_hits
+                if (exact_hits or token_all_hits)
+                else token_any_hits
+            )
             out["presets"] = presets_out
             out["preset_count"] = len(presets_out)
+
+        if q and any(
+            kw in q
+            for kw in (
+                "corp",
+                "divider",
+                "wilkinson",
+                "splitter",
+                "feed",
+                "network",
+                "transmission",
+                "t-junction",
+                "quarter",
+                "qwt",
+            )
+        ):
+            out["feed_network_tools"] = [
+                (
+                    "em_corporate_feed (exact Wilkinson / T-junction / lambda/4 transformer "
+                    "S-param cascade for ANY multi-port wire, surface, or imported CAD array)"
+                ),
+                (
+                    "em_build_template(template='patch_corp_array') "
+                    "(full-wave 3D RWG 1x2 / 1x4 / 2x2 corporate-fed microstrip patch array)"
+                ),
+                (
+                    "em_build_template(template='corporate_power_divider') "
+                    "(full-wave 3D RWG 1-to-2 / 1-to-4 microstrip power divider)"
+                ),
+                "em_align / em_s_params / em_match",
+            ]
 
         if k in ("all", "grounds"):
             g_out = []
@@ -577,8 +646,14 @@ def em_s_params(
     freq_hz: float | None = None,
     backend: str = "galerkin_pws",
     include_mimo: bool = True,
+    weights: str | None = None,
 ) -> dict[str, Any]:
-    """Compute N-port S-parameters, active SWR, and optional MIMO ECC/TARC."""
+    """Compute N-port S-parameters, per-port active SWR, and optional MIMO ECC/TARC.
+
+    Pass ``weights`` (e.g. ``'1@0deg,1@-90deg,...'``) to evaluate active SWR and
+    TARC under a specific complex excitation vector; when omitted, uses the
+    project's active port voltages/phases (all ports simultaneously excited).
+    """
     try:
         doc = load_project(project_path)
         freq = float(doc.meta.freq_hz if freq_hz is None else freq_hz)
@@ -588,17 +663,76 @@ def em_s_params(
         else:
             s_res = compute_s_params(doc, freq, backend_name=eff_backend)
             mimo = None
+
+        n_ports = int(s_res.n_ports)
+        if weights and str(weights).strip():
+            w_eval = parse_weights_string(_normalize_weights_string(weights), n_ports)
+        else:
+            w_doc: list[complex] = []
+            if doc.has_surface and doc.primary_surface is not None:
+                for f_item in doc.primary_surface.feeds or ():
+                    if isinstance(f_item, dict):
+                        amp = float(f_item.get("voltage_v", 1.0))
+                        ph = float(f_item.get("phase_deg", 0.0))
+                    else:
+                        amp = float(f_item.voltage_v)
+                        ph = float(f_item.phase_deg)
+                    w_doc.append(cmath.rect(amp, math.radians(ph)))
+            else:
+                for ant in doc.antennas:
+                    for src in ant.sources:
+                        w_doc.append(
+                            cmath.rect(float(src.voltage_v), math.radians(float(src.phase_deg)))
+                        )
+            w_eval = (
+                w_doc
+                if len(w_doc) == n_ports and any(abs(v) > 0.0 for v in w_doc)
+                else [1.0 + 0.0j] * n_ports
+            )
+
+        act_z, act_swr, act_tarc = s_res.active_for_weights(w_eval)
         s_db = [[_jfloat(v) for v in row] for row in s_res.s_db()]
+        off_diag = [
+            s_db[i][j]
+            for i in range(n_ports)
+            for j in range(n_ports)
+            if i != j and s_db[i][j] is not None
+        ]
+        tarc_f = _jfloat(act_tarc)
+        tarc_db: float | None = None
+        tarc_ml_db: float | None = None
+        if tarc_f is not None and tarc_f >= 0.0:
+            tarc_db = _jfloat(20.0 * math.log10(max(tarc_f, 1e-12)))
+            if tarc_f < 1.0:
+                tarc_ml_db = _jfloat(10.0 * math.log10(max(1e-12, 1.0 - tarc_f * tarc_f)))
         out: dict[str, Any] = {
             "ok": True,
             "freq_hz": freq,
-            "n_ports": int(s_res.n_ports),
+            "n_ports": n_ports,
             "zref_ohm": float(s_res.zref_ohm),
             "s_db": s_db,
-            "active_swr": [_jfloat(v) for v in s_res.active_swr],
+            "max_mutual_coupling_db": max(off_diag) if off_diag else None,
+            "active_swr": [_jfloat(v) for v in act_swr],
+            "active_zin_ohm": [
+                {"re": _jfloat(z.real), "im": _jfloat(z.imag)} for z in act_z
+            ],
+            "tarc": tarc_f,
+            "tarc_db": tarc_db,
+            "tarc_mismatch_loss_db": tarc_ml_db,
         }
+        neg_ports = [
+            i + 1 for i, z in enumerate(act_z) if math.isfinite(z.real) and z.real <= 0.0
+        ]
+        if neg_ports:
+            out["active_impedance_note"] = (
+                f"Port(s) {neg_ports} have negative active input resistance "
+                "(Re(Z_active) <= 0, so active_swr is null). This is physically normal "
+                "under strongly asymmetric or mutually coupled excitation where weaker "
+                "ports absorb coupled power rather than radiating positive net power; "
+                "check tarc_mismatch_loss_db for total multi-port mismatch penalty "
+                "and use em_corporate_feed to evaluate a realistic feed network."
+            )
         if mimo is not None:
-            out["tarc"] = _jfloat(mimo.tarc)
             out["ecc"] = [[_jfloat(v) for v in row] for row in np.asarray(mimo.ecc)]
             out["per_port_gains_dbi"] = [_jfloat(g) for g in mimo.per_port_gains_dbi]
         return out
@@ -728,6 +862,21 @@ def em_vna_import(
         return _err(exc)
 
 
+def _normalize_weights_string(weights: str) -> str:
+    parts = []
+    for tok in str(weights).split(","):
+        t = tok.strip()
+        if "@" in t:
+            mag_s, ang_s = t.split("@", 1)
+            ang_s = ang_s.strip().rstrip("°")
+            if ang_s.lower().endswith("deg"):
+                ang_s = ang_s[:-3].strip()
+            parts.append(f"{mag_s.strip()}@{ang_s}")
+        else:
+            parts.append(t)
+    return ",".join(parts)
+
+
 def em_align(
     project_path: str,
     weights: str,
@@ -735,30 +884,87 @@ def em_align(
     apply_out_path: str | None = None,
     backend: str = "galerkin_pws",
 ) -> dict[str, Any]:
-    """Superpose cached per-port fields for complex weights (e.g. '1@0deg,1@90deg')."""
+    """Apply complex port weights (e.g. '1@0deg,1@90deg') to multi-source wire arrays
+    or multi-feed imported 3D CAD surface arrays."""
     try:
         doc = load_project(project_path)
         freq = float(doc.meta.freq_hz if freq_hz is None else freq_hz)
         eff_backend = _resolve_backend(doc, backend)
+        norm_w = _normalize_weights_string(weights)
+
+        if _is_native_surface(doc):
+            spec = doc.primary_surface
+            if spec is not None and str(spec.template or "").strip().lower() == "imported_mesh":
+                feeds = list(spec.feeds or ())
+                if len(feeds) < 2:
+                    raise ModelGuardError(
+                        "vector phasing alignment needs at least two feeds on imported_mesh"
+                    )
+                w_vals = parse_weights_string(norm_w, len(feeds))
+                dd = doc.to_dict()
+                new_feeds: list[dict[str, Any]] = []
+                disabled_edges: list[int] = []
+                for f_item, w_c in zip(feeds, w_vals, strict=True):
+                    mag = float(abs(w_c))
+                    if not math.isfinite(mag):
+                        raise ValueError("each feed weight magnitude must be finite")
+                    ei = int(f_item["edge_idx"] if isinstance(f_item, dict) else f_item.edge_idx)
+                    if mag <= 1e-12:
+                        # Zero gap voltage in EFIE-RWG is physically a shorted passive bridge
+                        disabled_edges.append(ei)
+                        continue
+                    new_feeds.append(
+                        {
+                            "edge_idx": ei,
+                            "voltage_v": round(mag, 6),
+                            "phase_deg": round(float(math.degrees(cmath.phase(w_c))), 4),
+                        }
+                    )
+                if not new_feeds:
+                    raise ValueError("at least one feed weight magnitude must be > 0")
+                dd["antennas"][0]["surface"]["feeds"] = new_feeds
+                new_doc = AntennaDocument.from_dict(dd)
+                _validate_doc_guards(new_doc)
+                sol = _solve_single_point(
+                    new_doc, freq_hz=freq, backend=eff_backend, include_farfield=True
+                )
+                applied_path: str | None = None
+                if apply_out_path:
+                    applied_path = str(save_project(new_doc, apply_out_path))
+                mdir = sol.get("max_gain_dir_deg") or {}
+                out_al: dict[str, Any] = {
+                    "ok": True,
+                    "freq_hz": freq,
+                    "n_ports": len(new_feeds),
+                    "zin_ohm": sol.get("zin_ohm"),
+                    "swr": sol.get("swr"),
+                    "max_gain_dbi": sol.get("max_gain_dbi"),
+                    "max_zenith_deg": mdir.get("zenith"),
+                    "max_azimuth_deg": mdir.get("azimuth"),
+                    "fb_db": sol.get("fb_db"),
+                    "polarization": sol.get("polarization"),
+                    "applied_feeds": new_feeds,
+                    "applied_path": applied_path,
+                }
+                if disabled_edges:
+                    out_al["disabled_feed_edges"] = disabled_edges
+                z_p1 = sol.get("zin_ohm") or {}
+                if isinstance(z_p1, dict) and z_p1.get("re") is not None and float(z_p1["re"]) <= 0:
+                    out_al["active_impedance_note"] = (
+                        "Re(Z_in) <= 0 on Port 1 indicates net mutual-coupling power flowing "
+                        "into a weakly-tapered edge port (hence Port-1 SWR is undefined); use "
+                        "em_s_params or em_corporate_feed for full multi-port / common-port SWR."
+                    )
+                return out_al
+
         basis = build_alignment_basis(doc, freq, backend_name=eff_backend, step_deg=5.0)
-        parts = []
-        for tok in str(weights).split(","):
-            t = tok.strip()
-            if "@" in t:
-                mag_s, ang_s = t.split("@", 1)
-                ang_s = ang_s.strip().rstrip("°")
-                if ang_s.lower().endswith("deg"):
-                    ang_s = ang_s[:-3].strip()
-                parts.append(f"{mag_s.strip()}@{ang_s}")
-            else:
-                parts.append(t)
-        w_vals = parse_weights_string(",".join(parts), basis.n_ports)
+        w_vals = parse_weights_string(norm_w, basis.n_ports)
         phases = phases_from_weights(w_vals, base_weights=basis.base_weights)
         sup = basis.evaluate(phases)
-        applied_path: str | None = None
+        applied_path_w: str | None = None
         if apply_out_path:
             new_doc = apply_phases_to_document(doc, phases, freq)
-            applied_path = str(save_project(new_doc, apply_out_path))
+            applied_path_w = str(save_project(new_doc, apply_out_path))
         return {
             "ok": True,
             "freq_hz": freq,
@@ -767,7 +973,7 @@ def em_align(
             "max_zenith_deg": _jfloat(sup.max_zenith_deg),
             "max_azimuth_deg": _jfloat(sup.max_azimuth_deg),
             "p_acc_w": _jfloat(sup.p_acc_w),
-            "applied_path": applied_path,
+            "applied_path": applied_path_w,
         }
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
@@ -908,5 +1114,89 @@ def em_import_cad_mesh(
             "model_hash": document_model_hash(doc),
             "summary": doc.stats(),
         }
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def em_corporate_feed(
+    project_path: str,
+    topology: str = "wilkinson",
+    freq_hz: float | None = None,
+    zref_ohm: float | None = None,
+    weights: str | None = None,
+    taper: str = "uniform",
+    sll_db: float = 25.0,
+    phase_step_deg: float = 0.0,
+    branch_qwt_z_ohm: str | float | None = None,
+    qwt_design_freq_hz: float | None = None,
+    feedline_loss_db: float = 0.0,
+    eps_r: float = 3.55,
+    substrate_h_mm: float = 0.508,
+    apply_out_path: str | None = None,
+    backend: str = "auto",
+) -> dict[str, Any]:
+    """Synthesize and cascade a corporate feed network / power divider with any
+    multi-port antenna (wire array, 3D surface array, or imported CAD mesh).
+
+    Topologies: ``wilkinson`` (isolated binary/N-way Wilkinson divider tree),
+    ``t_junction`` (lossless reactive corporate T-junction), ``reactive_qwt``
+    (reactive T-junction + automatic per-port quarter-wave impedance transformer).
+    Set ``branch_qwt_z_ohm='auto'`` or a value in ohms (e.g. ``86.6``) to match
+    high-Z array ports (such as 150 Ω Vivaldi slots) to a 50 Ω common feed.
+    Returns exact common-port ``Zin``, ``S11``, ``SWR``, combiner/isolation power
+    budget, Hammerstad–Jensen microstrip widths/lengths [mm], and (when
+    ``apply_out_path`` is set) saves & solves the coupled-excitation project.
+    """
+    try:
+        doc = load_project(project_path)
+        freq = float(doc.meta.freq_hz if freq_hz is None else freq_hz)
+        norm_w = _normalize_weights_string(weights) if weights else None
+        report, applied_doc = synthesize_corporate_feed(
+            doc,
+            freq,
+            topology=topology,
+            zref_ohm=zref_ohm,
+            weights=norm_w,
+            taper=taper,
+            sll_db=sll_db,
+            phase_step_deg=phase_step_deg,
+            branch_qwt_z_ohm=branch_qwt_z_ohm,
+            qwt_design_freq_hz=qwt_design_freq_hz,
+            feedline_loss_db=feedline_loss_db,
+            eps_r=eps_r,
+            substrate_h_mm=substrate_h_mm,
+            backend=backend,
+        )
+        cp = report["common_port"]
+        report["swr"] = cp["swr"]
+        report["s11_db"] = cp["s11_db"]
+        report["zin_ohm"] = cp["zin_ohm"]
+        report["applied_path"] = None
+
+        if apply_out_path:
+            if applied_doc is None:
+                raise ModelGuardError(
+                    "apply_out_path is supported on wire arrays and imported_mesh CAD "
+                    "projects; parametric 3D surface templates compute port excitations "
+                    "from their template parameters"
+                )
+            _validate_doc_guards(applied_doc)
+            saved = save_project(applied_doc, apply_out_path)
+            report["applied_path"] = str(saved)
+            sol = _solve_single_point(
+                applied_doc,
+                freq_hz=freq,
+                backend=str(report["backend"]),
+                include_farfield=True,
+            )
+            report["coupled_farfield"] = {
+                "max_gain_dbi": sol.get("max_gain_dbi"),
+                "max_gain_dir_deg": sol.get("max_gain_dir_deg"),
+                "fb_db": sol.get("fb_db"),
+                "polarization": sol.get("polarization"),
+            }
+            report["max_gain_dbi"] = sol.get("max_gain_dbi")
+            report["fb_db"] = sol.get("fb_db")
+        return report
     except Exception as exc:  # noqa: BLE001
         return _err(exc)

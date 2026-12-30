@@ -330,6 +330,19 @@ THEMES: dict[str, dict[str, Any]] = {
 THEME_ORDER: tuple[str, ...] = ("dark", "dark_gray", "sodium_amber", "light", "light_gray")
 
 
+SODIUM_LAYER_COLORS: dict[str, str] = {
+    "radiating": "#F5A623",
+    "parasitic": "#FFD166",
+    "ground_plane": "#6E4412",
+    "feed_probes": "#FF6B1A",
+    "walls": "#D9821E",
+    "cross_fins": "#FFC44D",
+    "curved_shell": "#F5A623",
+    "feed_assembly": "#FF7A24",
+    "surface": "#F5A623",
+}
+
+
 def ensure_sodium_colormap() -> str:
     """Register the 589 nm monochrome sodium-vapor Matplotlib colormap idempotently."""
     try:
@@ -354,6 +367,32 @@ def ensure_sodium_colormap() -> str:
     except Exception:  # noqa: BLE001
         pass
     return "sodium_amber"
+
+
+def ensure_sodium_bipolar_colormap() -> str:
+    """Register signed ember-to-obsidian-to-gold colormap for Sodium Vapor phase plots."""
+    try:
+        import matplotlib
+        from matplotlib.colors import LinearSegmentedColormap
+
+        if "sodium_bipolar" not in matplotlib.colormaps:
+            cmap = LinearSegmentedColormap.from_list(
+                "sodium_bipolar",
+                [
+                    (0.00, "#FF4800"),
+                    (0.22, "#B82E00"),
+                    (0.42, "#421302"),
+                    (0.50, "#0D0702"),
+                    (0.58, "#4A2A04"),
+                    (0.78, "#E09510"),
+                    (1.00, "#FFF5C2"),
+                ],
+                N=256,
+            )
+            matplotlib.colormaps.register(cmap, name="sodium_bipolar")
+    except Exception:  # noqa: BLE001
+        pass
+    return "sodium_bipolar"
 
 COLOR_SCHEME_ORDER: tuple[str, ...] = (
     "default",
@@ -699,11 +738,21 @@ def build_qss(pal: dict[str, Any]) -> str:
         0.42 if is_dark else 0.24,
     )
     text_sel_fg = pal["text"]
-    err_bg = ("rgba(255, 69, 58, 0.14)" if is_dark
-              else "rgba(215, 0, 21, 0.09)")
-    err_border = ("rgba(255, 69, 58, 0.38)" if is_dark
-                  else "rgba(215, 0, 21, 0.28)")
-    err_fg = "#FF7A72" if is_dark else "#B80012"
+    err_bg = (
+        "rgba(255, 87, 20, 0.15)"
+        if inst
+        else ("rgba(255, 69, 58, 0.14)" if is_dark else "rgba(215, 0, 21, 0.09)")
+    )
+    err_border = (
+        "rgba(255, 87, 20, 0.44)"
+        if inst
+        else ("rgba(255, 69, 58, 0.38)" if is_dark else "rgba(215, 0, 21, 0.28)")
+    )
+    err_fg = (
+        pal.get("err_color", "#FF5714")
+        if inst
+        else ("#FF7A72" if is_dark else "#B80012")
+    )
     solv_bg = _rgba_str(pal["accent"], 0.16 if is_dark else 0.10)
     solv_border = _rgba_str(pal["accent"], 0.38 if is_dark else 0.28)
     dis_bg = (
@@ -863,7 +912,7 @@ def build_qss(pal: dict[str, Any]) -> str:
     }}
     QLabel#BannerBadge[state="error"] {{
         background-color: {err_fg};
-        color: #FFFFFF;
+        color: {accent_fg if inst else "#FFFFFF"};
     }}
     QLabel#PendingLabel {{
         background-color: transparent;
@@ -929,9 +978,9 @@ def build_qss(pal: dict[str, Any]) -> str:
         font-weight: 700;
     }}
     QPushButton#BannerStopButton:hover {{
-        background-color: {"#FF453A" if is_dark else "#D70015"};
-        color: #FFFFFF;
-        border-color: {"#FF453A" if is_dark else "#D70015"};
+        background-color: {err_fg if inst else ("#FF453A" if is_dark else "#D70015")};
+        color: {accent_fg if inst else "#FFFFFF"};
+        border-color: {err_fg if inst else ("#FF453A" if is_dark else "#D70015")};
     }}
     QPushButton#BannerStopButton:disabled {{
         background-color: {dis_bg};

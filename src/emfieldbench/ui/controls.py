@@ -1973,6 +1973,7 @@ class ToastNotification(QFrame):
     def _apply_style(self) -> None:
         pal = self._pal
         is_dark = bool(pal.get("is_dark", True))
+        inst = bool(pal.get("instrument_mode", False))
         if self._kind == "error":
             badge_bg = pal.get("err_color", "#FF453A")
             border_col = badge_bg
@@ -1982,12 +1983,21 @@ class ToastNotification(QFrame):
             border_col = badge_bg
             glyph = "i"
         else:
-            badge_bg = "#30D158" if is_dark else "#18964B"
-            border_col = ("rgba(48, 209, 88, 0.55)" if is_dark
-                          else "rgba(24, 150, 75, 0.45)")
+            if inst:
+                badge_bg = pal.get("sync_fg", "#FFD040")
+                border_col = pal.get("sync_border", "rgba(255, 184, 28, 0.45)")
+            else:
+                badge_bg = "#30D158" if is_dark else "#18964B"
+                border_col = ("rgba(48, 209, 88, 0.55)" if is_dark
+                              else "rgba(24, 150, 75, 0.45)")
             glyph = "✓"
-        bg = ("rgba(32, 34, 42, 0.96)" if is_dark
-              else "rgba(255, 255, 255, 0.97)")
+        if inst:
+            bg = "rgba(18, 10, 2, 0.97)"
+            badge_fg = pal.get("accent_fg", "#070401")
+        else:
+            bg = ("rgba(32, 34, 42, 0.96)" if is_dark
+                  else "rgba(255, 255, 255, 0.97)")
+            badge_fg = "#FFFFFF"
         fg = pal.get("text", "#F5F5F7")
         self.setStyleSheet(
             f"QFrame#ToastPill {{ background-color: {bg};"
@@ -1995,7 +2005,7 @@ class ToastNotification(QFrame):
         )
         self._icon_lbl.setText(glyph)
         self._icon_lbl.setStyleSheet(
-            f"background-color: {badge_bg}; color: #FFFFFF;"
+            f"background-color: {badge_bg}; color: {badge_fg};"
             " border-radius: 9px; font-size: 11px; font-weight: 800;"
         )
         self._text_lbl.setStyleSheet(
@@ -2060,6 +2070,10 @@ def make_cmap_swatch_icon(
             from .theme import ensure_sodium_colormap
 
             ensure_sodium_colormap()
+        elif cmap_name == "sodium_bipolar":
+            from .theme import ensure_sodium_bipolar_colormap
+
+            ensure_sodium_bipolar_colormap()
         cm = mpl_cmaps[cmap_name]
         n_stops = 16
         for i in range(n_stops + 1):

@@ -518,9 +518,14 @@ class CompareSolversDialog(QDialog):
         self._pal = palette
         self.setStyleSheet(build_qss(palette))
         is_dark = bool(palette.get("is_dark", True))
+        inst = bool(palette.get("instrument_mode", False))
         accent = str(palette.get("accent", "#0A84FF"))
-        bg = "rgba(10, 132, 255, 0.10)" if is_dark else "rgba(10, 132, 255, 0.07)"
-        bd = "rgba(10, 132, 255, 0.38)" if is_dark else "rgba(10, 132, 255, 0.30)"
+        if inst:
+            bg = "rgba(255, 184, 28, 0.10)"
+            bd = "rgba(255, 184, 28, 0.42)"
+        else:
+            bg = "rgba(10, 132, 255, 0.10)" if is_dark else "rgba(10, 132, 255, 0.07)"
+            bd = "rgba(10, 132, 255, 0.38)" if is_dark else "rgba(10, 132, 255, 0.30)"
         self.ref_card.setStyleSheet(
             f"QFrame#CompareRefCard {{ background: {bg}; border: 1px solid {bd}; "
             f"border-radius: 6px; }}"

@@ -756,12 +756,18 @@ class AntennaCircuitWidget(QWidget):
             Qt.PenCapStyle.RoundCap,
             Qt.PenJoinStyle.RoundJoin,
         )
+        inst = bool(pal.get("instrument_mode", False))
         muted_col = QColor(pal.get("muted", "#8E96A8"))
         card_bg = QColor(pal.get("card_bg", "#1D202A"))
         accent_col = QColor(pal.get("accent", "#3B82F6"))
-        src_col = QColor("#FF375F" if is_dark else "#E11D48")
-        ld_col = QColor("#30D158" if is_dark else "#059669")
-        trap_col = QColor("#FF9F0A" if is_dark else "#D97706")
+        if inst:
+            src_col = QColor("#FF5E1A")
+            ld_col = QColor("#FFD166")
+            trap_col = QColor("#FF9E1B")
+        else:
+            src_col = QColor("#FF375F" if is_dark else "#E11D48")
+            ld_col = QColor("#30D158" if is_dark else "#059669")
+            trap_col = QColor("#FF9F0A" if is_dark else "#D97706")
 
         f_ref = QFont("Menlo", 8.5, QFont.Weight.Bold)
         f_val = QFont("Menlo", 8.5, QFont.Weight.DemiBold)
@@ -988,12 +994,14 @@ class AntennaCircuitWidget(QWidget):
             # Hover corner delete × button
             if is_hov:
                 del_hot = ch is self._hover_del
-                p.setBrush(QBrush(QColor("#FF453A" if del_hot else card_bg)))
-                p.setPen(QPen(QColor("#FF453A"), 1.2))
+                del_hex = str(pal.get("err_color", "#FF5714")) if inst else "#FF453A"
+                hot_fg = str(pal.get("accent_fg", "#070401")) if inst else "#FFFFFF"
+                p.setBrush(QBrush(QColor(del_hex) if del_hot else card_bg))
+                p.setPen(QPen(QColor(del_hex), 1.2))
                 p.drawEllipse(ch.del_rect)
                 p.setPen(
                     QPen(
-                        QColor("#FFFFFF" if del_hot else "#FF453A"),
+                        QColor(hot_fg if del_hot else del_hex),
                         1.5,
                         Qt.PenStyle.SolidLine,
                         Qt.PenCapStyle.RoundCap,

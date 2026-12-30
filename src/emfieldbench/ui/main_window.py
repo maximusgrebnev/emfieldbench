@@ -58,7 +58,13 @@ from ..settings import (
 )
 from .i18n import CATALOG
 from .pattern_view import PatternPlot
-from .theme import THEME_ORDER, build_menu_qss, build_qss, resolve_palette
+from .theme import (
+    SODIUM_LAYER_COLORS,
+    THEME_ORDER,
+    build_menu_qss,
+    build_qss,
+    resolve_palette,
+)
 from .workers import ComputeWorker
 
 BACKENDS = VALID_BACKENDS
@@ -650,11 +656,12 @@ def _make_workbench_class():
             qss = build_qss(pal)
             self.setStyleSheet(qss)
             is_dark = bool(pal.get("is_dark", True))
+            inst = bool(pal.get("instrument_mode", False))
             set_global_menu_qss(
                 build_menu_qss(pal),
                 fg=str(pal["text"]),
                 sel_fg=str(pal.get("accent_fg", "#FFFFFF")),
-                dis_fg="#6B7080" if is_dark else "#9EA4B0",
+                dis_fg="#6E450D" if inst else ("#6B7080" if is_dark else "#9EA4B0"),
             )
             if hasattr(self, "_theme_actions"):
                 for k, act in self._theme_actions.items():
@@ -714,7 +721,22 @@ def _make_workbench_class():
             if opt is not None and hasattr(opt, "backend_combo"):
                 opt.backend_combo.set_palette(pal)
             if hasattr(self, "v3d_cmap_combo"):
+                cur_seq = getattr(self, "_v3d_seq_cmap", "inferno")
+                cur_ph = getattr(self, "_v3d_phase_cmap", "bwr")
+                if inst:
+                    if cur_seq != "sodium_amber":
+                        self._v3d_prev_seq_cmap = cur_seq
+                    if cur_ph != "sodium_bipolar":
+                        self._v3d_prev_phase_cmap = cur_ph
+                    self._v3d_seq_cmap = "sodium_amber"
+                    self._v3d_phase_cmap = "sodium_bipolar"
+                else:
+                    if cur_seq == "sodium_amber":
+                        self._v3d_seq_cmap = getattr(self, "_v3d_prev_seq_cmap", "inferno")
+                    if cur_ph == "sodium_bipolar":
+                        self._v3d_phase_cmap = getattr(self, "_v3d_prev_phase_cmap", "bwr")
                 self._populate_v3d_cmap_combo()
+                self._sync_3d_display_options()
             if hasattr(self, "_v3d_surf_layer_checks"):
                 self._refresh_v3d_surf_layer_labels()
             if self._smith_dlg is not None:
@@ -6335,8 +6357,11 @@ def _make_workbench_class():
 
             row2.addStretch(1)
             row2.addWidget(self._lbl("v3d_lbl_cmap"))
-            self._v3d_seq_cmap: str = "inferno"
-            self._v3d_phase_cmap: str = "bwr"
+            _init_inst = bool(self._pal.get("instrument_mode", False))
+            self._v3d_seq_cmap: str = "sodium_amber" if _init_inst else "inferno"
+            self._v3d_phase_cmap: str = "sodium_bipolar" if _init_inst else "bwr"
+            self._v3d_prev_seq_cmap: str = "inferno"
+            self._v3d_prev_phase_cmap: str = "bwr"
             self._v3d_cmap_mode: str = "seq"
             self.v3d_cmap_combo = CleanComboBox()
             self.v3d_cmap_combo.setObjectName("CompactCombo")
@@ -6705,6 +6730,7 @@ def _make_workbench_class():
 
         def _refresh_v3d_surf_layer_labels(self) -> None:
             is_dark = bool(self._pal.get("is_dark", True))
+            inst = bool(self._pal.get("instrument_mode", False))
             ru = self.lang == "ru"
             for info in getattr(self, "_v3d_surf_layer_infos", ()):
                 key = str(info["key"])
@@ -6718,7 +6744,9 @@ def _make_workbench_class():
                     )
                 chk.setText(short_lbl)
                 col_hex = str(
-                    info["color_dark"] if is_dark else info["color_light"]
+                    SODIUM_LAYER_COLORS.get(key, "#F5A623")
+                    if inst
+                    else (info["color_dark"] if is_dark else info["color_light"])
                 )
                 chk.setIcon(self._make_layer_swatch_icon(col_hex))
                 full_lbl = str(info["label_ru"] if ru else info["label_en"])

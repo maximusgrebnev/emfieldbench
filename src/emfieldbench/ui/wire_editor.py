@@ -52,7 +52,7 @@ from .controls import (
     make_undo_icon,
 )
 from .i18n import CATALOG
-from .theme import DARK_PALETTE, build_qss
+from .theme import DARK_PALETTE, SODIUM_LAYER_COLORS, build_qss
 
 PLANES = (("xy", 0, 1), ("xz", 0, 2), ("yz", 1, 2))
 AXIS_NAMES = ("x", "y", "z")
@@ -444,11 +444,19 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
 
             # Ground plane z = 0 line + subtle below-ground band on XZ / YZ
             # (only applicable when ground mode is perfect or real)
+            inst = bool(pal.get("instrument_mode", False))
             gmode_2d = (win.doc.ground.mode if win.doc is not None else "free")
             if (self.ib == 2 and gmode_2d != "free"
                     and getattr(self, "show_ground", True)):
                 gmode = gmode_2d
-                if gmode == "real":
+                if inst:
+                    if gmode == "real":
+                        g_fill = QColor(156, 98, 28, 38)
+                        g_line = QColor("#9E631B")
+                    else:
+                        g_fill = QColor(196, 128, 36, 32)
+                        g_line = QColor("#B87822")
+                elif gmode == "real":
                     g_fill = QColor(168, 128, 88, 34 if is_dark else 42)
                     g_line = QColor("#C49464" if is_dark else "#8C633B")
                 else:
@@ -509,7 +517,7 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
                         _draw_id_badge(
                             p, 0.5 * (x1 + x2), 0.5 * (y1 + y2),
                             f"#{wid_c}",
-                            bg="#22252E" if is_dark else "#ECEFF5",
+                            bg="#170D02" if inst else ("#22252E" if is_dark else "#ECEFF5"),
                             fg=pal["muted"], active=False,
                         )
 
@@ -528,7 +536,9 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
                 _draw_id_badge(
                     p, 0.5 * (x1 + x2), id_my,
                     f"#{self.main_id}",
-                    bg=pal["accent"], fg="#FFFFFF", active=True,
+                    bg=pal["accent"],
+                    fg=pal.get("accent_fg", "#FFFFFF"),
+                    active=True,
                 )
                 p.setBrush(QColor(pal["accent"]))
                 p.setPen(QPen(QColor(pal["text"]), 1.3))
@@ -543,17 +553,19 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
                     xyz = mk["xyz"]
                     mp = {"x": float(xyz[0]), "y": float(xyz[1]), "z": float(xyz[2])}
                     mx, my = self.to_view(mp)
-                    hr = _draw_circuit_marker_badge(p, mx, my, mk, is_dark=is_dark)
+                    hr = _draw_circuit_marker_badge(
+                        p, mx, my, mk, is_dark=is_dark, instrument_mode=inst
+                    )
                     self._marker_hits.append((hr, mk))
 
             if self._snap_ep_pt is not None:
                 sx, sy = self.to_view(self._snap_ep_pt)
-                p.setPen(QPen(QColor("#30D158"), 2.3))
+                p.setPen(QPen(QColor("#FFE066" if inst else "#30D158"), 2.3))
                 p.setBrush(Qt.NoBrush)
                 p.drawEllipse(QPointF(sx, sy), 9.0, 9.0)
             elif self._snap_grid_pt is not None:
                 sx, sy = self.to_view(self._snap_grid_pt)
-                p.setPen(QPen(QColor("#4CE0FF"), 1.8))
+                p.setPen(QPen(QColor("#FF9E1B" if inst else "#4CE0FF"), 1.8))
                 p.setBrush(Qt.NoBrush)
                 p.drawEllipse(QPointF(sx, sy), 7.5, 7.5)
 
@@ -1013,10 +1025,18 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
                             p.drawPoint(QPointF(*self._proj((x_back, yv, zv))))
 
             # Translucent z = 0 ground sheet in 3D hybrid view (only when ground active)
+            inst = bool(pal.get("instrument_mode", False))
             gmode_3d = (win.doc.ground.mode if win.doc is not None else "free")
             if gmode_3d != "free" and getattr(self, "show_ground", True):
                 gmode = gmode_3d
-                if gmode == "real":
+                if inst:
+                    if gmode == "real":
+                        g_fill = QColor(156, 98, 28, 42)
+                        g_edge = QColor("#9E631B")
+                    else:
+                        g_fill = QColor(196, 128, 36, 36)
+                        g_edge = QColor("#B87822")
+                elif gmode == "real":
                     g_fill = QColor(168, 128, 88, 36 if is_dark else 42)
                     g_edge = QColor("#B88B5A" if is_dark else "#8C633B")
                 else:
@@ -1071,11 +1091,20 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
             small = QFont(self.font())
             small.setPointSizeF(8.2)
             p.setFont(small)
-            for vec, col, name in (
-                ((ax_len, 0.0, 0.0), "#FF5A5F", "+X"),
-                ((0.0, ax_len, 0.0), "#30D158", "+Y"),
-                ((0.0, 0.0, ax_len), "#5E9EFF", "+Z"),
-            ):
+            ax_specs_3d = (
+                (
+                    ((ax_len, 0.0, 0.0), "#FF7722", "+X"),
+                    ((0.0, ax_len, 0.0), "#FFCC33", "+Y"),
+                    ((0.0, 0.0, ax_len), "#FFF0A8", "+Z"),
+                )
+                if inst
+                else (
+                    ((ax_len, 0.0, 0.0), "#FF5A5F", "+X"),
+                    ((0.0, ax_len, 0.0), "#30D158", "+Y"),
+                    ((0.0, 0.0, ax_len), "#5E9EFF", "+Z"),
+                )
+            )
+            for vec, col, name in ax_specs_3d:
                 ex, ey = self._proj(vec)
                 p.setPen(QPen(QColor(col), 1.6))
                 p.drawLine(QPointF(ox, oy), QPointF(ex, ey))
@@ -1114,7 +1143,7 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
                         _draw_id_badge(
                             p, 0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]),
                             f"#{wid_c}",
-                            bg="#22252E" if is_dark else "#ECEFF5",
+                            bg="#170D02" if inst else ("#22252E" if is_dark else "#ECEFF5"),
                             fg=pal["muted"], active=False,
                         )
 
@@ -1135,7 +1164,9 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
                 _draw_id_badge(
                     p, 0.5 * (a[0] + b[0]), id_my,
                     f"#{self.main_id}",
-                    bg=pal["accent"], fg="#FFFFFF", active=True,
+                    bg=pal["accent"],
+                    fg=pal.get("accent_fg", "#FFFFFF"),
+                    active=True,
                 )
                 p.setBrush(QColor(pal["accent"]))
                 p.setPen(QPen(QColor(pal["text"]), 1.4))
@@ -1149,7 +1180,9 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
                 for mk in self.circuit_markers:
                     xyz = mk["xyz"]
                     mx, my = self._proj((float(xyz[0]), float(xyz[1]), float(xyz[2])))
-                    hr = _draw_circuit_marker_badge(p, mx, my, mk, is_dark=is_dark)
+                    hr = _draw_circuit_marker_badge(
+                        p, mx, my, mk, is_dark=is_dark, instrument_mode=inst
+                    )
                     self._marker_hits.append((hr, mk))
 
             # Snap highlight
@@ -1157,18 +1190,19 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
                 sp = self._proj((self._snap_ep_pt["x"],
                                  self._snap_ep_pt["y"],
                                  self._snap_ep_pt["z"]))
-                p.setPen(QPen(QColor("#30D158"), 2.4))
+                p.setPen(QPen(QColor("#FFE066" if inst else "#30D158"), 2.4))
                 p.setBrush(Qt.NoBrush)
                 p.drawEllipse(QPointF(*sp), 10.0, 10.0)
             elif self._snap_grid_xyz is not None:
                 sx3, sy3, sz3 = self._snap_grid_xyz
                 sp = self._proj((sx3, sy3, sz3))
+                snap_g_col = QColor("#FF9E1B" if inst else "#4CE0FF")
                 if back_planes is not None:
                     xb, yb, zb = back_planes
-                    p.setPen(QPen(QColor("#4CE0FF"), 1.0, Qt.DashLine))
+                    p.setPen(QPen(snap_g_col, 1.0, Qt.DashLine))
                     for tgt in ((sx3, sy3, zb), (sx3, yb, sz3), (xb, sy3, sz3)):
                         p.drawLine(QPointF(*sp), QPointF(*self._proj(tgt)))
-                p.setPen(QPen(QColor("#4CE0FF"), 1.9))
+                p.setPen(QPen(snap_g_col, 1.9))
                 p.setBrush(Qt.NoBrush)
                 p.drawEllipse(QPointF(*sp), 8.0, 8.0)
 
@@ -1378,13 +1412,26 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
         p.drawText(rect, Qt.AlignCenter, text)
 
     def _draw_circuit_marker_badge(
-        p: QPainter, mx: float, my: float, mk: dict[str, Any], *, is_dark: bool
+        p: QPainter,
+        mx: float,
+        my: float,
+        mk: dict[str, Any],
+        *,
+        is_dark: bool,
+        instrument_mode: bool = False,
     ) -> QRectF:
         is_src = mk.get("element_type") == "source"
-        src_hex = "#FF375F" if is_dark else "#E11D48"
-        ld_hex = "#30D158" if is_dark else "#059669"
+        if instrument_mode:
+            src_hex = "#FF5E1A"
+            ld_hex = "#FFD166"
+            bg = QColor("#0B0702")
+            pill_fg = QColor("#070401")
+        else:
+            src_hex = "#FF375F" if is_dark else "#E11D48"
+            ld_hex = "#30D158" if is_dark else "#059669"
+            bg = QColor("#151821" if is_dark else "#FFFFFF")
+            pill_fg = QColor("#FFFFFF")
         col = QColor(src_hex if is_src else ld_hex)
-        bg = QColor("#151821" if is_dark else "#FFFFFF")
         p.save()
         if is_src:
             r = 6.5
@@ -1417,7 +1464,7 @@ def build_wire_editor_dialog(win, row: int, lang: str = "en"):
         p.setPen(Qt.NoPen)
         p.setBrush(cbg)
         p.drawRoundedRect(pill, 4.0, 4.0)
-        p.setPen(QColor("#FFFFFF"))
+        p.setPen(pill_fg)
         p.drawText(pill, Qt.AlignCenter, lbl)
         p.restore()
         return QRectF(mx - 9.0, my - 9.0, 18.0, 18.0).united(pill)
@@ -3737,7 +3784,11 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
             rlay.setSpacing(6)
             swatch = QFrame(row_w)
             swatch.setFixedSize(10, 10)
-            col_hex = lyr.color_dark if is_dark else lyr.color_light
+            col_hex = (
+                SODIUM_LAYER_COLORS.get(lyr.key, "#F5A623")
+                if bool(pal_init.get("instrument_mode", False))
+                else (lyr.color_dark if is_dark else lyr.color_light)
+            )
             swatch.setStyleSheet(
                 f"background: {col_hex}; border-radius: 3px; border: none;"
             )

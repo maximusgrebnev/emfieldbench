@@ -27,6 +27,8 @@ from .rwg_airborne import (
     build_vivaldi_eggcrate,
 )
 from .rwg_arrays_patches import (
+    build_corporate_power_divider,
+    build_patch_corp_array,
     build_patch_eshaped,
     build_patch_seq_rot_array,
     build_patch_truncated_cp,
@@ -477,6 +479,8 @@ SURFACE_TEMPLATES: tuple[str, ...] = (
     "conformal_cyl_patch",
     "vivaldi_eggcrate",
     "adaptive_null_array",
+    "patch_corp_array",
+    "corporate_power_divider",
 )
 
 #: Default design frequency [MHz] for each solid 3D surface template.
@@ -501,6 +505,8 @@ SURFACE_DEFAULT_FREQ_MHZ: dict[str, float] = {
     "conformal_cyl_patch": 5800.0,
     "vivaldi_eggcrate": 12000.0,
     "adaptive_null_array": 2450.0,
+    "patch_corp_array": 5800.0,
+    "corporate_power_divider": 5800.0,
 }
 
 #: Headless parameter schema per solid 3D surface template.
@@ -718,6 +724,38 @@ SURFACE_PARAM_SPECS: dict[
         ("null_enable", "s3d_p_null_en", "int", 0, 1, 0, 1, lambda _lam: 1),
         ("taper_db", "s3d_p_taper_db", "frac", 0.0, 30.0, 1, 2.0, lambda _lam: 0.0),
         ("mesh_subdiv", "s3d_p_mesh_sub", "int", 2, 3, 0, 1, lambda _lam: 3),
+    ],
+    "patch_corp_array": [
+        ("layout", "s3d_p_corp_layout", "int", 0, 2, 0, 1, lambda _lam: 1),
+        ("patch_l_m", "s3d_p_patch_l", "mm", 1.0, 5000.0, 2, 0.2, lambda lam: 0.468 * lam),
+        ("patch_w_m", "s3d_p_patch_w", "mm", 1.0, 5000.0, 2, 0.2, lambda lam: 0.500 * lam),
+        ("pitch_x_m", "s3d_p_pitch_x", "mm", 2.0, 8000.0, 2, 0.5, lambda lam: 0.720 * lam),
+        ("pitch_y_m", "s3d_p_pitch_y", "mm", 2.0, 8000.0, 2, 0.5, lambda lam: 0.900 * lam),
+        ("qwt_len_m", "s3d_p_qwt_len", "mm", 0.5, 4000.0, 2, 0.2, lambda lam: 0.240 * lam),
+        ("line_w_m", "s3d_p_line_w", "mm", 0.2, 1000.0, 2, 0.2, lambda lam: 0.1316 * lam),
+        ("qwt_w_m", "s3d_p_qwt_w", "mm", 0.1, 800.0, 2, 0.1, lambda lam: 0.0387 * lam),
+        ("height_m", "s3d_p_height", "mm", 0.1, 500.0, 2, 0.1, lambda lam: 0.0271 * lam),
+        ("ground_pad_m", "s3d_p_gnd_pad", "mm", 1.0, 4000.0, 2, 0.5, lambda lam: 0.250 * lam),
+        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 1, 3, 0, 1, lambda _lam: 1),
+    ],
+    "corporate_power_divider": [
+        ("n_ways", "s3d_p_n_ways", "int", 2, 4, 0, 2, lambda _lam: 2),
+        ("qwt_len_m", "s3d_p_qwt_len", "mm", 0.5, 4000.0, 2, 0.2, lambda lam: 0.250 * lam),
+        (
+            "branch_pitch_m",
+            "s3d_p_branch_pitch",
+            "mm",
+            1.0,
+            5000.0,
+            2,
+            0.5,
+            lambda lam: 0.300 * lam,
+        ),
+        ("line_w_m", "s3d_p_line_w", "mm", 0.2, 1000.0, 2, 0.2, lambda lam: 0.0948 * lam),
+        ("qwt_w_m", "s3d_p_qwt_w", "mm", 0.1, 800.0, 2, 0.1, lambda lam: 0.0542 * lam),
+        ("height_m", "s3d_p_height", "mm", 0.1, 500.0, 2, 0.1, lambda lam: 0.01935 * lam),
+        ("ground_pad_m", "s3d_p_gnd_pad", "mm", 1.0, 4000.0, 2, 0.5, lambda lam: 0.220 * lam),
+        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 1, 3, 0, 1, lambda _lam: 1),
     ],
 }
 
@@ -1179,6 +1217,33 @@ def build_surface_mesh_from_spec(
             null_theta_deg=p["null_theta_deg"],
             null_enable=int(round(p["null_enable"])),
             taper_db=p["taper_db"],
+            mesh_subdiv=int(round(p["mesh_subdiv"])),
+        )
+    elif tpl == "patch_corp_array":
+        verts, tris, edges, feeds, meta = build_patch_corp_array(
+            design_freq_hz,
+            layout=int(round(p["layout"])),
+            patch_l_m=p["patch_l_m"],
+            patch_w_m=p["patch_w_m"],
+            pitch_x_m=p["pitch_x_m"],
+            pitch_y_m=p["pitch_y_m"],
+            qwt_len_m=p["qwt_len_m"],
+            line_w_m=p["line_w_m"],
+            qwt_w_m=p["qwt_w_m"],
+            height_m=p["height_m"],
+            ground_pad_m=p["ground_pad_m"],
+            mesh_subdiv=int(round(p["mesh_subdiv"])),
+        )
+    elif tpl == "corporate_power_divider":
+        verts, tris, edges, feeds, meta = build_corporate_power_divider(
+            design_freq_hz,
+            n_ways=int(round(p["n_ways"])),
+            qwt_len_m=p["qwt_len_m"],
+            branch_pitch_m=p["branch_pitch_m"],
+            line_w_m=p["line_w_m"],
+            qwt_w_m=p["qwt_w_m"],
+            height_m=p["height_m"],
+            ground_pad_m=p["ground_pad_m"],
             mesh_subdiv=int(round(p["mesh_subdiv"])),
         )
     else:  # pragma: no cover

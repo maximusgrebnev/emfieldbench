@@ -25,7 +25,12 @@ import numpy as np
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from .theme import DARK_PALETTE, ensure_sodium_colormap
+from .theme import (
+    DARK_PALETTE,
+    SODIUM_LAYER_COLORS,
+    ensure_sodium_bipolar_colormap,
+    ensure_sodium_colormap,
+)
 from .view3d import ground_plane_scene, reference_net_scene
 
 _VTK_FONT_CACHE: dict[bool, str | None] = {}
@@ -91,13 +96,14 @@ CMAP_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
 )
 ensure_sodium_colormap()
+ensure_sodium_bipolar_colormap()
 VALID_CMAPS: tuple[str, ...] = tuple(
     cm for _grp_key, items in CMAP_GROUPS for cm in items
 )
 SIGNED_CMAP_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "v3d_cmap_grp_bipolar",
-        ("bwr", "coolwarm", "seismic", "RdBu_r", "RdYlBu_r"),
+        ("bwr", "coolwarm", "seismic", "RdBu_r", "RdYlBu_r", "sodium_bipolar"),
     ),
     (
         "v3d_cmap_grp_bipolar_alt",
@@ -882,7 +888,14 @@ def _ground_colors(
     *,
     eps_r: float | None = None,
     sigma_s_per_m: float | None = None,
+    instrument_mode: bool = False,
 ) -> tuple[str, str, float]:
+    if instrument_mode:
+        if gmode == "real":
+            return ("#3B2408", "#8A5616", 0.28)
+        if gmode == "perfect":
+            return ("#4F310B", "#B3721B", 0.24)
+        return ("#2E1C06", "#6E4510", 0.14)
     if gmode == "real":
         from ..model.ground_presets import ground_preset_colors
 
@@ -1192,20 +1205,38 @@ def _apply_pan_delta(
     return out
 
 
-def _add_rgb_axes_widget(pl, fg_txt: str) -> None:
-    """Corner RGB orientation triad matching the modal editor axis colors."""
+def _add_rgb_axes_widget(
+    pl, fg_txt: str, *, instrument_mode: bool = False
+) -> None:
+    """Corner orientation triad harmonized with the active theme."""
+    if instrument_mode:
+        xc, yc, zc = "#FF7722", "#FFCC33", "#FFF0A8"
+    else:
+        xc, yc, zc = "#FF5A5F", "#30D158", "#5E9EFF"
     try:
         pl.add_axes(
-            x_color="#FF5A5F",
-            y_color="#30D158",
-            z_color="#5E9EFF",
+            color=fg_txt,
+            x_color=xc,
+            y_color=yc,
+            z_color=zc,
             line_width=2,
             xlabel="X",
             ylabel="Y",
             zlabel="Z",
         )
     except TypeError:
-        pl.add_axes(color=fg_txt)
+        try:
+            pl.add_axes(
+                x_color=xc,
+                y_color=yc,
+                z_color=zc,
+                line_width=2,
+                xlabel="X",
+                ylabel="Y",
+                zlabel="Z",
+            )
+        except TypeError:
+            pl.add_axes(color=fg_txt)
 
 
 def _add_origin_vector_basis(
@@ -1214,8 +1245,9 @@ def _add_origin_vector_basis(
     *,
     fg_txt: str = "#ECEFF5",  # noqa: ARG001
     is_dark: bool = True,
+    instrument_mode: bool = False,
 ) -> None:
-    """Render subtle in-scene RGB +X / +Y / +Z vector basis at the world origin."""
+    """Render subtle in-scene +X / +Y / +Z vector basis at the world origin."""
     import pyvista as pv
 
     if wb_bounds is not None:
@@ -1230,7 +1262,14 @@ def _add_origin_vector_basis(
     shaft_len = 0.90 * ax_len
     cone_h = 0.08 * ax_len
     cone_r = 0.022 * ax_len
-    if is_dark:
+    if instrument_mode:
+        axes_spec = (
+            ((1.0, 0.0, 0.0), "#D96B27", "+X"),
+            ((0.0, 1.0, 0.0), "#CC9A1F", "+Y"),
+            ((0.0, 0.0, 1.0), "#D6BC72", "+Z"),
+        )
+        lbl_color = "#B87D24"
+    elif is_dark:
         axes_spec = (
             ((1.0, 0.0, 0.0), "#B86A6E", "+X"),
             ((0.0, 1.0, 0.0), "#5A9E70", "+Y"),
@@ -1419,6 +1458,7 @@ def _add_ground_to_plotter(
     kind: str,
     is_dark: bool,
     fg_txt: str,
+    instrument_mode: bool = False,
 ) -> None:
     import pyvista as pv
 
@@ -1439,6 +1479,7 @@ def _add_ground_to_plotter(
         is_dark,
         eps_r=scene.get("ground_eps_r"),
         sigma_s_per_m=scene.get("ground_sigma_s_per_m"),
+        instrument_mode=instrument_mode,
     )
     pl.add_mesh(
         gp["surface"],
@@ -1542,15 +1583,28 @@ def render_scene_into_plotter(
 
     pal = palette or DARK_PALETTE
     is_dark = bool(pal.get("is_dark", True))
+    inst = bool(pal.get("instrument_mode", False))
     opts = {**DEFAULT_DISPLAY_OPTIONS, **(options or {})}
 
     bg = pal.get("vp_bg", pal["plot_bg"])
-    fg_txt = "#F2F4F8" if is_dark else "#1D1D1F"
-    edge_col = "#181A22" if is_dark else "#2B303A"
-    ring_col = "#4A5266" if is_dark else "#8E96A8"
-    spoke_col = "#363C4D" if is_dark else "#B6BECE"
-    mer_col = "#3A4256" if is_dark else "#A7B0C2"
-    ant_col = "#4CE0FF" if is_dark else "#0055D4"
+    if inst:
+        fg_txt = "#FFCC4D"
+        edge_col = "#2B1804"
+        ring_col = "#6E4510"
+        spoke_col = "#4A2E0A"
+        mer_col = "#52330B"
+        ant_col = "#FFE066"
+        ax_x_col, ax_y_col, ax_z_col = "#FF7722", "#FFCC33", "#FFF0A8"
+        callout_bg = "#170D02"
+    else:
+        fg_txt = "#F2F4F8" if is_dark else "#1D1D1F"
+        edge_col = "#181A22" if is_dark else "#2B303A"
+        ring_col = "#4A5266" if is_dark else "#8E96A8"
+        spoke_col = "#363C4D" if is_dark else "#B6BECE"
+        mer_col = "#3A4256" if is_dark else "#A7B0C2"
+        ant_col = "#4CE0FF" if is_dark else "#0055D4"
+        ax_x_col, ax_y_col, ax_z_col = "#FF5A5F", "#30D158", "#5E9EFF"
+        callout_bg = "#1E2028" if is_dark else "#FFFFFF"
 
     pl.clear()
     with contextlib.suppress(Exception):
@@ -1651,15 +1705,15 @@ def render_scene_into_plotter(
                 )
             if scene.get("axis_x") is not None:
                 pl.add_mesh(
-                    scene["axis_x"], color="#FF5A5F", line_width=2.0, reset_camera=False
+                    scene["axis_x"], color=ax_x_col, line_width=2.0, reset_camera=False
                 )
             if scene.get("axis_y") is not None:
                 pl.add_mesh(
-                    scene["axis_y"], color="#30D158", line_width=2.0, reset_camera=False
+                    scene["axis_y"], color=ax_y_col, line_width=2.0, reset_camera=False
                 )
             if scene.get("axis_z") is not None:
                 pl.add_mesh(
-                    scene["axis_z"], color="#5E9EFF", line_width=2.0, reset_camera=False
+                    scene["axis_z"], color=ax_z_col, line_width=2.0, reset_camera=False
                 )
             t_lbls = scene.get("tick_labels") or []
             if t_lbls:
@@ -1687,7 +1741,7 @@ def render_scene_into_plotter(
             f_txt = f"{pk_f / 1e3:.3f} GHz" if pk_f >= 1000.0 else f"{pk_f:.3f} MHz"
             pl.add_points(
                 pv.PolyData(pxyz[None, :]),
-                color="#FFD60A",
+                color="#FFF5CC" if inst else "#FFD60A",
                 render_points_as_spheres=True,
                 point_size=13,
                 reset_camera=False,
@@ -1704,7 +1758,7 @@ def render_scene_into_plotter(
                     text_color=fg_txt,
                     fill_shape=True,
                     shape="rounded_rect",
-                    shape_color="#1E2028" if is_dark else "#FFFFFF",
+                    shape_color=callout_bg,
                     shape_opacity=0.86,
                     point_size=0,
                     show_points=False,
@@ -1712,7 +1766,7 @@ def render_scene_into_plotter(
                     **pk_kw,
                 )
 
-        _add_rgb_axes_widget(pl, fg_txt)
+        _add_rgb_axes_widget(pl, fg_txt, instrument_mode=inst)
         if reset_camera:
             with contextlib.suppress(Exception):
                 _apply_waterfall_iso_camera(pl)
@@ -1833,7 +1887,7 @@ def render_scene_into_plotter(
             if unsel_h:
                 pl.add_points(
                     pv.PolyData(np.asarray(unsel_h, dtype=float)),
-                    color="#FF453A",
+                    color="#FF6B1A" if inst else "#FF453A",
                     render_points_as_spheres=True,
                     point_size=9,
                     reset_camera=False,
@@ -1841,7 +1895,7 @@ def render_scene_into_plotter(
             if sel_h:
                 pl.add_points(
                     pv.PolyData(np.asarray(sel_h, dtype=float)),
-                    color="#FFD60A",
+                    color="#FFF0A8" if inst else "#FFD60A",
                     render_points_as_spheres=True,
                     point_size=12,
                     reset_camera=False,
@@ -1881,7 +1935,7 @@ def render_scene_into_plotter(
                         text_color=fg_txt,
                         fill_shape=True,
                         shape="rounded_rect",
-                        shape_color="#232630" if is_dark else "#FFFFFF",
+                        shape_color="#1A0F03" if inst else ("#232630" if is_dark else "#FFFFFF"),
                         shape_opacity=0.78 if dense_mesh else 0.86,
                         point_size=0,
                         show_points=False,
@@ -1894,7 +1948,7 @@ def render_scene_into_plotter(
                         sel_lbls,
                         font_size=11,
                         bold=True,
-                        text_color="#FFFFFF",
+                        text_color="#070401" if inst else "#FFFFFF",
                         fill_shape=True,
                         shape="rounded_rect",
                         shape_color=sel_col,
@@ -1922,7 +1976,7 @@ def render_scene_into_plotter(
             mk_lbl_kw: dict[str, Any] = {"font_file": uf_b} if uf_b else {"bold": True}
             if feed_markers:
                 f_pts = np.asarray([m["xyz"] for m in feed_markers], dtype=float)
-                f_col = "#FF375F" if is_dark else "#E11D48"
+                f_col = "#FF5E1A" if inst else ("#FF375F" if is_dark else "#E11D48")
                 pl.add_points(
                     pv.PolyData(f_pts),
                     color=f_col,
@@ -1937,7 +1991,7 @@ def render_scene_into_plotter(
                         pv.PolyData(f_lpts),
                         [str(m["label"]) for m in feed_markers],
                         font_size=9,
-                        text_color="#FFFFFF",
+                        text_color="#070401" if inst else "#FFFFFF",
                         fill_shape=True,
                         shape="rounded_rect",
                         shape_color=f_col,
@@ -1949,7 +2003,7 @@ def render_scene_into_plotter(
                     )
             if load_markers:
                 l_pts = np.asarray([m["xyz"] for m in load_markers], dtype=float)
-                l_col = "#30D158" if is_dark else "#059669"
+                l_col = "#FFD166" if inst else ("#30D158" if is_dark else "#059669")
                 pl.add_points(
                     pv.PolyData(l_pts),
                     color=l_col,
@@ -1964,7 +2018,7 @@ def render_scene_into_plotter(
                         pv.PolyData(l_lpts),
                         [str(m["label"]) for m in load_markers],
                         font_size=9,
-                        text_color="#FFFFFF",
+                        text_color="#070401" if inst else "#FFFFFF",
                         fill_shape=True,
                         shape="rounded_rect",
                         shape_color=l_col,
@@ -1992,8 +2046,16 @@ def render_scene_into_plotter(
                 uf_b = _vtk_unicode_font(bold=True)
                 hs_kw: dict[str, Any] = {"font_file": uf_b} if uf_b else {"bold": True}
                 for kind_k, col_k, dz in (
-                    ("current", "#FF9F0A" if is_dark else "#D97706", 0.065),
-                    ("charge", "#64D2FF" if is_dark else "#0284C7", -0.065),
+                    (
+                        "current",
+                        "#FFCC33" if inst else ("#FF9F0A" if is_dark else "#D97706"),
+                        0.065,
+                    ),
+                    (
+                        "charge",
+                        "#FF6B1A" if inst else ("#64D2FF" if is_dark else "#0284C7"),
+                        -0.065,
+                    ),
                 ):
                     sub_pins = [p for p in pins if p["kind"] == kind_k]
                     if not sub_pins:
@@ -2013,7 +2075,7 @@ def render_scene_into_plotter(
                             pv.PolyData(lpts_k),
                             [str(p["label"]) for p in sub_pins],
                             font_size=9,
-                            text_color="#FFFFFF",
+                            text_color="#070401" if inst else "#FFFFFF",
                             fill_shape=True,
                             shape="rounded_rect",
                             shape_color=col_k,
@@ -2026,7 +2088,12 @@ def render_scene_into_plotter(
         focus_ant = bool(opts.get("focus_antenna", False))
         if opts.get("show_ground", True) and not focus_ant:
             _add_ground_to_plotter(
-                pl, scene, kind="wires", is_dark=is_dark, fg_txt=fg_txt
+                pl,
+                scene,
+                kind="wires",
+                is_dark=is_dark,
+                fg_txt=fg_txt,
+                instrument_mode=inst,
             )
         wb_info = _compute_wires_world_bounds(scene, opts)
         if opts.get("show_axes_net", True):
@@ -2034,7 +2101,7 @@ def render_scene_into_plotter(
                 pl.show_grid(
                     **_grid_axis_kwargs(
                         wb_info[0] if wb_info is not None else None,
-                        color=ring_col,
+                        color="#9E6719" if inst else ring_col,
                         font_size=9,
                     )
                 )
@@ -2043,8 +2110,9 @@ def render_scene_into_plotter(
                 wb_info[0] if wb_info is not None else None,
                 fg_txt=fg_txt,
                 is_dark=is_dark,
+                instrument_mode=inst,
             )
-        _add_rgb_axes_widget(pl, fg_txt)
+        _add_rgb_axes_widget(pl, fg_txt, instrument_mode=inst)
         if reset_camera:
             with contextlib.suppress(Exception):
                 pl.view_isometric()
@@ -2149,7 +2217,9 @@ def render_scene_into_plotter(
                     )
                     if built is not None:
                         arrow_mesh, arrow_tgt = built
-                        arrow_col = "#38F5FF" if is_dark else "#00B4D8"
+                        arrow_col = (
+                            "#FFE89E" if inst else ("#38F5FF" if is_dark else "#00B4D8")
+                        )
                         a_actor = pl.add_mesh(
                             arrow_mesh,
                             color=arrow_col,
@@ -2161,8 +2231,12 @@ def render_scene_into_plotter(
                             phase_targets_out.append(arrow_tgt)
                 _apply_vtk_unicode_font(pl)
             else:
-                metal_col = "#5B95D6" if is_dark else "#4A80C4"
-                outline_col = "#E2E8F0" if is_dark else "#1E293B"
+                metal_col = (
+                    "#D98A22" if inst else ("#5B95D6" if is_dark else "#4A80C4")
+                )
+                outline_col = (
+                    "#FFE49E" if inst else ("#E2E8F0" if is_dark else "#1E293B")
+                )
                 color_by_layer = bool(opts.get("surface_color_by_layer", True))
                 show_edges = bool(opts.get("surface_show_edges", True))
                 show_ports = bool(opts.get("surface_show_ports", True))
@@ -2205,11 +2279,14 @@ def render_scene_into_plotter(
                             continue
                         if dz > 0.0:
                             lmesh = lmesh.translate((0.0, 0.0, dz), inplace=False)
-                        lcol = (
-                            (lyr["color_dark"] if is_dark else lyr["color_light"])
-                            if color_by_layer
-                            else metal_col
-                        )
+                        if color_by_layer:
+                            lcol = (
+                                SODIUM_LAYER_COLORS.get(lkey, "#F5A623")
+                                if inst
+                                else (lyr["color_dark"] if is_dark else lyr["color_light"])
+                            )
+                        else:
+                            lcol = metal_col
                         m_kw: dict[str, Any] = {
                             "color": lcol,
                             "show_edges": show_edges,
@@ -2240,7 +2317,9 @@ def render_scene_into_plotter(
                                 "feed_assembly", dz_by_key.get("radiating", 0.0)
                             ),
                         )
-                        f_col = "#FF375F" if is_dark else "#E11D48"
+                        f_col = (
+                            "#FF5E1A" if inst else ("#FF375F" if is_dark else "#E11D48")
+                        )
                         f_edges = scene.get("feed_edges_mesh")
                         if f_edges is not None and f_edges.n_points > 0:
                             if port_dz > 0.0:
@@ -2293,8 +2372,16 @@ def render_scene_into_plotter(
                 uf_b = _vtk_unicode_font(bold=True)
                 hs_kw: dict[str, Any] = {"font_file": uf_b} if uf_b else {"bold": True}
                 for kind_k, col_k, dz in (
-                    ("current", "#FF9F0A" if is_dark else "#D97706", 0.065),
-                    ("charge", "#64D2FF" if is_dark else "#0284C7", -0.065),
+                    (
+                        "current",
+                        "#FFCC33" if inst else ("#FF9F0A" if is_dark else "#D97706"),
+                        0.065,
+                    ),
+                    (
+                        "charge",
+                        "#FF6B1A" if inst else ("#64D2FF" if is_dark else "#0284C7"),
+                        -0.065,
+                    ),
                 ):
                     sub_pins = [p for p in s_pins if p["kind"] == kind_k]
                     if not sub_pins:
@@ -2314,7 +2401,7 @@ def render_scene_into_plotter(
                             pv.PolyData(lpts_k),
                             [str(p["label"]) for p in sub_pins],
                             font_size=9,
-                            text_color="#FFFFFF",
+                            text_color="#070401" if inst else "#FFFFFF",
                             fill_shape=True,
                             shape="rounded_rect",
                             shape_color=col_k,
@@ -2327,7 +2414,12 @@ def render_scene_into_plotter(
         focus_ant = bool(opts.get("focus_antenna", False))
         if opts.get("show_ground", True) and not focus_ant:
             _add_ground_to_plotter(
-                pl, scene, kind="wires", is_dark=is_dark, fg_txt=fg_txt
+                pl,
+                scene,
+                kind="wires",
+                is_dark=is_dark,
+                fg_txt=fg_txt,
+                instrument_mode=inst,
             )
         wb_info = _compute_wires_world_bounds(scene, opts)
         if opts.get("show_axes_net", True):
@@ -2335,7 +2427,7 @@ def render_scene_into_plotter(
                 pl.show_grid(
                     **_grid_axis_kwargs(
                         wb_info[0] if wb_info is not None else None,
-                        color=ring_col,
+                        color="#9E6719" if inst else ring_col,
                         font_size=9,
                     )
                 )
@@ -2344,8 +2436,9 @@ def render_scene_into_plotter(
                 wb_info[0] if wb_info is not None else None,
                 fg_txt=fg_txt,
                 is_dark=is_dark,
+                instrument_mode=inst,
             )
-        _add_rgb_axes_widget(pl, fg_txt)
+        _add_rgb_axes_widget(pl, fg_txt, instrument_mode=inst)
         if reset_camera:
             with contextlib.suppress(Exception):
                 pl.view_isometric()
@@ -2461,7 +2554,12 @@ def render_scene_into_plotter(
     # ---- Ground plane at z = 0 horizon (perfect PEC / real earth) ----
     if opts.get("show_ground", True):
         _add_ground_to_plotter(
-            pl, scene, kind="pattern", is_dark=is_dark, fg_txt=fg_txt
+            pl,
+            scene,
+            kind="pattern",
+            is_dark=is_dark,
+            fg_txt=fg_txt,
+            instrument_mode=inst,
         )
 
     # ---- Coordinate axes, equatorial dB rings, meridians & degree labels ----
@@ -2473,11 +2571,11 @@ def render_scene_into_plotter(
             unit="dBi" if ar_mode else scalar_unit,
             upper_hemisphere=upper_hemi,
         )
-        pl.add_mesh(ref["axis_x"], color="#FF5A5F", line_width=2.0,
+        pl.add_mesh(ref["axis_x"], color=ax_x_col, line_width=2.0,
                     reset_camera=False)
-        pl.add_mesh(ref["axis_y"], color="#30D158", line_width=2.0,
+        pl.add_mesh(ref["axis_y"], color=ax_y_col, line_width=2.0,
                     reset_camera=False)
-        pl.add_mesh(ref["axis_z"], color="#5E9EFF", line_width=2.0,
+        pl.add_mesh(ref["axis_z"], color=ax_z_col, line_width=2.0,
                     reset_camera=False)
         pl.add_mesh(ref["eq_rings"], color=ring_col, line_width=1.3,
                     opacity=0.85, reset_camera=False)
@@ -2517,7 +2615,7 @@ def render_scene_into_plotter(
         paz = float(scene.get("peak_azimuth_deg", 0.0))
         pl.add_points(
             pv.PolyData(pxyz[None, :]),
-            color="#FFD60A",
+            color="#FFF5CC" if inst else "#FFD60A",
             render_points_as_spheres=True,
             point_size=13,
             reset_camera=False,
@@ -2549,7 +2647,7 @@ def render_scene_into_plotter(
         if sl_pts:
             pl.add_points(
                 pv.PolyData(np.asarray(sl_pts, dtype=float)),
-                color="#30D158",
+                color="#FF8811" if inst else "#30D158",
                 render_points_as_spheres=True,
                 point_size=9,
                 reset_camera=False,
@@ -2564,7 +2662,7 @@ def render_scene_into_plotter(
                 text_color=fg_txt,
                 fill_shape=True,
                 shape="rounded_rect",
-                shape_color="#1E2028" if is_dark else "#FFFFFF",
+                shape_color=callout_bg,
                 shape_opacity=0.84,
                 point_size=0,
                 show_points=False,
@@ -2634,7 +2732,7 @@ def render_scene_into_plotter(
                 **hi_kw,
             )
 
-    _add_rgb_axes_widget(pl, fg_txt)
+    _add_rgb_axes_widget(pl, fg_txt, instrument_mode=inst)
     if reset_camera:
         pb_info = _compute_pattern_world_bounds(scene, opts)
         if pb_info is not None:

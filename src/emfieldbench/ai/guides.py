@@ -92,7 +92,8 @@ RF Engineering Methodology (EMFieldBench):
     `em_inspect_project(project_path, find_edges={{"bridge_only": true, "top_k": 16}})`
     (or filter by `near_xyz_m` / `x_range_m` / `axis`) to find all throat bridges on a
     multi-slot CAD array (e.g. a 4-slot Vivaldi STL) and excite them together via
-    `em_update_geometry(..., surface={{"feeds": [{{"edge_idx": ..., "v_re": 1.0, "v_im": 0.0}}]}})`.
+    `em_update_geometry` with
+    `surface={{"feeds": [{{"edge_idx": ..., "voltage_v": 1.0, "phase_deg": 0.0}}]}}`.
     **Stay faithful to the loaded geometry & workspace:** when asked to optimize a loaded
     imported CAD mesh or multi-element array, never silently abandon it or
     drop element count (e.g. replacing a 4-element imported STL with a 1-element
@@ -164,11 +165,24 @@ RF Engineering Methodology (EMFieldBench):
   filenames (use unique identifiers — avoid rounded filenames that collide in
   parallel sweeps).
 - Verification & reporting: pass `include_farfield=true` whenever Gain, F/B,
-  beam direction, or AR matter. For band flatness, pair `em_sweep` (`bw_1p5_hz`,
-  `bw_2to1_hz`) with `em_solve(include_farfield=true)` at band-low, center, and
-  band-high. Always present a Markdown comparison table across iterations with
-  exact tool outputs (`Version | Key Params | Z_in [Ohm] | SWR | Max Gain |
-  F/B [dB] | Pol / AR | Verdict`).
+  beam direction, or AR matter. Check BOTH `max_gain_dbi` (IEEE/directivity)
+  and `realized_gain_dbi` (`mismatch_loss_db`, or `tarc_mismatch_loss_db` in
+  `em_s_params` for multi-port arrays) — never chase `< 0.05 dB` directivity
+  tweaks that worsen SWR/TARC or push orthogonal ports to `Re(Z_active) <= 0`.
+  Whenever geometry was scaled or reshaped (especially `imported_mesh`), ALWAYS
+  report baseline vs final physical `extent_mm` (X × Y × Z in mm and λ, plus
+  scale ratios). Stop sweeping once an optimum plateau flattens (`< 0.05 dB`
+  gain or `< 0.03` SWR change between adjacent probes) instead of creating
+  dozens of tiny phase/amplitude files. For band flatness, pair `em_sweep`
+  (`bw_1p5_hz`, `bw_2to1_hz`) with `em_solve(include_farfield=true)` at
+  band-low, center, and band-high. Always present a Markdown comparison table
+  across iterations with exact tool outputs (`Version | Key Params / Extent |
+  Z_in [Ohm] | SWR | IEEE / Realized Gain | F/B [dB] | Pol / AR | Verdict`).
+  - For multi-port arrays & imported CAD arrays needing corporate feed networks
+    (Wilkinson / reactive T-junction / quarter-wave impedance transformers to
+    match high-Z ports like 150 Ω Vivaldi slots into a single 50 Ω input), call
+    `em_corporate_feed` (cascades directly with full-wave `[S_ant]` and reports
+    common-port SWR, isolation resistor loss, and microstrip W/L dimensions).
 - On-demand guides: read MCP resources `emfieldbench://guides/methodology`,
   `emfieldbench://guides/optimization`, `emfieldbench://guides/templates`, and
   `emfieldbench://guides/workflows`, OR call `em_list_catalog(kind="guides" |
@@ -191,6 +205,14 @@ _SURFACE_ROLE_NOTES: dict[str, str] = {
     ),
     "stacked_patch_array": "Wideband dual-layer stacked parasitic patch array (RHCP/LHCP)",
     "radar_series_patch": "Series-fed tapered microstrip patch linear array (mmWave/radar)",
+    "patch_corp_array": (
+        "Single-port corporate-fed microstrip patch array "
+        "(1x2 / 1x4 binary H-tree / 2x2 planar over finite ground)"
+    ),
+    "corporate_power_divider": (
+        "Full-wave 3D RWG 1-to-2 (3-port) or 1-to-4 (5-port) microstrip "
+        "corporate power divider with quarter-wave 70.7 Ohm matching arms"
+    ),
     "conformal_cyl_patch": "Cylindrically conformal patch array",
     "vivaldi_tsa": "Wideband tapered-slot Vivaldi linear array",
     "vivaldi_eggcrate": "Dual-polarized Vivaldi eggcrate array",
@@ -534,6 +556,17 @@ primary orthogonal knobs and converge in **2-3 secant steps**:
    - **Never run 201-point sweeps during iteration.** Use `n_points = 21..41`
      for resonance hunting and `41..61` for final bandwidth checks (only use
      `> 81` if a sharp high-Q notch genuinely needs fine resolution).
+   - **Stop-rule on flat plateaus:** once adjacent probes on a local optimum
+     differ by `< 0.05 dB` in gain and `< 0.03` in SWR, **stop micro-sweeping**
+     (do not generate dozens of 0.02 V or 5 deg candidate files chasing 0.002 dB);
+     proceed directly to final verification and reporting.
+   - **Check Realized Gain vs IEEE Gain & physical size:** compare both
+     `max_gain_dbi` (directivity/IEEE gain) and `realized_gain_dbi` (accounting
+     for `mismatch_loss_db` / `em_s_params.tarc_mismatch_loss_db`), flag any
+     power-absorbing ports (`Re(Z_active) <= 0`, `active_swr = null`), and
+     always report baseline vs final physical dimensions (`extent_mm` in mm and
+     wavelengths, plus X/Y/Z scale ratios) so aperture/thickness changes are
+     never hidden.
    - **Only call `em_check_limits` on the top 2-3 finalists**, not on every
      grid probe.
    - Keep `include_farfield=false` during pure impedance bracketing if mesh

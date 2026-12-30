@@ -24,7 +24,15 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QTextDocument
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QFont,
+    QFontMetrics,
+    QIcon,
+    QPainter,
+    QTextDocument,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -207,9 +215,16 @@ def _trace_summary(result: Any) -> str:
         )
         return f"{result['filename']} · {sz_s}" if sz_s else str(result["filename"])
     parts: list[str] = []
+    if result.get("topology") and isinstance(result.get("power_budget"), dict):
+        parts.append(str(result["topology"]))
     if result.get("swr") is not None:
         with contextlib.suppress(TypeError, ValueError):
             parts.append(f"SWR {float(result['swr']):.3g}")
+    if isinstance(result.get("power_budget"), dict):
+        eff = result["power_budget"].get("total_efficiency_pct")
+        if eff is not None:
+            with contextlib.suppress(TypeError, ValueError):
+                parts.append(f"Eff {float(eff):.1f}%")
     if result.get("swr_after") is not None:
         with contextlib.suppress(TypeError, ValueError):
             parts.append(f"SWR→{float(result['swr_after']):.3g}")
@@ -1027,6 +1042,9 @@ class _FlowLayout(QLayout):
             if w is not None and w.isHidden():
                 continue
             sz = item.sizeHint()
+            max_w = max(80, eff.width())
+            if sz.width() > max_w:
+                sz = QSize(max_w, sz.height())
             next_x = x + sz.width() + self._h_space
             if next_x - self._h_space > eff.right() + 1 and line_h > 0:
                 x = eff.x()
@@ -1123,6 +1141,33 @@ class _ComposerResizeHandle(QWidget):
         p.end()
 
 
+class _OptionChipButton(QPushButton):
+    """Selection pill that reserves DemiBold (:checked) text width so macOS
+    stylesheet weight transitions never clip the leading or trailing letters."""
+
+    def __init__(self, text: str, parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self._display_label = text.replace("&&", "&")
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        base = super().sizeHint()
+        f = QFont(self.font())
+        f.setPixelSize(11)
+        f.setWeight(QFont.Weight.DemiBold)
+        fm = QFontMetrics(f)
+        txt_w = max(
+            fm.horizontalAdvance(self._display_label),
+            fm.boundingRect(self._display_label).width(),
+        )
+        # 12px left + 12px right padding + 2px borders + 8px glyph overhang buffer
+        min_w = txt_w + 34
+        min_h = max(base.height(), fm.height() + 12)
+        return QSize(max(base.width(), min_w), min_h)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self.sizeHint()
+
+
 class _AskUserCardWidget(QFrame):
     """Inline Antigravity-style interactive selection card inside the chat."""
 
@@ -1151,6 +1196,7 @@ class _AskUserCardWidget(QFrame):
         muted = pal.get("muted", "#8E929E")
         accent = pal.get("accent", "#2E8BFF")
         accent_hov = pal.get("accent_hover", "#52A0FF")
+        accent_fg = pal.get("accent_fg", "#FFFFFF")
         _ac = QColor(accent)
         checked_bg = (
             f"rgba({_ac.red()}, {_ac.green()}, {_ac.blue()}, "
@@ -1192,7 +1238,7 @@ class _AskUserCardWidget(QFrame):
         pill_qss = (
             f"QPushButton {{ background: {pill_bg}; color: {fg}; "
             f"border: 1px solid {hairline}; border-radius: 7px; "
-            "padding: 4px 10px; font-size: 11px; font-weight: 500; } "
+            "padding: 4px 12px; font-size: 11px; font-weight: 500; } "
             f"QPushButton:hover {{ border-color: {border}; }} "
             f"QPushButton:checked {{ background: {checked_bg}; color: {fg}; "
             f"border: 1px solid {accent}; font-weight: 600; }}"
@@ -1257,15 +1303,16 @@ class _AskUserCardWidget(QFrame):
                 flow_host.setSizePolicy(sp_flow)
                 flay = _FlowLayout(flow_host, h_spacing=5, v_spacing=5)
                 for opt in q_opts:
-                    btn = QPushButton(opt.replace("&", "&&"), flow_host)
+                    btn = _OptionChipButton(opt.replace("&", "&&"), flow_host)
                     btn.setCheckable(True)
                     btn.setCursor(Qt.CursorShape.PointingHandCursor)
                     btn.setStyleSheet(pill_qss)
+                    btn.setToolTip(opt)
                     btn.setProperty("option_value", opt)
                     buttons.append(btn)
                     flay.addWidget(btn)
                 if q_allow_custom:
-                    custom_btn = QPushButton(
+                    custom_btn = _OptionChipButton(
                         "+ Свой вариант" if ru else "+ Custom", flow_host
                     )
                     custom_btn.setCheckable(True)
@@ -1376,7 +1423,7 @@ class _AskUserCardWidget(QFrame):
         self.btn_submit.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_submit.setFixedHeight(26)
         self.btn_submit.setStyleSheet(
-            f"QPushButton {{ background: {accent}; color: #FFFFFF; "
+            f"QPushButton {{ background: {accent}; color: {accent_fg}; "
             "border: none; border-radius: 8px; padding: 2px 12px; "
             "font-size: 11.5px; font-weight: 600; } "
             f"QPushButton:hover {{ background: {accent_hov}; }}"
@@ -1467,8 +1514,14 @@ class _PermissionCardWidget(QFrame):
         muted = pal.get("muted", "#8E929E")
         accent = pal.get("accent", "#2E8BFF")
         accent_hov = pal.get("accent_hover", "#52A0FF")
+        accent_fg = pal.get("accent_fg", "#FFFFFF")
+        inst = bool(pal.get("instrument_mode", False))
         warn_col = pal.get("warn_fg", "#F59E0B")
-        deny_fg = "#D97573" if is_dark else "#B84745"
+        deny_fg = (
+            pal.get("err_color", "#FF5714")
+            if inst
+            else ("#D97573" if is_dark else "#B84745")
+        )
 
         scope = str(request.get("scope") or "external_files")
         target = str(request.get("target") or "")
@@ -1573,7 +1626,7 @@ class _PermissionCardWidget(QFrame):
         self.btn_once.setFixedHeight(26)
         self.btn_once.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_once.setStyleSheet(
-            f"QPushButton {{ background: {accent}; color: #FFFFFF; "
+            f"QPushButton {{ background: {accent}; color: {accent_fg}; "
             "border: none; border-radius: 7px; padding: 2px 11px; "
             "font-size: 11px; font-weight: 600; } "
             f"QPushButton:hover {{ background: {accent_hov}; }}"
@@ -1980,6 +2033,7 @@ class CopilotPanelWidget(QWidget):
         muted = pal.get("muted", "#8E929E")
         accent = pal.get("accent", "#2E8BFF")
         accent_hov = pal.get("accent_hover", "#52A0FF")
+        accent_fg = pal.get("accent_fg", "#FFFFFF")
 
         # Seamless borderless Antigravity chat feed (no inner box / corner clash)
         self.chat_scroll.setStyleSheet(
@@ -2018,21 +2072,25 @@ class CopilotPanelWidget(QWidget):
         )
         self.slash_palette.set_theme(pal, self._lang)
         self.btn_model_picker.apply_palette(pal)
-        stop_bg = "#35373F" if is_dark else "#E6E8EE"
-        stop_hov = "#434650" if is_dark else "#D8DCE5"
-        stop_sq = "#D95C5A" if is_dark else "#C8504E"
+        inst = bool(pal.get("instrument_mode", False))
+        stop_bg = pill_bg if inst else ("#35373F" if is_dark else "#E6E8EE")
+        stop_hov = border if inst else ("#434650" if is_dark else "#D8DCE5")
+        stop_sq = (
+            pal.get("err_color", "#FF5714")
+            if inst
+            else ("#D95C5A" if is_dark else "#C8504E")
+        )
         self.btn_stop.setIcon(make_stop_icon(stop_sq, 12))
         self.btn_stop.setStyleSheet(
             f"QPushButton#CopilotStopButton {{ background-color: {stop_bg}; "
             "border: none; border-radius: 14px; padding: 0px; } "
             f"QPushButton#CopilotStopButton:hover {{ background-color: {stop_hov}; }}"
         )
-        # Clean accent-blue circular Send button (crisp vector arrow across OSes)
-        send_fg = pal.get("accent_fg", "#FFFFFF")
-        self.btn_send.setIcon(make_send_arrow_icon(send_fg, 14))
+        # Clean accent circular Send button (crisp vector arrow across OSes)
+        self.btn_send.setIcon(make_send_arrow_icon(accent_fg, 14))
         self.btn_send.setStyleSheet(
             f"QPushButton#PrimaryButton {{ background-color: {accent}; "
-            f"color: {send_fg}; border: none; border-radius: 14px; padding: 0px; }} "
+            f"color: {accent_fg}; border: none; border-radius: 14px; padding: 0px; }} "
             f"QPushButton#PrimaryButton:hover {{ background-color: {accent_hov}; }}"
         )
         self.context_lbl.setStyleSheet(f"color: {muted}; font-size: 10.5px;")
@@ -3354,6 +3412,7 @@ class CopilotPanelWidget(QWidget):
         fg = pal.get("text", "#ECEEF2")
         accent = pal.get("accent", "#2E8BFF")
         accent_hov = pal.get("accent_hover", "#52A0FF")
+        accent_fg = pal.get("accent_fg", "#FFFFFF")
 
         card = QFrame(self._chat_inner)
         card.setObjectName("CopilotContinueCard")
@@ -3387,7 +3446,7 @@ class CopilotPanelWidget(QWidget):
         btn.setFixedHeight(26)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setStyleSheet(
-            f"QPushButton {{ background: {accent}; color: #FFFFFF; "
+            f"QPushButton {{ background: {accent}; color: {accent_fg}; "
             "border: none; border-radius: 7px; padding: 2px 11px; "
             "font-size: 11px; font-weight: 600; } "
             f"QPushButton:hover {{ background: {accent_hov}; }}"
@@ -3405,7 +3464,12 @@ class CopilotPanelWidget(QWidget):
         pal = self._palette
         fg = pal.get("err_color", "#FF5A52")
         is_dark = bool(pal.get("is_dark", True))
-        bg = "rgba(255, 90, 82, 0.12)" if is_dark else "rgba(215, 0, 21, 0.08)"
+        inst = bool(pal.get("instrument_mode", False))
+        bg = (
+            "rgba(255, 87, 20, 0.14)"
+            if inst
+            else ("rgba(255, 90, 82, 0.12)" if is_dark else "rgba(215, 0, 21, 0.08)")
+        )
         lbl = QLabel(f"⚠ {error_text}", self._chat_inner)
         lbl.setWordWrap(True)
         lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)

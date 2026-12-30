@@ -237,7 +237,7 @@ def test_preset_groups_strict_engineering_taxonomy_and_legacy_user_group(tmp_pat
 
     grouped = dict(P.grouped_presets(tmp_path / "empty.json"))
     assert list(grouped.keys()) == list(builtin_groups)
-    assert sum(len(v) for v in grouped.values()) == len(P.BUILTIN_PRESETS) == 96
+    assert sum(len(v) for v in grouped.values()) == len(P.BUILTIN_PRESETS) == 99
     for e in P.BUILTIN_PRESETS:
         assert e["group"] in builtin_groups, (e["key"], e["group"])
 

@@ -581,6 +581,14 @@ def _is_context_overflow_error(exc: Exception) -> bool:
     return any(m in low for m in markers)
 
 
+def _extract_finish_reason(response: dict[str, Any]) -> str:
+    """Return normalized ``choices[0].finish_reason`` (empty string if absent)."""
+    choices = response.get("choices") if isinstance(response, dict) else None
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        return str(choices[0].get("finish_reason") or "").strip().lower()
+    return ""
+
+
 def _split_current_turn_tail(turn_msgs: list[dict[str, Any]]) -> int | None:
     """Find a safe assistant-message boundary to compact older steps of the current turn.
 
@@ -997,6 +1005,34 @@ def run_copilot_turn(
                         last_reported_prompt = 0
                         last_reported_msg_count = 0
 
+        # Stage C: if the kept tail itself contains oversized tool outputs that
+        # still keep the projected prompt above threshold, trim bulky tool blobs
+        # in the kept tail so the model has room to finish cleanly.
+        still_over_c = _projected_prompt_tokens() >= int(ctx_limit * compact_threshold)
+        if still_over_c and len(result.new_messages) > 1:
+            trimmed_any = False
+            for idx_m in range(1, len(result.new_messages)):
+                m_item = result.new_messages[idx_m]
+                if m_item.get("role") == "tool" and isinstance(m_item.get("content"), str):
+                    raw_c = m_item["content"]
+                    if len(raw_c) > 4000:
+                        m_copy = dict(m_item)
+                        m_copy["content"] = (
+                            raw_c[:3600]
+                            + f"\n... [trimmed {len(raw_c) - 3600} chars during compaction]"
+                        )
+                        result.new_messages[idx_m] = m_copy
+                        trimmed_any = True
+            if trimmed_any:
+                did_any = True
+                messages = [
+                    {"role": "system", "content": system_text},
+                    *_sanitize_openai_history([_clean_msg(m) for m in raw_history]),
+                    *[_clean_msg(m) for m in result.new_messages],
+                ]
+                last_reported_prompt = 0
+                last_reported_msg_count = 0
+
         if not did_any:
             return False
 
@@ -1067,7 +1103,6 @@ def run_copilot_turn(
         while True:
             try:
                 response = _call_model()
-                break
             except Exception as exc:  # noqa: BLE001 - surface as turn error
                 if (
                     auto_compact
@@ -1080,27 +1115,48 @@ def run_copilot_turn(
                     continue
                 result.error = str(exc) or exc.__class__.__name__
                 return _finish()
-        if not isinstance(response, dict):
-            result.error = "invalid response from model: not a JSON object"
-            return _finish()
+            if not isinstance(response, dict):
+                result.error = "invalid response from model: not a JSON object"
+                return _finish()
 
-        usage_map = extract_usage_tokens(response)
-        if usage_map:
-            result.completion_tokens += int(usage_map.get("completion_tokens", 0))
-            if usage_map.get("total_tokens"):
-                result.total_tokens = int(usage_map["total_tokens"])
-        rep_prompt = int(usage_map.get("prompt_tokens", 0))
-        if rep_prompt > 0:
-            last_reported_prompt = rep_prompt
-            last_reported_msg_count = len(messages)
-        _emit_live_usage(rep_prompt)
+            usage_map = extract_usage_tokens(response)
+            if usage_map:
+                result.completion_tokens += int(usage_map.get("completion_tokens", 0))
+                if usage_map.get("total_tokens"):
+                    result.total_tokens = int(usage_map["total_tokens"])
+            rep_prompt = int(usage_map.get("prompt_tokens", 0))
+            if rep_prompt > 0:
+                last_reported_prompt = rep_prompt
+                last_reported_msg_count = len(messages)
+            _emit_live_usage(rep_prompt)
 
-        assistant = _extract_message(response)
-        content = assistant.get("content")
-        text = content if isinstance(content, str) else ""
-        tool_calls = assistant.get("tool_calls")
-        if not isinstance(tool_calls, list):
-            tool_calls = []
+            assistant = _extract_message(response)
+            content = assistant.get("content")
+            text = content if isinstance(content, str) else ""
+            tool_calls = assistant.get("tool_calls")
+            if not isinstance(tool_calls, list):
+                tool_calls = []
+
+            # Servers with fit-max-tokens (e.g. Basalt-Ada) silently clamp output
+            # tokens near 100% context and return finish_reason="length" mid-sentence
+            # instead of HTTP 400. Recover by compacting mid-turn and retrying once.
+            fin_reason = _extract_finish_reason(response)
+            near_ctx_limit = (
+                (rep_prompt > 0 and rep_prompt >= int(ctx_limit * compact_threshold))
+                or _projected_prompt_tokens() >= int(ctx_limit * compact_threshold)
+            )
+            if (
+                fin_reason == "length"
+                and not tool_calls
+                and auto_compact
+                and near_ctx_limit
+                and overflow_retries < 2
+                and _compact_mid_turn(use_llm=False)
+            ):
+                overflow_retries += 1
+                _emit(on_event, {"type": "status", "text": "retrying after compaction"})
+                continue
+            break
 
         assistant_message: dict[str, Any] = {"role": "assistant"}
         if text:

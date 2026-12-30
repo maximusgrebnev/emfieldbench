@@ -50,7 +50,7 @@ from ..formulation.surface_layers import (
     SurfaceVisualTopology,
     analyze_surface_topology,
 )
-from .theme import DARK_PALETTE
+from .theme import DARK_PALETTE, SODIUM_LAYER_COLORS
 
 __all__ = [
     "SurfaceCanvas2D",
@@ -129,25 +129,12 @@ def _shade_rgb(base: QColor, factor: float) -> tuple[int, int, int]:
     )
 
 
-_SODIUM_LAYER_COLORS: dict[str, str] = {
-    "radiating": "#F5A623",
-    "parasitic": "#FFD166",
-    "ground_plane": "#8F5E1E",
-    "feed_probes": "#FF6B2B",
-    "walls": "#D9821E",
-    "cross_fins": "#FFC44D",
-    "curved_shell": "#F5A623",
-    "feed_assembly": "#FF7A2E",
-    "surface": "#F5A623",
-}
-
-
 def _layer_palette_colors(
     topo: SurfaceVisualTopology, *, is_dark: bool, instrument_mode: bool = False
 ) -> list[QColor]:
     if instrument_mode:
         return [
-            QColor(_SODIUM_LAYER_COLORS.get(lyr.key, "#F5A623"))
+            QColor(SODIUM_LAYER_COLORS.get(lyr.key, "#F5A623"))
             for lyr in topo.layers
         ]
     return [
@@ -424,7 +411,7 @@ def _paint_surface_geometry(
             else:
                 mx = np.empty(0)
                 my = np.empty(0)
-            p.setPen(QPen(QColor("#FFFFFF"), 1.3))
+            p.setPen(QPen(QColor("#FFF0A8" if inst else "#FFFFFF"), 1.3))
             p.setBrush(QBrush(feed_col))
             r_f = 4.2 if len(mx) <= 20 else 3.4
             for k in range(len(mx)):
@@ -592,16 +579,19 @@ class SurfaceCanvas3D(QWidget):
         border = QColor(pal.get("border", "#2D3240" if is_dark else "#D6DBE4"))
         text_col = QColor(pal.get("text", "#ECEFF5" if is_dark else "#1D2433"))
         muted_col = QColor(pal.get("muted", "#98A1B3" if is_dark else "#5E687B"))
-        if pal.get("instrument_mode"):
+        inst = bool(pal.get("instrument_mode", False))
+        if inst:
             pill_bg = QColor(17, 10, 2, 225)
+            err_bg = QColor(68, 22, 4, 230)
+            err_col = QColor(str(pal.get("err_color", "#FF5714")))
         else:
             pill_bg = (
                 QColor(20, 23, 31, 210)
                 if is_dark
                 else QColor(246, 248, 252, 230)
             )
-        err_bg = QColor(72, 22, 24, 225) if is_dark else QColor(255, 236, 236, 235)
-        err_col = QColor("#FF6B6B" if is_dark else "#C92A2A")
+            err_bg = QColor(72, 22, 24, 225) if is_dark else QColor(255, 236, 236, 235)
+            err_col = QColor("#FF6B6B" if is_dark else "#C92A2A")
 
         w_px, h_px = float(self.width()), float(self.height())
         frame_r = QRectF(0.5, 0.5, w_px - 1.0, h_px - 1.0)
@@ -771,7 +761,14 @@ class SurfaceCanvas3D(QWidget):
 
         # 2. Translucent z = 0 ground sheet when ground active
         if has_ground and self._state.show_ground:
-            if self._ground_mode == "real":
+            if inst:
+                if self._ground_mode == "real":
+                    g_fill = QColor(156, 98, 28, 42)
+                    g_edge = QColor("#9E631B")
+                else:
+                    g_fill = QColor(196, 128, 36, 36)
+                    g_edge = QColor("#B87822")
+            elif self._ground_mode == "real":
                 g_fill = QColor(168, 128, 88, 36 if is_dark else 42)
                 g_edge = QColor("#B88B5A" if is_dark else "#8C633B")
             else:
@@ -800,11 +797,20 @@ class SurfaceCanvas3D(QWidget):
         ax_font = QFont(self.font())
         ax_font.setPointSizeF(8.2)
         p.setFont(ax_font)
-        for vec, col, name in (
-            ((ax_len, 0.0, 0.0), "#FF5A5F", "+X"),
-            ((0.0, ax_len, 0.0), "#30D158", "+Y"),
-            ((0.0, 0.0, ax_len), "#5E9EFF", "+Z"),
-        ):
+        ax_specs = (
+            (
+                ((ax_len, 0.0, 0.0), "#FF7722", "+X"),
+                ((0.0, ax_len, 0.0), "#FFCC33", "+Y"),
+                ((0.0, 0.0, ax_len), "#FFF0A8", "+Z"),
+            )
+            if inst
+            else (
+                ((ax_len, 0.0, 0.0), "#FF5A5F", "+X"),
+                ((0.0, ax_len, 0.0), "#30D158", "+Y"),
+                ((0.0, 0.0, ax_len), "#5E9EFF", "+Z"),
+            )
+        )
+        for vec, col, name in ax_specs:
             ep = _proj_pt(vec)
             c_ax = QColor(col)
             c_ax.setAlpha(185)
@@ -844,11 +850,19 @@ class SurfaceCanvas3D(QWidget):
         tri_font.setPointSize(9)
         tri_font.setBold(True)
         p.setFont(tri_font)
-        triad = [
-            (np.array([1.0, 0.0, 0.0]), "X", QColor("#FF5C5C")),
-            (np.array([0.0, 1.0, 0.0]), "Y", QColor("#34C759")),
-            (np.array([0.0, 0.0, 1.0]), "Z", QColor("#3B82F6")),
-        ]
+        triad = (
+            [
+                (np.array([1.0, 0.0, 0.0]), "X", QColor("#FF7722")),
+                (np.array([0.0, 1.0, 0.0]), "Y", QColor("#FFCC33")),
+                (np.array([0.0, 0.0, 1.0]), "Z", QColor("#FFF0A8")),
+            ]
+            if inst
+            else [
+                (np.array([1.0, 0.0, 0.0]), "X", QColor("#FF5C5C")),
+                (np.array([0.0, 1.0, 0.0]), "Y", QColor("#34C759")),
+                (np.array([0.0, 0.0, 1.0]), "Z", QColor("#3B82F6")),
+            ]
+        )
         t_proj = sorted(
             ((float(v @ eye), float(v @ right), float(v @ up), lbl, col) for v, lbl, col in triad),
             key=lambda item: item[0],
@@ -1184,16 +1198,29 @@ class SurfaceCanvas2D(QWidget):
         ):
             gy0 = scr_cy - (0.0 - v_mid) * scale
             if 0.0 <= gy0 <= h_px:
-                g_fill = (
-                    QColor(168, 128, 88, 32)
-                    if self._ground_mode == "real"
-                    else QColor(78, 152, 200, 28)
-                )
-                g_edge = (
-                    QColor("#B88B5A" if is_dark else "#8C633B")
-                    if self._ground_mode == "real"
-                    else QColor("#5FA8D3" if is_dark else "#366D8F")
-                )
+                inst_2d = bool(pal.get("instrument_mode", False))
+                if inst_2d:
+                    g_fill = (
+                        QColor(156, 98, 28, 38)
+                        if self._ground_mode == "real"
+                        else QColor(196, 128, 36, 32)
+                    )
+                    g_edge = (
+                        QColor("#9E631B")
+                        if self._ground_mode == "real"
+                        else QColor("#B87822")
+                    )
+                else:
+                    g_fill = (
+                        QColor(168, 128, 88, 32)
+                        if self._ground_mode == "real"
+                        else QColor(78, 152, 200, 28)
+                    )
+                    g_edge = (
+                        QColor("#B88B5A" if is_dark else "#8C633B")
+                        if self._ground_mode == "real"
+                        else QColor("#5FA8D3" if is_dark else "#366D8F")
+                    )
                 p.fillRect(QRectF(0.0, gy0, w_px, h_px - gy0), g_fill)
                 p.setPen(QPen(g_edge, 1.3, Qt.PenStyle.DashLine))
                 p.drawLine(QPointF(0.0, gy0), QPointF(w_px, gy0))

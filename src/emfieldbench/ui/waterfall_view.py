@@ -545,9 +545,38 @@ class PatternWaterfallWidget(QWidget):
             self._worker.request_cancel()
 
     def set_palette(self, palette: dict[str, Any]) -> None:
+        was_inst = bool(self._pal.get("instrument_mode", False))
+        now_inst = bool(palette.get("instrument_mode", False))
         self._pal = palette
-        self._populate_cmap_combo()
+        cur_cm = str(self.cmap_combo.currentData() or "inferno")
+        if now_inst and not was_inst:
+            if cur_cm != "sodium_amber":
+                self._prev_cmap = cur_cm
+            self._populate_cmap_combo()
+            idx = self.cmap_combo.findData("sodium_amber")
+            if idx >= 0:
+                self.cmap_combo.blockSignals(True)
+                self.cmap_combo.setCurrentIndex(idx)
+                self.cmap_combo.blockSignals(False)
+        elif not now_inst and was_inst:
+            restore_cm = getattr(self, "_prev_cmap", "inferno")
+            self._populate_cmap_combo()
+            if cur_cm == "sodium_amber":
+                idx = self.cmap_combo.findData(restore_cm)
+                if idx >= 0:
+                    self.cmap_combo.blockSignals(True)
+                    self.cmap_combo.setCurrentIndex(idx)
+                    self.cmap_combo.blockSignals(False)
+        else:
+            self._populate_cmap_combo()
+            if now_inst and cur_cm == "inferno":
+                idx = self.cmap_combo.findData("sodium_amber")
+                if idx >= 0:
+                    self.cmap_combo.blockSignals(True)
+                    self.cmap_combo.setCurrentIndex(idx)
+                    self.cmap_combo.blockSignals(False)
         self.viewport.set_palette(palette)
+        self._sync_display_options()
 
     def set_lang(self, lang: str) -> None:
         self._lang = lang if lang in CATALOG else "en"
