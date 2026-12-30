@@ -355,3 +355,42 @@ def test_optimize_surface_band_edges_and_guard_failure_diagnostics(tmp_path) -> 
     assert opt_res["top_candidates"]
     assert any(c.get("band_checked") is True for c in opt_res["top_candidates"])
     assert opt_res["top_candidates"][0]["limits_penalty"] > 0.0
+
+
+def test_copilot_defers_mid_turn_mutations_to_prevent_chart_blinking(tmp_path) -> None:
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from emfieldbench.ai.config import ThreadStore
+    from emfieldbench.ui.copilot_panel import CopilotPanelWidget
+
+    _app = QApplication.instance() or QApplication([])
+    store = ThreadStore(tmp_path / "threads")
+    panel = CopilotPanelWidget(thread_store=store, workspace_dir=str(tmp_path / "ws"))
+    try:
+        mutated: list[tuple[str, str]] = []
+        completed: list[bool] = []
+        panel.document_mutated.connect(lambda p, d: mutated.append((p, d)))
+        panel.turn_completed.connect(completed.append)
+
+        # Simulate active busy turn executing 3 candidate mutations in rapid sequence
+        panel._busy = True
+        for idx in (1, 2, 3):
+            panel._on_event(
+                {
+                    "type": "tool_result",
+                    "name": "em_optimize",
+                    "ok": True,
+                    "result": {"ok": True, "path": str(tmp_path / f"cand_v{idx}.emfb.json")},
+                }
+            )
+        # No mid-turn emissions -> zero chart blinking!
+        assert mutated == []
+        assert panel._turn_mutated is True
+
+        # Turn completion flushes only the final winning candidate once
+        panel._on_turn_finished(None)
+        assert mutated == [(str(tmp_path / "cand_v3.emfb.json"), "AI Copilot: em_optimize")]
+        assert completed == [True]
+    finally:
+        panel.close()
