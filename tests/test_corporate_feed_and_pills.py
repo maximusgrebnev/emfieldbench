@@ -171,6 +171,15 @@ def test_ask_user_card_option_pill_never_clips_demibold() -> None:
         f.setWeight(QFont.Weight.DemiBold)
         adv = QFontMetrics(f).horizontalAdvance(label)
         assert btn.width() >= adv + 30
+        # No redundant overlapping tooltip when full label already fits
+        assert btn.toolTip() == ""
+
+        # Narrow pane wraps chips instead of overflowing past card right edge,
+        # and only attaches a tooltip if a pill is genuinely clamped.
+        card.resize(240, 260)
+        app.processEvents()
+        assert btn.width() <= 220
+        assert btn.toolTip() == label
     finally:
         card.close()
 
@@ -265,3 +274,84 @@ def test_solve_inspect_sparams_extent_realized_gain_and_compaction(tmp_path) -> 
     assert "0.05 dB" in ANTENNA_METHODOLOGY_INSTRUCTIONS
     assert "Stop-rule on flat plateaus" in opt_guide
     assert "realized_gain_dbi" in opt_guide
+
+
+def test_optimize_surface_band_edges_and_guard_failure_diagnostics(tmp_path) -> None:
+    import json
+    from pathlib import Path
+
+    # 1. Imported CAD mesh over-scaled past mesh quality guard -> surfaces
+    #    actual guard failure reason AND relative scale_* hint.
+    cad_src = str(
+        Path(__file__).resolve().parents[1]
+        / "examples"
+        / "cad_meshes"
+        / "patch_truncated_cp_2450mhz_mm.obj"
+    )
+    cad_proj = str(tmp_path / "cad_patch.emfb.json")
+    imp = dispatch_tool(
+        "em_import_cad_mesh",
+        {"mesh_path": cad_src, "out_path": cad_proj, "freq_hz": 2.45e9},
+    )
+    assert imp["ok"] is True
+
+    bad_opt = dispatch_tool(
+        "em_optimize",
+        {
+            "project_path": cad_proj,
+            "out_path": str(tmp_path / "cad_bad.emfb.json"),
+            "freq_hz": 2.45e9,
+            "objective": "limits",
+            "max_evals": 10,
+            "params": [
+                {"name": "scale_x", "lo": 0.1, "hi": 0.12},
+                {"name": "scale_y", "lo": 2.8, "hi": 3.0},
+                {"name": "scale_z", "lo": 0.1, "hi": 0.12},
+            ],
+        },
+    )
+    assert bad_opt["ok"] is False
+    err_txt = str(bad_opt.get("error", ""))
+    assert "first failure:" in err_txt
+    assert "relative multipliers on project_path" in err_txt
+
+    # 2. Band-wide gain_dbi limit truly evaluates band edges (not center gain)
+    #    and em_optimize returns extent_mm + realized_gain_dbi + band_checked.
+    proj_lim = str(tmp_path / "strip_band.emfb.json")
+    b_s = dispatch_tool(
+        "em_build_template",
+        {"template": "strip_dipole", "freq_hz": 1.0e9, "out_path": proj_lim},
+    )
+    assert b_s["ok"] is True
+    # Add an impossible high band-edge gain limit (25 dBi across 0.8-1.2 GHz)
+    # so band-edge evaluation MUST produce a strictly positive limits_penalty.
+    d_lim = json.loads(Path(proj_lim).read_text(encoding="utf-8"))
+    d_lim.setdefault("setup", {})["limits"] = [
+        {
+            "id": "gain_band",
+            "metric": "gain_dbi",
+            "op": ">=",
+            "threshold": 25.0,
+            "f_min_hz": 0.8e9,
+            "f_max_hz": 1.2e9,
+        }
+    ]
+    Path(proj_lim).write_text(json.dumps(d_lim), encoding="utf-8")
+
+    opt_res = dispatch_tool(
+        "em_optimize",
+        {
+            "project_path": proj_lim,
+            "out_path": str(tmp_path / "strip_opt.emfb.json"),
+            "freq_hz": 1.0e9,
+            "objective": "limits",
+            "max_evals": 14,
+            "params": [{"name": "length_m", "lo": 0.12, "hi": 0.16}],
+        },
+    )
+    assert opt_res["ok"] is True
+    assert "extent_mm" in opt_res and len(opt_res["extent_mm"]) == 3
+    assert opt_res["realized_gain_dbi"] is not None
+    assert opt_res["top_candidates"]
+    assert any(c.get("band_checked") is True for c in opt_res["top_candidates"])
+    assert opt_res["top_candidates"][0]["limits_penalty"] > 0.0

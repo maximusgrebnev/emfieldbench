@@ -1366,8 +1366,11 @@ def em_optimize(
       minimize SWR at ``freq_hz``.
     - **3D surfaces & imported CAD meshes**: pass ``{name, lo, hi}`` items (for
       ``imported_mesh``: ``scale_x``, ``scale_y``, ``scale_z``, ``scale_xy``,
-      ``scale_uniform``, ``altitude_m``; for parametric templates: any float template
-      parameter like ``patch_l_m``, ``feed_offset_frac``, ``chamfer_m``, ``height_m``).
+      ``scale_uniform``, ``altitude_m`` — NOTE: ``scale_*`` values are relative
+      multipliers applied to ``project_path``, so bracket around ``1.0`` when
+      refining an already-scaled file or pass the unscaled baseline; for parametric
+      templates: any float template parameter like ``patch_l_m``,
+      ``feed_offset_frac``, ``chamfer_m``, ``height_m``).
       Runs Global Halton exploration + multi-start Nelder-Mead polish for
       ``objective`` in ``swr | swr_gain | gain | cp | limits``, respecting
       ``setup.limits`` (including band edges), and returns ``top_candidates`` across
@@ -1404,6 +1407,16 @@ def em_optimize(
                         "n_rules": int(lim_chk.get("n_rules", 0)),
                         "worst_margin": lim_chk.get("worst_margin"),
                     }
+            swr_f = _jfloat(sres.swr)
+            max_g_f = _jfloat(sres.max_gain_dbi)
+            ml_f: float | None = None
+            real_g_f: float | None = None
+            if swr_f is not None and swr_f >= 1.0:
+                gm = (swr_f - 1.0) / (swr_f + 1.0)
+                ml_f = _jfloat(10.0 * math.log10(max(1e-12, 1.0 - gm * gm)))
+                if max_g_f is not None and ml_f is not None:
+                    real_g_f = _jfloat(max_g_f + ml_f)
+            ext_opt = _document_extent_mm(sres.best_document, f)
             opt_out: dict[str, Any] = {
                 "ok": True,
                 "path": str(saved),
@@ -1411,12 +1424,14 @@ def em_optimize(
                 "backend": eff_be,
                 "objective": str(objective).strip().lower(),
                 "model_hash": document_model_hash(sres.best_document),
-                "final_swr": _jfloat(sres.swr),
+                "final_swr": swr_f,
+                "mismatch_loss_db": ml_f,
                 "zin_ohm": {
                     "re": _jfloat(sres.zin_ohm.real),
                     "im": _jfloat(sres.zin_ohm.imag),
                 },
-                "max_gain_dbi": _jfloat(sres.max_gain_dbi),
+                "max_gain_dbi": max_g_f,
+                "realized_gain_dbi": real_g_f,
                 "max_gain_dir_deg": sres.max_gain_dir_deg,
                 "polarization": {
                     "sense": sres.pol_sense,
@@ -1433,6 +1448,8 @@ def em_optimize(
                 "top_candidates": sres.top_candidates,
                 "limits": lim_summary,
             }
+            if ext_opt is not None:
+                opt_out["extent_mm"] = ext_opt["extent_mm"]
             if clamp_warnings:
                 opt_out["warnings"] = clamp_warnings
             return opt_out

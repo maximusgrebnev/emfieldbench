@@ -108,6 +108,10 @@ def test_main_window_sodium_theme_auto_switches_and_restores_palettes(
             assert win.viewport.display_options["cmap"] == "sodium_amber"
             assert win.viewport.display_options["phase_cmap"] == "sodium_bipolar"
 
+        # Translucent checkbox must remain visible in Pattern, Currents, and Surface Mesh
+        win._set_3d_mode_ui("currents")
+        assert win.v3d_chk_trans.isHidden() is False
+
         # Switching back to dark restores previous palettes
         win.apply_theme("dark", persist=False)
         assert win._v3d_seq_cmap == "inferno"

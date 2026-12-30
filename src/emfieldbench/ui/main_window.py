@@ -6563,7 +6563,7 @@ def _make_workbench_class():
                     w.setEnabled(is_pat)
             for chk in (self.v3d_chk_peaks, self.v3d_chk_antenna):
                 chk.setVisible(is_pat)
-            self.v3d_chk_trans.setVisible(is_pat or is_surf_mesh)
+            self.v3d_chk_trans.setVisible(is_pat or is_cur or is_surf_mesh)
             for chk_attr in (
                 "v3d_chk_surf_color",
                 "v3d_chk_surf_edges",

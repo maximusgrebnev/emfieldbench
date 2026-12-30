@@ -520,12 +520,14 @@ def optimize_surface(
 
     be = get_backend(backend)
     lim_rules = parse_limits(doc.setup.limits) if (respect_limits and doc.setup.limits) else []
+    need_edge_ff = any(r.metric in ("gain_dbi", "fb_db") for r in lim_rules)
     need_ff = (
         obj_mode in ("swr_gain", "gain", "cp", "limits")
         or target_zenith_deg is not None
-        or any(r.metric in ("gain_dbi", "fb_db") for r in lim_rules)
+        or need_edge_ff
     )
     need_pol = obj_mode == "cp"
+    band_edge_rwg_cap = 4500
 
     # Collect unique band-edge & single-frequency pin targets from setup.limits
     band_edges: list[float] = []
@@ -545,6 +547,7 @@ def optimize_surface(
                 band_edges.append(fe)
 
     eval_records: list[dict[str, Any]] = []
+    probe_errors: list[str] = []
     eval_count = 0
 
     def _evaluate(x_vec: np.ndarray, *, check_band_edges: bool = False) -> float:
@@ -559,7 +562,10 @@ def optimize_surface(
                 SolveProblem(document=doc_x, freq_hz=freq),
                 SolverOptions(backend=backend),
             )
-        except (ModelGuardError, MeshValidationError, ValueError, RuntimeError):
+        except (ModelGuardError, MeshValidationError, ValueError, RuntimeError) as exc:
+            err_msg = str(exc).strip()
+            if err_msg and err_msg not in probe_errors and len(probe_errors) < 3:
+                probe_errors.append(err_msg)
             return 1.0e6
 
         zin = complex(sol.zin)
@@ -588,7 +594,8 @@ def optimize_surface(
             }
         }
         n_rwg = int(sol.diagnostics.get("n_edges", sol.diagnostics.get("n_segments", 0)) or 0)
-        if check_band_edges and band_edges and n_rwg <= 1500:
+        edges_evaluated = 0
+        if check_band_edges and band_edges and n_rwg <= band_edge_rwg_cap:
             for fe in band_edges[:4]:
                 try:
                     sol_e = be.solve(
@@ -596,17 +603,27 @@ def optimize_surface(
                         SolverOptions(backend=backend),
                     )
                     ze = complex(sol_e.zin)
+                    eg: float | None = None
+                    efb: float | None = None
+                    if need_edge_ff:
+                        eg, _edir, _ear, _esense, efb = _quick_surface_farfield(
+                            doc_x, sol_e, fe, step_deg=15.0, need_pol=False
+                        )
                     pts_by_f[round(fe)] = {
                         "freq_hz": fe,
                         "r_ohm": float(ze.real),
                         "x_ohm": float(ze.imag),
                         "swr": float(swr_from_zin(ze, zref)),
-                        "gain_dbi": max_g,
-                        "fb_db": fb_f,
+                        "gain_dbi": eg,
+                        "fb_db": efb,
                     }
+                    edges_evaluated += 1
                 except Exception:  # noqa: BLE001
                     pass
 
+        did_check_band = bool(
+            check_band_edges and band_edges and edges_evaluated == len(band_edges[:4])
+        )
         lim_pen = _limit_violation_penalty(lim_rules, pts_by_f) if lim_rules else 0.0
         swr_pen = (swr - 1.0) ** 2 + 0.5 * max(0.0, swr - 1.0)
         g_val = float(max_g) if max_g is not None and math.isfinite(max_g) else -10.0
@@ -639,7 +656,7 @@ def optimize_surface(
                 "max_gain_dir_deg": max_dir,
                 "ar_db": ar_f,
                 "lim_pen": float(lim_pen),
-                "band_checked": bool(check_band_edges and band_edges),
+                "band_checked": did_check_band,
             }
         )
         return float(cost)
@@ -680,13 +697,38 @@ def optimize_surface(
         _evaluate(x_probe, check_band_edges=False)
 
     if not eval_records:
+        reason = f" (first failure: {probe_errors[0]})" if probe_errors else ""
+        scale_hint = ""
+        if any(sp.name in _IMPORTED_SCALE_PARAMS for sp in specs):
+            scale_hint = (
+                " Note: scale_* bounds are relative multipliers on project_path "
+                "(not absolute scales from an earlier baseline) — bracket around 1.0 "
+                "when refining an already-scaled file, or pass the unscaled baseline."
+            )
         raise ModelGuardError(
             "optimize_surface: every global probe failed solver/mesh guards; "
-            "narrow bounds or check mesh quality"
+            f"narrow bounds or check mesh quality{reason}.{scale_hint}"
         )
 
-    # Pick up to 2 spatially distinct promising basins for local Nelder-Mead polish
+    # Pick up to 2 spatially distinct promising basins for local Nelder-Mead polish.
+    # When band-edge limits exist, screen the top distinct Stage-1 basins WITH true
+    # band-edge evaluation before picking Stage-2 starts so narrowband center spikes
+    # do not crowd out genuine full-band basins.
     ranked = sorted(eval_records, key=lambda r: r["cost"])
+    if band_edges and (eval_count + 2 < budget):
+        distinct_s1: list[dict[str, Any]] = [ranked[0]]
+        for rec in ranked[1:]:
+            if all(float(np.linalg.norm(rec["u"] - s["u"])) >= 0.20 for s in distinct_s1):
+                distinct_s1.append(rec)
+                if len(distinct_s1) >= 4:
+                    break
+        for rec in distinct_s1:
+            if eval_count >= budget - 4:
+                break
+            _evaluate(rec["x"], check_band_edges=True)
+        band_recs = [r for r in eval_records if r["band_checked"]]
+        ranked = sorted(band_recs or eval_records, key=lambda r: r["cost"])
+
     starts: list[dict[str, Any]] = [ranked[0]]
     for rec in ranked[1:]:
         if all(float(np.linalg.norm(rec["u"] - s["u"])) >= 0.25 for s in starts):
@@ -746,11 +788,20 @@ def optimize_surface(
             except _SubBudget:
                 pass
 
-    # If band_edges exist, prefer candidates that were band-checked & pass limits
+    # When band_edges exist, always rank genuinely band-checked candidates ahead of
+    # single-frequency Stage-1 records so a candidate that ignores band edges can
+    # never beat a band-verified candidate (even when no candidate passes all rules).
+    has_band_checked = bool(band_edges) and any(r["band_checked"] for r in eval_records)
     final_ranked = sorted(
         eval_records,
         key=lambda r: (
-            0 if (r["band_checked"] and r["lim_pen"] == 0.0) else (1 if r["lim_pen"] == 0.0 else 2),
+            0
+            if (r["band_checked"] and r["lim_pen"] == 0.0)
+            else (
+                1
+                if (not has_band_checked and r["lim_pen"] == 0.0)
+                else (2 if r["band_checked"] else 3)
+            ),
             r["cost"],
         ),
     )
@@ -777,6 +828,7 @@ def optimize_surface(
                     ),
                     "max_gain_dir_deg": rec["max_gain_dir_deg"],
                     "limits_penalty": round(float(rec["lim_pen"]), 4),
+                    "band_checked": bool(rec["band_checked"]),
                 }
             )
             if len(top_basins) >= 3:
