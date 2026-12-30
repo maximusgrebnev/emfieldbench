@@ -10,11 +10,13 @@ from __future__ import annotations
 import base64
 import binascii
 import math
+import re
 import struct
 import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -38,9 +40,17 @@ __all__ = [
     "export_stl_ascii",
     "export_stl_binary",
     "export_obj",
+    "mesh_edge_bounds",
+    "parse_filename_freq_hz",
+    "suggest_mesh_freq_hz",
+    "scale_imported_mesh_surface",
 ]
 
 UNIT_TO_METERS: dict[str, float] = {"mm": 1e-3, "cm": 1e-2, "m": 1.0, "in": 0.0254}
+_FREQ_HINT_RE = re.compile(
+    r"(?:^|[_\-\s])(\d+(?:\.\d+)?)\s*(ghz|mhz|khz)(?:$|[_\-\s.])",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -732,3 +742,100 @@ def export_obj(
         for tri in tris:
             lines.append("f " + " ".join(str(int(i) + 1) for i in tri))
     return "\n".join(lines) + "\n"
+
+
+def mesh_edge_bounds(
+    vertices_m: np.ndarray, triangles: np.ndarray
+) -> tuple[float, float, float]:
+    """Return ``(min_edge_m, max_edge_m, max_extent_m)`` for a triangle mesh."""
+    v = np.asarray(vertices_m, dtype=np.float64)
+    t = np.asarray(triangles, dtype=np.int64)
+    if v.size == 0 or t.size == 0:
+        return 0.0, 0.0, 0.0
+    e0 = np.linalg.norm(v[t[:, 1]] - v[t[:, 0]], axis=1)
+    e1 = np.linalg.norm(v[t[:, 2]] - v[t[:, 1]], axis=1)
+    e2 = np.linalg.norm(v[t[:, 0]] - v[t[:, 2]], axis=1)
+    all_e = np.concatenate((e0, e1, e2))
+    all_e = all_e[np.isfinite(all_e) & (all_e > 0.0)]
+    if all_e.size == 0:
+        return 0.0, 0.0, 0.0
+    extent = float(np.max(v.max(axis=0) - v.min(axis=0)))
+    return float(all_e.min()), float(all_e.max()), max(extent, float(all_e.max()))
+
+
+def parse_filename_freq_hz(path: str | Path) -> float | None:
+    """Extract an optional frequency hint (e.g. ``5800mhz`` / ``2.45ghz``) from a filename."""
+    stem = Path(str(path)).stem
+    m = _FREQ_HINT_RE.search(stem)
+    if not m:
+        return None
+    val = float(m.group(1))
+    unit = m.group(2).lower()
+    mult = {"khz": 1e3, "mhz": 1e6, "ghz": 1e9}[unit]
+    f_hz = val * mult
+    return f_hz if (1e5 <= f_hz <= 3e11) else None
+
+
+def suggest_mesh_freq_hz(
+    path: str | Path,
+    vertices_m: np.ndarray,
+    triangles: np.ndarray,
+) -> float | None:
+    """Estimate a valid RWG solve frequency [Hz] from filename hint or mesh dimensions."""
+    min_e, max_e, max_ext = mesh_edge_bounds(vertices_m, triangles)
+    if min_e <= 0.0 or max_e <= 0.0:
+        return None
+    f_lo = C0 / (1900.0 * min_e)
+    f_hi = C0 / (2.05 * max_e)
+    if f_lo > f_hi:
+        return None
+    hint = parse_filename_freq_hz(path)
+    if hint is not None and f_lo <= hint <= f_hi:
+        return hint
+    f_pref_hi = min(f_hi, C0 / (6.5 * max_e))
+    upper = f_pref_hi if f_pref_hi >= f_lo else f_hi
+    f_geom = C0 / (2.0 * max(max_ext, 1e-6))
+    chosen = max(f_lo, min(upper, f_geom))
+    chosen = max(1e5, min(3e11, chosen))
+    return round(chosen / 1e5) * 1e5
+
+
+def scale_imported_mesh_surface(
+    surface_dict: Mapping[str, Any],
+    factor: float = 1.0,
+    *,
+    scale_x: float | None = None,
+    scale_y: float | None = None,
+    scale_z: float | None = None,
+) -> dict[str, Any]:
+    """Return a copy of an ``imported_mesh`` surface dict with vertices scaled.
+
+    Supports uniform scaling via ``factor`` as well as per-axis anisotropic scaling
+    via ``scale_x``, ``scale_y``, ``scale_z``. Preserves storage format (plain
+    ``vertices_m``/``triangles`` or compressed ``vertices_b64``/``triangles_b64``)
+    and all feeds/transforms/metadata.
+    """
+    f = float(factor)
+    sx = f if scale_x is None else float(scale_x)
+    sy = f if scale_y is None else float(scale_y)
+    sz = f if scale_z is None else float(scale_z)
+    for label, val in (("factor", f), ("scale_x", sx), ("scale_y", sy), ("scale_z", sz)):
+        if not (math.isfinite(val) and val > 0.0):
+            raise MeshValidationError(f"{label} must be finite and > 0, got {val!r}")
+    scale_vec = np.array([sx, sy, sz], dtype=np.float64)
+    out = dict(surface_dict)
+    use_b64 = bool(out.get("vertices_b64") is not None and out.get("triangles_b64") is not None)
+    if use_b64:
+        verts, tris = decode_mesh_arrays_b64(str(out["vertices_b64"]), str(out["triangles_b64"]))
+        verts_scaled = np.asarray(verts, dtype=np.float64) * scale_vec[None, :]
+        vb64, tb64 = encode_mesh_arrays_b64(verts_scaled, tris)
+        out["vertices_b64"] = vb64
+        out["triangles_b64"] = tb64
+        out.pop("vertices_m", None)
+        out.pop("triangles", None)
+    elif out.get("vertices_m") is not None:
+        verts = np.asarray(out["vertices_m"], dtype=np.float64)
+        out["vertices_m"] = (verts * scale_vec[None, :]).tolist()
+    else:
+        raise MeshValidationError("imported_mesh surface has no vertices_m or vertices_b64")
+    return out

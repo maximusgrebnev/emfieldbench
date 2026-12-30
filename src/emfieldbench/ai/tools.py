@@ -21,6 +21,7 @@ from .tools_core import (
 from .tools_extended import (
     em_align,
     em_edit_antenna,
+    em_import_cad_mesh,
     em_list_catalog,
     em_s_params,
     em_set_limits,
@@ -46,6 +47,7 @@ REQUIRED_TOOL_NAMES: tuple[str, ...] = (
 EXTENDED_TOOL_NAMES: tuple[str, ...] = (
     "em_list_catalog",
     "em_edit_antenna",
+    "em_import_cad_mesh",
     "em_set_limits",
     "em_s_params",
     "em_tolerance",
@@ -68,6 +70,7 @@ ALL_TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "em_rev_commit": em_rev_commit,
     "em_list_catalog": em_list_catalog,
     "em_edit_antenna": em_edit_antenna,
+    "em_import_cad_mesh": em_import_cad_mesh,
     "em_set_limits": em_set_limits,
     "em_s_params": em_s_params,
     "em_tolerance": em_tolerance,
@@ -80,6 +83,7 @@ MUTATING_TOOL_NAMES: frozenset[str] = frozenset(
     {
         "em_build_template",
         "em_load_preset",
+        "em_import_cad_mesh",
         "em_update_geometry",
         "em_edit_antenna",
         "em_match",
@@ -129,6 +133,7 @@ def _build_openai_schema(name: str, fn: Callable[..., Any]) -> dict[str, Any]:
                     "grounds",
                     "guides",
                     "methodology",
+                    "optimization",
                     "workflows",
                     "template_specs",
                 ],
@@ -151,6 +156,23 @@ def _build_openai_schema(name: str, fn: Callable[..., Any]) -> dict[str, Any]:
                     },
                     "required": ["metric", "op", "threshold"],
                 },
+            }
+        elif name == "em_optimize" and pname == "objective":
+            schema = {
+                "type": "string",
+                "enum": ["swr", "swr_gain", "gain", "cp", "limits"],
+            }
+        elif name == "em_optimize" and pname == "params":
+            schema = {
+                "type": "array",
+                "description": (
+                    "Bounded parameters to optimize. For 3D surfaces / imported CAD meshes: "
+                    "{name, lo, hi} (imported_mesh: scale_x, scale_y, scale_z, scale_xy, "
+                    "scale_uniform, altitude_m; parametric templates: patch_l_m, "
+                    "feed_offset_frac, chamfer_m, height_m, etc.). For wires: "
+                    "{wire_id, endpoint, axis, lo, hi}."
+                ),
+                "items": {"type": "object"},
             }
         if param.default is inspect.Parameter.empty:
             required.append(pname)
@@ -211,6 +233,7 @@ __all__ = [
     "em_build_template",
     "em_check_limits",
     "em_edit_antenna",
+    "em_import_cad_mesh",
     "em_inspect_project",
     "em_list_catalog",
     "em_load_preset",

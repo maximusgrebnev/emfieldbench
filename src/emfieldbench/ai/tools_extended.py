@@ -1,13 +1,16 @@
-"""Extended 8 editor, fine-tuning & full-workbench AI/MCP tools (headless).
+"""Extended 9 editor, CAD import, fine-tuning & full-workbench AI/MCP tools (headless).
 
 Shared by both Mode 1 (internal GUI AI Copilot) and Mode 2 (external MCP
 server) so external harnesses like OpenCode have full access to antenna
-catalog discovery, CAD editing, limits encoding, multi-port S-params/MIMO,
-tolerance Monte Carlo, TDR, NanoVNA .s1p import, and vector alignment.
+catalog discovery, CAD .stl/.obj import, CAD editing, limits encoding,
+multi-port S-params/MIMO, tolerance Monte Carlo, TDR, NanoVNA .s1p import,
+and vector alignment.
 """
 from __future__ import annotations
 
+import contextlib
 import math
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -36,8 +39,17 @@ from ..formulation.rwg import (
     recommended_max_surface_rwg_edges,
 )
 from ..formulation.rwg_meshes import SURFACE_PARAM_SPECS
+from ..io.cad_mesh import (
+    find_bridge_feed_edges,
+    find_feed_edge_nearest_xyz,
+    load_cad_mesh,
+    scale_imported_mesh_surface,
+    suggest_mesh_freq_hz,
+    validate_rwg_mesh,
+)
 from ..io.project import load_project, save_project
 from ..io.touchstone import read_s1p
+from ..model.builders import build_imported_mesh_document
 from ..model.document import SURFACE_TEMPLATES, AntennaDocument
 from ..model.elements import (
     apply_ground_and_altitude,
@@ -46,12 +58,14 @@ from ..model.elements import (
     scale_antenna_geometry,
     scale_surface_params,
 )
+from ..model.errors import MeshValidationError
 from ..model.ground_presets import GROUND_PRESETS
 from ..model.hashing import document_model_hash
 from ..presets import all_presets
 from .guides import (
     ANTENNA_METHODOLOGY_INSTRUCTIONS,
     render_methodology_guide,
+    render_optimization_guide,
     render_templates_guide,
     render_workflows_guide,
 )
@@ -121,7 +135,8 @@ def em_list_catalog(
     """List antenna templates (with guard bounds), presets, grounds, or RF design guides.
 
     Allowed ``kind`` values: ``all``, ``templates``, ``presets``, ``grounds``,
-    ``guides``, ``methodology``, ``workflows``, ``template_specs``.
+    ``guides``, ``methodology``, ``optimization``, ``workflows``,
+    ``template_specs``.
     """
     try:
         k = str(kind or "all").strip().lower()
@@ -171,16 +186,31 @@ def em_list_catalog(
                     }
                 )
             out["grounds"] = g_out
+            out["valid_ground_modes"] = ["free", "perfect", "real"]
+            out["set_ground_params"] = [
+                "mode ('free'|'perfect'|'real')",
+                "altitude_m (height above z=0 ground plane)",
+                "terrain (soil preset key for mode='real')",
+                "eps (relative permittivity for mode='real')",
+                "sigma_ms_per_m (conductivity mS/m for mode='real')",
+            ]
 
-        if k in ("all", "templates", "guides", "methodology", "template_specs"):
+        if k in ("all", "templates", "guides", "methodology", "optimization", "template_specs"):
             out["solver_limits"] = _live_solver_limits_dict()
 
         if k == "all":
-            out["guides_available"] = ["methodology", "workflows", "template_specs"]
+            out["guides_available"] = [
+                "methodology",
+                "optimization",
+                "workflows",
+                "template_specs",
+            ]
             out["methodology_summary"] = ANTENNA_METHODOLOGY_INSTRUCTIONS
 
         if k == "methodology":
             out["methodology_guide_md"] = render_methodology_guide()
+        elif k == "optimization":
+            out["optimization_guide_md"] = render_optimization_guide()
         elif k == "workflows":
             out["workflows_guide_md"] = render_workflows_guide()
         elif k == "template_specs":
@@ -190,6 +220,8 @@ def em_list_catalog(
             guides_map: dict[str, str] = {}
             if not q or "method" in q:
                 guides_map["methodology"] = render_methodology_guide()
+            if not q or "optim" in q or "tune" in q or "ridge" in q or "secant" in q:
+                guides_map["optimization"] = render_optimization_guide()
             if not q or "template" in q or "guard" in q:
                 guides_map["templates"] = render_templates_guide()
             if not q or "workflow" in q:
@@ -197,6 +229,7 @@ def em_list_catalog(
             if not guides_map:
                 guides_map = {
                     "methodology": render_methodology_guide(),
+                    "optimization": render_optimization_guide(),
                     "templates": render_templates_guide(),
                     "workflows": render_workflows_guide(),
                 }
@@ -239,19 +272,35 @@ def em_edit_antenna(
                 factor = float(p.get("factor", 1.0))
             if not (math.isfinite(factor) and factor > 0.0):
                 raise ValueError(f"scale factor must be finite > 0, got {factor!r}")
+
+            def _axis_scale(long_k: str, short_k: str) -> float:
+                raw_v = p.get(long_k) if p.get(long_k) is not None else p.get(short_k)
+                val = factor if raw_v is None else float(raw_v)
+                if not (math.isfinite(val) and val > 0.0):
+                    raise ValueError(f"{long_k} must be finite > 0, got {raw_v!r}")
+                return val
+
+            sx = _axis_scale("scale_x", "sx")
+            sy = _axis_scale("scale_y", "sy")
+            sz = _axis_scale("scale_z", "sz")
             if is_surf:
                 s0 = ant["surface"]
-                s0["params"] = scale_surface_params(
-                    str(s0["template"]), dict(s0.get("params") or {}), factor
-                )
+                if str(s0.get("template") or "") == "imported_mesh":
+                    ant["surface"] = scale_imported_mesh_surface(
+                        s0, factor, scale_x=sx, scale_y=sy, scale_z=sz
+                    )
+                else:
+                    s0["params"] = scale_surface_params(
+                        str(s0["template"]), dict(s0.get("params") or {}), factor
+                    )
             else:
                 keep_r = bool(p.get("keep_radius", True))
                 wire_ids = p.get("wire_ids")
                 dd = scale_antenna_geometry(
                     dd,
-                    scale_x=float(p.get("scale_x", factor)),
-                    scale_y=float(p.get("scale_y", factor)),
-                    scale_z=float(p.get("scale_z", factor)),
+                    scale_x=sx,
+                    scale_y=sy,
+                    scale_z=sz,
                     scale_diameter=1.0 if keep_r else factor,
                     wire_ids=wire_ids,
                 )
@@ -295,7 +344,24 @@ def em_edit_antenna(
             else:
                 dd = rotate_antenna_3d(dd, rx_deg=rx, ry_deg=ry, rz_deg=rz)
         elif act == "set_ground":
-            gmode = str(p.get("mode", "free")).strip().lower()
+            raw_mode = str(p.get("mode", "free")).strip().lower()
+            mode_aliases = {"pec": "perfect", "ideal": "perfect", "free_space": "free"}
+            gmode = mode_aliases.get(raw_mode, raw_mode)
+            if gmode not in ("free", "perfect", "real"):
+                raise ValueError(
+                    f"unknown ground mode {raw_mode!r}; valid modes are "
+                    "'free', 'perfect' (infinite PEC ground plane), or 'real' (lossy earth). "
+                    "For a finite metallic reflector/ground plate, use a 3D surface template "
+                    "such as 'patch_ground' or 'corner_reflector'."
+                )
+            bad_g_keys = sorted(
+                k for k in p if k in ("ground_l_m", "ground_w_m", "finite_ground")
+            )
+            if bad_g_keys:
+                raise ValueError(
+                    f"set_ground configures an infinite half-space ground ('free', 'perfect', "
+                    f"'real') at altitude_m, not a finite plate ({', '.join(bad_g_keys)})."
+                )
             eps = float(p.get("eps", 13.0))
             sig = float(p.get("sigma_ms_per_m", 5.0))
             terrain = str(p.get("terrain", "")).strip().lower()
@@ -307,7 +373,12 @@ def em_edit_antenna(
                 sig = float(hit.sigma_ms_per_m)
                 if gmode == "free":
                     gmode = "real"
-            alt = float(p["altitude_m"]) if p.get("altitude_m") is not None else None
+            raw_alt = (
+                p.get("altitude_m")
+                if p.get("altitude_m") is not None
+                else p.get("height_m")
+            )
+            alt = float(raw_alt) if raw_alt is not None else None
             dd, _lift = apply_ground_and_altitude(
                 dd, gmode, altitude_m=alt, eps=eps, sigma_ms_per_m=sig
             )
@@ -361,24 +432,54 @@ def em_edit_antenna(
                     raise ValueError(f"invalid freq_hz: {tf!r}")
                 dd["meta"]["freq_hz"] = tf
             surf_payload = p.get("surface") if isinstance(p.get("surface"), dict) else p
-            raw_updates = (
-                surf_payload.get("params")
-                if isinstance(surf_payload.get("params"), dict)
-                else surf_payload
-            )
-            cur_p = dict(s0.get("params") or {})
-            for k_p, v_p in dict(raw_updates).items():
-                sk = str(k_p)
-                if sk in ("template", "freq_hz", "offset_m", "rotation_deg"):
-                    continue
-                if isinstance(v_p, str):
-                    try:
+            if str(s0.get("template") or "") == "imported_mesh":
+                allowed_imp = {
+                    "template",
+                    "freq_hz",
+                    "feeds",
+                    "offset_m",
+                    "rotation_deg",
+                    "surface",
+                }
+                if "offset_m" in surf_payload and surf_payload["offset_m"] is not None:
+                    s0["offset_m"] = [float(x) for x in surf_payload["offset_m"]]
+                if "rotation_deg" in surf_payload and surf_payload["rotation_deg"] is not None:
+                    s0["rotation_deg"] = [float(x) for x in surf_payload["rotation_deg"]]
+                if "feeds" in surf_payload and surf_payload["feeds"] is not None:
+                    s0["feeds"] = list(surf_payload["feeds"])
+                bad_keys = sorted(
+                    k
+                    for k in surf_payload
+                    if str(k) not in allowed_imp
+                    and not (k == "params" and not surf_payload[k])
+                )
+                if bad_keys:
+                    raise ValueError(
+                        "imported_mesh is a fixed external CAD triangle mesh and does not have "
+                        f"parametric template dimensions ({', '.join(bad_keys)}). "
+                        "Use em_edit_antenna('scale', {'factor': ...} or {'target_freq_hz': ...}), "
+                        "'translate', 'rotate', 'set_ground', 'set_zref', or update "
+                        "'freq_hz'/'feeds'."
+                    )
+            else:
+                raw_updates = (
+                    surf_payload.get("params")
+                    if isinstance(surf_payload.get("params"), dict)
+                    else surf_payload
+                )
+                cur_p = dict(s0.get("params") or {})
+                for k_p, v_p in dict(raw_updates).items():
+                    sk = str(k_p)
+                    if sk in ("template", "freq_hz", "offset_m", "rotation_deg"):
+                        continue
+                    if isinstance(v_p, str):
+                        try:
+                            cur_p[sk] = float(v_p)
+                        except ValueError:
+                            cur_p[sk] = v_p
+                    else:
                         cur_p[sk] = float(v_p)
-                    except ValueError:
-                        cur_p[sk] = v_p
-                else:
-                    cur_p[sk] = float(v_p)
-            s0["params"] = cur_p
+                s0["params"] = cur_p
         else:
             raise ValueError(
                 f"unknown action {action!r}; expected one of scale, translate, "
@@ -387,10 +488,10 @@ def em_edit_antenna(
             )
 
         new_doc = AntennaDocument.from_dict(dd)
-        _validate_doc_guards(new_doc)
+        clamp_warnings = _validate_doc_guards(new_doc)
         target = out_path or project_path
         saved = save_project(new_doc, target)
-        return {
+        out_edit: dict[str, Any] = {
             "ok": True,
             "path": str(saved),
             "action": act,
@@ -399,6 +500,9 @@ def em_edit_antenna(
             "model_hash": document_model_hash(new_doc),
             "summary": new_doc.stats(),
         }
+        if clamp_warnings:
+            out_edit["warnings"] = clamp_warnings
+        return out_edit
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
@@ -512,14 +616,15 @@ def em_tolerance(
     """Run OAT tolerance sensitivity and seeded Monte Carlo yield analysis."""
     try:
         doc = load_project(project_path)
+        eff_backend = _resolve_backend(doc, backend)
         t_params = [parse_tolerance_spec(s) for s in specs]
-        sens = run_sensitivity(doc, t_params, backend_name=backend)
+        sens = run_sensitivity(doc, t_params, backend_name=eff_backend)
         mc = run_monte_carlo(
             doc,
             t_params,
             n_trials=max(2, min(200, int(trials))),
             seed=int(seed),
-            backend_name=backend,
+            backend_name=eff_backend,
         )
         return {
             "ok": True,
@@ -634,7 +739,8 @@ def em_align(
     try:
         doc = load_project(project_path)
         freq = float(doc.meta.freq_hz if freq_hz is None else freq_hz)
-        basis = build_alignment_basis(doc, freq, backend_name=backend, step_deg=5.0)
+        eff_backend = _resolve_backend(doc, backend)
+        basis = build_alignment_basis(doc, freq, backend_name=eff_backend, step_deg=5.0)
         parts = []
         for tok in str(weights).split(","):
             t = tok.strip()
@@ -662,6 +768,145 @@ def em_align(
             "max_azimuth_deg": _jfloat(sup.max_azimuth_deg),
             "p_acc_w": _jfloat(sup.p_acc_w),
             "applied_path": applied_path,
+        }
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def em_import_cad_mesh(
+    mesh_path: str,
+    out_path: str,
+    unit: str = "mm",
+    freq_hz: float | None = None,
+    feed_xyz: list[float] | None = None,
+    bridge_groups: list[str] | None = None,
+    feed_edge_idx: int | None = None,
+    voltage_v: float = 1.0,
+    phase_deg: float = 0.0,
+    zref_ohm: float = 50.0,
+    name: str | None = None,
+) -> dict[str, Any]:
+    """Import a 3D CAD surface mesh (.stl / .obj), validate RWG gates, and save a project."""
+    try:
+        src = Path(str(mesh_path or "").strip()).expanduser()
+        if not str(mesh_path or "").strip():
+            raise ValueError("mesh_path must be non-empty")
+        mesh = load_cad_mesh(src, unit=str(unit or "mm").strip().lower())
+        if freq_hz is None:
+            suggested = suggest_mesh_freq_hz(src, mesh.vertices_m, mesh.triangles)
+            if suggested is None:
+                raise MeshValidationError(
+                    "could not auto-estimate a valid RWG frequency for this mesh; "
+                    "pass freq_hz explicitly"
+                )
+            eff_freq = float(suggested)
+        else:
+            eff_freq = float(freq_hz)
+            if not (math.isfinite(eff_freq) and eff_freq > 0.0):
+                raise ValueError(f"freq_hz must be finite and > 0, got {freq_hz!r}")
+
+        edges, rep = validate_rwg_mesh(
+            mesh.vertices_m, mesh.triangles, freq_hz=eff_freq
+        )
+
+        # Resolve excitation feed edge(s)
+        feed_indices: list[int] = []
+        feed_method = "auto"
+        if feed_edge_idx is not None:
+            idx = int(feed_edge_idx)
+            if not (0 <= idx < len(edges)):
+                raise MeshValidationError(
+                    f"feed_edge_idx={idx} out of range (0..{len(edges) - 1})"
+                )
+            feed_indices = [idx]
+            feed_method = "edge"
+        elif bridge_groups is not None:
+            if not isinstance(bridge_groups, (list, tuple)) or len(bridge_groups) != 2:
+                raise ValueError("bridge_groups must be a 2-element list [group_a, group_b]")
+            feed_indices = list(
+                find_bridge_feed_edges(
+                    mesh.triangles,
+                    edges,
+                    mesh.groups,
+                    str(bridge_groups[0]),
+                    str(bridge_groups[1]),
+                )
+            )
+            feed_method = "bridge"
+        elif feed_xyz is not None:
+            if not isinstance(feed_xyz, (list, tuple)) or len(feed_xyz) != 3:
+                raise ValueError("feed_xyz must be a 3-element list [x_m, y_m, z_m]")
+            idx, _dist = find_feed_edge_nearest_xyz(
+                mesh.vertices_m,
+                edges,
+                (float(feed_xyz[0]), float(feed_xyz[1]), float(feed_xyz[2])),
+            )
+            feed_indices = [int(idx)]
+            feed_method = "xyz"
+        else:
+            groups_sorted = sorted((mesh.groups or {}).keys())
+            if len(groups_sorted) >= 2:
+                with contextlib.suppress(MeshValidationError):
+                    b_edges = find_bridge_feed_edges(
+                        mesh.triangles,
+                        edges,
+                        mesh.groups,
+                        groups_sorted[0],
+                        groups_sorted[1],
+                    )
+                    if b_edges:
+                        feed_indices = list(b_edges)
+                        feed_method = f"auto_bridge({groups_sorted[0]},{groups_sorted[1]})"
+            if not feed_indices:
+                centroid = np.asarray(mesh.vertices_m, dtype=np.float64).mean(axis=0)
+                mids = np.array(
+                    [
+                        0.5 * (mesh.vertices_m[int(e.u)] + mesh.vertices_m[int(e.v)])
+                        for e in edges
+                    ],
+                    dtype=np.float64,
+                )
+                best = int(np.argmin(np.linalg.norm(mids - centroid[None, :], axis=1)))
+                feed_indices = [best]
+                feed_method = "auto_centroid_edge"
+
+        feeds = [
+            {
+                "edge_idx": int(ei),
+                "voltage_v": float(voltage_v),
+                "phase_deg": float(phase_deg),
+            }
+            for ei in feed_indices
+        ]
+        proj_name = str(name or src.stem or "imported-mesh").strip()
+        doc = build_imported_mesh_document(
+            mesh,
+            freq_hz=eff_freq,
+            feeds=feeds,
+            name=proj_name,
+            zref_ohm=float(zref_ohm),
+        )
+        _validate_doc_guards(doc)
+        saved = save_project(doc, out_path)
+        return {
+            "ok": True,
+            "path": str(saved),
+            "source_mesh": str(src),
+            "source_format": mesh.source_format,
+            "unit": str(unit or "mm").strip().lower(),
+            "freq_hz": eff_freq,
+            "zref_ohm": float(zref_ohm),
+            "n_vertices": int(rep.n_vertices),
+            "n_triangles": int(rep.n_triangles),
+            "n_rwg_edges": int(rep.n_rwg_edges),
+            "feed_method": feed_method,
+            "feeds": feeds,
+            "bbox_min_mm": [round(float(x * 1000.0), 3) for x in rep.bbox_min_m],
+            "bbox_max_mm": [round(float(x * 1000.0), 3) for x in rep.bbox_max_m],
+            "matrix_mb": round(float(rep.matrix_mb), 3),
+            "warnings": list(rep.warnings),
+            "model_hash": document_model_hash(doc),
+            "summary": doc.stats(),
         }
     except Exception as exc:  # noqa: BLE001
         return _err(exc)

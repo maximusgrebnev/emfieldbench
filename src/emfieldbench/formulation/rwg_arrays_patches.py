@@ -88,14 +88,52 @@ def build_vivaldi_tsa(
     """
     lam = C0 / float(freq_hz)
     n_el = max(1, min(8, int(round(n_elements))))
-    pitch = float(pitch_m) if pitch_m is not None else 0.48 * lam
+    req_pitch = float(pitch_m) if pitch_m is not None else 0.48 * lam
+    pitch = req_pitch
     flen = float(flare_len_m) if flare_len_m is not None else 1.30 * lam
-    mouth = float(mouth_w_m) if mouth_w_m is not None else min(0.44 * lam, 0.92 * pitch)
-    mouth = min(mouth, 0.94 * pitch)
-    throat = float(throat_w_m) if throat_w_m is not None else min(0.024 * lam, 0.25 * mouth)
-    throat = max(1e-4, min(throat, 0.45 * mouth))
+    req_mouth = float(mouth_w_m) if mouth_w_m is not None else min(0.44 * lam, 0.92 * pitch)
+    mouth = req_mouth
+    clamped_params: dict[str, dict[str, Any]] = {}
+    if mouth > 0.94 * pitch:
+        if n_el == 1 and mouth_w_m is not None:
+            # Isolated single element has no neighboring blades to overlap:
+            # expand fin envelope so requested mouth_w_m is genuinely honored.
+            pitch = max(pitch, mouth / 0.92)
+            clamped_params["pitch_m"] = {
+                "requested": req_pitch,
+                "effective": pitch,
+                "reason": (
+                    f"single-element blade width auto-expanded from {req_pitch:.6g} m "
+                    f"to {pitch:.6g} m to fit mouth_w_m={mouth:.6g} m inside fins"
+                ),
+            }
+        else:
+            mouth = 0.94 * pitch
+            clamped_params["mouth_w_m"] = {
+                "requested": req_mouth,
+                "effective": mouth,
+                "reason": (
+                    f"clamped to 0.94 * pitch_m ({mouth:.6g} m) so adjacent array "
+                    "elements do not overlap; increase pitch_m to widen mouth_w_m"
+                ),
+            }
+    req_throat = float(throat_w_m) if throat_w_m is not None else min(0.024 * lam, 0.25 * mouth)
+    throat = max(1e-4, min(req_throat, 0.45 * mouth))
+    if abs(throat - req_throat) > max(1e-7, 1e-4 * abs(req_throat)):
+        clamped_params["throat_w_m"] = {
+            "requested": req_throat,
+            "effective": throat,
+            "reason": f"clamped to valid throat slot range [0.0001, {0.45 * mouth:.6g}] m",
+        }
     blen = float(back_len_m) if back_len_m is not None else 0.32 * lam
-    rate = max(0.5, min(8.0, float(exp_rate)))
+    req_rate = float(exp_rate)
+    rate = max(0.5, min(8.0, req_rate))
+    if abs(rate - req_rate) > 1e-6:
+        clamped_params["exp_rate"] = {
+            "requested": req_rate,
+            "effective": rate,
+            "reason": "clamped to [0.5, 8.0]",
+        }
     na = max(5, min(18, int(round(n_axial))))
     nf = max(1, min(4, int(round(n_fin))))
 
@@ -224,7 +262,7 @@ def build_vivaldi_tsa(
         g for idx, g in enumerate(port_groups) if idx != c_idx
     ]
 
-    return verts, tris, edges, feeds, {
+    meta_out: dict[str, Any] = {
         "kind": "vivaldi_tsa",
         "n_elements": n_el,
         "pitch_m": pitch,
@@ -232,10 +270,14 @@ def build_vivaldi_tsa(
         "mouth_w_m": mouth,
         "throat_w_m": throat,
         "back_len_m": blen,
+        "exp_rate": rate,
         "steer_az_deg": float(steer_az_deg),
         "port_edge_groups": ordered_ports,
         "wavelength_m": lam,
     }
+    if clamped_params:
+        meta_out["clamped_params"] = clamped_params
+    return verts, tris, edges, feeds, meta_out
 
 
 # ---------------------------------------------------------------------------

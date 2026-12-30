@@ -18,6 +18,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+DEFAULT_AI_MAX_STEPS: int = 32
+MAX_AI_MAX_STEPS: int = 99
 AI_PERMISSION_SCOPES: tuple[str, ...] = (
     "workspace_write",
     "external_files",
@@ -415,7 +417,7 @@ class AppSettings:
     ai_opencode_config: str = ""
     ai_active_model: str = ""
     ai_reasoning_effort: str = "auto"
-    ai_max_steps: int = 12
+    ai_max_steps: int = DEFAULT_AI_MAX_STEPS
     ai_workspace_dir: str = ""
     ai_permissions: dict[str, str] = field(default_factory=default_ai_permissions)
 
@@ -433,9 +435,9 @@ class AppSettings:
         if left_panel != "none" and left_panel == right_panel:
             left_panel = "none"
         try:
-            ai_steps = max(1, min(30, int(self.ai_max_steps)))
+            ai_steps = max(1, min(MAX_AI_MAX_STEPS, int(self.ai_max_steps)))
         except (TypeError, ValueError):
-            ai_steps = 12
+            ai_steps = DEFAULT_AI_MAX_STEPS
         backend = (self.default_backend
                    if self.default_backend in VALID_BACKENDS
                    else "galerkin_pws")

@@ -148,18 +148,24 @@ def format_token_count(n: int) -> str:
     return str(val)
 
 
-def estimate_text_tokens(text: Any) -> int:
-    """Fast cross-model token estimate (~3.7 chars/token, conservative for JSON/code)."""
+def estimate_text_tokens(text: Any, *, chars_per_token: float = 3.7) -> int:
+    """Fast cross-model token estimate (~3.7 chars/tok prose; ~2.6 for dense JSON)."""
     if text is None:
         return 0
     s = text if isinstance(text, str) else json.dumps(text, ensure_ascii=False, default=str)
     if not s:
         return 0
-    return max(1, int(math.ceil(len(s) / 3.7)))
+    cpt = max(1.0, float(chars_per_token))
+    return max(1, int(math.ceil(len(s) / cpt)))
 
 
 def estimate_messages_tokens(messages: list[dict[str, Any]] | None) -> int:
-    """Estimate token count for a sequence of OpenAI-compatible chat messages."""
+    """Estimate token count for a sequence of OpenAI-compatible chat messages.
+
+    Dense numeric JSON tool payloads and tool-call argument dicts tokenize at
+    roughly ~2.5-2.7 chars/token on modern BPE tokenizers (Mistral/Qwen/Muse),
+    so tool messages use a tighter ratio than natural-language prose.
+    """
     if not messages:
         return 0
     total = 3  # assistant priming overhead
@@ -167,12 +173,14 @@ def estimate_messages_tokens(messages: list[dict[str, Any]] | None) -> int:
         if not isinstance(msg, dict):
             continue
         total += 6  # role/framing overhead
+        role = msg.get("role")
         content = msg.get("content")
         if content:
-            total += estimate_text_tokens(content)
+            cpt = 2.6 if role == "tool" else 3.5
+            total += estimate_text_tokens(content, chars_per_token=cpt)
         tool_calls = msg.get("tool_calls")
         if tool_calls:
-            total += estimate_text_tokens(tool_calls) + 8
+            total += estimate_text_tokens(tool_calls, chars_per_token=2.6) + 8
         if msg.get("name"):
             total += estimate_text_tokens(msg.get("name"))
     return total
@@ -182,7 +190,7 @@ def estimate_tools_tokens(tool_schemas: list[dict[str, Any]] | None) -> int:
     """Estimate prompt token overhead contributed by registered tool JSON schemas."""
     if not tool_schemas:
         return 0
-    return estimate_text_tokens(tool_schemas)
+    return estimate_text_tokens(tool_schemas, chars_per_token=2.8)
 
 
 def extract_usage_tokens(response: dict[str, Any] | None) -> dict[str, int]:
@@ -340,6 +348,8 @@ def _deterministic_compact_summary(
         role = str(m.get("role") or "")
         if m.get("_compacted"):
             prev = str(m.get("_summary_body") or m.get("content") or "").strip()
+            while prev.startswith("### Prior Summary"):
+                prev = prev[len("### Prior Summary") :].lstrip("\n ")
             if prev:
                 prior_summaries.append(prev[:700])
             continue

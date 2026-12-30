@@ -21,6 +21,7 @@ from .context import (
     AUTO_COMPACT_THRESHOLD,
     compact_thread_messages,
     compute_context_usage,
+    estimate_messages_tokens,
     extract_usage_tokens,
 )
 from .guides import ANTENNA_METHODOLOGY_INSTRUCTIONS
@@ -87,10 +88,12 @@ is not set, ask for or create a project path before mutating anything.
 MUTATING_TOOLS = frozenset({
     "em_build_template",
     "em_load_preset",
+    "em_import_cad_mesh",
     "em_update_geometry",
     "em_edit_antenna",
     "em_optimize",
     "em_match",
+    "em_align",
     "em_rev_branch",
     "em_rev_commit",
     "em_set_limits",
@@ -381,7 +384,7 @@ def chat_completion_request(
     *,
     tools: list[dict[str, Any]] | None = None,
     temperature: float = 0.2,
-    timeout_s: float = 120.0,
+    timeout_s: float = 300.0,
     reasoning_effort: str = "",
 ) -> dict[str, Any]:
     """POST an OpenAI-compatible chat completion via ``urllib.request``."""
@@ -563,6 +566,121 @@ def _resolve_artifact_tool_paths(
     return resolved
 
 
+def _is_context_overflow_error(exc: Exception) -> bool:
+    """Return True when an LLM API error indicates prompt context-window overflow."""
+    low = str(exc).lower()
+    markers = (
+        "exceeds the context window",
+        "leaves no room to answer",
+        "context_length_exceeded",
+        "maximum context length",
+        "context length",
+        "prompt is too long",
+        "too many tokens",
+    )
+    return any(m in low for m in markers)
+
+
+def _split_current_turn_tail(turn_msgs: list[dict[str, Any]]) -> int | None:
+    """Find a safe assistant-message boundary to compact older steps of the current turn.
+
+    Keeps ``turn_msgs[0]`` (the active user prompt) and at least the latest
+    complete assistant+tool exchange intact so the model retains the immediate
+    tool outputs it just received.
+    """
+    if len(turn_msgs) < 5:
+        return None
+    assistant_idxs = [
+        idx
+        for idx in range(1, len(turn_msgs))
+        if isinstance(turn_msgs[idx], dict) and turn_msgs[idx].get("role") == "assistant"
+    ]
+    if len(assistant_idxs) < 2:
+        return None
+    # Keep the latest assistant(+tools) exchange; if many exist, keep the last 2
+    keep_from = assistant_idxs[-2] if len(assistant_idxs) >= 4 else assistant_idxs[-1]
+    return keep_from if 1 < keep_from < len(turn_msgs) else None
+
+
+def _sanitize_openai_history(
+    messages: list[dict[str, Any]],
+    *,
+    close_trailing_tools: bool = True,
+) -> list[dict[str, Any]]:
+    """Repair interrupted tool-call/tool-result sequences and adjacent user turns.
+
+    When ``close_trailing_tools=True`` (for prior history before a new user turn),
+    a trailing ``role="tool"`` sequence is closed with a brief assistant note so
+    strict OpenAI / Mistral templates never see ``[..., tool, user]``.
+    When ``close_trailing_tools=False`` (for an active wire turn), a trailing
+    ``role="tool"`` batch is kept open as expected for the model's next step.
+    """
+    out: list[dict[str, Any]] = []
+    i = 0
+    n = len(messages)
+    while i < n:
+        msg = messages[i]
+        role = msg.get("role")
+        if role == "assistant" and msg.get("tool_calls"):
+            tcs = [tc for tc in (msg.get("tool_calls") or []) if isinstance(tc, dict)]
+            expected_ids = [str(tc.get("id") or "") for tc in tcs]
+            # Collect immediately following tool messages
+            j = i + 1
+            seen_tools: list[dict[str, Any]] = []
+            seen_ids: set[str] = set()
+            while j < n and messages[j].get("role") == "tool":
+                seen_tools.append(messages[j])
+                seen_ids.add(str(messages[j].get("tool_call_id") or ""))
+                j += 1
+            out.append(msg)
+            out.extend(seen_tools)
+            # Synthesize interrupted placeholders for any missing tool_call responses
+            for tc, cid in zip(tcs, expected_ids, strict=False):
+                if cid and cid not in seen_ids:
+                    fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                    tname = str(fn.get("name") or tc.get("name") or "tool")
+                    out.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": cid,
+                            "name": tname,
+                            "content": '{"ok": false, "error": "interrupted before completion"}',
+                        }
+                    )
+            # Close the tool sequence before a subsequent user turn (or at the
+            # end of prior history before appending the new user turn).
+            if (j < n and messages[j].get("role") == "user") or (
+                j >= n and close_trailing_tools
+            ):
+                out.append(
+                    {
+                        "role": "assistant",
+                        "content": "(Previous turn was interrupted before the final response.)",
+                    }
+                )
+            i = j
+            continue
+        if role == "tool":
+            # Orphaned tool result without preceding assistant tool_calls: skip
+            i += 1
+            continue
+        if (
+            role == "user"
+            and out
+            and out[-1].get("role") == "user"
+            and isinstance(out[-1].get("content"), str)
+            and isinstance(msg.get("content"), str)
+        ):
+            merged = dict(out[-1])
+            merged["content"] = f"{out[-1]['content']}\n\n{msg['content']}"
+            out[-1] = merged
+            i += 1
+            continue
+        out.append(msg)
+        i += 1
+    return out
+
+
 def run_copilot_turn(
     endpoint: ModelEndpoint,
     history_messages: list[dict[str, Any]],
@@ -579,7 +697,7 @@ def run_copilot_turn(
     session_grants: set[tuple[str, str]] | None = None,
     permission_checker: Callable[[dict[str, Any]], str] | None = None,
     lang: str = "en",
-    max_steps: int = 12,
+    max_steps: int = 32,
     reasoning_effort: str = "",
     auto_compact: bool = True,
     compact_threshold: float = AUTO_COMPACT_THRESHOLD,
@@ -649,11 +767,13 @@ def run_copilot_turn(
 
     _t0 = _time.monotonic()
     _openai_keys = ("role", "content", "tool_calls", "tool_call_id", "name")
-    clean_history = [
-        {k: v for k, v in m.items() if k in _openai_keys}
-        for m in history_messages
-        if isinstance(m, dict)
-    ]
+    clean_history = _sanitize_openai_history(
+        [
+            {k: v for k, v in m.items() if k in _openai_keys}
+            for m in history_messages
+            if isinstance(m, dict)
+        ]
+    )
 
     result = CopilotTurnResult(context_limit=int(endpoint.context_limit or 32768))
     system_text = build_system_prompt(
@@ -687,30 +807,61 @@ def run_copilot_turn(
         return _finish()
 
     # Auto-compaction pre-flight when conversation approaches context limit
+    ctx_limit = max(1024, int(endpoint.context_limit or 32768))
     raw_history = [dict(m) for m in history_messages if isinstance(m, dict)]
+
+    def _clean_msg(m: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in m.items() if k in _openai_keys}
+
     if auto_compact and raw_history:
         pre_usage = compute_context_usage(
             [*raw_history, user_message],
-            context_limit=int(endpoint.context_limit or 32768),
+            context_limit=ctx_limit,
             system_prompt=system_text,
             tool_schemas=eff_tool_schemas,
             threshold=compact_threshold,
         )
         if pre_usage.needs_compact:
             _emit(on_event, {"type": "status", "text": "compacting context"})
+            # Choose keep_recent_turns BEFORE calling the LLM so a giant recent
+            # turn compacts in a single pass instead of calling the LLM twice.
+            chosen_keep = 2
+            user_idxs = [
+                i
+                for i, m in enumerate(raw_history)
+                if m.get("role") == "user" and not m.get("_compacted")
+            ]
+            for cand_keep in (2, 1, 0):
+                chosen_keep = cand_keep
+                tail_preview = (
+                    raw_history[user_idxs[-cand_keep] :]
+                    if cand_keep > 0 and len(user_idxs) > cand_keep
+                    else ([] if cand_keep == 0 else raw_history)
+                )
+                est_after = compute_context_usage(
+                    [
+                        {"role": "user", "content": "x" * 1200},
+                        *tail_preview,
+                        user_message,
+                    ],
+                    context_limit=ctx_limit,
+                    system_prompt=system_text,
+                    tool_schemas=eff_tool_schemas,
+                    threshold=compact_threshold,
+                )
+                if not est_after.needs_compact:
+                    break
             comp = compact_thread_messages(
                 raw_history,
                 endpoint=endpoint,
                 request_fn=request_fn,
+                keep_recent_turns=chosen_keep,
                 lang=lang,
                 auto=True,
             )
             if comp.compacted:
                 raw_history = comp.messages
-                clean_history = [
-                    {k: v for k, v in m.items() if k in _openai_keys}
-                    for m in raw_history
-                ]
+                clean_history = _sanitize_openai_history([_clean_msg(m) for m in raw_history])
                 result.compacted_history = list(raw_history)
                 result.compaction_summary = {
                     "before_tokens": comp.before_tokens,
@@ -734,11 +885,13 @@ def run_copilot_turn(
         user_message,
     ]
     result.new_messages.append(user_message)
+    last_reported_prompt = 0
+    last_reported_msg_count = 0
 
     def _emit_live_usage(reported_prompt: int = 0) -> None:
         u = compute_context_usage(
             messages[1:],
-            context_limit=int(endpoint.context_limit or 32768),
+            context_limit=ctx_limit,
             system_prompt=system_text,
             tool_schemas=eff_tool_schemas,
             reported_prompt_tokens=reported_prompt,
@@ -758,46 +911,175 @@ def run_copilot_turn(
             },
         )
 
+    def _projected_prompt_tokens() -> int:
+        base_u = compute_context_usage(
+            messages[1:],
+            context_limit=ctx_limit,
+            system_prompt=system_text,
+            tool_schemas=eff_tool_schemas,
+            threshold=compact_threshold,
+        )
+        est_now = base_u.used_tokens
+        if last_reported_prompt > 0 and 0 < last_reported_msg_count <= len(messages):
+            delta = estimate_messages_tokens(messages[last_reported_msg_count:])
+            return max(est_now, last_reported_prompt + delta)
+        return est_now
+
+    def _compact_mid_turn(*, use_llm: bool) -> bool:
+        """Compact prior turns (and if still over budget, older steps of this turn)."""
+        nonlocal raw_history, messages, last_reported_prompt, last_reported_msg_count
+
+        before_all = _projected_prompt_tokens()
+        did_any = False
+        summarized_total = 0
+        used_llm_any = False
+
+        # Stage A: summarize all prior conversation turns before the current user turn
+        has_compactable_prior = bool(
+            raw_history
+            and not (len(raw_history) == 1 and raw_history[0].get("_compacted"))
+        )
+        if has_compactable_prior:
+            _emit(on_event, {"type": "status", "text": "compacting context"})
+            comp_a = compact_thread_messages(
+                raw_history,
+                endpoint=endpoint if use_llm else None,
+                request_fn=request_fn if use_llm else None,
+                keep_recent_turns=0,
+                lang=lang,
+                auto=True,
+            )
+            if comp_a.compacted:
+                raw_history = comp_a.messages
+                did_any = True
+                summarized_total += comp_a.summarized_count
+                used_llm_any = used_llm_any or comp_a.used_llm
+                messages = [
+                    {"role": "system", "content": system_text},
+                    *_sanitize_openai_history([_clean_msg(m) for m in raw_history]),
+                    *[_clean_msg(m) for m in result.new_messages],
+                ]
+                last_reported_prompt = 0
+                last_reported_msg_count = 0
+
+        # Stage B: if the current turn alone still exceeds threshold, summarize
+        # older assistant/tool iterations inside result.new_messages while keeping
+        # result.new_messages[0] (the user prompt) and the latest tool exchange.
+        still_over = _projected_prompt_tokens() >= int(ctx_limit * compact_threshold)
+        if (not did_any) or still_over:
+            split_idx = _split_current_turn_tail(result.new_messages)
+            if split_idx is not None:
+                older_chunk = [*raw_history, *result.new_messages[:split_idx]]
+                if len(older_chunk) >= 2:
+                    _emit(on_event, {"type": "status", "text": "compacting context"})
+                    comp_b = compact_thread_messages(
+                        older_chunk,
+                        endpoint=endpoint if use_llm else None,
+                        request_fn=request_fn if use_llm else None,
+                        keep_recent_turns=0,
+                        lang=lang,
+                        auto=True,
+                    )
+                    if comp_b.compacted:
+                        raw_history = comp_b.messages
+                        result.new_messages = [
+                            result.new_messages[0],
+                            *result.new_messages[split_idx:],
+                        ]
+                        did_any = True
+                        summarized_total += comp_b.summarized_count
+                        used_llm_any = used_llm_any or comp_b.used_llm
+                        messages = [
+                            {"role": "system", "content": system_text},
+                            *_sanitize_openai_history([_clean_msg(m) for m in raw_history]),
+                            *[_clean_msg(m) for m in result.new_messages],
+                        ]
+                        last_reported_prompt = 0
+                        last_reported_msg_count = 0
+
+        if not did_any:
+            return False
+
+        after_all = _projected_prompt_tokens()
+        result.compacted_history = list(raw_history)
+        result.compaction_summary = {
+            "before_tokens": before_all,
+            "after_tokens": after_all,
+            "summarized_count": summarized_total,
+            "kept_count": len(result.new_messages),
+            "used_llm": used_llm_any,
+            "auto": True,
+            "mid_turn": True,
+        }
+        _emit(on_event, {"type": "compacted", **result.compaction_summary})
+        _emit_live_usage(0)
+        return True
+
+    def _call_model() -> dict[str, Any]:
+        wire_messages = [
+            messages[0],
+            *_sanitize_openai_history(messages[1:], close_trailing_tools=False),
+        ]
+        eff_arg = str(reasoning_effort or "").strip().lower()
+        if eff_arg and eff_arg != "auto":
+            try:
+                return request_fn(
+                    endpoint,
+                    wire_messages,
+                    tools=eff_tool_schemas or None,
+                    temperature=0.2,
+                    timeout_s=300.0,
+                    reasoning_effort=eff_arg,
+                )
+            except TypeError as exc:
+                if "reasoning_effort" not in str(exc):
+                    raise
+                return request_fn(
+                    endpoint,
+                    wire_messages,
+                    tools=eff_tool_schemas or None,
+                    temperature=0.2,
+                    timeout_s=300.0,
+                )
+        return request_fn(
+            endpoint,
+            wire_messages,
+            tools=eff_tool_schemas or None,
+            temperature=0.2,
+            timeout_s=300.0,
+        )
+
+    overflow_retries = 0
     for _step in range(max(0, max_steps)):
         if _is_cancelled(cancel_check):
             result.cancelled = True
             _emit(on_event, {"type": "status", "text": "cancelled"})
             return _finish()
+        # Proactive mid-turn auto-compaction before context approaches limit
+        if (
+            auto_compact
+            and _step > 0
+            and _projected_prompt_tokens() >= int(ctx_limit * compact_threshold)
+        ):
+            _compact_mid_turn(use_llm=True)
         result.steps_used += 1
         _emit(on_event, {"type": "status", "text": "requesting model response"})
-        try:
-            eff_arg = str(reasoning_effort or "").strip().lower()
-            if eff_arg and eff_arg != "auto":
-                try:
-                    response = request_fn(
-                        endpoint,
-                        messages,
-                        tools=eff_tool_schemas or None,
-                        temperature=0.2,
-                        timeout_s=120.0,
-                        reasoning_effort=eff_arg,
-                    )
-                except TypeError as exc:
-                    if "reasoning_effort" not in str(exc):
-                        raise
-                    response = request_fn(
-                        endpoint,
-                        messages,
-                        tools=eff_tool_schemas or None,
-                        temperature=0.2,
-                        timeout_s=120.0,
-                    )
-            else:
-                response = request_fn(
-                    endpoint,
-                    messages,
-                    tools=eff_tool_schemas or None,
-                    temperature=0.2,
-                    timeout_s=120.0,
-                )
-        except Exception as exc:  # noqa: BLE001 - surface as turn error
-            result.error = str(exc) or exc.__class__.__name__
-            return _finish()
+        while True:
+            try:
+                response = _call_model()
+                break
+            except Exception as exc:  # noqa: BLE001 - surface as turn error
+                if (
+                    auto_compact
+                    and _is_context_overflow_error(exc)
+                    and overflow_retries < 2
+                    and _compact_mid_turn(use_llm=False)
+                ):
+                    overflow_retries += 1
+                    _emit(on_event, {"type": "status", "text": "retrying after compaction"})
+                    continue
+                result.error = str(exc) or exc.__class__.__name__
+                return _finish()
         if not isinstance(response, dict):
             result.error = "invalid response from model: not a JSON object"
             return _finish()
@@ -807,7 +1089,11 @@ def run_copilot_turn(
             result.completion_tokens += int(usage_map.get("completion_tokens", 0))
             if usage_map.get("total_tokens"):
                 result.total_tokens = int(usage_map["total_tokens"])
-        _emit_live_usage(int(usage_map.get("prompt_tokens", 0)))
+        rep_prompt = int(usage_map.get("prompt_tokens", 0))
+        if rep_prompt > 0:
+            last_reported_prompt = rep_prompt
+            last_reported_msg_count = len(messages)
+        _emit_live_usage(rep_prompt)
 
         assistant = _extract_message(response)
         content = assistant.get("content")

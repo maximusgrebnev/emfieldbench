@@ -861,7 +861,6 @@ def build_surface_mesh_from_spec(
         edges, report = validate_rwg_mesh(verts, tris, freq_hz=float(design_freq_hz))
         raw_feeds = list(_get("feeds") or [])
         feeds = []
-        port_groups: list[list[tuple[int, complex]]] = []
         for fi, fdict in enumerate(raw_feeds):
             ei = int(fdict["edge_idx"])
             if not (0 <= ei < len(edges)):
@@ -873,7 +872,33 @@ def build_surface_mesh_from_spec(
             ph_deg = float(fdict.get("phase_deg", 0.0))
             v_c = complex(vmag * np.exp(1j * math.radians(ph_deg)))
             feeds.append((ei, v_c))
-            port_groups.append([(ei, v_c)])
+        # Group contiguous feed edges sharing a vertex into one parallel slit port,
+        # while keeping spatially disjoint feed edges as independent multi-ports.
+        port_groups: list[list[tuple[int, complex]]] = []
+        if feeds:
+            n_f = len(feeds)
+            f_parent = list(range(n_f))
+
+            def _f_find(x: int) -> int:
+                while f_parent[x] != x:
+                    f_parent[x] = f_parent[f_parent[x]]
+                    x = f_parent[x]
+                return x
+
+            vert_owner: dict[int, int] = {}
+            for fi, (ei, _vc) in enumerate(feeds):
+                e = edges[ei]
+                for vid in (int(e.u), int(e.v)):
+                    if vid in vert_owner:
+                        ra, rb = _f_find(vert_owner[vid]), _f_find(fi)
+                        if ra != rb:
+                            f_parent[max(ra, rb)] = min(ra, rb)
+                    else:
+                        vert_owner[vid] = fi
+            grouped: dict[int, list[tuple[int, complex]]] = {}
+            for fi, item in enumerate(feeds):
+                grouped.setdefault(_f_find(fi), []).append(item)
+            port_groups = [grouped[k] for k in sorted(grouped)]
         verts = np.array(verts, dtype=np.float64, copy=True)
         if any(abs(a) > 1e-12 for a in rot):
             center = 0.5 * (verts.min(axis=0) + verts.max(axis=0))

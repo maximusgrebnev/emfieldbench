@@ -54,6 +54,7 @@ from .guides import (
     MCP_GUIDE_RESOURCES,
     MCP_WORKFLOW_PROMPTS,
     render_methodology_guide,
+    render_optimization_guide,
     render_templates_guide,
     render_workflows_guide,
 )
@@ -142,6 +143,7 @@ __all__ = [
     "parse_slash_command",
     "remove_mcp_harness",
     "render_methodology_guide",
+    "render_optimization_guide",
     "render_templates_guide",
     "render_workflows_guide",
     "resolve_harness_config_path",

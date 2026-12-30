@@ -491,6 +491,9 @@ def _make_workbench_class():
             self._quick_topic_btns: list[tuple[QPushButton, str, str, str]] = []
             self._last_wire_backend: str | None = None
             self._surface_param_spins: dict[str, QDoubleSpinBox] = {}
+            self._surface_param_combos: dict[
+                str, tuple[CleanComboBox, list[tuple[str, int]]]
+            ] = {}
             self._surface_param_labels: dict[str, QLabel] = {}
             self._surface_tpl_active: str = ""
             self._populating_surface_panel: bool = False
@@ -1278,6 +1281,7 @@ def _make_workbench_class():
                 ("m_open", self._dialog_open, "Ctrl+O"),
                 ("m_import_maa", self._dialog_open_maa, None),
                 ("m_import_wires", self.import_wires_table_dialog, None),
+                ("m_import_cad_mesh", self.import_cad_mesh_dialog, None),
                 ("m_save", self._action_save, "Ctrl+S"),
                 ("m_save_as", self._dialog_save_as, "Ctrl+Shift+S"),
                 ("m_save_preset", self._on_preset_save, None),
@@ -2624,6 +2628,24 @@ def _make_workbench_class():
             self.surface_note_lbl.setWordWrap(True)
             splay.addWidget(self.surface_note_lbl)
 
+            self.aesa_bar = QFrame()
+            self.aesa_bar.setObjectName("InfoCard")
+            ab_lay = QHBoxLayout(self.aesa_bar)
+            ab_lay.setContentsMargins(10, 6, 10, 6)
+            ab_lay.setSpacing(8)
+            self.aesa_footprint_lbl = QLabel("")
+            self.aesa_footprint_lbl.setObjectName("MutedLabel")
+            self.aesa_footprint_lbl.setWordWrap(True)
+            ab_lay.addWidget(self.aesa_footprint_lbl, 1)
+            self.btn_aesa_multiport = self._btn(
+                "s3d_aesa_multiport_btn", self.export_aesa_to_multiport
+            )
+            self.btn_aesa_multiport.setObjectName("ToolButton")
+            self.btn_aesa_multiport.setFixedHeight(26)
+            ab_lay.addWidget(self.btn_aesa_multiport, 0)
+            self.aesa_bar.setVisible(False)
+            splay.addWidget(self.aesa_bar)
+
             self._surface_params_card = QFrame()
             self._surface_params_card.setObjectName("InfoCard")
             self.surface_param_form = QFormLayout(self._surface_params_card)
@@ -3478,6 +3500,32 @@ def _make_workbench_class():
                         lbl_w = self._surface_param_labels.get(key)
                         if lbl_w is not None:
                             lbl_w.setText(self.T(lbl_key))
+                for key, (cb, opt_keys) in self._surface_param_combos.items():
+                    lbl_w = self._surface_param_labels.get(key)
+                    if lbl_w is not None:
+                        lbl_w.setText(self.T(f"s3d_p_{key}"))
+                    cb.blockSignals(True)
+                    try:
+                        for idx, (tk, _val) in enumerate(opt_keys):
+                            if idx < cb.count():
+                                cb.setItemText(idx, self.T(tk))
+                    finally:
+                        cb.blockSignals(False)
+                if self._surface_tpl_active == "imported_mesh":
+                    for k, tk in (
+                        ("_imp_fmt", "s3d_imp_format"),
+                        ("_imp_unit", "s3d_imp_unit"),
+                        ("_imp_mesh", "s3d_imp_mesh"),
+                        ("_imp_feeds", "s3d_imp_feeds"),
+                    ):
+                        lbl_w = self._surface_param_labels.get(k)
+                        if lbl_w is not None:
+                            lbl_w.setText(self.T(tk))
+                    btn_r = getattr(self, "_imp_reimport_btn", None)
+                    if btn_r is not None:
+                        btn_r.setText(self.T("s3d_imp_reimport"))
+                if self._surface_tpl_active == "hex_patch_aesa":
+                    self._update_aesa_footprint_banner()
 
             self._retranslators.append(fill)
             fill()
@@ -3488,8 +3536,78 @@ def _make_workbench_class():
             while self.surface_param_form.rowCount() > 0:
                 self.surface_param_form.removeRow(0)
             self._surface_param_spins.clear()
+            self._surface_param_combos.clear()
             self._surface_param_labels.clear()
+            self._imp_value_labels: dict[str, QLabel] = {}
+            self._imp_reimport_btn = None
             self._surface_tpl_active = template
+
+            if template == "imported_mesh":
+                for key, tk in (
+                    ("_imp_fmt", "s3d_imp_format"),
+                    ("_imp_unit", "s3d_imp_unit"),
+                    ("_imp_mesh", "s3d_imp_mesh"),
+                    ("_imp_feeds", "s3d_imp_feeds"),
+                ):
+                    lbl = QLabel(self.T(tk))
+                    val = QLabel("—")
+                    val.setObjectName("MutedLabel")
+                    val.setWordWrap(True)
+                    self.surface_param_form.addRow(lbl, val)
+                    self._surface_param_labels[key] = lbl
+                    self._imp_value_labels[key] = val
+                btn_re = QPushButton(self.T("s3d_imp_reimport"))
+                btn_re.setObjectName("ToolButton")
+                btn_re.setFixedHeight(28)
+                btn_re.clicked.connect(lambda _=False: self.import_cad_mesh_dialog())
+                self._imp_reimport_btn = btn_re
+                self.surface_param_form.addRow("", btn_re)
+                return
+
+            if template == "hex_patch_aesa":
+                aesa_combos: list[tuple[str, str, list[tuple[str, int]]]] = [
+                    (
+                        "lattice_mode",
+                        "s3d_p_lattice_mode",
+                        [("s3d_lat_hex", 0), ("s3d_lat_rect", 1), ("s3d_lat_circ", 2)],
+                    ),
+                    (
+                        "element_mode",
+                        "s3d_p_element_mode",
+                        [("s3d_el_dual", 0), ("s3d_el_trunc", 1), ("s3d_el_stacked", 2)],
+                    ),
+                    (
+                        "taper_mode",
+                        "s3d_p_taper_mode",
+                        [
+                            ("s3d_tap_uniform", 0),
+                            ("s3d_tap_taylor", 1),
+                            ("s3d_tap_cheb", 2),
+                            ("s3d_tap_cosine", 3),
+                        ],
+                    ),
+                    (
+                        "port_mode",
+                        "s3d_p_port_mode",
+                        [("s3d_pm_single", 0), ("s3d_pm_multi", 1)],
+                    ),
+                ]
+                for key, lbl_key, opts in aesa_combos:
+                    lbl = QLabel(self.T(lbl_key))
+                    cb = CleanComboBox()
+                    cb.setObjectName("CompactCombo")
+                    cb.setMinimumWidth(160)
+                    cb.setMaximumWidth(230)
+                    for tk, val in opts:
+                        cb.addItem(self.T(tk), int(val))
+                    cb.currentIndexChanged.connect(
+                        lambda _i: self._on_surface_param_committed()
+                    )
+                    disable_wheel_scroll(cb)
+                    self.surface_param_form.addRow(lbl, cb)
+                    self._surface_param_combos[key] = (cb, opts)
+                    self._surface_param_labels[key] = lbl
+
             specs = SURFACE_PARAM_SPECS.get(template, [])
             for key, lbl_key, uk, lo_d, hi_d, dec, step_d, _fn in specs:
                 lbl = QLabel(self.T(lbl_key))
@@ -3511,9 +3629,86 @@ def _make_workbench_class():
                 self._surface_param_spins[key] = sp
                 self._surface_param_labels[key] = lbl
 
+        def _update_aesa_footprint_banner(self) -> None:
+            if not hasattr(self, "aesa_bar"):
+                return
+            if (
+                not self._is_surface_doc()
+                or self.doc is None
+                or self.doc.primary_surface is None
+                or self.doc.primary_surface.template != "hex_patch_aesa"
+            ):
+                self.aesa_bar.setVisible(False)
+                return
+            from ..analysis.array_taper import (
+                AESA_ELEMENT_TYPES,
+                AESA_LATTICES,
+                estimate_aesa_footprint,
+            )
+            from ..formulation.rwg_meshes import default_surface_params
+
+            spec = self.doc.primary_surface
+            freq_hz = self._active_freq_hz()
+            merged = {**default_surface_params(spec.template, freq_hz), **spec.params}
+            lat_idx = max(0, min(len(AESA_LATTICES) - 1, int(round(merged.get("lattice_mode", 0)))))
+            el_idx = max(
+                0,
+                min(len(AESA_ELEMENT_TYPES) - 1, int(round(merged.get("element_mode", 0)))),
+            )
+            pitch_m = float(merged.get("pitch_m", 0.012))
+            scan_th = float(merged.get("steer_theta_deg", 0.0))
+            fp = estimate_aesa_footprint(
+                lattice=AESA_LATTICES[lat_idx],
+                rings=max(1, min(12, int(round(merged.get("n_rings", 2))))),
+                pitch_m=pitch_m,
+                freq_hz=freq_hz,
+                scan_theta_deg=scan_th,
+                mesh_subdiv=max(1, min(4, int(round(merged.get("mesh_subdiv", 2))))),
+                element_type=AESA_ELEMENT_TYPES[el_idx],
+            )
+            txt = self.T("s3d_aesa_footprint").format(
+                n_el=int(fp["n_elements"]),
+                edges=int(fp["est_rwg_edges"]),
+                ram=float(fp["est_ram_mb"]),
+            )
+            if fp["grating_lobe_warning"]:
+                warn = self.T("s3d_aesa_grating_warn").format(
+                    pitch=pitch_m * 1e3,
+                    limit=float(fp["grating_lobe_limit_m"]) * 1e3,
+                    scan=scan_th,
+                )
+                txt = f"{txt}\n{warn}"
+                self.aesa_footprint_lbl.setStyleSheet(
+                    f"color: {self._pal.get('warn_fg', '#FFD60A')};"
+                )
+            else:
+                self.aesa_footprint_lbl.setStyleSheet("")
+            self.aesa_footprint_lbl.setText(txt)
+            self.aesa_bar.setVisible(True)
+
+        def export_aesa_to_multiport(self) -> bool:
+            """Switch active Custom AESA to per-element multi-port mode and open Multi-Port tab."""
+            if (
+                not self._is_surface_doc()
+                or self.doc is None
+                or self.doc.primary_surface is None
+                or self.doc.primary_surface.template != "hex_patch_aesa"
+            ):
+                return False
+            spec = self.doc.primary_surface
+            if int(round(float(spec.params.get("port_mode", 0.0)))) != 1:
+                ok = self.set_surface_param("port_mode", 1.0, auto_solve=False)
+                if not ok:
+                    return False
+            if hasattr(self, "tabs_out") and hasattr(self, "multiport_tab"):
+                self.tabs_out.setCurrentWidget(self.multiport_tab)
+            self._refresh_multiport_tab()
+            return True
+
         def _populate_surface_panel(self) -> None:
             from ..formulation.rwg_meshes import (
                 SURFACE_PARAM_SPECS,
+                build_surface_mesh_from_spec,
                 default_surface_params,
             )
 
@@ -3526,10 +3721,67 @@ def _make_workbench_class():
             try:
                 if self._surface_tpl_active != spec.template:
                     self._rebuild_surface_param_rows(spec.template)
+                if hasattr(self, "surface_defaults_btn"):
+                    self.surface_defaults_btn.setVisible(
+                        spec.template != "imported_mesh"
+                    )
+                if spec.template == "imported_mesh":
+                    vals = getattr(self, "_imp_value_labels", {})
+                    if "_imp_fmt" in vals:
+                        vals["_imp_fmt"].setText(
+                            str(spec.source_format or "stl").upper()
+                        )
+                    if "_imp_unit" in vals:
+                        scale = float(spec.unit_scale_m or 1.0)
+                        u_lbl = {
+                            1e-3: "mm (1e-3 m)",
+                            1e-2: "cm (1e-2 m)",
+                            1.0: "m (1.0 m)",
+                            0.0254: "in (0.0254 m)",
+                        }.get(scale, f"{scale:g} m")
+                        vals["_imp_unit"].setText(u_lbl)
+                    if "_imp_mesh" in vals:
+                        try:
+                            v_arr, t_arr, e_list, _f, meta = (
+                                build_surface_mesh_from_spec(
+                                    spec, self.doc.meta.freq_hz
+                                )
+                            )
+                            vals["_imp_mesh"].setText(
+                                f"{len(t_arr):,} tris · {len(v_arr):,} verts · "
+                                f"{len(e_list):,} RWG edges (~{meta.get('matrix_mb', 0.0):.2f} MB)"
+                            )
+                        except Exception as exc:  # noqa: BLE001
+                            vals["_imp_mesh"].setText(str(exc))
+                    if "_imp_feeds" in vals:
+                        f_list = list(spec.feeds or [])
+                        f_desc = ", ".join(
+                            f"#{int(f['edge_idx'])} ({float(f.get('voltage_v', 1.0)):g}V∠"
+                            f"{float(f.get('phase_deg', 0.0)):g}°)"
+                            for f in f_list[:6]
+                        )
+                        if len(f_list) > 6:
+                            f_desc += f" (+{len(f_list) - 6})"
+                        vals["_imp_feeds"].setText(f_desc or "—")
+                    self._update_aesa_footprint_banner()
+                    return
                 defaults = default_surface_params(
                     spec.template, self.doc.meta.freq_hz
                 )
                 merged = {**defaults, **spec.params}
+                for key, (cb, _opts) in self._surface_param_combos.items():
+                    cur_v = int(round(float(merged.get(key, 0.0))))
+                    if (
+                        key == "taper_mode"
+                        and "taper_mode" not in spec.params
+                        and cur_v == 0
+                        and float(merged.get("taylor_sll_db", 0.0)) > 0.0
+                    ):
+                        cur_v = 1
+                    idx = cb.findData(cur_v)
+                    cb.blockSignals(True)
+                    cb.setCurrentIndex(idx if idx >= 0 else 0)
+                    cb.blockSignals(False)
                 for key, _lk, unit_kind, _lo, _hi, _dec, _st, _fn in (
                     SURFACE_PARAM_SPECS.get(spec.template, [])
                 ):
@@ -3546,6 +3798,7 @@ def _make_workbench_class():
                     sp.blockSignals(True)
                     sp.setValue(disp_val)
                     sp.blockSignals(False)
+                self._update_aesa_footprint_banner()
             finally:
                 self._populating_surface_panel = False
 
@@ -3553,6 +3806,15 @@ def _make_workbench_class():
             from ..formulation.rwg_meshes import SURFACE_PARAM_SPECS
 
             out: dict[str, float] = {}
+            existing = (
+                dict(self.doc.primary_surface.params)
+                if (self.doc is not None and self.doc.primary_surface is not None)
+                else {}
+            )
+            for key, (cb, _opts) in self._surface_param_combos.items():
+                v = float(int(cb.currentData() or 0))
+                if v != 0.0 or key in existing:
+                    out[key] = v
             for key, _lk, unit_kind, _lo, _hi, dec, _st, _fn in (
                 SURFACE_PARAM_SPECS.get(self._surface_tpl_active, [])
             ):
@@ -3622,6 +3884,8 @@ def _make_workbench_class():
                 return False
             spec = self.doc.primary_surface
             assert spec is not None
+            if spec.template == "imported_mesh":
+                return False
             freq_hz = self._active_freq_hz()
             dd = self.doc.to_dict()
             dd["meta"]["freq_hz"] = float(freq_hz)
@@ -5366,7 +5630,24 @@ def _make_workbench_class():
             name = self.doc.meta.name or "Untitled"
             freq_mhz = self.doc.meta.freq_hz / 1e6
             if self.doc.has_surface and self.doc.primary_surface is not None:
-                geom = f"3D {self.doc.primary_surface.template}"
+                spec = self.doc.primary_surface
+                if spec.template == "imported_mesh":
+                    fmt = str(spec.source_format or "CAD").upper()
+                    n_tri = 0
+                    if spec.triangles is not None:
+                        n_tri = len(spec.triangles)
+                    elif spec.vertices_b64 and spec.triangles_b64:
+                        with contextlib.suppress(Exception):
+                            from ..io.cad_mesh import decode_mesh_arrays_b64
+
+                            _v, _t = decode_mesh_arrays_b64(
+                                spec.vertices_b64, spec.triangles_b64
+                            )
+                            n_tri = int(len(_t))
+                    n_f = len(spec.feeds or ())
+                    geom = f"3D CAD {fmt} ({n_tri} tri, {n_f} feed)"
+                else:
+                    geom = f"3D {spec.template}"
             else:
                 nw = sum(len(a.wires) for a in self.doc.antennas)
                 geom = f"{nw} wires"
@@ -5437,8 +5718,24 @@ def _make_workbench_class():
                     will_auto_solve=False,
                     reset_backend=True,
                 )
+                self._copilot_reset_view_on_solve = True
             else:
-                self.apply_candidate(new_doc.to_dict(), desc)
+                if not self.apply_candidate(new_doc.to_dict(), desc):
+                    return
+                if (
+                    saved_p is not None
+                    and not same_as_open
+                ) or any(
+                    tok in str(desc or "")
+                    for tok in (
+                        "em_open_project",
+                        "em_import_cad_mesh",
+                        "em_load_preset",
+                        "em_build_template",
+                        "Opened ",
+                    )
+                ):
+                    self._copilot_reset_view_on_solve = True
             if saved_p is not None:
                 self.project_path = str(saved_p)
                 self._project_name = saved_p.name
@@ -5457,8 +5754,7 @@ def _make_workbench_class():
                 self._sync_activity_pill()
             self.freq_edit.setText(f"{new_doc.meta.freq_hz / 1e6:g}")
             self.zref_edit.setText(f"{new_doc.setup.zref_ohm:g}")
-            self.sw_start.setText(f"{new_doc.meta.freq_hz / 1e6 * 0.98:g}")
-            self.sw_stop.setText(f"{new_doc.meta.freq_hz / 1e6 * 1.02:g}")
+            self._apply_default_sweep_fields(new_doc)
             self._sync_preset_selection_for_doc(
                 new_doc, from_external_load=True
             )
@@ -5466,9 +5762,11 @@ def _make_workbench_class():
             self._sync_copilot_context()
 
         def _on_copilot_turn_completed(self, had_mutations: bool) -> None:
+            reset_view = bool(getattr(self, "_copilot_reset_view_on_solve", False))
+            self._copilot_reset_view_on_solve = False
             self._sync_copilot_context()
             if had_mutations and self._auto_compute and self.doc is not None:
-                self.analyze_all()
+                self.analyze_all(preserve_view=not reset_view)
 
         def _open_ai_settings(self) -> None:
             dlg = self.open_settings()
@@ -8411,14 +8709,99 @@ def _make_workbench_class():
             self._refresh_history_tab()
             return name
 
+        def _default_sweep_span_for_doc(
+            self, doc: AntennaDocument
+        ) -> tuple[float, float, int]:
+            """Compute default sweep ``(start_mhz, stop_mhz, n_pts)`` covering all limits."""
+            from ..analysis.limits import parse_limits
+
+            f0_mhz = float(doc.meta.freq_hz) / 1e6
+            lo_mhz = f0_mhz * 0.98
+            hi_mhz = f0_mhz * 1.02
+            n_pts = 11
+            raw_limits = list(doc.setup.limits or ())
+            if not raw_limits:
+                return lo_mhz, hi_mhz, n_pts
+            try:
+                rules = parse_limits(raw_limits)
+            except Exception:
+                return lo_mhz, hi_mhz, n_pts
+            min_band_mhz: float | None = None
+            expanded = False
+            for r in rules:
+                if r.f_min_hz is not None and r.f_min_hz > 0.0:
+                    f_lo = float(r.f_min_hz) / 1e6
+                    if f_lo < lo_mhz:
+                        lo_mhz = f_lo
+                        expanded = True
+                if r.f_max_hz is not None and r.f_max_hz > 0.0:
+                    f_hi = float(r.f_max_hz) / 1e6
+                    if f_hi > hi_mhz:
+                        hi_mhz = f_hi
+                        expanded = True
+                if (
+                    r.f_min_hz is not None
+                    and r.f_max_hz is not None
+                    and r.f_max_hz > r.f_min_hz
+                ):
+                    bw = (float(r.f_max_hz) - float(r.f_min_hz)) / 1e6
+                    if min_band_mhz is None or bw < min_band_mhz:
+                        min_band_mhz = bw
+            if expanded or min_band_mhz is not None:
+                span = max(hi_mhz - lo_mhz, 1e-6)
+                step_target = (
+                    min_band_mhz / 2.0
+                    if (min_band_mhz is not None and min_band_mhz > 0.0)
+                    else span / 14.0
+                )
+                n_pts = max(15, min(31, int(math.ceil(span / max(step_target, 1e-6))) + 1))
+            return lo_mhz, hi_mhz, n_pts
+
+        def _apply_default_sweep_fields(self, doc: AntennaDocument) -> None:
+            lo_mhz, hi_mhz, n_pts = self._default_sweep_span_for_doc(doc)
+            self.sw_start.setText(f"{lo_mhz:g}")
+            self.sw_stop.setText(f"{hi_mhz:g}")
+            self.sw_points.setText(str(n_pts))
+
+        @staticmethod
+        def _augment_sweep_freqs_for_limits(
+            doc: AntennaDocument, freqs: np.ndarray
+        ) -> np.ndarray:
+            """Ensure single-frequency pin rules inside ``[freqs[0], freqs[-1]]`` are sampled."""
+            from ..analysis.limits import parse_limits
+
+            raw_limits = list(doc.setup.limits or ())
+            if not raw_limits or freqs.size == 0:
+                return freqs
+            try:
+                rules = parse_limits(raw_limits)
+            except Exception:
+                return freqs
+            f_lo = float(freqs[0])
+            f_hi = float(freqs[-1])
+            extras: list[float] = []
+            for r in rules:
+                if (
+                    r.f_min_hz is not None
+                    and r.f_max_hz is not None
+                    and abs(float(r.f_max_hz) - float(r.f_min_hz)) <= 1.0
+                ):
+                    f_pin = float(r.f_min_hz)
+                    if f_lo <= f_pin <= f_hi and not np.any(
+                        np.abs(freqs - f_pin) <= 1.0
+                    ):
+                        extras.append(f_pin)
+            if not extras:
+                return freqs
+            return np.sort(np.unique(np.concatenate([freqs, np.asarray(extras, dtype=float)])))
+
         def _sync_freq_zref_fields_from_doc(
             self, doc: AntennaDocument, *, default_pol: str | None = None
         ) -> None:
             """Sync Solve/Sweep frequency, Zref, and optional polarization fields."""
             self.freq_edit.setText(f"{doc.meta.freq_hz / 1e6:g}")
             self.zref_edit.setText(f"{doc.setup.zref_ohm:g}")
-            self.sw_start.setText(f"{doc.meta.freq_hz / 1e6 * 0.98:g}")
-            self.sw_stop.setText(f"{doc.meta.freq_hz / 1e6 * 1.02:g}")
+            self._apply_default_sweep_fields(doc)
             if default_pol is not None:
                 self.set_polarization_mode(default_pol)
 
@@ -8759,6 +9142,19 @@ def _make_workbench_class():
             new_rules = dlg.rules()
             self._push_history()
             self.doc.setup.limits = new_rules
+            if new_rules:
+                lo_mhz, hi_mhz, n_pts = self._default_sweep_span_for_doc(self.doc)
+                try:
+                    cur_lo = float(self.sw_start.text())
+                    cur_hi = float(self.sw_stop.text())
+                    cur_n = int(float(self.sw_points.text()))
+                except ValueError:
+                    cur_lo, cur_hi, cur_n = lo_mhz, hi_mhz, n_pts
+                if cur_lo > lo_mhz + 1e-6 or cur_hi < hi_mhz - 1e-6:
+                    self.sw_start.setText(f"{min(cur_lo, lo_mhz):g}")
+                    self.sw_stop.setText(f"{max(cur_hi, hi_mhz):g}")
+                    if cur_n < n_pts:
+                        self.sw_points.setText(str(n_pts))
             self._mark_project_dirty()
             self._log_action(
                 f"emfieldbench check-limits {self.project_path or '<project>'} "
@@ -8768,7 +9164,7 @@ def _make_workbench_class():
             return True
 
         def _refresh_limits_ui(self, *, clear_result: bool = False) -> None:
-            from ..analysis.limits import evaluate_limits, parse_limits
+            from ..analysis.limits import LimitReport, evaluate_limits, parse_limits
 
             if clear_result:
                 self._last_limit_report = None
@@ -8827,10 +9223,12 @@ def _make_workbench_class():
                 return
             try:
                 rules = parse_limits(rules_raw)
-                rep = evaluate_limits(rules, pts)
-            except ValueError as exc:
+            except Exception as exc:
                 self._last_limit_report = None
-                self.limit_pill_lbl.setText(f"FAIL ({exc})")
+                self.limit_pill_lbl.setToolTip(str(exc))
+                self.limit_pill_lbl.setText(
+                    "Допуски: ошибка правил" if self.lang == "ru" else "Limits: invalid rule"
+                )
                 self.limit_pill_lbl.setStyleSheet(
                     f"padding: 1px 8px; border-radius: 9px; font-weight: 600; "
                     f"color: {self._pal['err_color']}; "
@@ -8838,9 +9236,71 @@ def _make_workbench_class():
                 )
                 self.limit_pill_lbl.setVisible(True)
                 return
-            self._last_limit_report = rep
-            if rep.passed:
-                worst = min(rep.rules, key=lambda r: r.worst_margin)
+
+            rep_rules = []
+            tip_lines: list[str] = []
+            n_uncovered = 0
+            for rule in rules:
+                try:
+                    r_rep = evaluate_limits([rule], pts)
+                    rr = r_rep.rules[0]
+                    rep_rules.append(rr)
+                    if not rr.evaluable:
+                        tip_lines.append(
+                            f"? {rr.rule_id} ({rr.metric} {rr.op} {rr.threshold:g}): "
+                            + (
+                                "не измерено (нужен прогон ДН)"
+                                if self.lang == "ru"
+                                else "unmeasured (far-field sweep needed)"
+                            )
+                        )
+                    else:
+                        mark = "✓" if rr.passed else "✗"
+                        f_s = (
+                            f" @ {rr.worst_freq_hz / 1e6:.2f} MHz"
+                            if rr.worst_freq_hz is not None
+                            else ""
+                        )
+                        m_s = (
+                            f"{rr.worst_margin:+.2f}"
+                            if np.isfinite(rr.worst_margin)
+                            else "n/a"
+                        )
+                        tip_lines.append(
+                            f"{mark} {rr.rule_id} ({rr.metric} {rr.op} {rr.threshold:g}): "
+                            f"margin {m_s}{f_s}"
+                        )
+                except ValueError:
+                    n_uncovered += 1
+                    f_rng = ""
+                    if rule.f_min_hz is not None or rule.f_max_hz is not None:
+                        lo_s = (
+                            f"{rule.f_min_hz / 1e6:g}"
+                            if rule.f_min_hz is not None
+                            else "…"
+                        )
+                        hi_s = (
+                            f"{rule.f_max_hz / 1e6:g}"
+                            if rule.f_max_hz is not None
+                            else "…"
+                        )
+                        f_rng = f" [{lo_s}–{hi_s} MHz]"
+                    tip_lines.append(
+                        f"? {rule.id}{f_rng}: "
+                        + (
+                            "вне диапазона прогона (расширьте прогон)"
+                            if self.lang == "ru"
+                            else "outside current sweep range (expand sweep)"
+                        )
+                    )
+
+            n_viol = sum(1 for r in rep_rules if r.evaluable and not r.passed)
+            n_unmeas = sum(1 for r in rep_rules if not r.evaluable)
+            all_passed = bool(rep_rules) and n_viol == 0 and n_unmeas == 0 and n_uncovered == 0
+            self._last_limit_report = LimitReport(passed=all_passed, rules=rep_rules)
+            self.limit_pill_lbl.setToolTip("\n".join(tip_lines))
+            if all_passed:
+                worst = min(rep_rules, key=lambda r: r.worst_margin)
                 margin_s = f"{worst.worst_margin:+.2f}"
                 self.limit_pill_lbl.setText(
                     self.T("lim_pill_pass").format(margin=margin_s))
@@ -8849,29 +9309,36 @@ def _make_workbench_class():
                     f"color: {self._pal['sync_fg']}; "
                     f"background: {self._pal['sync_bg']};"
                 )
+            elif n_viol > 0:
+                self.limit_pill_lbl.setText(
+                    self.T("lim_pill_fail").format(n=n_viol))
+                self.limit_pill_lbl.setStyleSheet(
+                    f"padding: 1px 8px; border-radius: 9px; font-weight: 600; "
+                    f"color: {self._pal['err_color']}; "
+                    f"background: {self._pal['warn_bg']};"
+                )
+            elif n_uncovered > 0:
+                self.limit_pill_lbl.setText(
+                    f"Limits: expand sweep ({n_uncovered})"
+                    if self.lang != "ru"
+                    else f"Допуски: расширьте прогон ({n_uncovered})"
+                )
+                self.limit_pill_lbl.setStyleSheet(
+                    f"padding: 1px 8px; border-radius: 9px; font-weight: 600; "
+                    f"color: {self._pal['muted']}; "
+                    f"background: {self._pal['pill_bg']};"
+                )
             else:
-                n_viol = sum(1 for r in rep.rules if r.evaluable and not r.passed)
-                n_unmeas = sum(1 for r in rep.rules if not r.evaluable)
-                if n_viol == 0 and n_unmeas > 0:
-                    self.limit_pill_lbl.setText(
-                        f"Limits: sweep needed ({n_unmeas})"
-                        if self.lang != "ru"
-                        else f"Допуски: нужен прогон ({n_unmeas})"
-                    )
-                    self.limit_pill_lbl.setStyleSheet(
-                        f"padding: 1px 8px; border-radius: 9px; font-weight: 600; "
-                        f"color: {self._pal['muted']}; "
-                        f"background: {self._pal['pill_bg']};"
-                    )
-                else:
-                    n_fail = sum(1 for r in rep.rules if not r.passed)
-                    self.limit_pill_lbl.setText(
-                        self.T("lim_pill_fail").format(n=n_fail))
-                    self.limit_pill_lbl.setStyleSheet(
-                        f"padding: 1px 8px; border-radius: 9px; font-weight: 600; "
-                        f"color: {self._pal['err_color']}; "
-                        f"background: {self._pal['warn_bg']};"
-                    )
+                self.limit_pill_lbl.setText(
+                    f"Limits: sweep needed ({n_unmeas})"
+                    if self.lang != "ru"
+                    else f"Допуски: нужен прогон ({n_unmeas})"
+                )
+                self.limit_pill_lbl.setStyleSheet(
+                    f"padding: 1px 8px; border-radius: 9px; font-weight: 600; "
+                    f"color: {self._pal['muted']}; "
+                    f"background: {self._pal['pill_bg']};"
+                )
             self.limit_pill_lbl.setVisible(True)
 
         def _refresh_embedded_smith(self, *, display_ds=None) -> None:
@@ -9133,12 +9600,17 @@ def _make_workbench_class():
             if self._pinned_experimental_backend is not None:
                 self._pinned_experimental_backend = None
                 self._rebuild_backend_combos()
-            self._adopt(doc, None, cli=None, reset_backend=True)  # CLI already logged
+            will_auto = bool(self._auto_compute and not self._in_init)
+            self._adopt(
+                doc, None, cli=None, will_auto_solve=will_auto, reset_backend=True
+            )  # CLI already logged
             self._set_last_applied_preset(None)
             self._project_dirty = True
             self._sync_doc_capability_states()
             self._update_window_title()
             self._update_status()
+            if will_auto:
+                self.analyze_all(preserve_view=False)
             return True
 
         def export_maa(self, path: str) -> bool:
@@ -9264,9 +9736,7 @@ def _make_workbench_class():
             self._project_dirty = False
             self.freq_edit.setText(f"{doc.meta.freq_hz / 1e6:g}")
             self.zref_edit.setText(f"{doc.setup.zref_ohm:g}")
-            self.sw_start.setText(f"{doc.meta.freq_hz / 1e6 * 0.98:g}")
-            self.sw_stop.setText(f"{doc.meta.freq_hz / 1e6 * 1.02:g}")
-            self.sw_points.setText("11")
+            self._apply_default_sweep_fields(doc)
             self._reset_transform_fields()
             self._alt_unit = "m"
             if hasattr(self, "gnd_alt_unit_combo"):
@@ -9364,7 +9834,13 @@ def _make_workbench_class():
             if hasattr(self, "_geom_del_btn"):
                 self._geom_del_btn.setVisible(not is_surf)
             if hasattr(self, "surface_defaults_btn"):
-                self.surface_defaults_btn.setVisible(is_surf)
+                is_imp = (
+                    is_surf
+                    and self.doc is not None
+                    and self.doc.primary_surface is not None
+                    and self.doc.primary_surface.template == "imported_mesh"
+                )
+                self.surface_defaults_btn.setVisible(is_surf and not is_imp)
             if hasattr(self, "geom_transform_row"):
                 self.geom_transform_row.setVisible(not is_surf)
             if hasattr(self, "geom_table_bar"):
@@ -12701,7 +13177,9 @@ def _make_workbench_class():
                 sweep_ds = None
                 if do_sweep:
                     report_progress(78, lbl_sw)
-                    freqs = np.linspace(sw_start * 1e6, sw_stop * 1e6, sw_n)
+                    freqs = self._augment_sweep_freqs_for_limits(
+                        doc, np.linspace(sw_start * 1e6, sw_stop * 1e6, sw_n)
+                    )
                     need_ff = any(
                         str(r.get("metric", "")) in ("gain_dbi", "fb_db")
                         for r in (doc.setup.limits or ())
@@ -13029,7 +13507,9 @@ def _make_workbench_class():
                 from ..analysis.sweep import sweep_frequencies
 
                 report_progress(5, lbl_sw)
-                freqs = np.linspace(start * 1e6, stop * 1e6, n)
+                freqs = self._augment_sweep_freqs_for_limits(
+                    doc, np.linspace(start * 1e6, stop * 1e6, n)
+                )
                 need_ff = any(
                     str(r.get("metric", "")) in ("gain_dbi", "fb_db")
                     for r in (doc.setup.limits or ())
@@ -15038,6 +15518,69 @@ def _make_workbench_class():
             )
             if path:
                 self.open_project(path)
+
+        def import_cad_mesh_document(
+            self,
+            doc: AntennaDocument,
+            *,
+            cli_args: list[str] | None = None,
+            source_path: str | Path | None = None,
+        ) -> bool:
+            """Adopt a validated ``imported_mesh`` document and log exact CLI parity."""
+            import shlex
+
+            if cli_args:
+                self._log_action(" ".join(shlex.quote(str(a)) for a in cli_args))
+            elif source_path:
+                self._log_action(
+                    f"emfieldbench import-mesh {shlex.quote(str(source_path))} <project>"
+                )
+            self._project_name = str(doc.meta.name or "imported-mesh")
+            self._project_dirty = True
+            if self._pinned_experimental_backend is not None:
+                self._pinned_experimental_backend = None
+                self._rebuild_backend_combos()
+            will_auto = bool(self._auto_compute and not self._in_init)
+            self._adopt(
+                doc, None, cli=None, will_auto_solve=will_auto, reset_backend=True
+            )
+            self._set_last_applied_preset(None)
+            self._project_dirty = True
+            self._sync_doc_capability_states()
+            self._update_window_title()
+            self._update_status()
+            if will_auto:
+                self.analyze_all(preserve_view=False)
+            return True
+
+        def import_cad_mesh_dialog(
+            self, initial_path: str | Path | None = None
+        ) -> bool:
+            """Open the modal 3D CAD surface mesh import dialog (.stl / .obj)."""
+            from .cad_import_dialog import CadMeshImportDialog
+
+            dlg = CadMeshImportDialog(
+                default_freq_hz=self._active_freq_hz(),
+                default_zref_ohm=(
+                    float(self.doc.setup.zref_ohm)
+                    if self.doc is not None
+                    else float(self._settings.default_zref_ohm)
+                ),
+                initial_path=initial_path,
+                palette=self._pal,
+                lang=self.lang,
+                parent=self,
+            )
+            if dlg.exec() != QDialog.DialogCode.Accepted or dlg.result_document is None:
+                return False
+            src = dlg.ed_path.text().strip()
+            if src:
+                self._remember_dir(src)
+            return self.import_cad_mesh_document(
+                dlg.result_document,
+                cli_args=dlg.result_cli_args,
+                source_path=src or None,
+            )
 
         def _dialog_open_maa(self) -> None:
             path, _ = QFileDialog.getOpenFileName(

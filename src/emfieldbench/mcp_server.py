@@ -322,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--core-only",
         action="store_true",
-        help="expose only the 11 core AFB-10 tools (default: all 19)",
+        help="expose only the 11 core AFB-10 tools (default: all 20)",
     )
     parser.add_argument(
         "--transport",

@@ -39,6 +39,7 @@ _MUTATING_TOOLS: frozenset[str] = frozenset(
     {
         "em_build_template",
         "em_load_preset",
+        "em_import_cad_mesh",
         "em_update_geometry",
         "em_edit_antenna",
         "em_match",
@@ -65,6 +66,7 @@ _WRITE_PATH_KEYS: tuple[str, ...] = (
 _ALL_PATH_KEYS: tuple[str, ...] = (
     "project_path",
     "source_path",
+    "mesh_path",
     "s1p_path",
     "path",
     *_WRITE_PATH_KEYS,

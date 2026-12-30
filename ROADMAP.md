@@ -144,11 +144,11 @@
 
 ## 🚧 Active Track — `v0.3.0` Scale, Native Kernels, Trust & Dielectric MoM (`AFB-11`…`AFB-15`, M10 Pt 2)
 
-### `AFB-11` — CAD Mesh Import (`.stl`/`.obj`) & Parametric Arbitrary-Ring Custom AESA *(core landed; GUI dialog & parity tests finishing)*
+### `AFB-11` — CAD Mesh Import (`.stl`/`.obj`) & Parametric Arbitrary-Ring Custom AESA ✅
 
 - **Audited Spec:** [AFB-11_CAD_Mesh_Import_Custom_AESA.md](docs/plans/v0.3.0/specs/AFB-11_CAD_Mesh_Import_Custom_AESA.md)
-- **Module A (CAD Mesh Import):** Pure headless ASCII/binary `.stl` & `.obj` parser (`io/cad_mesh.py`), spatial vertex welding, 4-gate `validate_rwg_mesh` (`MeshValidationError`), `imported_mesh` `SurfaceSpec` (+ `zlib+base64` option for `>5k` triangles), `--feed-xyz` / 3D edge-pick / `.obj` two-group bridge feeds, CLI `import-mesh`, and GUI import preview dialog.
-- **Module B (Custom AESA Engine):** Consolidate `rwg_airborne.py:circular_taylor_weights` + `_taylor_weights` into `analysis/array_taper.py` alongside Chebyshev & cosine-on-pedestal tapers; unlock `rings` `1..12` across `hex`/`rect`/`circular_rings` lattices, live element/edge/RAM + grating-lobe readout, `port_mode` (`superposed_single` / `multiport_per_element`), and CLI `build aesa-custom`.
+- **Module A (CAD Mesh Import):** Pure headless ASCII/binary `.stl` & `.obj` parser (`io/cad_mesh.py`), spatial vertex welding, 4-gate `validate_rwg_mesh` (`MeshValidationError`), `imported_mesh` `SurfaceSpec` (+ `zlib+base64` option for `>5k` triangles), `--feed-xyz` / edge-index / `.obj` two-group bridge feeds, connected-slit port grouping with `< 1e-12` FP64 solver round-trip parity, CLI `import-mesh`, and bilingual themed GUI preview dialog (`ui/cad_import_dialog.py`, `File ▸ Import 3D Surface Mesh`).
+- **Module B (Custom AESA Engine):** Consolidated `analysis/array_taper.py` (exact circular Taylor, 1D Taylor, Dolph–Chebyshev, cosine-on-pedestal, phase steering, grating-lobe bounds, footprint estimator), unlocked `rings` `1..12` across `hex`/`rect`/`circular_rings` lattices, live element/edge/RAM + grating-lobe readout and `Export Elements to Multi-Port` action in the 3D Surface inspector, CLI `build aesa-custom`, and full verification suites (`tests/test_array_taper.py`, `tests/test_cad_mesh_import.py`).
 
 ### `AFB-12` — Rust Native Solver Kernels (`emfieldbench_native`) ✅
 

@@ -7,21 +7,29 @@ envelope ``{"ok": True, ...}`` or ``{"ok": False, "error": ...,
 """
 from __future__ import annotations
 
+import contextlib
 import inspect
 import math
+from collections import Counter
 from typing import Any
 
 import numpy as np
 
 from ..analysis.derived import (
+    canonical_peak_index,
     fb_ratio_db,
     gain_dbi,
     polarization_summary_at,
     swr_from_zin,
 )
-from ..analysis.limits import evaluate_limits
+from ..analysis.limits import evaluate_limits, parse_limits
 from ..analysis.matching import match_series_ladder, match_series_reactance, pad_match
-from ..analysis.optimizer import WireCoordParam, optimize_swr
+from ..analysis.optimizer import (
+    SurfaceOptParam,
+    WireCoordParam,
+    optimize_surface,
+    optimize_swr,
+)
 from ..analysis.sweep import sweep_frequencies
 from ..core.revisions import commit_revision, create_branch
 from ..discretization.segment import discretize_document
@@ -87,7 +95,62 @@ def _resolve_backend(doc: AntennaDocument, backend: str | None) -> str:
     return b
 
 
-def _validate_doc_guards(doc: AntennaDocument) -> None:
+def _extract_surface_clamp_warnings(
+    doc: AntennaDocument,
+    meta: dict[str, Any] | None,
+) -> tuple[list[str], dict[str, float]]:
+    """Detect surface template parameters that were clamped or auto-adjusted when meshed."""
+    if not isinstance(meta, dict):
+        return [], {}
+    spec = doc.primary_surface
+    if spec is None or str(spec.template or "").strip().lower() == "imported_mesh":
+        return [], {}
+
+    warnings_out: list[str] = []
+    effective: dict[str, float] = {}
+    seen: set[str] = set()
+
+    clamped_meta = meta.get("clamped_params")
+    if isinstance(clamped_meta, dict):
+        for pname, info in clamped_meta.items():
+            if not isinstance(info, dict):
+                continue
+            req = info.get("requested")
+            eff = info.get("effective")
+            reason = str(info.get("reason") or "").strip()
+            if eff is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    effective[str(pname)] = float(eff)
+            msg = f"surface param '{pname}' adjusted ({req} -> {eff})"
+            if reason:
+                msg += f": {reason}"
+            warnings_out.append(msg)
+            seen.add(str(pname))
+
+    req_params = dict(spec.params or {})
+    for pname, raw_req in req_params.items():
+        if pname in seen or pname not in meta:
+            continue
+        raw_eff = meta.get(pname)
+        if isinstance(raw_req, bool) or isinstance(raw_eff, bool):
+            continue
+        try:
+            f_req = float(raw_req)
+            f_eff = float(raw_eff)
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(f_req) and math.isfinite(f_eff)):
+            continue
+        if abs(f_eff - f_req) > max(1e-6, 1e-3 * abs(f_req)):
+            effective[str(pname)] = f_eff
+            warnings_out.append(
+                f"surface param '{pname}' was clamped/adjusted during meshing "
+                f"(requested {f_req:.6g}, effective {f_eff:.6g})"
+            )
+    return warnings_out, effective
+
+
+def _validate_doc_guards(doc: AntennaDocument) -> list[str]:
     audit_res = doc.audit()
     errors = audit_res[0] if isinstance(audit_res, tuple) else audit_res.errors
     if errors:
@@ -96,9 +159,11 @@ def _validate_doc_guards(doc: AntennaDocument) -> None:
         spec = doc.primary_surface
         if spec is None:
             raise ModelGuardError("surface document missing primary_surface")
-        build_surface_mesh_from_spec(spec, float(doc.meta.freq_hz))
-    else:
-        discretize_document(doc, float(doc.meta.freq_hz))
+        _v, _t, _e, _f, meta = build_surface_mesh_from_spec(spec, float(doc.meta.freq_hz))
+        clamp_warnings, _eff = _extract_surface_clamp_warnings(doc, meta)
+        return clamp_warnings
+    discretize_document(doc, float(doc.meta.freq_hz))
+    return []
 
 
 TEMPLATE_BUILDERS: dict[str, Any] = {
@@ -243,19 +308,31 @@ def _solve_single_point(
             ga = gain_dbi(ds.e_theta, ds.e_phi, p_acc)
             fin = np.isfinite(ga)
             if np.any(fin):
-                idx = int(np.nanargmax(np.where(fin, ga, -np.inf)))
+                _g_pk, idx = canonical_peak_index(ga, fin, zen_flat, az_flat)
+                idx = int(idx)
                 max_gain = _jfloat(ga[idx])
                 max_dir = {
                     "zenith": float(zen_flat[idx]),
                     "azimuth": float(az_flat[idx]),
                 }
-                fb_raw = ds.extras.get("fb_db")
-                if fb_raw is None:
+                if "fb_db" in ds.extras:
+                    fb_raw = ds.extras.get("fb_db")
+                else:
+                    th_r = np.deg2rad(zen_flat)
+                    ph_r = np.deg2rad(az_flat)
+                    rhats = np.column_stack(
+                        (
+                            np.sin(th_r) * np.cos(ph_r),
+                            np.sin(th_r) * np.sin(ph_r),
+                            np.cos(th_r),
+                        )
+                    )
                     fb_raw = fb_ratio_db(
                         ga,
-                        zen_flat,
-                        az_flat,
+                        fin,
+                        rhats,
                         rear_sector_deg=float(doc.setup.fb_rear_sector_deg),
+                        forward_index=idx,
                     )
                 fb_val = _jfloat(fb_raw)
                 ps = polarization_summary_at(ds.e_theta, ds.e_phi, p_acc, idx)
@@ -274,15 +351,24 @@ def _solve_single_point(
     is_surf_sol = bool(diag.get("is_surface", _is_native_surface(doc)))
     if is_surf_sol:
         n_edges = int(diag.get("n_edges", diag.get("n_segments", 0)) or 0)
+        n_ports = int(diag.get("n_sources", 1) or 1)
+        n_feed_edges = sum(
+            len(ant.surface.feeds or ())
+            for ant in doc.antennas
+            if ant.surface is not None
+        )
         mesh_info: dict[str, Any] = {
             "is_surface": True,
             "surface_template": str(diag.get("surface_template") or ""),
             "n_triangles": int(diag.get("n_triangles", 0) or 0),
             "n_rwg_edges": n_edges,
             "max_rwg_edges": int(get_max_surface_rwg_edges()),
-            "n_sources": int(diag.get("n_sources", 1) or 1),
+            "n_sources": n_ports,
+            "n_ports": n_ports,
             "solve_residual_rel": _jfloat(diag.get("solve_residual_rel")),
         }
+        if n_feed_edges > n_ports:
+            mesh_info["n_feed_edges"] = int(n_feed_edges)
     else:
         mesh_info = {
             "is_surface": False,
@@ -389,6 +475,31 @@ def em_build_template(
             surf_kind = str(raw_kind).strip().lower()
             doc = _build_surface_from_options(f_hz, surf_kind, opts)
             key = surf_kind
+        elif key in TEMPLATE_BUILDERS and key in SURFACE_TEMPLATES:
+            # Disambiguate dual wire/3D-surface template names (e.g. corner_reflector):
+            # prefer the 3D surface builder unless wire-specific options are provided.
+            fn = TEMPLATE_BUILDERS[key]
+            sig_params = inspect.signature(fn).parameters
+            wire_only_keys = set(sig_params) - {"freq_hz", "zref_ohm"}
+            surf_keys = {s[0] for s in SURFACE_PARAM_SPECS.get(key, ())} | {
+                "params",
+                "ground_mode",
+                "offset_m",
+                "rotation_deg",
+            }
+            opt_keys = set(opts)
+            if opt_keys & (wire_only_keys - surf_keys):
+                if (
+                    "radius_mm" in sig_params
+                    and "radius_mm" not in opts
+                    and math.isfinite(f_hz)
+                    and f_hz > 1.0e9
+                ):
+                    lam_mm = (299_792_458.0 / f_hz) * 1000.0
+                    opts["radius_mm"] = max(0.005, round(min(1.0, lam_mm * 0.002), 4))
+                doc = fn(f_hz, **opts)
+            else:
+                doc = _build_surface_from_options(f_hz, key, opts)
         elif key in TEMPLATE_BUILDERS:
             fn = TEMPLATE_BUILDERS[key]
             sig_params = inspect.signature(fn).parameters
@@ -411,9 +522,9 @@ def em_build_template(
                 ),
                 valid_templates=valid,
             )
-        _validate_doc_guards(doc)
+        clamp_warnings = _validate_doc_guards(doc)
         saved = save_project(doc, out_path)
-        return {
+        out: dict[str, Any] = {
             "ok": True,
             "path": str(saved),
             "template": key,
@@ -421,6 +532,9 @@ def em_build_template(
             "model_hash": document_model_hash(doc),
             "summary": doc.stats(),
         }
+        if clamp_warnings:
+            out["warnings"] = clamp_warnings
+        return out
     except TypeError as exc:
         return _err(exc, accepted_options=_describe_template_options(key))
     except ModelGuardError as exc:
@@ -474,8 +588,264 @@ def em_load_preset(preset_key: str, out_path: str) -> dict[str, Any]:
         return _err(exc)
 
 
-def em_inspect_project(project_path: str) -> dict[str, Any]:
-    """Inspect a project file: full document JSON, audit errors/warnings, stats, and min Δ/a."""
+def _mesh_boundary_vertices(tris: np.ndarray) -> set[int]:
+    """Return vertex indices lying on open boundary edges (incident to 1 triangle)."""
+    ec: Counter[tuple[int, int]] = Counter()
+    for tri in tris:
+        a, b, c = int(tri[0]), int(tri[1]), int(tri[2])
+        ec[(a, b) if a < b else (b, a)] += 1
+        ec[(b, c) if b < c else (c, b)] += 1
+        ec[(c, a) if c < a else (a, c)] += 1
+    bverts: set[int] = set()
+    for (u, v), cnt in ec.items():
+        if cnt == 1:
+            bverts.add(u)
+            bverts.add(v)
+    return bverts
+
+
+def _describe_rwg_edge(
+    verts: np.ndarray,
+    edges: list[Any],
+    ei: int,
+    bverts: set[int],
+) -> dict[str, Any]:
+    """Return compact geometric descriptor for RWG edge ``ei`` (all lengths in metres)."""
+    e = edges[ei]
+    p1 = verts[int(e.u)]
+    p2 = verts[int(e.v)]
+    mid = 0.5 * (p1 + p2)
+    dv = p2 - p1
+    elen = float(np.linalg.norm(dv))
+    du = dv / max(elen, 1e-12)
+    op = verts[int(e.opp_plus)] - p1
+    om = verts[int(e.opp_minus)] - p1
+    span = float(
+        np.linalg.norm(op - float(np.dot(op, du)) * du)
+        + np.linalg.norm(om - float(np.dot(om, du)) * du)
+    )
+    nb = int(int(e.u) in bverts) + int(int(e.v) in bverts)
+    return {
+        "edge_idx": int(ei),
+        "mid_m": [round(float(x), 6) for x in mid],
+        "length_m": round(elen, 6),
+        "span_m": round(span, 6),
+        "dir_unit": [round(float(x), 3) for x in du],
+        "boundary_endpoints": nb,
+    }
+
+
+def _query_surface_edges(
+    doc: AntennaDocument,
+    query: dict[str, Any],
+) -> tuple[list[dict[str, Any]], int]:
+    """Filter and rank RWG surface edges by position, axis, length, or open-gap bridge."""
+    spec = doc.primary_surface
+    if spec is None:
+        raise ValueError("find_edges requires a 3D surface document")
+    verts, tris, edges, _feeds, _meta = build_surface_mesh_from_spec(
+        spec, float(doc.meta.freq_hz)
+    )
+    bverts = _mesh_boundary_vertices(tris)
+    near_raw = query.get("near_xyz_m")
+    near_pt: np.ndarray | None = None
+    if isinstance(near_raw, (list, tuple)) and len(near_raw) == 3:
+        near_pt = np.array([float(x) for x in near_raw], dtype=np.float64)
+
+    def _rng(key: str) -> tuple[float, float] | None:
+        raw = query.get(key)
+        if isinstance(raw, (list, tuple)) and len(raw) == 2:
+            lo, hi = float(raw[0]), float(raw[1])
+            return (min(lo, hi), max(lo, hi))
+        return None
+
+    xr = _rng("x_range_m")
+    yr = _rng("y_range_m")
+    zr = _rng("z_range_m")
+    min_len = float(query["min_len_m"]) if query.get("min_len_m") is not None else None
+    max_len = float(query["max_len_m"]) if query.get("max_len_m") is not None else None
+    bridge_only = bool(query.get("bridge_only", False))
+    axis_raw = str(query.get("axis") or "").strip().lower()
+    axis_idx = {"x": 0, "y": 1, "z": 2}.get(axis_raw)
+    top_k = max(1, min(40, int(query.get("top_k", 16))))
+
+    scored: list[tuple[tuple[float, float, int], dict[str, Any]]] = []
+    for ei in range(len(edges)):
+        desc = _describe_rwg_edge(verts, edges, ei, bverts)
+        if bridge_only and desc["boundary_endpoints"] < 2:
+            continue
+        mx, my, mz = desc["mid_m"]
+        if xr is not None and not (xr[0] <= mx <= xr[1]):
+            continue
+        if yr is not None and not (yr[0] <= my <= yr[1]):
+            continue
+        if zr is not None and not (zr[0] <= mz <= zr[1]):
+            continue
+        if min_len is not None and desc["length_m"] < min_len:
+            continue
+        if max_len is not None and desc["length_m"] > max_len:
+            continue
+        if axis_idx is not None and abs(desc["dir_unit"][axis_idx]) < 0.85:
+            continue
+        if near_pt is not None:
+            dist = float(np.linalg.norm(np.asarray(desc["mid_m"]) - near_pt))
+            desc["dist_m"] = round(dist, 6)
+            key_t = (dist, desc["span_m"], ei)
+        elif bridge_only:
+            key_t = (desc["span_m"], desc["length_m"], ei)
+        else:
+            key_t = (desc["length_m"], desc["span_m"], ei)
+        scored.append((key_t, desc))
+
+    scored.sort(key=lambda item: item[0])
+    return [row for _, row in scored[:top_k]], len(edges)
+
+
+def _count_contiguous_feed_ports(edges: list[Any], feed_edge_indices: list[int]) -> int:
+    """Count integral ports formed by vertex-sharing contiguous RWG feed edges."""
+    if not feed_edge_indices:
+        return 0
+    parent = list(range(len(feed_edge_indices)))
+
+    def _find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    v_owner: dict[int, int] = {}
+    for fi, ei in enumerate(feed_edge_indices):
+        e_obj = edges[ei]
+        for vid in (int(e_obj.u), int(e_obj.v)):
+            if vid in v_owner:
+                ra, rb = _find(v_owner[vid]), _find(fi)
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
+            else:
+                v_owner[vid] = fi
+    return len({_find(i) for i in range(len(feed_edge_indices))})
+
+
+def _compact_imported_mesh_dict(
+    doc: AntennaDocument,
+    errors: list[str],
+    warnings: list[str],
+) -> dict[str, Any]:
+    """Return ``doc.to_dict()`` with bulky ``imported_mesh`` vertex/triangle blobs summarized."""
+    from ..io.cad_mesh import decode_mesh_arrays_b64, mesh_edge_bounds, validate_rwg_mesh
+
+    dd = doc.to_dict()
+    freq_hz = float(doc.meta.freq_hz)
+    for ant_d, ant_obj in zip(dd.get("antennas") or [], doc.antennas, strict=False):
+        surf_d = ant_d.get("surface")
+        spec = ant_obj.surface
+        if not isinstance(surf_d, dict) or spec is None:
+            continue
+        has_raw = any(
+            k in surf_d
+            for k in ("vertices_m", "triangles", "vertices_b64", "triangles_b64")
+        )
+        if surf_d.get("template") != "imported_mesh" and not has_raw:
+            continue
+
+        verts: np.ndarray | None = None
+        tris: np.ndarray | None = None
+        if spec.vertices_b64 is not None and spec.triangles_b64 is not None:
+            try:
+                verts, tris = decode_mesh_arrays_b64(spec.vertices_b64, spec.triangles_b64)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(str(exc))
+        elif spec.vertices_m is not None and spec.triangles is not None:
+            verts = np.asarray(spec.vertices_m, dtype=np.float64)
+            tris = np.asarray(spec.triangles, dtype=np.int64)
+
+        for raw_key in ("vertices_m", "triangles", "vertices_b64", "triangles_b64"):
+            surf_d.pop(raw_key, None)
+
+        n_feed_edges = len(spec.feeds or ())
+        summary: dict[str, Any] = {
+            "raw_mesh_omitted": True,
+            "n_feeds": n_feed_edges,
+            "n_feed_edges": n_feed_edges,
+            "note": (
+                "Fixed CAD triangle mesh (raw vertices/triangles omitted to save context). "
+                "Use em_edit_antenna('scale'|'translate'|'rotate'|'set_ground'|'set_zref') "
+                "or update freq_hz/feeds."
+            ),
+        }
+        if verts is not None and tris is not None and len(verts) > 0 and len(tris) > 0:
+            vmin = verts.min(axis=0) * 1000.0
+            vmax = verts.max(axis=0) * 1000.0
+            min_e, max_e, _ext = mesh_edge_bounds(verts, tris)
+            summary["n_vertices"] = int(len(verts))
+            summary["n_triangles"] = int(len(tris))
+            summary["bbox_min_mm"] = [round(float(x), 3) for x in vmin]
+            summary["bbox_max_mm"] = [round(float(x), 3) for x in vmax]
+            summary["extent_mm"] = [round(float(x), 3) for x in (vmax - vmin)]
+            summary["min_edge_mm"] = round(min_e * 1000.0, 4)
+            summary["max_edge_mm"] = round(max_e * 1000.0, 4)
+            try:
+                _edges, rep = validate_rwg_mesh(verts, tris, freq_hz=freq_hz)
+                summary["n_rwg_edges"] = int(rep.n_rwg_edges)
+                summary["min_angle_deg"] = round(float(rep.min_angle_deg), 2)
+                summary["matrix_mb"] = round(float(rep.matrix_mb), 3)
+                # Count integral ports by grouping vertex-sharing feed edges
+                # (matches build_surface_mesh_from_spec port_edge_groups).
+                if spec.feeds:
+                    bverts = _mesh_boundary_vertices(tris)
+                    valid_e = []
+                    active_feeds_info: list[dict[str, Any]] = []
+                    max_listed = 6 if len(spec.feeds) <= 6 else 4
+                    for f in spec.feeds:
+                        ei_raw = f["edge_idx"] if isinstance(f, dict) else f.edge_idx
+                        ei = int(ei_raw)
+                        if 0 <= ei < len(_edges):
+                            valid_e.append(ei)
+                            if len(active_feeds_info) < max_listed:
+                                info = _describe_rwg_edge(verts, _edges, ei, bverts)
+                                if isinstance(f, dict):
+                                    info["v_re"] = _jfloat(f.get("v_re", 1.0))
+                                    info["v_im"] = _jfloat(f.get("v_im", 0.0))
+                                active_feeds_info.append(info)
+                    n_ports = _count_contiguous_feed_ports(_edges, valid_e)
+                    summary["n_ports"] = int(n_ports)
+                    summary["active_feeds"] = active_feeds_info
+                    if len(valid_e) > len(active_feeds_info):
+                        summary["active_feeds_truncated"] = len(valid_e) - len(
+                            active_feeds_info
+                        )
+                    if len(valid_e) > n_ports:
+                        summary["port_grouping"] = (
+                            f"{len(valid_e)} contiguous feed edges sharing vertices are "
+                            f"driven in parallel as {n_ports} integral port(s) "
+                            "(disjoint feed edges form independent multi-ports; "
+                            "em_s_params requires >= 2 ports)."
+                        )
+                if rep.warnings:
+                    summary["warnings"] = list(rep.warnings)
+                    for w_msg in rep.warnings:
+                        if w_msg not in warnings:
+                            warnings.append(w_msg)
+            except Exception as exc:  # noqa: BLE001
+                err_s = str(exc)
+                summary["validation_error"] = err_s
+                if err_s not in errors:
+                    errors.append(err_s)
+        surf_d["mesh_summary"] = summary
+    return dd
+
+
+def em_inspect_project(
+    project_path: str,
+    find_edges: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Inspect a project: document JSON (compact for imported CAD meshes), audit, stats, Δ/a.
+
+    Optional ``find_edges`` queries RWG edges on 3D surfaces / imported CAD meshes to locate
+    slot throats or feed necks: ``{"bridge_only": true, "near_xyz_m": [x, y, z],
+    "x_range_m": [lo, hi], "y_range_m": [lo, hi], "z_range_m": [lo, hi],
+    "axis": "x"|"y"|"z", "min_len_m": ..., "max_len_m": ..., "top_k": 16}``.
+    """
     try:
         doc = load_project(project_path)
         audit_res = doc.audit()
@@ -486,6 +856,7 @@ def em_inspect_project(project_path: str) -> dict[str, Any]:
             errors = [str(e) for e in audit_res.errors]
             warnings = [str(w) for w in audit_res.warnings]
         min_da: float | None = None
+        effective_surface_params: dict[str, float] = {}
         if not _is_native_surface(doc):
             try:
                 model = discretize_document(doc, float(doc.meta.freq_hz))
@@ -494,11 +865,31 @@ def em_inspect_project(project_path: str) -> dict[str, Any]:
                     min_da = _jfloat(np.min(ratios))
             except ModelGuardError as exc:
                 errors.append(str(exc))
-        return {
+        elif doc.primary_surface is not None and (
+            str(doc.primary_surface.template or "").strip().lower() != "imported_mesh"
+        ):
+            try:
+                _v, _t, _e, _f, s_meta = build_surface_mesh_from_spec(
+                    doc.primary_surface, float(doc.meta.freq_hz)
+                )
+                c_warns, effective_surface_params = _extract_surface_clamp_warnings(
+                    doc, s_meta
+                )
+                for cw in c_warns:
+                    if cw not in warnings:
+                        warnings.append(cw)
+            except ModelGuardError as exc:
+                errors.append(str(exc))
+        doc_payload = _compact_imported_mesh_dict(doc, errors, warnings)
+        if effective_surface_params and doc_payload.get("antennas"):
+            surf_d = doc_payload["antennas"][0].get("surface")
+            if isinstance(surf_d, dict):
+                surf_d["effective_params"] = effective_surface_params
+        out_insp: dict[str, Any] = {
             "ok": True,
             "path": str(project_path),
             "model_hash": document_model_hash(doc),
-            "document": doc.to_dict(),
+            "document": doc_payload,
             "check": {
                 "errors": errors,
                 "warnings": warnings,
@@ -506,6 +897,11 @@ def em_inspect_project(project_path: str) -> dict[str, Any]:
             },
             "min_delta_over_a": min_da,
         }
+        if isinstance(find_edges, dict):
+            matched, n_tot = _query_surface_edges(doc, find_edges)
+            out_insp["matched_edges"] = matched
+            out_insp["n_total_rwg_edges"] = n_tot
+        return out_insp
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
@@ -540,16 +936,31 @@ def em_update_geometry(
             changed.append("loads")
         if surface is not None:
             surf_in = dict(surface)
+            surf_in.pop("mesh_summary", None)
+            surf_in.pop("raw_mesh_omitted", None)
             existing = ant.get("surface")
-            if isinstance(existing, dict) and "template" not in surf_in:
+            same_imported = (
+                isinstance(existing, dict)
+                and existing.get("template") == "imported_mesh"
+                and surf_in.get("template") in (None, "imported_mesh")
+            )
+            if isinstance(existing, dict) and ("template" not in surf_in or same_imported):
                 merged_s = dict(existing)
                 if isinstance(surf_in.get("params"), dict):
                     mp = dict(merged_s.get("params") or {})
                     mp.update(surf_in["params"])
                     merged_s["params"] = mp
                 for k_s, v_s in surf_in.items():
-                    if k_s != "params":
-                        merged_s[k_s] = v_s
+                    if k_s == "params":
+                        continue
+                    if same_imported and k_s in (
+                        "vertices_m",
+                        "triangles",
+                        "vertices_b64",
+                        "triangles_b64",
+                    ) and v_s is None:
+                        continue
+                    merged_s[k_s] = v_s
                 ant["surface"] = merged_s
             else:
                 ant["surface"] = surf_in
@@ -571,15 +982,18 @@ def em_update_geometry(
             changed.append("zref_ohm")
 
         new_doc = AntennaDocument.from_dict(dd)
-        _validate_doc_guards(new_doc)
+        clamp_warnings = _validate_doc_guards(new_doc)
         saved = save_project(new_doc, project_path)
-        return {
+        out_upd: dict[str, Any] = {
             "ok": True,
             "path": str(saved),
             "model_hash": document_model_hash(new_doc),
             "changed_sections": changed,
             "summary": new_doc.stats(),
         }
+        if clamp_warnings:
+            out_upd["warnings"] = clamp_warnings
+        return out_upd
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
 
@@ -629,12 +1043,15 @@ def em_sweep(
         f_arr = np.array([float(p.freq_hz) for p in ds.points], dtype=float)
         s_arr = np.array([float(p.swr) for p in ds.points], dtype=float)
         for pt in ds.points:
+            r_v = _jfloat(pt.zin_ohm.real)
+            x_v = _jfloat(pt.zin_ohm.imag)
+            s_v = _jfloat(pt.swr)
             rows.append(
                 {
                     "freq_hz": float(pt.freq_hz),
-                    "r_ohm": _jfloat(pt.zin_ohm.real),
-                    "x_ohm": _jfloat(pt.zin_ohm.imag),
-                    "swr": _jfloat(pt.swr),
+                    "r_ohm": round(r_v, 4) if r_v is not None else None,
+                    "x_ohm": round(x_v, 4) if x_v is not None else None,
+                    "swr": round(s_v, 4) if s_v is not None else None,
                 }
             )
         s_clean = np.where(np.isfinite(s_arr), s_arr, np.inf)
@@ -784,26 +1201,123 @@ def _parse_opt_param(item: Any) -> WireCoordParam:
     raise ValueError(f"unsupported param spec {item!r}")
 
 
+def _parse_surface_opt_param(item: Any) -> SurfaceOptParam:
+    if isinstance(item, str):
+        parts = [p.strip() for p in item.split(":")]
+        if len(parts) != 3:
+            raise ValueError(f"expected 'NAME:LO:HI', got {item!r}")
+        return SurfaceOptParam(
+            name=parts[0],
+            bounds=(float(parts[1]), float(parts[2])),
+        )
+    if isinstance(item, dict):
+        name = str(item.get("name") or item.get("param") or item.get("key") or "").strip()
+        if not name:
+            raise ValueError(f"surface opt param requires 'name', got {item!r}")
+        bounds = item.get("bounds")
+        if isinstance(bounds, (list, tuple)) and len(bounds) == 2:
+            lo, hi = float(bounds[0]), float(bounds[1])
+        else:
+            lo = float(item.get("lo", item.get("min_val", item.get("min"))))
+            hi = float(item.get("hi", item.get("max_val", item.get("max"))))
+        init_raw = item.get("initial")
+        init_v = float(init_raw) if init_raw is not None else None
+        return SurfaceOptParam(name=name, bounds=(lo, hi), initial=init_v)
+    raise ValueError(f"unsupported surface param spec {item!r}")
+
+
 def em_optimize(
     project_path: str,
     params: list[Any],
     out_path: str,
     freq_hz: float | None = None,
-    max_evals: int = 120,
+    max_evals: int = 60,
     backend: str = "galerkin_pws",
+    objective: str = "swr_gain",
+    target_zenith_deg: float | None = None,
+    max_swr: float = 2.0,
+    respect_limits: bool = True,
 ) -> dict[str, Any]:
-    """Optimize wire coordinates to minimize SWR at freq_hz and save to out_path."""
+    """Global -> Local geometry optimizer for wires, parametric 3D surfaces, and CAD meshes.
+
+    - **Wires**: pass ``WireCoordParam`` items ``{wire_id, endpoint, axis, lo, hi}`` to
+      minimize SWR at ``freq_hz``.
+    - **3D surfaces & imported CAD meshes**: pass ``{name, lo, hi}`` items (for
+      ``imported_mesh``: ``scale_x``, ``scale_y``, ``scale_z``, ``scale_xy``,
+      ``scale_uniform``, ``altitude_m``; for parametric templates: any float template
+      parameter like ``patch_l_m``, ``feed_offset_frac``, ``chamfer_m``, ``height_m``).
+      Runs Global Halton exploration + multi-start Nelder-Mead polish for
+      ``objective`` in ``swr | swr_gain | gain | cp | limits``, respecting
+      ``setup.limits`` (including band edges), and returns ``top_candidates`` across
+      distinct resonance basins plus ``resonance_branch`` (``dX/df`` sign).
+    """
     try:
         doc = load_project(project_path)
+        f = float(doc.meta.freq_hz if freq_hz is None else freq_hz)
         if _is_native_surface(doc):
-            raise ModelGuardError(
-                "wire-coordinate SWR optimizer applies to wire models only; "
-                "for 3D surfaces use em_edit_antenna('update_surface_params', ...)"
+            surf_specs = [_parse_surface_opt_param(p) for p in params]
+            if not surf_specs:
+                raise ValueError("params must contain at least one surface parameter spec")
+            eff_be = _resolve_backend(doc, backend)
+            sres = optimize_surface(
+                doc,
+                surf_specs,
+                freq_hz=f,
+                objective=objective,
+                max_evals=max(8, min(200, int(max_evals))),
+                backend=eff_be,
+                target_zenith_deg=target_zenith_deg,
+                max_swr=float(max_swr),
+                respect_limits=bool(respect_limits),
             )
+            assert sres.best_document is not None
+            clamp_warnings = _validate_doc_guards(sres.best_document)
+            saved = save_project(sres.best_document, out_path)
+            lim_summary: dict[str, Any] | None = None
+            if sres.best_document.setup.limits:
+                lim_chk = em_check_limits(str(saved), freq_hz=f, backend=eff_be)
+                if lim_chk.get("ok"):
+                    lim_summary = {
+                        "passed": bool(lim_chk.get("passed")),
+                        "n_rules": int(lim_chk.get("n_rules", 0)),
+                        "worst_margin": lim_chk.get("worst_margin"),
+                    }
+            opt_out: dict[str, Any] = {
+                "ok": True,
+                "path": str(saved),
+                "freq_hz": f,
+                "backend": eff_be,
+                "objective": str(objective).strip().lower(),
+                "model_hash": document_model_hash(sres.best_document),
+                "final_swr": _jfloat(sres.swr),
+                "zin_ohm": {
+                    "re": _jfloat(sres.zin_ohm.real),
+                    "im": _jfloat(sres.zin_ohm.imag),
+                },
+                "max_gain_dbi": _jfloat(sres.max_gain_dbi),
+                "max_gain_dir_deg": sres.max_gain_dir_deg,
+                "polarization": {
+                    "sense": sres.pol_sense,
+                    "ar_db": _jfloat(sres.ar_db),
+                },
+                "resonance_branch": sres.resonance_branch,
+                "dx_df_ohm_per_ghz": _jfloat(sres.dx_df_ohm_per_ghz),
+                "evals": int(sres.evals),
+                "converged": bool(sres.converged),
+                "final_values": [
+                    {"name": sp.name, "value": _jfloat(sres.best_params[sp.name])}
+                    for sp in surf_specs
+                ],
+                "top_candidates": sres.top_candidates,
+                "limits": lim_summary,
+            }
+            if clamp_warnings:
+                opt_out["warnings"] = clamp_warnings
+            return opt_out
+
         specs = [_parse_opt_param(p) for p in params]
         if not specs:
             raise ValueError("params must contain at least one WireCoordParam")
-        f = float(doc.meta.freq_hz if freq_hz is None else freq_hz)
         b = str(backend or "galerkin_pws").strip() or "galerkin_pws"
         res = optimize_swr(
             doc,
@@ -844,23 +1358,107 @@ def em_check_limits(
     freq_hz: float | None = None,
     backend: str = "galerkin_pws",
 ) -> dict[str, Any]:
-    """Solve the project and evaluate setup.limits pass/fail rules and margins."""
+    """Solve the project (and any rule frequency bands) and evaluate setup.limits pass/fail."""
     try:
         doc = load_project(project_path)
         _validate_doc_guards(doc)
         res = _solve_single_point(
             doc, freq_hz=freq_hz, backend=backend, include_farfield=True
         )
-        pt = {
-            "freq_hz": res["freq_hz"],
-            "r_ohm": res["zin_ohm"]["re"],
-            "x_ohm": res["zin_ohm"]["im"],
-            "swr": res["swr"] if res["swr"] is not None else float("inf"),
-            "gain_dbi": res["max_gain_dbi"],
-            "max_gain_dbi": res["max_gain_dbi"],
-            "fb_db": res["fb_db"],
+        f0 = float(res["freq_hz"])
+        pts_by_f: dict[int, dict[str, Any]] = {
+            round(f0): {
+                "freq_hz": f0,
+                "r_ohm": res["zin_ohm"]["re"],
+                "x_ohm": res["zin_ohm"]["im"],
+                "swr": res["swr"] if res["swr"] is not None else float("inf"),
+                "gain_dbi": res["max_gain_dbi"],
+                "max_gain_dbi": res["max_gain_dbi"],
+                "fb_db": res["fb_db"],
+            }
         }
-        report = evaluate_limits(doc.setup.limits, [pt])
+
+        parsed_rules = parse_limits(doc.setup.limits)
+        band_ranges: list[tuple[float, float]] = []
+        pin_freqs: list[float] = []
+        need_band_ff = False
+        for rule in parsed_rules:
+            lo = rule.f_min_hz
+            hi = rule.f_max_hz
+            if lo is not None and hi is not None:
+                if hi > lo:
+                    band_ranges.append((float(lo), float(hi)))
+                    if rule.metric in ("gain_dbi", "fb_db"):
+                        need_band_ff = True
+                else:
+                    # Single-frequency pin rule (f_min_hz == f_max_hz)
+                    pin_freqs.append(float(lo))
+                    if rule.metric in ("gain_dbi", "fb_db") and abs(float(lo) - f0) > 1.0:
+                        need_band_ff = True
+            elif lo is not None and f0 < float(lo):
+                pin_freqs.append(float(lo))
+                if rule.metric in ("gain_dbi", "fb_db"):
+                    need_band_ff = True
+            elif hi is not None and f0 > float(hi):
+                pin_freqs.append(float(hi))
+                if rule.metric in ("gain_dbi", "fb_db"):
+                    need_band_ff = True
+
+        if band_ranges or pin_freqs:
+            n_rwg = int((res.get("mesh") or {}).get("n_rwg_edges") or 0)
+            n_band = 5 if (need_band_ff or n_rwg > 600) else 7
+            sample_freqs: set[int] = {round(pf) for pf in pin_freqs}
+            for lo, hi in band_ranges:
+                for fv in np.linspace(lo, hi, n_band):
+                    sample_freqs.add(round(float(fv)))
+            extra_f = sorted(
+                float(fi) for fi in sample_freqs if fi not in pts_by_f
+            )
+            if extra_f:
+                if need_band_ff:
+                    for ef_hz in extra_f:
+                        res_e = _solve_single_point(
+                            doc,
+                            freq_hz=ef_hz,
+                            backend=backend,
+                            include_farfield=True,
+                        )
+                        pts_by_f[round(ef_hz)] = {
+                            "freq_hz": float(res_e["freq_hz"]),
+                            "r_ohm": res_e["zin_ohm"]["re"],
+                            "x_ohm": res_e["zin_ohm"]["im"],
+                            "swr": (
+                                res_e["swr"]
+                                if res_e["swr"] is not None
+                                else float("inf")
+                            ),
+                            "gain_dbi": res_e["max_gain_dbi"],
+                            "max_gain_dbi": res_e["max_gain_dbi"],
+                            "fb_db": res_e["fb_db"],
+                        }
+                else:
+                    eff_backend = _resolve_backend(doc, backend)
+                    ds_sw = sweep_frequencies(
+                        doc, np.array(extra_f, dtype=float), backend_name=eff_backend
+                    )
+                    for sp in ds_sw.points:
+                        fkey = round(float(sp.freq_hz))
+                        pts_by_f[fkey] = {
+                            "freq_hz": float(sp.freq_hz),
+                            "r_ohm": _jfloat(sp.zin_ohm.real),
+                            "x_ohm": _jfloat(sp.zin_ohm.imag),
+                            "swr": (
+                                _jfloat(sp.swr)
+                                if sp.swr is not None
+                                else float("inf")
+                            ),
+                            "gain_dbi": None,
+                            "max_gain_dbi": None,
+                            "fb_db": None,
+                        }
+
+        eval_pts = [pts_by_f[k] for k in sorted(pts_by_f)]
+        report = evaluate_limits(parsed_rules, eval_pts)
         rule_rows = []
         margins: list[float] = []
         for rr in report.rules:
@@ -882,6 +1480,7 @@ def em_check_limits(
             "ok": True,
             "passed": bool(report.passed),
             "n_rules": len(rule_rows),
+            "n_freq_points": len(eval_pts),
             "rules": rule_rows,
             "worst_margin": min(margins) if margins else None,
             "solve": res,

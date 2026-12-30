@@ -3442,6 +3442,7 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
         build_surface_mesh_from_spec,
         default_surface_params,
     )
+    from ..io.cad_mesh import scale_imported_mesh_surface
     from ..model.document import SurfaceSpec
     from ..model.elements import (
         apply_ground_and_altitude,
@@ -3458,13 +3459,24 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
     ru = active_lang == "ru"
     pal_init = getattr(win, "_pal", DARK_PALETTE)
     spec0 = win.doc.primary_surface
+    is_imported0 = spec0.template == "imported_mesh"
     freq_hz = (
         float(win._active_freq_hz())
         if hasattr(win, "_active_freq_hz")
         else float(win.doc.meta.freq_hz)
     )
     base_dd = win.doc.to_dict()
-    defaults0 = default_surface_params(spec0.template, freq_hz)
+    base_imported_surface: dict[str, Any] | None = None
+    if is_imported0:
+        for _ant in base_dd.get("antennas", []):
+            if isinstance(_ant.get("surface"), dict):
+                base_imported_surface = copy.deepcopy(_ant["surface"])
+                break
+    defaults0 = (
+        {}
+        if is_imported0
+        else default_surface_params(spec0.template, freq_hz)
+    )
 
     def _make_snap(
         template: str,
@@ -3472,6 +3484,8 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
         offset_m: tuple[float, float, float],
         rotation_deg: tuple[float, float, float],
         ground: dict[str, Any],
+        *,
+        imported_scale: float = 1.0,
     ) -> dict[str, Any]:
         return {
             "template": str(template),
@@ -3487,6 +3501,7 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
                 float(rotation_deg[2]),
             ),
             "ground": copy.deepcopy(ground),
+            "imported_scale": float(imported_scale),
         }
 
     init_snap = _make_snap(
@@ -3495,11 +3510,13 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
         tuple(spec0.offset_m),
         tuple(spec0.rotation_deg),
         base_dd.get("ground", {"mode": "free"}),
+        imported_scale=1.0,
     )
 
     state: dict[str, Any] = {
         "template": init_snap["template"],
         "ground": copy.deepcopy(init_snap["ground"]),
+        "imported_scale": 1.0,
     }
     _syncing = {"busy": False}
     _undo_stack: list[dict[str, Any]] = []
@@ -3576,6 +3593,10 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
     tlay.setSpacing(4)
     tpl_combo = CleanComboBox()
     tpl_combo.setObjectName("CompactCombo")
+    if is_imported0:
+        tpl_combo.addItem(tr["s3d_tpl_imported_mesh"], "imported_mesh")
+        tpl_combo.setEnabled(False)
+        defaults_btn.setVisible(False)
     for tpl in SURFACE_TEMPLATES:
         tpl_combo.addItem(tr[f"s3d_tpl_{tpl}"], tpl)
     idx_tpl = tpl_combo.findData(init_snap["template"])
@@ -3952,23 +3973,37 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
             _read_offset(),
             _read_rot(),
             state["ground"],
+            imported_scale=float(state.get("imported_scale", 1.0)),
         )
+
+    def _build_surface_dict() -> dict[str, Any]:
+        off = _read_offset()
+        rot = _read_rot()
+        if state["template"] == "imported_mesh" and base_imported_surface is not None:
+            sc = float(state.get("imported_scale", 1.0))
+            surf_d = (
+                scale_imported_mesh_surface(base_imported_surface, sc)
+                if abs(sc - 1.0) > 1e-12
+                else copy.deepcopy(base_imported_surface)
+            )
+            surf_d["offset_m"] = [off[0], off[1], off[2]]
+            surf_d["rotation_deg"] = [rot[0], rot[1], rot[2]]
+            return surf_d
+        return {
+            "template": state["template"],
+            "params": _read_params(),
+            "offset_m": [off[0], off[1], off[2]],
+            "rotation_deg": [rot[0], rot[1], rot[2]],
+        }
 
     def _build_candidate_dict() -> dict[str, Any]:
         dd = win.doc.to_dict() if win.doc is not None else copy.deepcopy(base_dd)
         dd["meta"]["freq_hz"] = float(freq_hz)
         dd["ground"] = copy.deepcopy(state["ground"])
-        params = _read_params()
-        off = _read_offset()
-        rot = _read_rot()
+        surf_d = _build_surface_dict()
         for ant in dd.get("antennas", []):
             if ant.get("surface") is not None:
-                ant["surface"] = {
-                    "template": state["template"],
-                    "params": params,
-                    "offset_m": [off[0], off[1], off[2]],
-                    "rotation_deg": [rot[0], rot[1], rot[2]],
-                }
+                ant["surface"] = surf_d
                 break
         return dd
 
@@ -4042,12 +4077,7 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
         if _syncing["busy"]:
             return
         try:
-            spec = SurfaceSpec(
-                template=state["template"],
-                params=_read_params(),
-                offset_m=_read_offset(),
-                rotation_deg=_read_rot(),
-            )
+            spec = SurfaceSpec.from_dict("surface", _build_surface_dict())
             verts, tris, edges, feeds, _meta = build_surface_mesh_from_spec(
                 spec, freq_hz
             )
@@ -4091,6 +4121,35 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
         while param_form.rowCount() > 0:
             param_form.removeRow(0)
         param_spins.clear()
+        if template == "imported_mesh" and base_imported_surface is not None:
+            fmt = str(base_imported_surface.get("source_format") or "CAD").upper()
+            feeds_list = base_imported_surface.get("feeds") or []
+            sc_now = float(state.get("imported_scale", 1.0))
+            for lk, val_s in (
+                ("s3d_imp_fmt", fmt),
+                ("s3d_imp_feeds", str(len(feeds_list))),
+            ):
+                lbl = QLabel(tr.get(lk, lk))
+                val_lbl = QLabel(val_s)
+                val_lbl.setObjectName("MutedLabel")
+                param_form.addRow(lbl, val_lbl)
+            sc_lbl = QLabel("Масштаб" if ru else "Scale")
+            sc_val = QLabel(f"×{sc_now:.4g}")
+            sc_val.setObjectName("MutedLabel")
+            param_form.addRow(sc_lbl, sc_val)
+            if hasattr(win, "import_cad_mesh_dialog"):
+                reimp_btn = QPushButton(tr.get("s3d_imp_reimport", "Re-Import / Change Feed…"))
+                reimp_btn.setObjectName("ToolButton")
+                reimp_btn.setFixedHeight(26)
+
+                def _open_reimport(_=False) -> None:
+                    dlg.reject()
+                    win.import_cad_mesh_dialog()
+
+                reimp_btn.clicked.connect(_open_reimport)
+                param_form.addRow("", reimp_btn)
+            _populate_scale_dims(template)
+            return
         for key, lbl_key, _uk, lo_d, hi_d, dec, step_d, _fn in (
             SURFACE_PARAM_SPECS.get(template, [])
         ):
@@ -4115,14 +4174,19 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
             tpl = str(snap["template"])
             state["template"] = tpl
             state["ground"] = copy.deepcopy(snap["ground"])
+            state["imported_scale"] = float(snap.get("imported_scale", 1.0))
             idx = tpl_combo.findData(tpl)
             tpl_combo.blockSignals(True)
             if idx >= 0:
                 tpl_combo.setCurrentIndex(idx)
             tpl_combo.blockSignals(False)
-            if rebuild_rows:
+            if rebuild_rows or tpl == "imported_mesh":
                 _rebuild_param_rows(tpl)
-            defaults = default_surface_params(tpl, freq_hz)
+            defaults = (
+                {}
+                if tpl == "imported_mesh"
+                else default_surface_params(tpl, freq_hz)
+            )
             merged = {**defaults, **snap.get("params", {})}
             for key, _lk, unit_kind, _lo, _hi, _dec, _st, _fn in (
                 SURFACE_PARAM_SPECS.get(tpl, [])
@@ -4227,7 +4291,14 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
         new_off = tuple(surf_d.get("offset_m", (0.0, 0.0, 0.0))) if surf_d else _read_offset()
         new_rot = tuple(surf_d.get("rotation_deg", (0.0, 0.0, 0.0))) if surf_d else _read_rot()
         _apply_snap_to_ui(
-            _make_snap(state["template"], _read_params(), new_off, new_rot, new_dd["ground"]),
+            _make_snap(
+                state["template"],
+                _read_params(),
+                new_off,
+                new_rot,
+                new_dd["ground"],
+                imported_scale=float(state.get("imported_scale", 1.0)),
+            ),
             rebuild_rows=False,
         )
         msg_lbl.setText("")
@@ -4271,7 +4342,14 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
         new_off = tuple(surf_d.get("offset_m", (0.0, 0.0, 0.0))) if surf_d else _read_offset()
         new_rot = tuple(surf_d.get("rotation_deg", (0.0, 0.0, 0.0))) if surf_d else _read_rot()
         _apply_snap_to_ui(
-            _make_snap(state["template"], _read_params(), new_off, new_rot, new_dd["ground"]),
+            _make_snap(
+                state["template"],
+                _read_params(),
+                new_off,
+                new_rot,
+                new_dd["ground"],
+                imported_scale=float(state.get("imported_scale", 1.0)),
+            ),
             rebuild_rows=False,
         )
         msg_lbl.setText("")
@@ -4302,7 +4380,14 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
         new_off = tuple(surf_d.get("offset_m", (0.0, 0.0, 0.0))) if surf_d else _read_offset()
         new_rot = tuple(surf_d.get("rotation_deg", (0.0, 0.0, 0.0))) if surf_d else _read_rot()
         _apply_snap_to_ui(
-            _make_snap(state["template"], _read_params(), new_off, new_rot, new_dd["ground"]),
+            _make_snap(
+                state["template"],
+                _read_params(),
+                new_off,
+                new_rot,
+                new_dd["ground"],
+                imported_scale=float(state.get("imported_scale", 1.0)),
+            ),
             rebuild_rows=False,
         )
         msg_lbl.setText("")
@@ -4341,7 +4426,13 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
             s_val_sp.setSingleStep(0.1)
 
     def _sync_s_scale_ui() -> None:
-        keep = s_keep_cb.isChecked()
+        is_imp = state["template"] == "imported_mesh"
+        if is_imp and not s_keep_cb.isChecked():
+            s_keep_cb.blockSignals(True)
+            s_keep_cb.setChecked(True)
+            s_keep_cb.blockSignals(False)
+        s_keep_cb.setEnabled(not is_imp)
+        keep = s_keep_cb.isChecked() or is_imp
         s_dim_combo.setVisible(not keep)
         s_dim_combo.setEnabled(not keep)
 
@@ -4409,6 +4500,39 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
                 else "Scale is 100% / ×1 — no change"
             )
             return False
+        if state["template"] == "imported_mesh":
+            if not (math.isfinite(f) and f > 0.0):
+                msg_lbl.setText(
+                    "Коэффициент масштаба должен быть > 0"
+                    if ru
+                    else "Scale factor must be > 0"
+                )
+                return False
+            if _last_snap["val"] is not None:
+                _push_undo(_last_snap["val"])
+            new_sc = float(state.get("imported_scale", 1.0)) * f
+            _apply_snap_to_ui(
+                _make_snap(
+                    state["template"],
+                    {},
+                    _read_offset(),
+                    _read_rot(),
+                    state["ground"],
+                    imported_scale=new_sc,
+                ),
+                rebuild_rows=True,
+            )
+            _s_scale_syncing["busy"] = True
+            try:
+                s_val_sp.setValue(
+                    100.0 if _s_scale_state["mode"] == "pct" else 1.0
+                )
+            finally:
+                _s_scale_syncing["busy"] = False
+            msg_lbl.setText(
+                f"Масштаб ×{f:g} применён" if ru else f"Scaled ×{f:g}"
+            )
+            return True
         target_key = (
             None
             if s_keep_cb.isChecked()

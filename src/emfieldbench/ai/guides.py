@@ -8,6 +8,9 @@ Pure headless module (no PySide6 / PyVista / VTK / matplotlib). Provides:
 - Dynamic MCP resource renderers (``emfieldbench://guides/*``):
   - ``methodology``: coarse-to-fine meshing, physics parameter sensitivity,
     dense RWG edge budgeting, versioning, and engineering table reporting.
+  - ``optimization``: Global -> Local RF optimization playbook (wide-sweep mode
+    diagnosis, crossing non-convex mode ridges, decoupled secant refinement,
+    sweep-point budgeting, and Pareto verification).
   - ``templates``: live-generated wire and 3D surface template catalog with
     exact valid parameter names, units, and guard ranges.
   - ``workflows``: reusable engineering recipes (impedance matching, BW sweep,
@@ -37,6 +40,7 @@ __all__ = [
     "design_subarray",
     "make_cp",
     "render_methodology_guide",
+    "render_optimization_guide",
     "render_templates_guide",
     "render_workflows_guide",
     "scale_band",
@@ -58,6 +62,9 @@ RF Engineering Methodology (EMFieldBench):
   feed offsets that create sliver triangles near edges.
 - Physics tuning knobs:
   * Patch (`patch_ground`, `patch_eshaped`, `patch_truncated_cp`, arrays):
+    all built-in RWG patches are **air-dielectric (`eps_r = 1`)**, so resonant
+    length is ~0.46..0.49 lambda_0 (e.g. ~56..60 mm at 2.45 GHz, NOT FR-4
+    38 mm — omit dimensions or check defaults first);
     `patch_l_m` / `patch_size_m` shifts resonance (f_r ~ 1/L_eff);
     `feed_offset_frac` tunes R_in (toward center lowers R_in, toward edge
     raises R_in); `height_m` increases impedance BW and probe inductance X_in;
@@ -70,8 +77,88 @@ RF Engineering Methodology (EMFieldBench):
   * Arrays: keep element spacing ~0.50..0.65 lambda to suppress grating lobes
     while managing mutual coupling; check multi-port S21/active SWR with
     `em_s_params`.
+  * Imported CAD meshes (`imported_mesh`, `.stl` / `.obj`): import external
+    CAD meshes via `em_import_cad_mesh(mesh_path, out_path, ...)` (supports
+    auto-frequency matching, nearest-XYZ feed, Two-Group OBJ bridge feed, or
+    direct RWG edge index). An `imported_mesh` is a fixed triangulated surface
+    (not a parametric template) — solve/sweep normally with `em_solve` /
+    `em_sweep`, and tune via `em_edit_antenna('scale', {{'factor': ...}}` or
+    `{{'target_freq_hz': ...}}` or anisotropic `{{'scale_x', 'scale_y', 'scale_z'}}`),
+    `'translate'`, `'rotate'`, `'set_ground'`,
+    `freq_hz` / `feeds` (never invent parametric template keys).
+    **Check feed placement & multi-element throats:** inspect `mesh_summary.active_feeds`
+    in `em_inspect_project` (`boundary_endpoints = 2` marks a slot throat / feed neck vs
+    `0` on a solid interior fin). Call
+    `em_inspect_project(project_path, find_edges={{"bridge_only": true, "top_k": 16}})`
+    (or filter by `near_xyz_m` / `x_range_m` / `axis`) to find all throat bridges on a
+    multi-slot CAD array (e.g. a 4-slot Vivaldi STL) and excite them together via
+    `em_update_geometry(..., surface={{"feeds": [{{"edge_idx": ..., "v_re": 1.0, "v_im": 0.0}}]}})`.
+    **Stay faithful to the loaded geometry & workspace:** when asked to optimize a loaded
+    imported CAD mesh or multi-element array, never silently abandon it or
+    drop element count (e.g. replacing a 4-element imported STL with a 1-element
+    parametric template) to satisfy an unrequested spec, and keep work inside
+    the active thread folder without browsing unrelated sibling thread folders
+    unless asked; if the loaded CAD mesh cannot meet a target, report that
+    honestly and only create a separate parametric reference if the user asks
+    (clearly labeled as a separate design).
+  * End-fire & Vivaldi (`vivaldi_tsa`): slots flare toward `+X` (`azimuth = 0 deg`).
+    Keep rear cavity `back_len_m` near `~0.20..0.38 lambda` (oversized rear
+    cavities near `0.7..0.9 lambda` flip radiation backwards/broadside!). For
+    multi-element arrays (`n_elements > 1`), `mouth_w_m <= 0.94 * pitch_m` —
+    widen `pitch_m` to widen the slot mouth, and always check tool `warnings`
+    / `effective_params` for clamped parameters rather than reporting clamped
+    requested values.
+  * Ground planes (`set_ground`): valid modes are `'free'`, `'perfect'`
+    (lossless infinite PEC image plane at `altitude_m`; `fb_db` is `null`
+    because the lower hemisphere is blocked), and `'real'` (lossy earth —
+    `power_balance_rel > 0` reflects physical ground absorption, not a solver
+    failure).
   * Wires: scale wire radius with frequency (~0.002 lambda at GHz) to stay
     within thin-wire MoM guards.
+- Physics & reasoning sanity checks (avoid common RF optimization traps):
+  * Series vs. parallel resonance (`dX/df` sign): on unfamiliar geometries or
+    imported CAD meshes, sweep wide first (`~0.4x..1.6x f_0`) so you do not
+    mistake a higher-order parallel anti-resonance (`dX/df < 0`, high R peak)
+    for the fundamental series resonance (`dX/df > 0`, lower R, clean pattern).
+  * Explore both sides of aspect ratio / scaling: when tuning width/flare/cone
+    angle (`scale_x`, `scale_y`, `scale_z`, `patch_w_m`), check the actual
+    ratio (`W/L`, `D/H`) and probe both `< 1.0` (narrower) and `> 1.0` (wider)
+    before declaring an optimum or a "necessary trade-off".
+  * Verify pattern shape & beam direction from `max_gain_dir_deg` and `fb_db`,
+    never by assumption (and never dismiss a backward or flipped main lobe as
+    "informational" just because SWR passed): a lossless short vertical
+    dipole/biconical approaches `~1.76 dBi` at `zenith = 90 deg` (shortening
+    alone never drops lossless gain below `~1.7 dBi`); if peak gain drops near
+    `0..1 dBi` or `max_gain_dir_deg.zenith` shifts off `90 deg` (e.g. `70/110 deg`),
+    diagnose elevation lobe splitting from a wide aperture (`D > 0.5 lambda`).
+    For directional/end-fire antennas (`vivaldi_tsa`, Yagi opening along `+X`),
+    require forward beam pointing (`azimuth ~ 0 deg`, positive `fb_db`) across
+    band-low, center, and band-high — reject candidates whose main lobe flips
+    backwards (`azimuth ~ 180 deg`) or broadside (`zenith ~ 20/160 deg`, `fb_db ~ 0`).
+  * Interpret diagnostics physically: for zenith-pointing (`zenith = 0 deg`)
+    radiators, `fb_db ~ 0 dB` is azimuthal symmetry (not rear leakage); on
+    `real` ground, `power_balance_rel > 0` is ground absorption (check
+    `mesh.solve_residual_rel` for numerical accuracy).
+  * Two-sided limits: magnitude specs like `|X| <= 10 Ohm` require BOTH
+    `x_ohm <= 10` AND `x_ohm >= -10` in `em_set_limits`.
+- Global -> Local optimization strategy (use `em_optimize` first!):
+  * **Built-in Global -> Local optimizer (`em_optimize`):** works on **wires,
+    parametric 3D surfaces, AND imported CAD meshes**! For 3D surfaces / CAD
+    meshes, pass bounded params `[{{name, lo, hi}}]` (e.g. `scale_xy`/`scale_z`
+    in `[0.15, 1.45]` for a biconical, `scale_x`/`scale_y` for a bowtie, or
+    `patch_l_m`/`feed_offset_frac`/`chamfer_m` for patches) with
+    `objective="swr_gain"` (or `"cp"` / `"gain"` / `"limits"` / `"swr"`). It
+    runs global Halton exploration + multi-start Nelder-Mead across non-convex
+    mode ridges in **one tool call**, respects `setup.limits` (including band
+    edges), and returns `top_candidates` + `resonance_branch` (`dX/df` sign).
+  * **When tuning manually** (or refining after `em_optimize`): never waste
+    30-50 tiny +/-5% nudges around a poor starting basin. Run: (1) wide sweep
+    (`~0.35x..1.65x f_0`, 21-31 pts) to classify `dX/df > 0` (series) vs
+    `dX/df < 0` (parallel); (2) wide global bracket (`0.25x..1.4x` cumulative
+    aspect/width — jump **past** high-R `> 75 Ohm` inter-mode ridges);
+    (3) decoupled 2-point secant refinement; (4) budget sweeps (21-41 pts) and
+    attribute `worst_margin` to the exact rule & unit. Call
+    `em_list_catalog(kind="optimization")` for the full playbook.
 - Non-destructive versioning: never overwrite a user's baseline/reference file.
   Save iterations via `em_rev_branch`/`em_rev_commit` or distinct versioned
   filenames (use unique identifiers — avoid rounded filenames that collide in
@@ -83,9 +170,10 @@ RF Engineering Methodology (EMFieldBench):
   exact tool outputs (`Version | Key Params | Z_in [Ohm] | SWR | Max Gain |
   F/B [dB] | Pol / AR | Verdict`).
 - On-demand guides: read MCP resources `emfieldbench://guides/methodology`,
-  `emfieldbench://guides/templates`, and `emfieldbench://guides/workflows`,
-  OR call `em_list_catalog(kind="guides" | "methodology" | "workflows" |
-  "template_specs")` when your client exposes tools only.
+  `emfieldbench://guides/optimization`, `emfieldbench://guides/templates`, and
+  `emfieldbench://guides/workflows`, OR call `em_list_catalog(kind="guides" |
+  "methodology" | "optimization" | "workflows" | "template_specs")` when your
+  client exposes tools only.
 """
 
 _SURFACE_ROLE_NOTES: dict[str, str] = {
@@ -231,7 +319,67 @@ full-wave MoM solvers (`galerkin_pws` for wires, `rwg_surface` for 3D surfaces).
 
 ---
 
-## 3. Non-Destructive Versioning & File Hygiene
+## 3. Physics & Optimization Reasoning Checklist
+
+Apply these first-principles checks before trusting an optimum or writing a
+physical explanation:
+
+1. **Identify the resonance branch (`dX/df` sign) with a wide initial sweep:**
+   - On unfamiliar antennas or imported CAD meshes (bowties, biconicals,
+     Vivaldis, custom shells), sweep wide enough (`~0.4x..1.6x f_0`) to locate
+     all low-order resonances.
+   - Check the slope of reactance $dX_{{in}}/df$ across each $X_{{in}} = 0$
+     crossing:
+     - **$dX_{{in}}/df > 0$** (capacitive below, inductive above, moderate $R$)
+       is a **series / fundamental resonance** — usually gives the cleanest
+       50 Ohm match and intact single-lobe radiation pattern.
+     - **$dX_{{in}}/df < 0$** (inductive below, capacitive above, high $R$ peak)
+       is a **parallel anti-resonance** — forcing a match on this branch often
+       drives extreme lateral widening, split elevation lobes, and lost horizon
+       gain (even when UWB SWR bandwidth looks wide).
+2. **Search both sides of aspect ratio & anisotropic scaling:**
+   - Never assume monotonic behavior from one side of the baseline. When
+     tuning `scale_x`/`scale_y`/`scale_z` or flare/width ratios, compute the
+     actual aspect ratio ($W/L$ or $D/H$) and test **both narrowing (`< 1.0`)
+     and widening (`> 1.0`)** before concluding a trade-off is unavoidable.
+   - Verify sign consistency: if a step moves $R_{{in}}$ or $X_{{in}}$ opposite
+     to expectation, reverse the search direction instead of pushing further
+     into the wrong regime.
+3. **Read `max_gain_dir_deg` and check directivity physics (never guess pattern shape):**
+   - A lossless electrically short vertical dipole/biconical approaches
+     **1.76 dBi** at `zenith = 90 deg`; shortening a lossless radiator alone
+     **never** reduces free-space gain to `< 1.5 dBi`.
+   - If lossless free-space gain drops toward `0..1 dBi`, immediately inspect
+     `max_gain_dir_deg`: a shift of `zenith` off `90 deg` (e.g., `70 deg` /
+     `110 deg`) indicates **elevation lobe splitting** from an electrically
+     wide lateral aperture ($D \\gtrsim 0.5\\lambda$), NOT "short height."
+4. **Distinguish physical loss/symmetry from solver artifacts:**
+   - `power_balance_rel` measures
+     $(P_{{\\text{{acc}}}} - P_{{\\text{{rad}}}}) / P_{{\\text{{acc}}}}$.
+     On `ground.mode = "real"` (lossy earth), `power_balance_rel > 0` is real
+     earth absorption, not a numerical failure; judge linear-system accuracy
+     from `mesh.solve_residual_rel` (typically `1e-12..1e-15`).
+   - For zenith-pointing radiators (`max_gain_dir_deg.zenith = 0 deg`),
+     `fb_db ~ 0 dB` over azimuth reflects azimuthal symmetry, not rear leakage.
+     On `ground.mode = "perfect"` (infinite PEC), `fb_db = null` because the
+     lower hemisphere is blocked.
+5. **Encode symmetric/two-sided limits accurately:**
+   - Magnitude bounds like $|X| \\le 10\\,\\Omega$ require **two** rules in
+     `em_set_limits`: `x_ohm <= 10` **and** `x_ohm >= -10`.
+6. **Respect loaded topology, end-fire direction, and effective meshed dimensions:**
+   - When optimizing a user's loaded project (especially an `imported_mesh` CAD
+     file or multi-element array), optimize that loaded geometry first and
+     **never silently swap it** for a different template or reduced element count.
+   - Never accept a broadband impedance match (`SWR <= 2`) if the directional
+     main beam flips backwards (`azimuth ~ 180 deg`) or collapses to broadside
+     (`fb_db ~ 0 dB`) — e.g. on `vivaldi_tsa`, keep `back_len_m ~ 0.20..0.38 lambda`.
+   - Always inspect `warnings` / `effective_params` returned by `em_build_template`,
+     `em_update_geometry`, `em_edit_antenna`, `em_optimize`, and `em_inspect_project`
+     so clamped/auto-expanded parameters are never misdiagnosed or misreported.
+
+---
+
+## 4. Non-Destructive Versioning & File Hygiene
 
 - **Never overwrite a baseline or validated reference model.**
 - Prefer `em_rev_branch` + `em_rev_commit` inside a project, or save new
@@ -243,7 +391,7 @@ full-wave MoM solvers (`galerkin_pws` for wires, `rwg_surface` for 3D surfaces).
 
 ---
 
-## 4. Bandwidth, Gain Flatness & Reporting Standard
+## 5. Bandwidth, Gain Flatness & Reporting Standard
 
 - **Fast broadband check:** run `em_sweep` across the operating band to extract
   `min_swr_freq_hz`, `min_swr`, `bw_1p5_hz` (SWR < 1.5), and `bw_2to1_hz`
@@ -267,6 +415,146 @@ def _format_surface_spec_line(spec: tuple[Any, ...]) -> str:
     if unit == "int":
         return f"`{pname}` (int; [{int(lo)}, {int(hi)}])"
     return f"`{pname}` ([{lo:g}, {hi:g}])"
+
+
+def render_optimization_guide() -> str:
+    """Render the universal Global -> Local RF antenna optimization playbook."""
+    return """\
+# EMFieldBench Global -> Local RF Antenna Optimization Playbook
+
+Antenna impedance, gain, and radiation patterns are **multi-modal and
+non-convex** across geometry space. Greedy +/-5% local stepping around an
+arbitrary starting geometry frequently gets trapped on a suboptimal resonance
+branch (e.g., a parallel anti-resonance with split lobes or low gain) and burns
+30-50 tool calls without ever discovering the global optimum.
+
+Follow this **4-phase Global -> Local protocol** (~12-18 tool calls total) on
+both parametric templates and imported CAD meshes (`.stl` / `.obj`):
+
+---
+
+## Built-In Fast Path: `em_optimize` (Recommended First Step)
+
+Instead of spending 20-50 manual `em_edit_antenna` + `em_solve` steps, invoke
+the native **Global -> Local optimizer `em_optimize`** directly! It runs
+deterministic Halton global exploration + multi-start bounded Nelder-Mead
+inside the solver core in a single tool call:
+
+- **Imported CAD meshes (`imported_mesh`):** pass `params` with `scale_x`,
+  `scale_y`, `scale_z`, `scale_xy` (coupled lateral diameter), `scale_uniform`,
+  or `altitude_m` — e.g.:
+  `[{{"name": "scale_xy", "lo": 0.15, "hi": 1.45}}, {{"name": "scale_z", "lo": 0.45, "hi": 1.15}}]`
+  with `objective="swr_gain"` (or `"gain"`, `"swr"`, `"limits"`) and
+  `max_evals=50..80`.
+- **Parametric 3D surfaces:** pass any continuous template parameter within
+  guard bounds — e.g., `patch_l_m` + `feed_offset_frac` (`objective="swr_gain"`),
+  or `patch_size_m` + `chamfer_m` + `feed_offset_frac` (`objective="cp"` for
+  AR < 3 dB circular polarization).
+- **Wires:** pass `WireCoordParam` dicts `{{"wire_id", "endpoint", "axis", "lo", "hi"}}`.
+- **Automatic safeguards:** respects `setup.limits` (including band-edge
+  checks), returns `resonance_branch` (`dX/df` sign), and reports up to 3
+  spatially distinct `top_candidates` basins so you see the full Pareto front
+  before verifying with `em_sweep` + `em_check_limits`.
+
+---
+
+## Phase 1: Wide-Sweep Mode Diagnosis (1-2 calls)
+
+1. Inspect the active geometry (`em_inspect_project`) and note its **current
+   physical dimensions** (`extent_mm` or template params) and whether it is
+   already scaled relative to an original baseline.
+2. Run **one wide frequency sweep** (`~0.35x..1.65x f_0`, **21-31 points** —
+   never 201 points during exploration) to map ALL low-order resonances.
+3. Classify every $X_{in} = 0$ crossing by the **sign of $dX_{in}/df$**:
+   - **$dX_{in}/df > 0$ (series / fundamental resonance):** capacitive below,
+     inductive above, moderate $R_{in}$ (typically 30-75 Ohm), clean single
+     main lobe, high radiation efficiency. **Default target regime.**
+   - **$dX_{in}/df < 0$ (parallel anti-resonance):** inductive below, capacitive
+     above, high $R_{in}$ peak. Matching on this branch often demands extreme
+     lateral widening (flat saucer/wide flare), which can offer wide UWB SWR
+     bandwidth at the cost of **elevation lobe splitting** and lost horizon gain.
+4. Estimate the first-order length/size scale directly from the chosen
+   resonance frequency:
+   $k_f = f_{\\text{res}} / f_{\\text{target}}$.
+
+---
+
+## Phase 2: Global Bracketing & Crossing Mode Ridges (4-6 probes)
+
+Before doing any fine +/-5% refinement, **bracket the full physical space** in
+wide jumps:
+
+1. **Span both sides of aspect ratio / width / flare** (e.g., `0.25x`, `0.50x`,
+   `1.00x`, `1.40x` relative to the **original** unscaled geometry — always
+   compute **cumulative/absolute scale** if starting from an already-scaled file!).
+2. **Recognize and jump across non-convex inter-mode ridges:**
+   - Between a wide-angle parallel anti-resonance (`dX/df < 0`) and the sleek
+     fundamental series resonance (`dX/df > 0`), there is typically a
+     **high-resistance ridge** ($R_{in} > 75\\text{--}120\\,\\Omega$) where
+     narrowing width initially makes $R_{in}$ and SWR *worse*.
+   - **Trap to avoid:** stopping at that barrier (e.g., `0.70x` of a wide
+     saucer) and concluding "narrower geometry violates R/X limits."
+   - **Escape move:** when $dX/df < 0$ and narrowing raises $R$, test a bold
+     jump across the ridge (e.g., `0.20x..0.45x` of original lateral extent
+     with length near $\\sim 0.30\\text{--}0.48\\lambda_0$) to check whether
+     $dX/df$ flips positive and $R_{in}$ drops cleanly back to ~45-55 Ohm with
+     much higher gain and a clean `90 deg` pattern.
+3. Evaluate each bracket probe with `em_solve(include_farfield=true)` and check
+   **four numbers together**: `Z_in`, `SWR`, `max_gain_dbi`, and
+   `max_gain_dir_deg` (verify main-beam zenith/azimuth, not just SWR!).
+
+---
+
+## Phase 3: Decoupled Secant Refinement (4-8 probes, NOT 40+)
+
+Once you know which resonance basin wins for the user's goal, decouple the two
+primary orthogonal knobs and converge in **2-3 secant steps**:
+
+| Topology | Knob A ($X_{in} \\to 0$) | Knob B ($R_{in} \\to Z_{ref}$ / Pol) |
+|---|---|---|
+| Microstrip patch | `patch_l_m` / `patch_size_m` | `feed_offset_frac` (center lowers $R$) |
+| Wideband patch | `height_m` + `patch_l_m` | `feed_offset_frac` + `patch_w_m` |
+| CP patch | `patch_size_m` | `chamfer_m` (minimizes `ar_db`) |
+| Biconical / Bowtie / CAD | Axial length (`scale_z`) | Lateral flare (`scale_x`, `scale_xy`) |
+| Yagi / Wire arrays | Driven length (`em_optimize`) | Spacing / directors (`em_match`) |
+
+**Secant interpolation rule (replaces brute-force grids):**
+- Given two probes $(p_1, y_1)$ and $(p_2, y_2)$ where $y$ is $X_{in}$ (target 0)
+  or $R_{in}$ (target $Z_{ref}$):
+  $p_{\\text{next}} = p_2 + (y_{\\text{target}} - y_2) \\cdot (p_2 - p_1) / (y_2 - y_1)$,
+  clamped to reasonable step bounds (no more than 2x the bracket width).
+- Solve $X_{in} \\to 0$ first, then step Knob B for $R_{in} \\to Z_{ref}$, then
+  do one final trim of Knob A+B together.
+
+---
+
+## Phase 4: Step Budget, Pareto Trade-Offs & Honest Verification
+
+1. **Tool & context budget discipline:**
+   - **Never run 201-point sweeps during iteration.** Use `n_points = 21..41`
+     for resonance hunting and `41..61` for final bandwidth checks (only use
+     `> 81` if a sharp high-Q notch genuinely needs fine resolution).
+   - **Only call `em_check_limits` on the top 2-3 finalists**, not on every
+     grid probe.
+   - Keep `include_farfield=false` during pure impedance bracketing if mesh
+     solve time is high, then turn `include_farfield=true` on candidates that
+     hit reasonable SWR/Zin.
+2. **Present the Pareto front honestly:**
+   - If two basins offer genuinely different trade-offs (e.g., sleek
+     `dX/df > 0` series resonance with **higher gain, lower SWR, clean 90 deg
+     donut** vs. wide `dX/df < 0` UWB cone with **wider 2:1 BW but lower
+     horizon gain**), show **both** in the comparison table so the user sees
+     the real engineering frontier.
+3. **Verify exact limit attribution & physics:**
+   - Inspect every rule entry returned by `em_check_limits` and attribute
+     `worst_margin` to the **exact rule ID and unit** (do not confuse an SWR
+     margin of `0.53` with a resistance margin of `1.75 Ohm`).
+   - Check `max_gain_dir_deg` at band-low, center, and band-high.
+   - Check `power_balance_rel` (`> 0` on `real` ground = earth loss; `~1%` on
+     `free` space = coarse-mesh discretization error, worth a fine-mesh check).
+   - Commit the winning candidate cleanly on a new branch (`em_rev_branch` +
+     `em_rev_commit`) without overwriting the user's baseline.
+"""
 
 
 def render_templates_guide() -> str:
@@ -337,13 +625,21 @@ exact solver outputs in a comparison table.
 ## 1. `tune_match` — Resonance & Impedance Matching ($X_{in} \\to 0$, $R_{in} \\to Z_{ref}$)
 1. Call `em_inspect_project` to record current frequency, template, and geometry.
 2. Save working copy to a new versioned path (never overwrite baseline).
-3. **Coarse stage:** reduce mesh density if fine (e.g., `nx_patch=ny_patch=14..16`
-   or `mesh_subdiv=2`). Sweep resonant length (`patch_l_m` / wire length) to
-   zero out $X_{in}$ at target frequency, then adjust `feed_offset_frac` to
-   bring $R_{in} \\to Z_{ref}$ (typically 50 Ohm).
-4. **Fine stage:** restore/raise to fine mesh (`20..24` or `3..4`), re-solve
-   with `include_farfield=true`, and fine-trim if mesh refinement shifted $f_r$.
-5. Verify with `em_check_limits` and present a before/after comparison table.
+3. **Wide impedance scan first:** on unfamiliar geometries or imported CAD
+   meshes, sweep wide (`~0.4x..1.6x f_0`) and check `dX/df` (`> 0` = series
+   fundamental resonance vs. `< 0` = parallel anti-resonance) so you tune the
+   right branch; probe both narrowing (`< 1.0`) and widening (`> 1.0`) aspect
+   ratios before locking in a direction.
+4. **Coarse stage:** reduce mesh density if fine (e.g., `nx_patch=ny_patch=14..16`
+   or `mesh_subdiv=2`). Sweep resonant length (`patch_l_m` / wire length /
+   anisotropic scale) to zero out $X_{in}$ at target frequency, then adjust
+   `feed_offset_frac` or flare/width to bring $R_{in} \\to Z_{ref}$ (typically
+   50 Ohm).
+5. **Fine stage:** restore/raise to fine mesh (`20..24` or `3..4`), re-solve
+   with `include_farfield=true` (checking `max_gain_dir_deg` and gain), and
+   fine-trim if mesh refinement shifted $f_r$.
+6. Verify with `em_check_limits` (using two-sided rules for `|X|`) and present
+   a before/after comparison table.
 
 ## 2. `sweep_bw` — Impedance Bandwidth & Gain Flatness
 1. Compute `n_points = round((f_stop - f_start) / step) + 1` (clamped to `[2, 201]`).
@@ -444,13 +740,19 @@ def tune_match(
         "Workflow:\n"
         "1. Call `em_inspect_project` on the baseline; do NOT overwrite it "
         "(save iterations to a new versioned path or branch with `em_rev_branch`).\n"
-        "2. Stage 1 (Coarse): use moderate mesh (`nx_patch/ny_patch` 12..16 or "
-        "`mesh_subdiv` 2). Adjust resonant length (`patch_l_m` / wire length) to "
-        "center resonance at the target frequency, then sweep `feed_offset_frac` "
-        "to match R_in -> Zref.\n"
-        "3. Stage 2 (Fine): restore fine mesh density, re-solve with "
-        "`em_solve(include_farfield=true)`, and make final trim adjustments.\n"
-        "4. Verify with `em_check_limits` and present a Markdown comparison table "
+        "2. Wide sweep first on unfamiliar or imported CAD geometries (~0.4x..1.6x "
+        "f_0) to distinguish series resonance (dX/df > 0) from parallel "
+        "anti-resonance (dX/df < 0), and probe both narrowing (< 1.0) and "
+        "widening (> 1.0) aspect ratios before committing to one direction.\n"
+        "3. Stage 1 (Coarse): use moderate mesh (`nx_patch/ny_patch` 12..16 or "
+        "`mesh_subdiv` 2). Adjust resonant length (`patch_l_m` / wire length / "
+        "anisotropic scale) to center resonance at the target frequency, then "
+        "sweep `feed_offset_frac` or flare/width to match R_in -> Zref.\n"
+        "4. Stage 2 (Fine): restore fine mesh density, re-solve with "
+        "`em_solve(include_farfield=true)` (verifying `max_gain_dir_deg` and "
+        "gain — do not assume pattern shape), and make final trim adjustments.\n"
+        "5. Verify with `em_check_limits` (use two-sided bounds for |X|) and "
+        "present a Markdown comparison table "
         "(Version | Key Params | Mesh | Z_in | SWR | Max Gain | F/B | Pol/AR | Verdict)."
     )
 
@@ -602,6 +904,15 @@ MCP_GUIDE_RESOURCES: tuple[tuple[str, str, str, str, Any], ...] = (
         "Universal EMFieldBench coarse-to-fine meshing, physics parameter "
         "sensitivity, dense RWG edge budgets, versioning, and reporting rules.",
         render_methodology_guide,
+    ),
+    (
+        "emfieldbench://guides/optimization",
+        "optimization",
+        "Global -> Local RF Antenna Optimization Playbook",
+        "4-phase antenna optimization strategy: wide-sweep mode diagnosis "
+        "(dX/df sign), global bracketing across non-convex mode ridges, "
+        "decoupled secant refinement, sweep budgeting, and Pareto reporting.",
+        render_optimization_guide,
     ),
     (
         "emfieldbench://guides/templates",

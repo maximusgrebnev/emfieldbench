@@ -258,6 +258,29 @@ def test_gui_limits_dialog_and_main_window_pill() -> None:
         app.processEvents()
         assert "FAIL" in win.limit_pill_lbl.text()
 
+        # Out-of-band limit rule on narrow sweep shows compact neutral pill, not raw ValueError
+        win.doc.setup.limits = [
+            {
+                "id": "swr_far_band",
+                "metric": "swr",
+                "op": "<=",
+                "threshold": 5.0,
+                "f_min_hz": 12.0e6,
+                "f_max_hz": 12.5e6,
+            }
+        ]
+        win._refresh_limits_ui()
+        app.processEvents()
+        assert "expand sweep (1)" in win.limit_pill_lbl.text()
+        assert "band contains no samples" not in win.limit_pill_lbl.text()
+        assert "12–12.5 MHz" in win.limit_pill_lbl.toolTip()
+
+        # Default sweep span auto-expands to cover encoded wideband limit rules
+        lo_mhz, hi_mhz, n_pts = win._default_sweep_span_for_doc(win.doc)
+        assert lo_mhz <= 12.0 + 1e-6
+        assert hi_mhz >= win.doc.meta.freq_hz / 1e6 * 1.02 - 1e-6
+        assert n_pts >= 15
+
         # Clear limits -> pill hidden
         win.doc.setup.limits = []
         win._refresh_limits_ui()

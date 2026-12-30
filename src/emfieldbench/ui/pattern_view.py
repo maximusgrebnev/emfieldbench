@@ -573,6 +573,7 @@ class PatternPlot(QWidget):
             p.setFont(self.font())
             p.setPen(QColor(pal["muted"]))
             p.drawText(self.rect(), Qt.AlignCenter, self._none_text)
+            p.restore()
             p.end()
             return
 

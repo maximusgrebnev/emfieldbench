@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..ai.client import (
+    MUTATING_TOOLS,
     CopilotTurnResult,
     build_system_prompt,
     chat_completion_request,
@@ -98,6 +99,8 @@ from .copilot_popovers import (
     make_stop_icon,
 )
 from .theme import DARK_PALETTE, MONO_FONT_FAMILY
+
+_COPILOT_MUTATING_TOOLS: frozenset[str] = MUTATING_TOOL_NAMES | MUTATING_TOOLS
 
 _QUICK_EN = [
     "Design optimal 2m Yagi (SWR < 1.3)",
@@ -213,6 +216,9 @@ def _trace_summary(result: Any) -> str:
     if result.get("final_swr") is not None:
         with contextlib.suppress(TypeError, ValueError):
             parts.append(f"SWR {float(result['final_swr']):.3g}")
+    if result.get("evals") is not None and result.get("final_swr") is not None:
+        with contextlib.suppress(TypeError, ValueError):
+            parts.append(f"{int(result['evals'])} evals")
     if result.get("max_gain_dbi") is not None:
         with contextlib.suppress(TypeError, ValueError):
             parts.append(f"{float(result['max_gain_dbi']):+.2f} dBi")
@@ -232,6 +238,11 @@ def _trace_summary(result: Any) -> str:
         parts.append("PASS" if result["passed"] else "FAIL")
     if result.get("branch"):
         parts.append(f"branch {result['branch']}")
+    if result.get("source_mesh") and result.get("n_triangles") is not None:
+        n_t = int(result["n_triangles"])
+        n_e = int(result.get("n_rwg_edges") or 0)
+        n_f = len(result.get("feeds") or [])
+        parts.append(f"{n_t} tri · {n_e} RWG · {n_f} feed")
     if isinstance(result.get("results"), list) and result.get("source"):
         parts.append(f"{len(result['results'])} results ({result['source']})")
     elif isinstance(result.get("entries"), list):
@@ -453,11 +464,24 @@ def _format_attachments_for_prompt(attachments: list[dict[str, str]]) -> str:
             entries = sorted(c.name for c in p.iterdir())[:30]
             blocks.append(f"[Attached folder: {raw_path}]\nEntries: {', '.join(entries)}")
         elif p.is_file():
-            entry = f"[Attached file: {raw_path}]"
-            if p.suffix.lower() in _TEXT_EXTS and p.stat().st_size <= 24_000:
-                with contextlib.suppress(OSError, UnicodeDecodeError):
-                    snippet = p.read_text(encoding="utf-8", errors="replace")[:3500]
-                    entry += f"\n```\n{snippet}\n```"
+            suf = p.suffix.lower()
+            name_low = p.name.lower()
+            if name_low.endswith((".emfb.json", ".afb.json")):
+                entry = (
+                    f"[Attached EMFieldBench project: {raw_path} — "
+                    "inspect with em_inspect_project]"
+                )
+            elif suf in (".stl", ".obj"):
+                entry = (
+                    f"[Attached 3D CAD mesh: {raw_path} — "
+                    "import with em_import_cad_mesh]"
+                )
+            else:
+                entry = f"[Attached file: {raw_path}]"
+                if suf in _TEXT_EXTS and p.stat().st_size <= 24_000:
+                    with contextlib.suppress(OSError, UnicodeDecodeError):
+                        snippet = p.read_text(encoding="utf-8", errors="replace")[:3500]
+                        entry += f"\n```\n{snippet}\n```"
             blocks.append(entry)
         elif raw_path:
             blocks.append(f"[Attached context: {raw_path}]")
@@ -901,8 +925,9 @@ class _WorkTraceGroupWidget(QWidget):
         lay.addWidget(self._toggle_btn)
 
         self._body = QFrame(self)
+        self._body.setObjectName("WorkTraceBody")
         self._body.setStyleSheet(
-            f"QFrame {{ background: transparent; border: none; "
+            f"QFrame#WorkTraceBody {{ background: transparent; border: none; "
             f"border-left: 1.5px solid {hairline}; }}"
         )
         self._body_lay = QVBoxLayout(self._body)
@@ -926,10 +951,13 @@ class _WorkTraceGroupWidget(QWidget):
     def add_step(self, widget: QWidget) -> None:
         self._body_lay.addWidget(widget)
 
-    def _toggle(self) -> None:
-        self._expanded = not self._expanded
+    def set_expanded(self, expanded: bool) -> None:
+        self._expanded = bool(expanded)
         self._body.setVisible(self._expanded)
         self._sync_label()
+
+    def _toggle(self) -> None:
+        self.set_expanded(not self._expanded)
 
 
 class _FlowLayout(QLayout):
@@ -1725,7 +1753,7 @@ class CopilotPanelWidget(QWidget):
         opencode_json="",
         active_model="",
         reasoning_effort="auto",
-        max_steps=12,
+        max_steps=32,
         workspace_dir="",
         permissions=None,
         project_provider=None,
@@ -2403,9 +2431,11 @@ class CopilotPanelWidget(QWidget):
         self.thread_store.delete_thread(tid)
         if self._current_thread and self._current_thread.id == tid:
             self._current_thread = None
+            self._live_usage = None
             threads = self.thread_store.list_threads()
             if threads:
-                self._current_thread = threads[0]
+                loaded = self.thread_store.load_thread(threads[0].id)
+                self._current_thread = loaded or threads[0]
             else:
                 self._current_thread = self.thread_store.create_thread(
                     model_key=self._active_model
@@ -2413,6 +2443,7 @@ class CopilotPanelWidget(QWidget):
             self._render_thread()
         self._sync_thread_picker_label()
         self._sync_workspace_label()
+        self._sync_context_usage_ui()
 
     def _open_add_context_popup(self) -> None:
         popup = AddContextPopup(pal=self._palette, lang=self._lang, parent=self)
@@ -2785,12 +2816,19 @@ class CopilotPanelWidget(QWidget):
                 ok = res.get("ok") is True
                 cid = str(m.get("tool_call_id") or "")
                 work_items.append(("tool", (tname, res, ok, args_by_id.get(cid))))
-                if ok and tname in MUTATING_TOOL_NAMES:
+                if ok and tname in _COPILOT_MUTATING_TOOLS:
                     mutated_names.append(tname)
                 if ok:
                     for dlp in self._extract_downloadable_paths(tname, res):
                         if dlp not in download_files:
                             download_files.append(dlp)
+            turn_err = m.get("_turn_error")
+            if isinstance(turn_err, str) and turn_err.strip():
+                dur = m.get("_duration_s")
+                _flush_work(float(dur) if isinstance(dur, (int, float)) else None)
+                self._add_error_card(turn_err.strip())
+                mutated_names.clear()
+                download_files.clear()
 
         _flush_work()
         self._ensure_trailing_stretch()
@@ -2959,7 +2997,11 @@ class CopilotPanelWidget(QWidget):
     def _make_narration_label(self, text: str) -> QLabel:
         pal = self._palette
         muted = pal.get("muted", "#8E929E")
-        lbl = QLabel(text)
+        html_txt = "<br/>".join(
+            _inline_md(ln, pal) for ln in str(text or "").replace("\r\n", "\n").split("\n")
+        )
+        lbl = QLabel(html_txt)
+        lbl.setTextFormat(Qt.TextFormat.RichText)
         lbl.setWordWrap(True)
         lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lbl.setStyleSheet(
@@ -3374,13 +3416,13 @@ class CopilotPanelWidget(QWidget):
         )
         self._add_card(lbl)
 
-    def _add_info_card(self, text: str) -> None:
+    def _make_info_badge(self, text: str, parent: QWidget | None = None) -> QLabel:
         pal = self._palette
         is_dark = bool(pal.get("is_dark", True))
         bg = pal.get("pill_bg", "#23252E") if is_dark else "#F1F3F7"
         bd = pal.get("border", "#30333F") if is_dark else "#D8DCE5"
         fg = pal.get("text", "#ECEEF2")
-        lbl = QLabel(text, self._chat_inner)
+        lbl = QLabel(text, parent or self._chat_inner)
         lbl.setWordWrap(True)
         lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lbl.setStyleSheet(
@@ -3388,7 +3430,10 @@ class CopilotPanelWidget(QWidget):
             f"border: 1px solid {bd}; border-radius: 9px; "
             "padding: 6px 10px; font-size: 11.5px; }"
         )
-        self._add_card(lbl)
+        return lbl
+
+    def _add_info_card(self, text: str) -> None:
+        self._add_card(self._make_info_badge(text, self._chat_inner))
 
     def _add_compacted_card(self, msg: dict[str, Any]) -> None:
         """Render a collapsible pill for compacted earlier conversation turns."""
@@ -3665,6 +3710,7 @@ class CopilotPanelWidget(QWidget):
                     self.attach_file(str(target))
                     if target.suffix.lower() == ".json":
                         self.document_mutated.emit(str(target), f"Opened {target.name}")
+                        self.turn_completed.emit(True)
                 self._add_info_card(
                     f"📎 Открыто/прикреплено: {target.name}"
                     if self._ru()
@@ -3996,7 +4042,7 @@ class CopilotPanelWidget(QWidget):
         self,
         opencode_json: str,
         active_model: str = "",
-        max_steps: int = 12,
+        max_steps: int = 32,
         reasoning_effort: str | None = None,
     ) -> None:
         self._max_steps = max_steps
@@ -4156,8 +4202,10 @@ class CopilotPanelWidget(QWidget):
             if self._ru()
             else "Waiting for permission…"
         )
+        grp = self._ensure_live_trace()
+        grp.set_expanded(True)
         card = _PermissionCardWidget(
-            req, pal=self._palette, ru=self._ru(), parent=self._chat_inner
+            req, pal=self._palette, ru=self._ru(), parent=grp
         )
         scope = str(req.get("scope") or "")
 
@@ -4173,7 +4221,8 @@ class CopilotPanelWidget(QWidget):
 
         card.decided.connect(_on_decided)
         self._active_perm_card = card
-        self._add_card(card)
+        grp.add_step(card)
+        self._scroll_to_bottom()
 
     def _ensure_live_trace(self) -> _WorkTraceGroupWidget:
         if self._live_trace_group is None:
@@ -4221,7 +4270,13 @@ class CopilotPanelWidget(QWidget):
                 if self._ru()
                 else f"⇄ Auto-compacted {n_sum} msgs ({span})"
             )
-            self._add_info_card(note)
+            if self._live_trace_group is not None:
+                self._live_trace_group.add_step(
+                    self._make_info_badge(note, self._live_trace_group)
+                )
+                self._scroll_to_bottom()
+            else:
+                self._add_info_card(note)
         elif etype == "assistant":
             txt = str(event.get("text") or "").strip()
             if txt and event.get("has_tool_calls"):
@@ -4257,8 +4312,16 @@ class CopilotPanelWidget(QWidget):
                 )
             )
             self._scroll_to_bottom()
-            if ok and name in MUTATING_TOOL_NAMES:
+            if ok and name in _COPILOT_MUTATING_TOOLS:
                 path = _extract_path(result, self._active_project_path or "")
+                if name == "em_open_project":
+                    src_p = str(result.get("source_path") or "").strip()
+                    if (
+                        src_p
+                        and Path(src_p).is_file()
+                        and (not path or Path(path).name == "active_project.emfb.json")
+                    ):
+                        path = src_p
                 if path:
                     self._turn_mutated = True
                     self.document_mutated.emit(path, f"AI Copilot: {name}")
@@ -4302,6 +4365,10 @@ class CopilotPanelWidget(QWidget):
                         target_msg["_duration_s"] = round(float(result.duration_s), 1)
                     if "_ts" not in target_msg:
                         target_msg["_ts"] = now_iso
+                if result.error and not result.max_steps_reached and result.new_messages:
+                    result.new_messages[-1]["_turn_error"] = str(result.error)
+                    if "_duration_s" not in result.new_messages[-1]:
+                        result.new_messages[-1]["_duration_s"] = round(float(result.duration_s), 1)
                 self._current_thread.messages.extend(result.new_messages)
                 self._current_thread.updated_at = now_iso
                 if result.prompt_tokens > 0:
@@ -4329,7 +4396,7 @@ class CopilotPanelWidget(QWidget):
             self._render_thread()
             if result.max_steps_reached:
                 self._add_max_steps_card(self._max_steps)
-            elif result.error:
+            elif result.error and (only_failed_user or not result.new_messages):
                 self._add_error_card(result.error)
             self.status_lbl.setVisible(False)
         if self._worker:

@@ -129,9 +129,27 @@ def _shade_rgb(base: QColor, factor: float) -> tuple[int, int, int]:
     )
 
 
+_SODIUM_LAYER_COLORS: dict[str, str] = {
+    "radiating": "#F5A623",
+    "parasitic": "#FFD166",
+    "ground_plane": "#8F5E1E",
+    "feed_probes": "#FF6B2B",
+    "walls": "#D9821E",
+    "cross_fins": "#FFC44D",
+    "curved_shell": "#F5A623",
+    "feed_assembly": "#FF7A2E",
+    "surface": "#F5A623",
+}
+
+
 def _layer_palette_colors(
-    topo: SurfaceVisualTopology, *, is_dark: bool
+    topo: SurfaceVisualTopology, *, is_dark: bool, instrument_mode: bool = False
 ) -> list[QColor]:
+    if instrument_mode:
+        return [
+            QColor(_SODIUM_LAYER_COLORS.get(lyr.key, "#F5A623"))
+            for lyr in topo.layers
+        ]
     return [
         QColor(lyr.color_dark if is_dark else lyr.color_light)
         for lyr in topo.layers
@@ -245,7 +263,10 @@ def _paint_surface_geometry(
         # Ambient + diffuse + subtle view-aligned sheen
         shade = 0.36 + 0.54 * nd_key + 0.16 * nd_fill + 0.16 * (nd_eye ** 2)
 
-        layer_cols = _layer_palette_colors(topo, is_dark=is_dark)
+        inst = bool(pal.get("instrument_mode", False))
+        layer_cols = _layer_palette_colors(
+            topo, is_dark=is_dark, instrument_mode=inst
+        )
         alpha_i = max(24, min(255, int(round(255.0 * state.alpha))))
         lids = topo.tri_layer_ids[order]
         tris_ord = topo.tris[order]
@@ -352,25 +373,37 @@ def _paint_surface_geometry(
             p.setPen(pen_f)
             p.drawLines(front_lines)
 
+    inst = bool(pal.get("instrument_mode", False))
+
     # Tier 0: Interior coplanar triangle mesh (very thin & subtle)
     if state.show_mesh:
-        mesh_col = QColor("#DCE8FF" if is_dark else "#1B3352")
+        mesh_col = QColor(
+            "#FFD89B" if inst else ("#DCE8FF" if is_dark else "#1B3352")
+        )
         a_f = 78 if state.show_solid else 135
         a_b = 42 if state.show_solid else 78
         _draw_edge_tier(0, mesh_col, 0.65 * w_sc, a_f, a_b)
 
     # Tier 1: Sharp creases / 90° corners / T-junction joins (medium crisp)
     if state.show_outline:
-        crease_col = QColor("#E6F0FF" if is_dark else "#102845")
+        crease_col = QColor(
+            "#FFE7B8" if inst else ("#E6F0FF" if is_dark else "#102845")
+        )
         _draw_edge_tier(1, crease_col, 1.40 * w_sc, 220, 130)
 
         # Tier 2: Open outer boundaries / silhouette rims / slot edges (bold crisp)
-        bnd_col = QColor("#F5F9FF" if is_dark else "#0B1E38")
+        bnd_col = QColor(
+            "#FFF3D6" if inst else ("#F5F9FF" if is_dark else "#0B1E38")
+        )
         _draw_edge_tier(2, bnd_col, 1.95 * w_sc, 245, 165)
 
     # Tier 3: Active RWG feed port edges + diamonds
     if state.show_ports:
-        feed_col = QColor("#FF453A" if is_dark else "#E03131")
+        feed_col = QColor(
+            str(pal.get("err_color", "#FF453A"))
+            if is_dark
+            else "#E03131"
+        )
         _draw_edge_tier(3, feed_col, 2.55 * w_sc, 255, 210)
         if topo.feed_points:
             # Draw diamonds at visible feed edges
@@ -442,6 +475,11 @@ class SurfaceCanvas3D(QWidget):
 
     def set_palette(self, palette: dict[str, Any]) -> None:
         self._pal = palette
+        self.update()
+
+    def set_lang(self, lang: str) -> None:
+        self._lang = "ru" if lang == "ru" else "en"
+        self._ru = self._lang == "ru"
         self.update()
 
     def set_topology(
@@ -545,11 +583,23 @@ class SurfaceCanvas3D(QWidget):
         pal = self._pal
         is_dark = bool(pal.get("is_dark", True))
 
-        bg = QColor(pal.get("bg", "#14171F" if is_dark else "#FFFFFF"))
+        bg = QColor(
+            pal.get("bg")
+            or pal.get("plot_bg")
+            or pal.get("vp_bg")
+            or ("#14171F" if is_dark else "#FFFFFF")
+        )
         border = QColor(pal.get("border", "#2D3240" if is_dark else "#D6DBE4"))
         text_col = QColor(pal.get("text", "#ECEFF5" if is_dark else "#1D2433"))
         muted_col = QColor(pal.get("muted", "#98A1B3" if is_dark else "#5E687B"))
-        pill_bg = QColor(20, 23, 31, 210) if is_dark else QColor(246, 248, 252, 230)
+        if pal.get("instrument_mode"):
+            pill_bg = QColor(17, 10, 2, 225)
+        else:
+            pill_bg = (
+                QColor(20, 23, 31, 210)
+                if is_dark
+                else QColor(246, 248, 252, 230)
+            )
         err_bg = QColor(72, 22, 24, 225) if is_dark else QColor(255, 236, 236, 235)
         err_col = QColor("#FF6B6B" if is_dark else "#C92A2A")
 
@@ -840,7 +890,12 @@ class SurfaceCanvas3D(QWidget):
             if self._ru
             else "3D (orbit · Shift=pan · 2×=reset)"
         )
-        p.drawText(10, 17, hint + net_s + alpha_s + exp_s)
+        cap_txt = QFontMetrics(cap_font).elidedText(
+            hint + net_s + alpha_s + exp_s,
+            Qt.TextElideMode.ElideRight,
+            max(40, int(w_px - 20)),
+        )
+        p.drawText(10, 17, cap_txt)
 
         if self._info_text:
             hud_font = QFont(self.font())
@@ -936,6 +991,11 @@ class SurfaceCanvas2D(QWidget):
         self._pal = palette
         self.update()
 
+    def set_lang(self, lang: str) -> None:
+        self._lang = "ru" if lang == "ru" else "en"
+        self._ru = self._lang == "ru"
+        self.update()
+
     def set_topology(
         self,
         topo: SurfaceVisualTopology | None,
@@ -1007,7 +1067,12 @@ class SurfaceCanvas2D(QWidget):
         pal = self._pal
         is_dark = bool(pal.get("is_dark", True))
 
-        bg = QColor(pal.get("bg", "#14171F" if is_dark else "#FFFFFF"))
+        bg = QColor(
+            pal.get("bg")
+            or pal.get("plot_bg")
+            or pal.get("vp_bg")
+            or ("#14171F" if is_dark else "#FFFFFF")
+        )
         border = QColor(pal.get("border", "#2D3240" if is_dark else "#D6DBE4"))
         muted_col = QColor(pal.get("muted", "#98A1B3" if is_dark else "#5E687B"))
         grid_col = QColor(pal.get("grid", "#2A3040" if is_dark else "#DCE2EC"))
@@ -1223,6 +1288,9 @@ class SurfaceEditorViewport(QWidget):
         lang: str = "en",
         extra_toolbar_widgets: list[QWidget] | None = None,
         trailing_toolbar_widgets: list[QWidget] | None = None,
+        compact_toolbar: bool = False,
+        show_ground_toggle: bool = True,
+        default_view_mode: str = "hybrid",
     ) -> None:
         super().__init__(parent)
         self._pal = palette or DARK_PALETTE
@@ -1230,7 +1298,11 @@ class SurfaceEditorViewport(QWidget):
         self._ru = lang == "ru"
         self.display_state = SurfaceDisplayState()
         self._topo: SurfaceVisualTopology | None = None
-        self._view_mode: str = "hybrid"
+        self._view_mode: str = (
+            default_view_mode
+            if default_view_mode in ("hybrid", "3d", "xy", "xz", "yz", "all3")
+            else "hybrid"
+        )
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -1301,21 +1373,14 @@ class SurfaceEditorViewport(QWidget):
             else "Show adaptive coordinate net and metric scale bar"
         )
         self.ground_cb = QCheckBox("Земля" if self._ru else "Ground", self)
-        self.ground_cb.setChecked(True)
+        self.ground_cb.setChecked(bool(show_ground_toggle))
+        self.ground_cb.setVisible(bool(show_ground_toggle))
+        self.display_state.show_ground = bool(show_ground_toggle)
         self.ground_cb.setToolTip(
             "Показать плоскость земли z = 0"
             if self._ru
             else "Show z = 0 ground reference plane"
         )
-
-        for cb in (
-            self.solid_cb,
-            self.mesh_cb,
-            self.ports_cb,
-            self.net_cb,
-            self.ground_cb,
-        ):
-            vbar.addWidget(cb)
 
         # Compact inline Alpha (opacity) control
         alpha_lbl = QLabel("α", self)
@@ -1332,20 +1397,57 @@ class SurfaceEditorViewport(QWidget):
         self.alpha_val_lbl = QLabel("72%", self)
         self.alpha_val_lbl.setObjectName("MutedLabel")
         self.alpha_val_lbl.setMinimumWidth(32)
-        vbar.addWidget(alpha_lbl)
-        vbar.addWidget(self.alpha_slider)
-        vbar.addWidget(self.alpha_val_lbl)
 
-        if extra_toolbar_widgets:
-            vbar.addSpacing(2)
-            for w in extra_toolbar_widgets:
-                vbar.addWidget(w)
+        if compact_toolbar:
+            if extra_toolbar_widgets:
+                vbar.addSpacing(2)
+                for w in extra_toolbar_widgets:
+                    vbar.addWidget(w)
+            vbar.addStretch(1)
+            if trailing_toolbar_widgets:
+                for w in trailing_toolbar_widgets:
+                    vbar.addWidget(w)
+            root.addLayout(vbar)
 
-        vbar.addStretch(1)
-        if trailing_toolbar_widgets:
-            for w in trailing_toolbar_widgets:
-                vbar.addWidget(w)
-        root.addLayout(vbar)
+            vbar2 = QHBoxLayout()
+            vbar2.setSpacing(8)
+            for cb in (
+                self.solid_cb,
+                self.mesh_cb,
+                self.ports_cb,
+                self.net_cb,
+                self.ground_cb,
+            ):
+                vbar2.addWidget(cb)
+            vbar2.addSpacing(4)
+            vbar2.addWidget(alpha_lbl)
+            vbar2.addWidget(self.alpha_slider)
+            vbar2.addWidget(self.alpha_val_lbl)
+            vbar2.addStretch(1)
+            root.addLayout(vbar2)
+        else:
+            for cb in (
+                self.solid_cb,
+                self.mesh_cb,
+                self.ports_cb,
+                self.net_cb,
+                self.ground_cb,
+            ):
+                vbar.addWidget(cb)
+            vbar.addWidget(alpha_lbl)
+            vbar.addWidget(self.alpha_slider)
+            vbar.addWidget(self.alpha_val_lbl)
+
+            if extra_toolbar_widgets:
+                vbar.addSpacing(2)
+                for w in extra_toolbar_widgets:
+                    vbar.addWidget(w)
+
+            vbar.addStretch(1)
+            if trailing_toolbar_widgets:
+                for w in trailing_toolbar_widgets:
+                    vbar.addWidget(w)
+            root.addLayout(vbar)
 
         # 2×2 multi-viewport grid: 3D + XY / XZ / YZ
         vgrid = QWidget(self)
@@ -1376,7 +1478,7 @@ class SurfaceEditorViewport(QWidget):
         self.ground_cb.toggled.connect(self._on_ground_toggled)
         self.alpha_slider.valueChanged.connect(self._on_alpha_changed)
 
-        self.set_view_mode("hybrid")
+        self.set_view_mode(self._view_mode)
 
     # -- public API --------------------------------------------------------
 
@@ -1409,6 +1511,54 @@ class SurfaceEditorViewport(QWidget):
         self.view3d.set_palette(palette)
         for v in self.views.values():
             v.set_palette(palette)
+
+    def set_lang(self, lang: str) -> None:
+        self._lang = "ru" if lang == "ru" else "en"
+        self._ru = self._lang == "ru"
+        self.mode_btns["hybrid"].setText(
+            "Гибрид 3D+2D" if self._ru else "Hybrid 3D+2D"
+        )
+        self.fit_btn.setToolTip(
+            "Сбросить камеры (1:1)" if self._ru else "Reset all views (1:1)"
+        )
+        self.solid_cb.setText("Заливка" if self._ru else "Solid")
+        self.solid_cb.setToolTip(
+            "Показать полупрозрачную 3D-поверхность"
+            if self._ru
+            else "Show shaded translucent 3D surface faces"
+        )
+        self.mesh_cb.setText("Каркас" if self._ru else "Mesh")
+        self.mesh_cb.setToolTip(
+            "Показать тонкие внутренние рёбра триангуляции"
+            if self._ru
+            else "Show fine interior triangle mesh edges"
+        )
+        self.ports_cb.setText("Порты" if self._ru else "Ports")
+        self.ports_cb.setToolTip(
+            "Показать рёбра и маркеры RWG-портов питания"
+            if self._ru
+            else "Show RWG feed port edges and markers"
+        )
+        self.net_cb.setText("Сетка" if self._ru else "Net")
+        self.net_cb.setToolTip(
+            "Показать координатную сетку и масштабную линейку"
+            if self._ru
+            else "Show adaptive coordinate net and metric scale bar"
+        )
+        self.ground_cb.setText("Земля" if self._ru else "Ground")
+        self.ground_cb.setToolTip(
+            "Показать плоскость земли z = 0"
+            if self._ru
+            else "Show z = 0 ground reference plane"
+        )
+        self.alpha_slider.setToolTip(
+            "Непрозрачность 3D-поверхности (α)"
+            if self._ru
+            else "3D surface opacity (alpha)"
+        )
+        self.view3d.set_lang(self._lang)
+        for v in self.views.values():
+            v.set_lang(self._lang)
 
     def repaint_all(self) -> None:
         self.view3d.update()

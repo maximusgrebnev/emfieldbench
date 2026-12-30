@@ -89,12 +89,12 @@ def test_ai_and_mcp_modules_are_headless():
 
 def test_tool_registry_and_openai_schemas():
     assert len(REQUIRED_TOOL_NAMES) == 11
-    assert len(EXTENDED_TOOL_NAMES) == 8
-    assert len(ALL_TOOL_FUNCTIONS) == 19
+    assert len(EXTENDED_TOOL_NAMES) == 9
+    assert len(ALL_TOOL_FUNCTIONS) == 20
     assert set(REQUIRED_TOOL_NAMES) | set(EXTENDED_TOOL_NAMES) == set(ALL_TOOL_FUNCTIONS)
     assert set(MUTATING_TOOL_NAMES) <= set(ALL_TOOL_FUNCTIONS)
     schema_names = [s["function"]["name"] for s in OPENAI_TOOL_SCHEMAS]
-    assert len(schema_names) == 19
+    assert len(schema_names) == 20
     assert set(schema_names) == set(ALL_TOOL_FUNCTIONS)
 
 
@@ -525,6 +525,9 @@ def test_settings_and_gui_right_panel_copilot(tmp_path: Path):
     assert s1.right_panel_mode == "copilot"
     assert s1.ai_active_model == "openai/gpt-4o"
     assert s1.ai_max_steps == 8
+    assert AppSettings().normalized().ai_max_steps == 32
+    assert AppSettings(ai_max_steps=99).normalized().ai_max_steps == 99
+    assert AppSettings(ai_max_steps=150).normalized().ai_max_steps == 99
     assert "basalt-ada" in s1.ai_opencode_config
     # Duplicate non-none sidebar normalizes left to none
     dup = AppSettings(left_panel_mode="copilot", right_panel_mode="copilot").normalized()
@@ -539,6 +542,8 @@ def test_settings_and_gui_right_panel_copilot(tmp_path: Path):
         assert dlg.cb_left_panel.currentData() == "help"
         assert dlg.cb_right_panel.currentData() == "copilot"
         assert dlg.sp_ai_max_steps.value() == 8
+        assert dlg.sp_ai_max_steps.maximum() == 99
+        assert dlg.sp_ai_max_steps.keyboardTracking() is False
         assert "✓" in dlg.lbl_ai_json_status.text()
 
         # Selecting Copilot on Left automatically swaps Help to Right
@@ -1651,6 +1656,10 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
     srv = create_mcp_server(include_extended=True)
     instructions = getattr(srv, "instructions", "") or ""
     assert "Coarse -> Fine" in instructions
+    assert "dX/df" in instructions
+    assert "max_gain_dir_deg" in instructions
+    assert "Global -> Local" in instructions
+    assert "emfieldbench://guides/optimization" in instructions
     assert "emfieldbench://guides/templates" in instructions
     assert "Bureau1440" not in instructions
     assert "Bureau1440" not in ANTENNA_METHODOLOGY_INSTRUCTIONS
@@ -1695,6 +1704,9 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
         assert f"`{tpl}`" in tpl_md
     assert "feed_offset_frac" in tpl_md
     assert "Coarse -> Fine" in contents["emfieldbench://guides/methodology"]
+    assert "Physics & Optimization Reasoning Checklist" in contents["emfieldbench://guides/methodology"]
+    assert "Global -> Local" in contents["emfieldbench://guides/optimization"]
+    assert "Secant interpolation" in contents["emfieldbench://guides/optimization"]
     assert "tune_match" in contents["emfieldbench://guides/workflows"]
     assert "11700.000 MHz" in str(p_match)
     assert "RHCP" in str(p_cp)
@@ -1767,8 +1779,13 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
 
     cat_guides = dispatch_tool("em_list_catalog", {"kind": "guides"})
     assert cat_guides["ok"] is True
-    assert set(cat_guides["guides"]) == {"methodology", "templates", "workflows"}
+    assert set(cat_guides["guides"]) == {"methodology", "optimization", "templates", "workflows"}
     assert "Coarse -> Fine" in cat_guides["guides"]["methodology"]
+    assert "Secant interpolation" in cat_guides["guides"]["optimization"]
+
+    cat_opt = dispatch_tool("em_list_catalog", {"kind": "optimization"})
+    assert cat_opt["ok"] is True
+    assert "Global -> Local" in cat_opt["optimization_guide_md"]
 
     cat_meth = dispatch_tool("em_list_catalog", {"kind": "methodology"})
     cat_wf = dispatch_tool("em_list_catalog", {"kind": "workflows"})
@@ -3004,7 +3021,7 @@ def test_ai_copilot_reasoning_effort_variants_payload_and_ui(tmp_path: Path) -> 
         assert panel.btn_slash_cmds.isHidden() is False
         assert panel.btn_context_usage.isHidden() is False
 
-        # Double-card ModelPickerPopup: hovering a model updates Thinking effort side card
+        # Double-card ModelPickerPopup: Thinking effort hidden on open/hover, shown on click
         picked_pairs: list[tuple[str, str]] = []
         popup = ModelPickerPopup(
             list(parsed.models),
@@ -3017,10 +3034,24 @@ def test_ai_copilot_reasoning_effort_variants_payload_and_ui(tmp_path: Path) -> 
             popup.model_effort_selected.connect(
                 lambda mk, ef: picked_pairs.append((mk, ef))
             )
+            assert popup._effort_col.isHidden() is True
+            assert popup.effort_placement == "none"
+            assert popup._hovered_key == ""
+            # Previously active model keeps its blue tick without a permanent gray fill
+            act_row, act_ind = popup._row_widgets["local/glimmer"]
+            assert "background: transparent;" in act_row.styleSheet()
+            assert act_ind.text() == "✓"
+            # Hovering a row does NOT open Thinking effort
+            popup._row_widgets["local/mistral"][0].hovered.emit("local/mistral")
+            assert popup._effort_col.isHidden() is True
+            # Clicking a model opens Thinking effort and highlights only that model
+            popup._on_model_row_clicked("local/mistral")
             assert popup._effort_col.isHidden() is False
-            assert popup._hovered_key == "local/glimmer"
-            popup.preview_model_effort("local/mistral")
             assert popup._hovered_key == "local/mistral"
+            assert "background: transparent;" in act_row.styleSheet()
+            assert act_ind.text() == "✓"
+            sel_row = popup._row_widgets["local/mistral"][0]
+            assert "background: transparent;" not in sel_row.styleSheet()
             popup._emit_selection("local/mistral", "max")
             assert picked_pairs == [("local/mistral", "max")]
         finally:
@@ -3312,6 +3343,10 @@ def test_tables_autosize_hover_clear_auto_effort_and_dynamic_effort_card(
                 window_bounds=QRect(0, 0, 1200, 800),
             )
             app.processEvents()
+            assert pop._effort_col.isVisible() is False
+            assert pop.effort_placement == "none"
+            pop._on_model_row_clicked("gpu/mistral")
+            app.processEvents()
             assert pop._effort_col.isVisible() is True
             pop.close()
             app.processEvents()
@@ -3320,12 +3355,12 @@ def test_tables_autosize_hover_clear_auto_effort_and_dynamic_effort_card(
         finally:
             pop.close()
 
-        # 3. Dynamic placement: right, left (right-docked sidebar), and narrow-screen overlap
+        # 3. Dynamic placement on model click: right, left (right-docked sidebar), and overlap
         host = QWidget()
         host.setGeometry(0, 0, 1200, 800)
         anchor = QWidget(host)
 
-        # Case A: Left-docked anchor -> Thinking effort opens cleanly to the RIGHT
+        # Case A: Left-docked anchor -> hidden on open, opens cleanly to the RIGHT on click
         anchor.setGeometry(30, 720, 220, 26)
         pop_r = ModelPickerPopup(
             list(parsed.models), "gpu/glimmer", active_effort="xhigh", pal=LIGHT_PALETTE
@@ -3337,6 +3372,10 @@ def test_tables_autosize_hover_clear_auto_effort_and_dynamic_effort_card(
                 window_bounds=QRect(0, 0, 1200, 800),
             )
             app.processEvents()
+            assert pop_r.effort_placement == "none"
+            assert pop_r._effort_col.isVisible() is False
+            pop_r._on_model_row_clicked("gpu/mistral")
+            app.processEvents()
             assert pop_r.effort_placement == "right"
             assert pop_r._effort_col.isVisible() is True
             assert pop_r.width() >= pop_r.card.width() + pop_r._effort_card.width() + 6
@@ -3344,7 +3383,7 @@ def test_tables_autosize_hover_clear_auto_effort_and_dynamic_effort_card(
         finally:
             pop_r.close()
 
-        # Case B: Right-docked AI Copilot anchor -> Thinking effort flips to the LEFT
+        # Case B: Right-docked AI Copilot anchor -> Thinking effort flips to the LEFT on click
         anchor.setGeometry(920, 720, 220, 26)
         pop_l = ModelPickerPopup(
             list(parsed.models), "gpu/glimmer", active_effort="xhigh", pal=LIGHT_PALETTE
@@ -3356,6 +3395,10 @@ def test_tables_autosize_hover_clear_auto_effort_and_dynamic_effort_card(
                 window_bounds=QRect(0, 0, 1200, 800),
             )
             app.processEvents()
+            assert pop_l.effort_placement == "none"
+            assert pop_l._effort_col.isVisible() is False
+            pop_l._on_model_row_clicked("gpu/mistral")
+            app.processEvents()
             assert pop_l.effort_placement == "left"
             assert pop_l._effort_col.isVisible() is True
             assert pop_l.width() >= pop_l.card.width() + pop_l._effort_card.width() + 6
@@ -3363,7 +3406,7 @@ def test_tables_autosize_hover_clear_auto_effort_and_dynamic_effort_card(
         finally:
             pop_l.close()
 
-        # Case C: Truly narrow viewport (< main + effort) -> dynamic OVERLAP inside bounds
+        # Case C: Truly narrow viewport (< main + effort) -> dynamic OVERLAP on click
         anchor.setGeometry(20, 720, 200, 26)
         pop_o = ModelPickerPopup(
             list(parsed.models), "gpu/glimmer", active_effort="high", pal=LIGHT_PALETTE
@@ -3375,12 +3418,16 @@ def test_tables_autosize_hover_clear_auto_effort_and_dynamic_effort_card(
                 window_bounds=QRect(0, 0, 440, 800),
             )
             app.processEvents()
+            assert pop_o.effort_placement == "none"
+            assert pop_o._effort_col.isVisible() is False
+            pop_o._on_model_row_clicked("gpu/glimmer")
+            app.processEvents()
             assert pop_o.effort_placement == "overlap"
             assert pop_o._effort_col.isVisible() is True
             assert pop_o.width() <= 440 - 16
             assert pop_o._effort_col.geometry().right() <= pop_o.width()
-            # Hovering another model keeps the overlapping effort card visible & aligned
-            pop_o.preview_model_effort("gpu/mistral")
+            # Clicking another model keeps the overlapping effort card visible & aligned
+            pop_o._on_model_row_clicked("gpu/mistral")
             assert pop_o._effort_col.isVisible() is True
         finally:
             pop_o.close()
@@ -3846,6 +3893,591 @@ def test_copilot_trace_summary_clean_truncation():
     assert len(s) <= 120
     assert s.endswith("…")
     assert not s.endswith("wh…")
+
+
+def test_sanitize_openai_history_repairs_dangling_tool_messages() -> None:
+    """Interrupted tool exchanges are closed cleanly before the next user turn."""
+    from emfieldbench.ai.client import _sanitize_openai_history
+
+    tc1 = {"id": "c1", "type": "function", "function": {"name": "em_solve", "arguments": "{}"}}
+    tc2 = {"id": "c2", "type": "function", "function": {"name": "em_sweep", "arguments": "{}"}}
+    raw = [
+        {"role": "user", "content": "audit"},
+        {"role": "assistant", "content": "checking", "tool_calls": [tc1, tc2]},
+        {"role": "tool", "tool_call_id": "c1", "name": "em_solve", "content": '{"ok": true}'},
+        # c2 missing AND no assistant reply before end-of-history!
+    ]
+    cleaned = _sanitize_openai_history(raw)
+    roles = [m["role"] for m in cleaned]
+    assert roles == ["user", "assistant", "tool", "tool", "assistant"]
+    assert cleaned[3]["tool_call_id"] == "c2"
+    assert "interrupted" in cleaned[4]["content"].lower()
+
+    # Completed turn stays untouched
+    valid = [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "tool_calls": [tc1]},
+        {"role": "tool", "tool_call_id": "c1", "name": "em_solve", "content": '{"ok": true}'},
+        {"role": "assistant", "content": "done"},
+    ]
+    assert _sanitize_openai_history(valid) == valid
+
+
+def test_imported_mesh_reports_contiguous_feed_port_grouping(tmp_path: Path) -> None:
+    """Biconical 12-edge ring bridge explicitly reports n_feed_edges=12, n_ports=1."""
+    from emfieldbench.ai.tools_core import em_inspect_project, em_solve
+    from emfieldbench.ai.tools_extended import em_import_cad_mesh
+
+    mesh_obj = Path("examples/cad_meshes/biconical_3d_3000mhz_mm.obj")
+    if not mesh_obj.is_file():
+        pytest.skip("biconical example OBJ not present")
+    out_p = tmp_path / "bic.emfb.json"
+    imp = em_import_cad_mesh(mesh_path=str(mesh_obj), out_path=str(out_p), freq_hz=3e9, unit="mm")
+    assert imp["ok"] is True
+
+    insp = em_inspect_project(str(out_p))
+    assert insp["ok"] is True
+    ms = insp["document"]["antennas"][0]["surface"]["mesh_summary"]
+    assert ms["n_feed_edges"] == 12
+    assert ms["n_ports"] == 1
+    assert "integral port" in ms["port_grouping"]
+
+    sol = em_solve(str(out_p), freq_hz=3e9, include_farfield=False)
+    assert sol["ok"] is True
+    assert sol["mesh"]["n_sources"] == 1
+    assert sol["mesh"]["n_ports"] == 1
+    assert sol["mesh"]["n_feed_edges"] == 12
+
+
+def test_mid_turn_auto_compaction_and_overflow_retry() -> None:
+    """Mid-turn compaction triggers proactively AND recovers from HTTP 400 context overflow."""
+    from emfieldbench.ai.client import CopilotClientError, run_copilot_turn
+    from emfieldbench.ai.config import ModelEndpoint
+
+    ep = ModelEndpoint(
+        key="local/mid",
+        provider_id="local",
+        provider_name="Local",
+        model_id="mid",
+        model_name="Mid 8K",
+        base_url="http://127.0.0.1:8080/v1",
+        context_limit=8192,
+    )
+    prior = [
+        {"role": "user", "content": "Prior turn: " + ("baseline dipole " * 120)},
+        {"role": "assistant", "content": "Prior result: " + ("SWR=1.20 Zin=50 Ohm " * 120)},
+    ]
+
+    # 1. Proactive mid-turn compaction when server reports prompt > 80% on step 1
+    seen_proactive: list[list[dict[str, Any]]] = []
+    ev_proactive: list[dict[str, Any]] = []
+    step_i = {"n": 0}
+
+    def _req_proactive(ep_, msgs, **kw):
+        seen_proactive.append(list(msgs))
+        if any("--- TRANSCRIPT ---" in str(m.get("content") or "") for m in msgs):
+            return {"choices": [{"message": {"role": "assistant", "content": "Prior summary."}}]}
+        step_i["n"] += 1
+        if step_i["n"] == 1:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "Running sweep",
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {"name": "fake_sweep", "arguments": "{}"},
+                                }
+                            ],
+                        }
+                    }
+                ],
+                # Server reports 6800 / 8192 (83% > 80% threshold)
+                "usage": {"prompt_tokens": 6800, "completion_tokens": 30, "total_tokens": 6830},
+            }
+        return {
+            "choices": [{"message": {"role": "assistant", "content": "Optimized cleanly."}}],
+            "usage": {"prompt_tokens": 1200, "completion_tokens": 20, "total_tokens": 1220},
+        }
+
+    def _exec_big(_name: str, _args: dict[str, Any]) -> dict[str, Any]:
+        return {"ok": True, "points": [{"f": i, "r": 50.1234, "x": 0.1234} for i in range(60)]}
+
+    t1 = run_copilot_turn(
+        ep,
+        prior,
+        "Optimize antenna",
+        tool_schemas=[],
+        tool_executor=_exec_big,
+        auto_compact=True,
+        compact_threshold=0.80,
+        on_event=ev_proactive.append,
+        request_fn=_req_proactive,
+    )
+    assert t1.error is None
+    assert t1.final_text == "Optimized cleanly."
+    assert t1.compacted_history is not None
+    assert t1.compaction_summary is not None and t1.compaction_summary.get("mid_turn") is True
+    assert any(e.get("type") == "compacted" for e in ev_proactive)
+    # Wire payload never has two adjacent user messages after compaction
+    final_wire_roles = [m["role"] for m in seen_proactive[-1]]
+    assert not any(
+        a == "user" and b == "user"
+        for a, b in zip(final_wire_roles, final_wire_roles[1:], strict=False)
+    )
+
+    # 2. Reactive HTTP 400 overflow fallback compacts deterministically and retries
+    overflow_hits = {"n": 0}
+    calls_reactive = {"n": 0}
+
+    def _req_overflow(ep_, msgs, **kw):
+        calls_reactive["n"] += 1
+        if calls_reactive["n"] == 1:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "tool_calls": [
+                                {
+                                    "id": "call_ov",
+                                    "type": "function",
+                                    "function": {"name": "fake_sweep", "arguments": "{}"},
+                                }
+                            ],
+                        }
+                    }
+                ],
+                "usage": {"prompt_tokens": 2000, "completion_tokens": 20, "total_tokens": 2020},
+            }
+        if overflow_hits["n"] == 0:
+            overflow_hits["n"] += 1
+            raise CopilotClientError(
+                'HTTP 400: {"error": {"message": "request exceeds the context window: '
+                'prompt (268137 tokens) leaves no room to answer in the context (262144)"}}'
+            )
+        return {
+            "choices": [{"message": {"role": "assistant", "content": "Recovered from overflow!"}}],
+            "usage": {"prompt_tokens": 1400, "completion_tokens": 25, "total_tokens": 1425},
+        }
+
+    t2 = run_copilot_turn(
+        ep,
+        prior,
+        "Run dense sweep",
+        tool_schemas=[],
+        tool_executor=_exec_big,
+        auto_compact=True,
+        compact_threshold=0.95,
+        request_fn=_req_overflow,
+    )
+    assert t2.error is None
+    assert t2.final_text == "Recovered from overflow!"
+    assert t2.compacted_history is not None
+    assert overflow_hits["n"] == 1
+
+
+def test_em_optimize_3d_surfaces_and_imported_cad_mesh(tmp_path: Path) -> None:
+    """Unified em_optimize supports Global->Local optimization on CAD meshes & 3D templates."""
+    from emfieldbench.ai.tools_core import em_build_template, em_optimize
+    from emfieldbench.ai.tools_extended import em_import_cad_mesh, em_set_limits
+
+    # 1. Imported CAD mesh (biconical 3 GHz with 5 band-edge limits)
+    mesh_obj = Path("examples/cad_meshes/biconical_3d_3000mhz_mm.obj")
+    if mesh_obj.is_file():
+        p_in = tmp_path / "bic_in.emfb.json"
+        p_out = tmp_path / "bic_opt.emfb.json"
+        assert (
+            em_import_cad_mesh(
+                mesh_path=str(mesh_obj), out_path=str(p_in), freq_hz=3.0e9, unit="mm"
+            )["ok"]
+            is True
+        )
+        assert (
+            em_set_limits(
+                project_path=str(p_in),
+                rules=[
+                    {
+                        "id": "swr",
+                        "metric": "swr",
+                        "op": "<=",
+                        "threshold": 2.0,
+                        "f_min_hz": 2.9e9,
+                        "f_max_hz": 3.1e9,
+                    },
+                    {
+                        "id": "gain",
+                        "metric": "gain_dbi",
+                        "op": ">=",
+                        "threshold": 0.0,
+                        "f_min_hz": 2.9e9,
+                        "f_max_hz": 3.1e9,
+                    },
+                    {
+                        "id": "r",
+                        "metric": "r_ohm",
+                        "op": "<=",
+                        "threshold": 75.0,
+                        "f_min_hz": 2.9e9,
+                        "f_max_hz": 3.1e9,
+                    },
+                    {
+                        "id": "x_hi",
+                        "metric": "x_ohm",
+                        "op": "<=",
+                        "threshold": 10.0,
+                        "f_min_hz": 2.9e9,
+                        "f_max_hz": 3.1e9,
+                    },
+                    {
+                        "id": "x_lo",
+                        "metric": "x_ohm",
+                        "op": ">=",
+                        "threshold": -10.0,
+                        "f_min_hz": 2.9e9,
+                        "f_max_hz": 3.1e9,
+                    },
+                ],
+            )["ok"]
+            is True
+        )
+        res = em_optimize(
+            project_path=str(p_in),
+            params=[
+                {"name": "scale_xy", "lo": 0.15, "hi": 1.45},
+                {"name": "scale_z", "lo": 0.45, "hi": 1.15},
+            ],
+            out_path=str(p_out),
+            freq_hz=3.0e9,
+            objective="swr_gain",
+            max_evals=45,
+        )
+        assert res["ok"] is True, res
+        assert p_out.is_file()
+        assert res["final_swr"] < 1.35
+        assert res["max_gain_dbi"] > 1.75
+        assert res["max_gain_dir_deg"]["zenith"] == 90.0
+        assert res["resonance_branch"] == "series (dX/df > 0)"
+        assert res["limits"]["passed"] is True
+        assert len(res["top_candidates"]) >= 2
+
+        # Guarded refusal on bogus param name
+        bad = em_optimize(
+            project_path=str(p_in),
+            params=[{"name": "patch_l_m", "lo": 0.04, "hi": 0.06}],
+            out_path=str(tmp_path / "bad.emfb.json"),
+        )
+        assert bad["ok"] is False
+        assert "scale_xy" in bad["error"]
+
+    # 2. Parametric 3D surface (detuned patch_ground -> resonant matched)
+    p_pat = tmp_path / "pat_in.emfb.json"
+    p_pat_out = tmp_path / "pat_opt.emfb.json"
+    assert (
+        em_build_template(
+            template="patch_ground",
+            out_path=str(p_pat),
+            freq_hz=2.45e9,
+            options={"patch_l_m": 0.050, "feed_offset_frac": 0.35, "nx_patch": 10, "ny_patch": 10},
+        )["ok"]
+        is True
+    )
+    res_p = em_optimize(
+        project_path=str(p_pat),
+        params=[
+            {"name": "patch_l_m", "lo": 0.048, "hi": 0.065},
+            {"name": "feed_offset_frac", "lo": 0.05, "hi": 0.40},
+        ],
+        out_path=str(p_pat_out),
+        freq_hz=2.45e9,
+        objective="swr_gain",
+        max_evals=30,
+    )
+    assert res_p["ok"] is True, res_p
+    assert p_pat_out.is_file()
+    assert res_p["final_swr"] < 1.35
+    assert res_p["max_gain_dbi"] > 8.5
+
+
+def test_em_open_project_triggers_copilot_mutation_and_chart_refresh(tmp_path: Path) -> None:
+    """em_open_project emits document_mutated + turn_completed(True) so charts auto-solve."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from emfieldbench.ai.config import ThreadStore
+    from emfieldbench.ai.tools_core import em_build_template
+    from emfieldbench.ui.copilot_panel import CopilotPanelWidget
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    proj_file = tmp_path / "loaded_candidate.emfb.json"
+    assert em_build_template(template="dipole", out_path=str(proj_file), freq_hz=144.2e6)["ok"]
+
+    store = ThreadStore(tmp_path / "threads")
+    panel = CopilotPanelWidget(
+        thread_store=store,
+        workspace_dir=str(tmp_path / "ai_ws"),
+    )
+    try:
+        mutated: list[tuple[str, str]] = []
+        completed: list[bool] = []
+        panel.document_mutated.connect(lambda p, d: mutated.append((p, d)))
+        panel.turn_completed.connect(completed.append)
+
+        panel._on_event(
+            {
+                "type": "tool_result",
+                "name": "em_open_project",
+                "ok": True,
+                "result": {
+                    "ok": True,
+                    "source_path": str(proj_file),
+                    "path": str(tmp_path / "ai_ws" / "active_project.emfb.json"),
+                },
+            }
+        )
+        assert mutated == [(str(proj_file), "AI Copilot: em_open_project")]
+        assert panel._turn_mutated is True
+        panel._on_turn_finished(None)
+        assert completed == [True]
+
+        # Deleting a high-token thread immediately resets the context-usage meter
+        th = panel._current_thread
+        assert th is not None
+        th.messages = [{"role": "user", "content": "x" * 20000}]
+        th.last_prompt_tokens = 120000
+        store.save_thread(th)
+        panel._sync_context_usage_ui()
+        assert "120k" in panel.btn_context_usage.text()
+        panel._on_delete_thread_by_id(th.id)
+        assert "120k" not in panel.btn_context_usage.text()
+        assert panel.current_context_usage().chat_tokens == 0
+
+        # Mid-turn compaction badge stays INSIDE _live_trace_group chronologically
+        panel._on_event({"type": "tool_call", "name": "em_solve", "arguments": {}})
+        panel._on_event(
+            {
+                "type": "tool_result",
+                "name": "em_solve",
+                "ok": True,
+                "result": {"ok": True, "swr": 1.2, "zin_ohm": {"re": 50.0, "im": 0.0}},
+            }
+        )
+        assert panel._live_trace_group is not None
+        steps_before = panel._live_trace_group._body_lay.count()
+        chat_cards_before = panel._chat_layout.count()
+        panel._on_event(
+            {
+                "type": "compacted",
+                "before_tokens": 213000,
+                "after_tokens": 24000,
+                "summarized_count": 120,
+            }
+        )
+        assert panel._live_trace_group._body_lay.count() == steps_before + 1
+        assert panel._chat_layout.count() == chat_cards_before
+
+        # Mid-turn permission card stays chronologically INSIDE _live_trace_group (and expands it)
+        panel._live_trace_group.set_expanded(False)
+        assert panel._live_trace_group._expanded is False
+        panel._on_permission_requested(
+            {
+                "scope": "external_files",
+                "target": "/tmp/outside_folder",
+                "detail": "Read external file (em_list_folder)",
+            }
+        )
+        assert panel._live_trace_group._expanded is True
+        assert panel._live_trace_group._body_lay.count() == steps_before + 2
+        assert panel._chat_layout.count() == chat_cards_before
+        perm_card = panel._active_perm_card
+        assert perm_card is not None
+        assert panel._live_trace_group._body_lay.itemAt(steps_before + 1).widget() is perm_card
+        # Subsequent tool step appears BELOW the permission card chronologically
+        panel._on_event(
+            {
+                "type": "tool_result",
+                "name": "em_list_folder",
+                "ok": True,
+                "result": {"ok": True, "entries": []},
+            }
+        )
+        assert panel._live_trace_group._body_lay.count() == steps_before + 3
+        assert panel._live_trace_group._body_lay.itemAt(steps_before + 1).widget() is perm_card
+        assert panel._chat_layout.count() == chat_cards_before
+    finally:
+        panel.close()
+
+
+def test_em_check_limits_handles_single_frequency_pin_rules(tmp_path: Path) -> None:
+    """em_check_limits samples single-frequency pin rules (f_min_hz == f_max_hz != f0)."""
+    from emfieldbench.ai.tools_core import em_build_template, em_check_limits
+    from emfieldbench.ai.tools_extended import em_set_limits
+
+    p = tmp_path / "pin_rules.emfb.json"
+    assert em_build_template(template="dipole", out_path=str(p), freq_hz=144.2e6)["ok"]
+    assert em_set_limits(
+        project_path=str(p),
+        rules=[
+            {
+                "id": "swr_low_edge",
+                "metric": "swr",
+                "op": "<=",
+                "threshold": 5.0,
+                "f_min_hz": 140.0e6,
+                "f_max_hz": 140.0e6,
+            },
+            {
+                "id": "swr_high_edge",
+                "metric": "swr",
+                "op": "<=",
+                "threshold": 5.0,
+                "f_min_hz": 148.0e6,
+                "f_max_hz": 148.0e6,
+            },
+        ],
+    )["ok"]
+    chk = em_check_limits(str(p), freq_hz=144.2e6)
+    assert chk["ok"] is True, chk
+    assert chk["n_rules"] == 2
+    assert chk["n_freq_points"] == 3
+
+
+def test_vivaldi_tsa_mouth_clamp_warnings_and_single_element_expansion(
+    tmp_path: Path,
+) -> None:
+    """Single-element Vivaldi honors mouth_w_m; multi-element surfaces explicit clamp warnings."""
+    from emfieldbench.ai.guides import (
+        ANTENNA_METHODOLOGY_INSTRUCTIONS,
+        render_methodology_guide,
+    )
+    from emfieldbench.ai.tools_core import (
+        em_build_template,
+        em_inspect_project,
+        em_solve,
+        em_update_geometry,
+    )
+    from emfieldbench.ai.tools_extended import em_edit_antenna
+
+    # 1. Single element (n_elements=1): mouth_w_m=60 mm vs 120 mm must actually change mesh & SWR
+    p60 = tmp_path / "v1_w60.emfb.json"
+    p120 = tmp_path / "v1_w120.emfb.json"
+    b60 = em_build_template(
+        template="vivaldi_tsa",
+        out_path=str(p60),
+        freq_hz=5.8e9,
+        options={
+            "n_elements": 1,
+            "pitch_m": 0.025,
+            "mouth_w_m": 0.060,
+            "flare_len_m": 0.070,
+            "n_axial": 6,
+            "n_fin": 2,
+        },
+    )
+    b120 = em_build_template(
+        template="vivaldi_tsa",
+        out_path=str(p120),
+        freq_hz=5.8e9,
+        options={
+            "n_elements": 1,
+            "pitch_m": 0.025,
+            "mouth_w_m": 0.120,
+            "flare_len_m": 0.070,
+            "n_axial": 6,
+            "n_fin": 2,
+        },
+    )
+    assert b60["ok"] and b120["ok"]
+    assert any("pitch_m" in w for w in b60.get("warnings", []))
+    s60 = em_solve(str(p60), freq_hz=5.8e9, include_farfield=False)
+    s120 = em_solve(str(p120), freq_hz=5.8e9, include_farfield=False)
+    assert s60["ok"] and s120["ok"]
+    assert abs(float(s60["swr"]) - float(s120["swr"])) > 1e-3
+
+    # 2. Multi-element (n_elements=4): mouth_w_m > 0.94*pitch_m clamps safely AND reports warnings
+    p4 = tmp_path / "v4_clamped.emfb.json"
+    b4 = em_build_template(
+        template="vivaldi_tsa",
+        out_path=str(p4),
+        freq_hz=6.0e9,
+        options={
+            "n_elements": 4,
+            "pitch_m": 0.024,
+            "mouth_w_m": 0.060,
+            "n_axial": 6,
+            "n_fin": 2,
+        },
+    )
+    assert b4["ok"] is True
+    assert any("mouth_w_m" in w and "pitch_m" in w for w in b4.get("warnings", []))
+
+    insp = em_inspect_project(str(p4))
+    assert insp["ok"] is True
+    assert any("mouth_w_m" in w for w in insp["check"]["warnings"])
+    eff = insp["document"]["antennas"][0]["surface"]["effective_params"]
+    assert abs(eff["mouth_w_m"] - 0.94 * 0.024) < 1e-6
+
+    upd = em_update_geometry(
+        str(p4),
+        surface={"params": {"mouth_w_m": 0.080}},
+    )
+    assert upd["ok"] is True
+    assert any("mouth_w_m" in w for w in upd.get("warnings", []))
+
+    edt = em_edit_antenna(
+        str(p4),
+        action="update_surface_params",
+        params={"mouth_w_m": 0.070},
+    )
+    assert edt["ok"] is True
+    assert any("mouth_w_m" in w for w in edt.get("warnings", []))
+
+    # 3. Guides encode loaded-geometry fidelity, end-fire checks, and clamp awareness
+    assert "Stay faithful to the loaded geometry" in ANTENNA_METHODOLOGY_INSTRUCTIONS
+    assert "back_len_m" in ANTENNA_METHODOLOGY_INSTRUCTIONS
+    assert "find_edges" in ANTENNA_METHODOLOGY_INSTRUCTIONS
+    assert "effective_params" in render_methodology_guide()
+
+
+def test_em_inspect_project_find_edges_locates_cad_throats(tmp_path: Path) -> None:
+    """em_inspect_project reports active_feeds and find_edges locates all 4 Vivaldi throats."""
+    from emfieldbench.ai.tools_core import em_inspect_project
+    from emfieldbench.ai.tools_extended import em_import_cad_mesh
+
+    repo_root = Path(__file__).resolve().parents[1]
+    vivaldi_stl = repo_root / "examples" / "cad_meshes" / "vivaldi_5800mhz_mm.stl"
+    out_p = tmp_path / "vivaldi_imp.emfb.json"
+    imp = em_import_cad_mesh(
+        mesh_path=str(vivaldi_stl),
+        out_path=str(out_p),
+        unit="mm",
+        freq_hz=5.8e9,
+    )
+    assert imp["ok"] is True, imp
+
+    insp = em_inspect_project(
+        str(out_p),
+        find_edges={"bridge_only": True, "axis": "x", "top_k": 12},
+    )
+    assert insp["ok"] is True, insp
+    ms = insp["document"]["antennas"][0]["surface"]["mesh_summary"]
+    assert ms["active_feeds"] and ms["active_feeds"][0]["boundary_endpoints"] == 0
+    found_ids = {row["edge_idx"] for row in insp["matched_edges"]}
+    # All 4 slot throat centerlines (edges 123, 248, 373, 487) are found in one call
+    assert {123, 248, 373, 487}.issubset(found_ids)
+    assert insp["n_total_rwg_edges"] == 489
+
+
+
+
+
+
+
 
 
 

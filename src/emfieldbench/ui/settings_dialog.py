@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 from PySide6.QtCore import QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QApplication,
     QColorDialog,
     QDialog,
@@ -60,9 +61,11 @@ from ..ai.permissions import normalize_ai_permissions
 from ..core.parallel import cpu_count as _cpu_count
 from ..settings import (
     BEST_DEFAULT_BACKEND,
+    DEFAULT_AI_MAX_STEPS,
     DEFAULT_MAX_SURFACE_RWG_EDGES,
     EXPERIMENTAL_BACKENDS,
     HARD_MAX_SURFACE_RWG_EDGES,
+    MAX_AI_MAX_STEPS,
     MIN_SURFACE_RWG_EDGES,
     VALID_DEFAULT_ZREF,
     VALID_LANGUAGES,
@@ -1565,6 +1568,13 @@ class SettingsDialog(QDialog):
         super().showEvent(event)
 
     def accept(self) -> None:  # noqa: N802
+        for sp in (
+            getattr(self, "sp_ai_max_steps", None),
+            getattr(self, "sp_max_rwg_edges", None),
+        ):
+            if sp is not None:
+                with contextlib.suppress(Exception):
+                    sp.interpretText()
         self._explicit_close = True
         self._suppress_stray_reject = False
         super().accept()
@@ -1860,8 +1870,12 @@ class SettingsDialog(QDialog):
 
         # Row 1: Max Agent Tool Steps
         self.sp_ai_max_steps = QSpinBox(card)
-        self.sp_ai_max_steps.setRange(1, 30)
-        self.sp_ai_max_steps.setValue(12)
+        self.sp_ai_max_steps.setRange(1, MAX_AI_MAX_STEPS)
+        self.sp_ai_max_steps.setValue(DEFAULT_AI_MAX_STEPS)
+        self.sp_ai_max_steps.setKeyboardTracking(False)
+        self.sp_ai_max_steps.setCorrectionMode(
+            QAbstractSpinBox.CorrectionMode.CorrectToNearestValue
+        )
         self.sp_ai_max_steps.setFixedSize(84, 28)
 
         row1 = QWidget(card)
