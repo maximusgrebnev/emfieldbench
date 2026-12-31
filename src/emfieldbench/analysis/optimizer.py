@@ -154,7 +154,18 @@ def optimize_swr(
         raise ModelGuardError(f"optimize: max_evals must be an integer >= 1, got {max_evals!r}")
     x0 = _validate_specs(doc, specs)
     bounds = [(s.bounds[0], s.bounds[1]) for s in specs]
-    be = get_backend(backend)
+    eff_backend = str(backend or "rwg_surface").strip() or "rwg_surface"
+    if eff_backend in ("rwg_surface", "auto"):
+        spec0 = doc.primary_surface
+        sub0 = spec0.substrate if spec0 is not None else None
+        if spec0 is not None and (
+            spec0.template == "dielectric_dra"
+            or (sub0 is not None and sub0.model == "pmchwt_3d")
+        ):
+            eff_backend = "pmchwt_rwg"
+        elif sub0 is not None and sub0.model == "multilayer_25d":
+            eff_backend = "multilayer_25d_mom"
+    be = get_backend(eff_backend)
 
     history: list[dict[str, Any]] = []
 
@@ -394,6 +405,17 @@ def apply_surface_params(
             if k != "altitude_m":
                 pdict[k] = float(v)
         surf_d["params"] = pdict
+        sub_d = surf_d.get("substrate")
+        if isinstance(sub_d, dict):
+            layers = sub_d.get("layers")
+            if isinstance(layers, list) and layers and isinstance(layers[0], dict):
+                h_key = (
+                    "dra_height_m"
+                    if "dra_height_m" in val_map
+                    else ("height_m" if "height_m" in val_map else None)
+                )
+                if h_key is not None:
+                    layers[0]["thickness_m"] = round(float(val_map[h_key]), 9)
     return AntennaDocument.from_dict(dd)
 
 
@@ -518,7 +540,18 @@ def optimize_surface(
     span_arr = np.maximum(hi_arr - lo_arr, 1e-12)
     dim = len(specs)
 
-    be = get_backend(backend)
+    eff_backend = str(backend or "rwg_surface").strip() or "rwg_surface"
+    if eff_backend in ("rwg_surface", "auto"):
+        spec0 = doc.primary_surface
+        sub0 = spec0.substrate if spec0 is not None else None
+        if spec0 is not None and (
+            spec0.template == "dielectric_dra"
+            or (sub0 is not None and sub0.model == "pmchwt_3d")
+        ):
+            eff_backend = "pmchwt_rwg"
+        elif sub0 is not None and sub0.model == "multilayer_25d":
+            eff_backend = "multilayer_25d_mom"
+    be = get_backend(eff_backend)
     lim_rules = parse_limits(doc.setup.limits) if (respect_limits and doc.setup.limits) else []
     need_edge_ff = any(r.metric in ("gain_dbi", "fb_db") for r in lim_rules)
     need_ff = (
@@ -560,7 +593,7 @@ def optimize_surface(
             doc_x = apply_surface_params(doc, specs, [float(v) for v in xc])
             sol = be.solve(
                 SolveProblem(document=doc_x, freq_hz=freq),
-                SolverOptions(backend=backend),
+                SolverOptions(backend=eff_backend),
             )
         except (ModelGuardError, MeshValidationError, ValueError, RuntimeError) as exc:
             err_msg = str(exc).strip()

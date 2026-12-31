@@ -2170,8 +2170,26 @@ def test_ground_plane_3d_toggle_and_one_action_altitude_controls() -> None:
                     build_surface_mesh_from_spec(gdoc.primary_surface, pf)
                 )
                 assert len(tris_g) > 0 and len(edges_g) > 0 and feeds_g
-                if gm in ("perfect", "real"):
+                is_grounded_dielectric = (
+                    gdoc.primary_surface is not None
+                    and (
+                        gdoc.primary_surface.template
+                        in (
+                            "patch_inset_substrate",
+                            "patch_stacked_substrate",
+                            "dielectric_dra",
+                        )
+                        or (
+                            isinstance(gdoc.primary_surface.substrate, dict)
+                            and gdoc.primary_surface.substrate.get("model")
+                            == "multilayer_25d"
+                        )
+                    )
+                )
+                if gm == "real" or (gm == "perfect" and not is_grounded_dielectric):
                     assert float(verts_g[:, 2].min()) > 1e-6
+                elif gm == "perfect":
+                    assert float(verts_g[:, 2].min()) >= -1e-6
             else:
                 discretize_document(gdoc, pf)
 
@@ -3358,15 +3376,15 @@ def test_typed_build_antenna_wizard_all_32_templates_and_editor_integration():
         assert bdlg.antenna_builder._tpl_row_w.isHidden() is True
         assert not hasattr(bdlg, "mode_el_btn")  # no 2 independent lists
 
-        # Single merged combo exposes all 58 unique items
-        # (4 basic + 22 solid 3D surfaces + 32 wire/array templates)
+        # Single merged combo exposes all 61 unique items
+        # (4 basic + 25 solid 3D surfaces + 32 wire/array templates)
         combo_keys = [
             bdlg.kind_combo.itemData(i)
             for i in range(bdlg.kind_combo.count())
             if bdlg.kind_combo.itemData(i) is not None
         ]
         assert combo_keys == list(ALL_UNIFIED_KEYS)
-        assert len(combo_keys) == len(set(combo_keys)) == 58
+        assert len(combo_keys) == len(set(combo_keys)) == 61
 
         raw_json_edits = [
             e for e in bdlg.findChildren(QLineEdit)
@@ -3834,9 +3852,12 @@ def test_solve_tab_method_names_and_typed_elements_dialogs():
         )
         assert "External Solvers" in win.backend_combo.itemText(ext_hdr_idx)
         assert win.backend_combo.findData("nec2c") > ext_hdr_idx
+        import sys
+
+        native_gpu = "gpu_metal" if sys.platform == "darwin" else "gpu_dense"
         for req in (
             "galerkin_pws", "rwg_surface", "galerkin_dense",
-            "matrix_free", "hmat", "gpu_dense", "nec2c",
+            "matrix_free", "hmat", native_gpu, "nec2c",
         ):
             assert req in codes
         for retired in ("reference_dense", "mixed_dense"):
@@ -3847,7 +3868,10 @@ def test_solve_tab_method_names_and_typed_elements_dialogs():
         assert any("Galerkin" in lbl for lbl in labels_en)
         assert any("GMRES" in lbl for lbl in labels_en)
         assert any("H-Matrix" in lbl for lbl in labels_en)
-        assert any("CUDA" in lbl for lbl in labels_en)
+        if sys.platform == "darwin":
+            assert any("Metal" in lbl for lbl in labels_en)
+        else:
+            assert any("CUDA" in lbl for lbl in labels_en)
         nec_lbl_en = win.backend_combo.itemText(win.backend_combo.findData("nec2c"))
         assert "NEC-2 / nec2c (External)" in nec_lbl_en
         for code, lbl in zip(codes, labels_en, strict=True):
@@ -5427,9 +5451,14 @@ def test_preset_defaults_no_save_grouped_solvers_cuda_and_tool_paths(
             assert "real ground" in e["preset_label"].lower(), e["key"]
             assert "real ground" in e["title"].lower(), e["key"]
 
-        # 2 & 3. Grouped Internal / Experimental / External solvers + CUDA grayed out when missing
+        # 2 & 3. Grouped Internal / Experimental / External solvers + CUDA in Internal on Linux/Win
+        import emfieldbench.settings as _set_mod
+
+        monkeypatch.setattr(_set_mod.sys, "platform", "linux")
         sdlg = win.open_settings()
         sdlg.sw_show_experimental.setChecked(True)
+        win._rebuild_backend_combos()
+        sdlg.refresh_engine_status()
         app.processEvents()
         opt = win.open_optimizer()
         app.processEvents()
@@ -5444,13 +5473,19 @@ def test_preset_defaults_no_save_grouped_solvers_cuda_and_tool_paths(
             assert "nec2c" in combo.backend_codes()
             assert combo.is_group_header(0) is True
             assert "Internal Solvers" in combo.itemText(0)
+            exp_idx = next(
+                i for i in range(combo.count())
+                if combo.is_group_header(i) and i > 0
+                and "Experimental Solvers" in combo.itemText(i)
+            )
             ext_idx = next(
                 i for i in range(combo.count())
                 if combo.is_group_header(i) and i > 0
                 and "External Solvers" in combo.itemText(i)
             )
             assert "External Solvers" in combo.itemText(ext_idx)
-            assert combo.findData("gpu_dense") < ext_idx
+            # CUDA sits in Internal Solvers (before Experimental), never Experimental
+            assert combo.findData("gpu_dense") < exp_idx < ext_idx
             assert combo.findData("nec2c") > ext_idx
             assert "NEC-2 / nec2c (External)" in combo.itemText(
                 combo.findData("nec2c")

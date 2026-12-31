@@ -4,7 +4,7 @@ Headless entry point: `emfieldbench` (console script → `emfieldbench.cli:main`
 The GUI shows the exact reproducible CLI command for every action from M8
  onward (CLI ↔ GUI parity, AGENTS.md §1).
 
-Coverage (33 subcommands across M0–M9+, `v0.2.0` `AFB-01`…`AFB-10`, and `v0.3.0` `AFB-11`…`AFB-14` headless core): `new`, `build`, `presets`, `import-mesh`, `check`, `info`, `solve`, `bench`, `hw-bench`, `bakeoff`, `farfield`, `sweep`, `nearfield`, `match`, `optimize`, `convert`, `export`, `nec-export`, `report`, `rev`, `check-limits`, `feedline`, `s-params`, `tdr`, `param-sweep`, `tolerance`, `pattern-waterfall`, `vna-import`, `align`, `verify-mesh`, `trust-audit`, `mcp`, and `gui`. No command is an honest stub (rc 3) right now — the mechanism stays for future milestones.
+Coverage (35 subcommands across M0–M9+, `v0.2.0` `AFB-01`…`AFB-10`, and `v0.3.0` `AFB-11`…`AFB-15` headless core): `new`, `build`, `presets`, `import-mesh`, `check`, `info`, `solve`, `bench`, `hw-bench`, `bakeoff`, `farfield`, `sweep`, `nearfield`, `match`, `optimize`, `convert`, `export`, `nec-export`, `report`, `rev`, `check-limits`, `feedline`, `s-params`, `tdr`, `param-sweep`, `tolerance`, `pattern-waterfall`, `vna-import`, `align`, `verify-mesh`, `trust-audit`, `materials`, `mie-rcs`, `mcp`, and `gui`. No command is an honest stub (rc 3) right now — the mechanism stays for future milestones.
 
 ## Exit codes — FROZEN
 
@@ -508,9 +508,17 @@ Refines the active antenna discretization by `--factor` (default `1.4×` — wir
 
 Runs the explicit validity envelope & physics-regime audit (`analysis/trust.py`): thin-wire `Δ/λ`, `a/Δ`, `a/λ`, wire proximity, low-height Fresnel real-ground warning, 3D RWG edge lengths, triangle angles, PEC-in-air substrate disclosure, lossless power balance, linear residual, and single-port passivity.
 
-## `emfieldbench hw-bench [cards...] [--dir DIR] [--no-cross-solver] [--plot FILE] [--markdown] [--json]` 🆕 (AFB-14)
+## `emfieldbench hw-bench [cards...] [--dir DIR] [--no-cross-solver] [--plot FILE] [--markdown] [--json]` 🆕 (AFB-14 / AFB-15)
 
-Runs the versioned, SHA-256 hash-verified measured-hardware & cross-solver benchmark suite (`benchmarks/hardware/hw-*.json`) against published IEEE/NBS/Kraus/Balanis measurements with explicit ± error bars and live `nec2c` cross-checks (honestly refusing dielectric cards pending `AFB-15`/`AFB-16`). `--plot` writes a Matplotlib normalized error-bar overlay figure (`png`/`svg`/`pdf`); `--markdown` emits a Markdown table.
+Runs the versioned, SHA-256 hash-verified measured-hardware & cross-solver benchmark suite (`benchmarks/hardware/hw-*.json`) against published IEEE/NBS/Kraus/Balanis/Mie measurements with explicit ± error bars and live `nec2c` / `mie_exact` cross-checks (honestly refusing volumetric multi-material cards pending `AFB-16`). `--plot` writes a Matplotlib normalized error-bar overlay figure (`png`/`svg`/`pdf`); `--markdown` emits a Markdown table.
+
+## `emfieldbench materials [--json]` 🆕 (AFB-15)
+
+Lists EMFieldBench's curated RF dielectric & planar substrate material library (`Rogers RT/duroid 5880`, `RO4003C`, `RO4350B`, `Isola I-Tera MT40`, `Panasonic Megtron 6`, `PTFE`, `FR-4`, `Alumina 99.5%`, `Quartz`, `ABS/PC Radome`, `High-K Ceramic DRA`) with relative permittivity `εr`, loss tangent `tan δ`, nominal thickness, and datasheet citations.
+
+## `emfieldbench mie-rcs [--freq-mhz 3000] [--radius-mm 23.873] [--eps-r 4.0] [--tan-delta 0.0] [--mu-r 1.0] [--subdiv 2] [--json]` 🆕 (AFB-15)
+
+Solves homogeneous 3D dielectric sphere plane-wave scattering via native PMCHWT RWG MoM (`AFB-PMCHWT-RWG-3D-1.0`) and compares monostatic/forward RCS, scattering cross section, absorption cross section, and Optical Theorem closure directly against the exact closed-form analytical Mie (1908) series.
 
 
 ## Planned (honest stubs — rc 3 until delivered)

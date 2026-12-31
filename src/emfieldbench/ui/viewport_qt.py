@@ -1205,6 +1205,64 @@ def _apply_pan_delta(
     return out
 
 
+def _apply_zoom_delta(
+    state: dict[str, Any],
+    step_log: float,
+    *,
+    parallel_projection: bool = False,
+    ref_radius: float | None = None,
+) -> dict[str, Any]:
+    """Apply a smooth zoom step without mutating perspective FOV (``view_angle``).
+
+    In perspective mode, moves ``position`` smoothly along ``position - focal_point``
+    (dolly) with bounded distance relative to ``ref_radius`` and keeps ``view_angle``
+    fixed at 30°. Using VTK's ``camera.Zoom()`` in perspective mode divides
+    ``view_angle`` with no clamp, which blows FOV out to 179° on scroll-out and
+    stretches ground planes / grid labels into severe perspective wedges.
+    In parallel/orthographic mode, scales ``parallel_scale`` with the same bounds
+    while keeping perspective distance synchronized for seamless Ortho toggling.
+    """
+    pos = np.asarray(state["position"], dtype=float)
+    fp = np.asarray(state["focal_point"], dtype=float)
+    v = pos - fp
+    dist = float(np.linalg.norm(v))
+    if dist < 1e-12:
+        dir_hat = np.array([1.0, 1.0, 1.0], dtype=float) / math.sqrt(3.0)
+        dist = max(float(ref_radius or 1.0), 1e-4)
+    else:
+        dir_hat = v / dist
+
+    # Always keep a distortion-free perspective FOV (default 30°).
+    va = 30.0
+    tan_half = math.tan(math.radians(0.5 * va))
+    scale_factor = math.exp(-float(step_log))
+
+    if ref_radius is not None and math.isfinite(float(ref_radius)) and float(ref_radius) > 0.0:
+        r_ref = max(float(ref_radius), 1e-5)
+        min_dist = 0.08 * r_ref
+        max_dist = 25.0 * r_ref
+        min_ps = 0.04 * r_ref
+        max_ps = 20.0 * r_ref
+    else:
+        min_dist, max_dist = 1e-5, 1e6
+        min_ps, max_ps = 1e-5, 1e6
+
+    cur_ps = max(float(state.get("parallel_scale", dist * tan_half)), 1e-6)
+    if parallel_projection:
+        new_ps = float(np.clip(cur_ps * scale_factor, min_ps, max_ps))
+        new_dist = float(np.clip(new_ps / max(tan_half, 1e-6), min_dist, max_dist))
+    else:
+        new_dist = float(np.clip(dist * scale_factor, min_dist, max_dist))
+        new_ps = float(np.clip(new_dist * tan_half, min_ps, max_ps))
+
+    out = dict(state)
+    out["position"] = tuple(float(x) for x in (fp + dir_hat * new_dist))
+    out["focal_point"] = tuple(float(x) for x in fp)
+    out["view_angle"] = va
+    out["parallel_scale"] = new_ps
+    return out
+
+
 def _add_rgb_axes_widget(
     pl, fg_txt: str, *, instrument_mode: bool = False
 ) -> None:
@@ -1387,7 +1445,7 @@ def _adapt_camera_for_bounds(
     if new_bounds is None or not _has_camera_pose(saved):
         return saved, False
     new_c = np.asarray(new_bounds[0], dtype=float)
-    new_r = max(float(new_bounds[1]), 0.05)
+    new_r = max(float(new_bounds[1]), 1e-4)
     pos = np.asarray(saved["position"], dtype=float)
     fp = np.asarray(saved["focal_point"], dtype=float)
     v = pos - fp
@@ -1400,11 +1458,11 @@ def _adapt_camera_for_bounds(
     )
     if old_bounds is not None:
         old_c = np.asarray(old_bounds[0], dtype=float)
-        old_r = max(float(old_bounds[1]), 0.05)
+        old_r = max(float(old_bounds[1]), 1e-4)
         shift = float(np.linalg.norm(new_c - old_c))
         ratio = new_r / old_r
         bounds_changed = (
-            shift > 0.12 * max(old_r, new_r, 0.1)
+            shift > 0.12 * max(old_r, new_r, 1e-4)
             or ratio < 0.78
             or ratio > 1.28
         )
@@ -1441,7 +1499,7 @@ def _adapt_camera_for_bounds(
     # Preserve relative zoom when previous camera was reasonable; otherwise
     # use clean default framing distance (~3.6 × bounding radius).
     if not cam_stranded and old_bounds is not None:
-        rel_zoom = float(np.clip(dist / max(old_r, 0.05), 1.8, 5.5))
+        rel_zoom = float(np.clip(dist / max(old_r, 1e-4), 1.8, 5.5))
     else:
         rel_zoom = 3.6
     new_pos = new_c + dir_hat * (rel_zoom * new_r)
@@ -2116,6 +2174,7 @@ def render_scene_into_plotter(
         _add_rgb_axes_widget(pl, fg_txt, instrument_mode=inst)
         if reset_camera:
             with contextlib.suppress(Exception):
+                pl.camera.view_angle = 30.0
                 pl.view_isometric()
             if wb_info is not None:
                 with contextlib.suppress(Exception):
@@ -2442,6 +2501,7 @@ def render_scene_into_plotter(
         _add_rgb_axes_widget(pl, fg_txt, instrument_mode=inst)
         if reset_camera:
             with contextlib.suppress(Exception):
+                pl.camera.view_angle = 30.0
                 pl.view_isometric()
             if wb_info is not None:
                 with contextlib.suppress(Exception):
@@ -2967,7 +3027,9 @@ class Viewport3D(QWidget):
                 cam.up = state["view_up"]
             else:
                 cam.SetViewUp(*state["view_up"])
-            cam.view_angle = float(state["view_angle"])
+            cam.view_angle = float(
+                np.clip(float(state.get("view_angle", 30.0)), 15.0, 60.0)
+            )
             cam.parallel_scale = float(state["parallel_scale"])
             self._plotter.renderer.ResetCameraClippingRange()
 
@@ -3044,6 +3106,7 @@ class Viewport3D(QWidget):
                             self._camera_state_by_kind[kind] = pose
                     return
 
+            pl.camera.view_angle = 30.0
             if view == "xy":
                 pl.view_xy()
             elif view == "xz":
@@ -3074,7 +3137,18 @@ class Viewport3D(QWidget):
                     pl.reset_camera(bounds=sc_bounds[0])
                     if is_upper_pat and view in ("xz", "yz"):
                         pl.camera.focal_point = sc_bounds[1]
-                        pl.camera.zoom(1.22)
+                        st_cur = self.capture_camera_state()
+                        if st_cur is not None:
+                            self.apply_camera_state(
+                                _apply_zoom_delta(
+                                    st_cur,
+                                    math.log(1.22),
+                                    parallel_projection=bool(
+                                        self._options.get("parallel_projection", False)
+                                    ),
+                                    ref_radius=sc_bounds[2],
+                                )
+                            )
             else:
                 pl.reset_camera()
             pl.reset_camera_clipping_range()
@@ -3220,14 +3294,24 @@ class Viewport3D(QWidget):
         step = self._zoom_pending_log * 0.34
         self._zoom_pending_log -= step
         with contextlib.suppress(Exception):
-            self._plotter.camera.Zoom(math.exp(step))
+            cur = self.capture_camera_state()
+            if cur is None:
+                return
+            wb_info = _compute_scene_world_bounds(self.scene, self._options)
+            ref_r = wb_info[2] if wb_info is not None else None
+            zoomed = _apply_zoom_delta(
+                cur,
+                step,
+                parallel_projection=bool(
+                    self._options.get("parallel_projection", False)
+                ),
+                ref_radius=ref_r,
+            )
+            self.apply_camera_state(zoomed)
             self._plotter.render()
             if self.scene is not None:
                 kind = str(self.scene.get("kind"))
-                st = self.capture_camera_state()
-                if st is not None:
-                    self._camera_state_by_kind[kind] = st
-                wb_info = _compute_scene_world_bounds(self.scene, self._options)
+                self._camera_state_by_kind[kind] = zoomed
                 if wb_info is not None:
                     self._bounds_by_kind[kind] = (wb_info[1], wb_info[2])
 

@@ -338,10 +338,12 @@ def visible_backend_groups(
 ) -> list[tuple[str, tuple[str, ...]]]:
     """Return ordered ``(group_i18n_key, backend_codes)`` sections for UI combos.
 
-    * On macOS (``darwin``), ``gpu_metal`` appears in Internal Solvers and
-      CUDA ``gpu_dense`` is hidden unless experimental solvers are shown.
-    * On Linux/Windows, ``gpu_dense`` appears in Internal Solvers when CUDA is
-      available; otherwise it stays hidden unless experimental solvers are shown.
+    * On macOS (``darwin``), ``gpu_metal`` appears in Internal Solvers;
+      CUDA ``gpu_dense`` is hidden unless CUDA is available or explicitly
+      pinned by an opened project (and never appears under Experimental Solvers).
+    * On Linux/Windows, ``gpu_dense`` always appears in Internal Solvers
+      (enabled when CUDA is available, grayed out with setup guidance otherwise)
+      and never appears under Experimental Solvers.
     * When ``show_experimental`` is ``False`` and a loaded project explicitly
       references an experimental backend, ``pinned_backend`` keeps it visible
       under the Experimental Solvers section without mutating user settings.
@@ -350,14 +352,14 @@ def visible_backend_groups(
     internal: list[str] = list(PRIMARY_INTERNAL_BACKENDS)
     if plat == "darwin":
         internal.append("gpu_metal")
-    elif cuda_available:
+        if cuda_available or pinned_backend == "gpu_dense":
+            internal.append("gpu_dense")
+    else:
         internal.append("gpu_dense")
 
     experimental: list[str] = []
     if show_experimental:
         experimental.extend(EXPERIMENTAL_BACKENDS)
-        if "gpu_dense" not in internal:
-            experimental.append("gpu_dense")
         if (
             pinned_backend
             and pinned_backend in VALID_BACKENDS

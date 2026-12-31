@@ -303,3 +303,150 @@ def test_cp_presets_preselect_native_polarization():
         assert win.v3d_pol_combo.currentData() == "total"
     finally:
         win.close()
+
+
+def test_smooth_zoom_dolly_keeps_fov_fixed_and_ground_plane_mm_scale():
+    """Regression guard for:
+    1. Trackpad scroll-out blowing perspective ``view_angle`` to 179° (causing
+       stretched perspective wedges across Currents & Mesh tabs).
+    2. Hardcoded 0.25 m ground-plane floor dwarfing mm-scale microwave presets
+       (Rogers 5880 2.45 GHz, FR-4 5.8 GHz, Alumina DRA 3.5 GHz).
+    3. ``_adapt_camera_for_bounds`` respecting mm-scale bounding radii.
+    """
+    _ensure_qapp()
+    pytest.importorskip("pyvista")
+    from emfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
+    from emfieldbench.presets import find_preset, preset_document
+    from emfieldbench.ui.view3d import ground_plane_scene, surface_scene
+    from emfieldbench.ui.viewport_qt import (
+        Viewport3D,
+        _adapt_camera_for_bounds,
+        _apply_zoom_delta,
+        _compute_wires_world_bounds,
+    )
+
+    # 1. Perspective & Ortho zoom never mutate view_angle away from 30° and
+    #    remain strictly bounded relative to scene radius.
+    ref_r = 0.04
+    cam0 = {
+        "position": (0.08, 0.08, 0.08),
+        "focal_point": (0.0, 0.0, 0.001),
+        "view_up": (0.0, 0.0, 1.0),
+        "view_angle": 30.0,
+        "parallel_scale": 0.037,
+    }
+    st_out = dict(cam0)
+    for _ in range(50):
+        st_out = _apply_zoom_delta(
+            st_out, -0.10, parallel_projection=False, ref_radius=ref_r
+        )
+    dist_out = float(
+        np.linalg.norm(
+            np.asarray(st_out["position"]) - np.asarray(st_out["focal_point"])
+        )
+    )
+    assert st_out["view_angle"] == pytest.approx(30.0)
+    assert dist_out == pytest.approx(25.0 * ref_r, rel=1e-4)
+
+    st_in = dict(cam0)
+    for _ in range(50):
+        st_in = _apply_zoom_delta(
+            st_in, 0.10, parallel_projection=False, ref_radius=ref_r
+        )
+    dist_in = float(
+        np.linalg.norm(
+            np.asarray(st_in["position"]) - np.asarray(st_in["focal_point"])
+        )
+    )
+    assert st_in["view_angle"] == pytest.approx(30.0)
+    assert dist_in == pytest.approx(0.08 * ref_r, rel=1e-4)
+
+    # Ortho zoom scales parallel_scale within [0.04*r, 20*r] and keeps view_angle 30°
+    st_ortho = dict(cam0)
+    for _ in range(50):
+        st_ortho = _apply_zoom_delta(
+            st_ortho, -0.10, parallel_projection=True, ref_radius=ref_r
+        )
+    assert st_ortho["view_angle"] == pytest.approx(30.0)
+    assert st_ortho["parallel_scale"] == pytest.approx(20.0 * ref_r, rel=1e-4)
+
+    # apply_camera_state clamps any stale/corrupted view_angle into [15°, 60°]
+    class _FakeCam:
+        position = (0.0, 0.0, 1.0)
+        focal_point = (0.0, 0.0, 0.0)
+        up = (0.0, 1.0, 0.0)
+        view_angle = 30.0
+        parallel_scale = 1.0
+
+    class _FakeRend:
+        def ResetCameraClippingRange(self):
+            pass
+
+    class _FakePlot:
+        camera = _FakeCam()
+        renderer = _FakeRend()
+
+    vp = Viewport3D()
+    try:
+        vp._plotter = _FakePlot()
+        vp.gl_ok = True
+        vp.apply_camera_state({**cam0, "view_angle": 179.0})
+        assert 15.0 <= vp._plotter.camera.view_angle <= 60.0
+    finally:
+        vp.close()
+
+    # 2. mm-scale microwave presets get proportional ground sheets matching world bounds
+    for key, max_half_m in (
+        ("rogers5880_patch_2450", 0.05),
+        ("fr4_patch_5800", 0.025),
+        ("alumina_dra_3500", 0.035),
+    ):
+        doc = preset_document(find_preset(key))
+        surf = doc.antennas[0].surface
+        v, t, feeds, *_ = build_surface_mesh_from_spec(surf, doc.meta.freq_hz)
+        sc = surface_scene(
+            v,
+            t,
+            feeds=feeds,
+            ground_mode=doc.ground.mode,
+            wavelength_m=3e8 / doc.meta.freq_hz,
+            template=surf.template,
+        )
+        gp = ground_plane_scene(
+            kind="wires",
+            ground_mode=doc.ground.mode,
+            wire_bounds=sc["wire_bounds"],
+            ground_z=0.0,
+            wavelength_m=sc["wavelength_m"],
+        )
+        pb = gp["plane_bounds"]
+        half_x = 0.5 * (pb[1] - pb[0])
+        assert 0.005 < half_x <= max_half_m
+        wb_info = _compute_wires_world_bounds(sc, {"show_ground": True})
+        assert wb_info is not None
+        wb = wb_info[0]
+        assert pb[0] == pytest.approx(wb[0], abs=1e-6)
+        assert pb[1] == pytest.approx(wb[1], abs=1e-6)
+        assert pb[2] == pytest.approx(wb[2], abs=1e-6)
+        assert pb[3] == pytest.approx(wb[3], abs=1e-6)
+
+    # 3. _adapt_camera_for_bounds adapts accurately for 15 mm -> 30 mm microwave resize
+    adapted, did_adapt = _adapt_camera_for_bounds(
+        {
+            "position": (0.04, 0.04, 0.04),
+            "focal_point": (0.0, 0.0, 0.0),
+            "view_up": (0.0, 0.0, 1.0),
+            "view_angle": 30.0,
+            "parallel_scale": 0.02,
+        },
+        ((0.0, 0.0, 0.0), 0.015),
+        ((0.0, 0.0, 0.0), 0.030),
+        ground_mode="perfect",
+    )
+    assert did_adapt is True
+    new_dist = float(
+        np.linalg.norm(
+            np.asarray(adapted["position"]) - np.asarray(adapted["focal_point"])
+        )
+    )
+    assert 0.05 < new_dist < 0.25

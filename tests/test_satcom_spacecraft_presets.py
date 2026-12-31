@@ -44,7 +44,7 @@ def _rhcp_lhcp_dbi(ff) -> tuple[np.ndarray, np.ndarray]:
 
 
 def test_all_9_satcom_presets_registered_and_guard_clean():
-    assert len(P.BUILTIN_PRESETS) == 99
+    assert len(P.BUILTIN_PRESETS) == 113
     by_key = {e["key"]: e for e in P.BUILTIN_PRESETS}
     for key in SATCOM_PRESET_KEYS:
         assert key in by_key, f"missing preset {key}"

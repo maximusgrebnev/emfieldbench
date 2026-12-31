@@ -20,8 +20,8 @@ __all__ = ["CATALOG", "LANGUAGE_NAMES", "TECHNICAL_TOKENS", "has_cyrillic"]
 #: notation, schema ids) — the leak scan's only exemption
 TECHNICAL_TOKENS = frozenset({
     "id", "x1", "y1", "z1", "x2", "y2", "z2", "Zin [Ω]", "jX [Ω]",
-    "|Z| [Ω]", "R [Ω]", "EMFieldBench", "—", "λ ↔ f", "k (0.3–0.5)",
-    "εr", "σ", "dx", "dy", "dz", "h", "λ", "Q", "Z(f)", "⟲ −90°", "⟳ +90°",
+    "|Z| [Ω]", "R [Ω]", "EMFieldBench", "—", "−", "λ ↔ f", "k (0.3–0.5)",
+    "εr", "tan δ", "σ", "dx", "dy", "dz", "h", "λ", "Q", "Z(f)", "⟲ −90°", "⟳ +90°",
     "[CPU] PWS Exact-Kernel MoM (FP64)",
     "[CPU] Full-Wave 3D Surface MoM — RWG (FP64)",
     "[CPU] Auto — Pulse v1 Policy (Experimental)",
@@ -145,8 +145,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "vm_running_hw": "Running IEEE / NBS hardware benchmarks…",
         "vm_save_plot": "Save Overlay Plot…",
         "vm_hw_idle": (
-            "Run 6 published IEEE/NBS/Kraus/Balanis benchmarks (+ 2 dielectric cards "
-            "awaiting AFB-15/16) with ± error bars and live nec2c cross-check."
+            "Run 8 published IEEE/NBS/Kraus/Balanis/Mie/Rogers benchmarks (+ 1 inhomogeneous "
+            "volumetric card awaiting AFB-16) with ± error bars and live cross-solver checks."
         ),
         "vm_hw_card": "Benchmark Card",
         "vm_hw_status": "Status",
@@ -160,12 +160,14 @@ CATALOG: dict[str, dict[str, str]] = {
         "cmp_subtitle": (
             "Compare built-in PWS Exact-Kernel (AFB-EFIE-PWS-3.0), Metal GPU "
             "(Apple Silicon), Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), "
-            "Galerkin v2, and External NEC-2 (nec2c) on the active antenna."
+            "2.5D Substrate & 3D PMCHWT Dielectric MoM, Galerkin v2, and "
+            "External NEC-2 (nec2c) on the active antenna."
         ),
         "cmp_subtitle_exp": (
             "Compare built-in PWS Exact-Kernel (AFB-EFIE-PWS-3.0), Metal GPU "
             "(Apple Silicon), Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), "
-            "H-Matrix ACA (PWS & 3D RWG), Galerkin v2, External NEC-2 (nec2c), "
+            "2.5D Substrate & 3D PMCHWT Dielectric MoM, H-Matrix ACA "
+            "(PWS & 3D RWG), Galerkin v2, External NEC-2 (nec2c), "
             "and experimental Matrix-Free GMRES."
         ),
         "cmp_ref_card_title": "Textbook / Datasheet Target",
@@ -688,6 +690,29 @@ CATALOG: dict[str, dict[str, str]] = {
         "s3d_tpl_adaptive_null_array": "Adaptive LCMV Null-Steering Patch Array",
         "s3d_tpl_patch_corp_array": "Corporate-Fed Microstrip Patch Array (H-Tree)",
         "s3d_tpl_corporate_power_divider": "Microstrip Corporate Power Divider (1-to-2 / 1-to-4)",
+        "s3d_tpl_patch_inset_substrate": "Inset-Fed Microstrip Patch on Substrate (2.5D MoM)",
+        "s3d_tpl_patch_stacked_substrate": (
+            "Dual-PCB Stacked Parasitic Patch (Multi-Layer 2.5D MoM)"
+        ),
+        "s3d_tpl_dielectric_dra": "Cylindrical Dielectric Resonator Antenna (PMCHWT 3D)",
+        "s3d_sub_lbl": "Substrate",
+        "s3d_sub_eps": "εr",
+        "s3d_sub_tand": "tan δ",
+        "s3d_sub_std_h": "Std h [mm]",
+        "s3d_sub_max_f": "≤ {f:g} GHz",
+        "s3d_sub_layers": "Stackup",
+        "s3d_sub_layer_h": "h [mm]",
+        "s3d_sub_add_layer": "+ Layer",
+        "s3d_sub_del_layer": "−",
+        "s3d_sub_add_tip": (
+            "Add an upper dielectric layer (radome superstrate, foam spacer, or second PCB)"
+        ),
+        "s3d_sub_del_tip": "Remove the selected upper dielectric layer",
+        "s3d_sub_custom": "Custom Dielectric…",
+        "s3d_sub_tip": (
+            "Select free-space PEC (Air) or a finite-εr dielectric laminate / "
+            "ceramic solved natively by AFB-15 full-wave MoM."
+        ),
         "s3d_btn_defaults": "Reset λ Defaults",
         "s3d_grp_params": "3D Surface Parameters",
         "s3d_note_surface": (
@@ -702,6 +727,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "s3d_p_patch_l": "Patch length L [mm]",
         "s3d_p_patch_w": "Patch width W [mm]",
         "s3d_p_height": "Air height h [mm]",
+        "s3d_p_sub_h": "Substrate h [mm]",
         "s3d_p_ground_l": "Ground L [mm]",
         "s3d_p_ground_w": "Ground W [mm]",
         "s3d_p_feed_off": "Feed offset [×L]",
@@ -819,6 +845,18 @@ CATALOG: dict[str, dict[str, str]] = {
         "s3d_p_qwt_w": "λ/4 strip W [mm]",
         "s3d_p_gnd_pad": "Ground margin [mm]",
         "s3d_p_branch_pitch": "Port spacing [mm]",
+        "s3d_p_inset_d": "Inset depth [mm]",
+        "s3d_p_inset_g": "Inset gap [mm]",
+        "s3d_p_feed_l": "Feed stub L [mm]",
+        "s3d_p_par_l": "Parasitic L [mm]",
+        "s3d_p_par_w": "Parasitic W [mm]",
+        "s3d_p_spacer_h": "PCB spacer Δh [mm]",
+        "s3d_p_dra_r": "DRA radius [mm]",
+        "s3d_p_dra_h": "DRA height [mm]",
+        "s3d_p_probe_h": "Probe height [mm]",
+        "s3d_p_probe_g": "Probe gap [mm]",
+        "s3d_p_probe_w": "Probe width [mm]",
+        "s3d_p_n_z": "Axial Z layers",
         "hdr_id": "id", "hdr_x1": "x1", "hdr_y1": "y1", "hdr_z1": "z1",
         "hdr_x2": "x2", "hdr_y2": "y2", "hdr_z2": "z2",
         "hdr_r": "r [mm]", "hdr_seg": "seg",
@@ -830,6 +868,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "backend_grp_external": "External Solvers",
         "backend_galerkin_pws": "[CPU] PWS Exact-Kernel MoM (FP64)",
         "backend_rwg_surface": "[CPU] Full-Wave 3D Surface MoM — RWG (FP64)",
+        "backend_multilayer_25d_mom": "[CPU] 2.5D Multilayer Substrate MoM — MPIE-RWG (FP64)",
+        "backend_pmchwt_rwg": "[CPU] 3D Dielectric Surface MoM — PMCHWT-RWG (FP64)",
         "backend_auto": "[CPU] Auto — Pulse v1 Policy (Experimental)",
         "backend_galerkin_dense": "[CPU] Galerkin MoM — Linear Rooftop (FP64)",
         "backend_reference_dense": "[CPU] Dense MoM — Direct LU (Experimental)",
@@ -1406,8 +1446,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "vm_running_hw": "Выполняются эталонные тесты IEEE / NBS…",
         "vm_save_plot": "Сохранить график…",
         "vm_hw_idle": (
-            "Запуск 6 опубликованных эталонов IEEE/NBS/Kraus/Balanis (+ 2 диэлектрические "
-            "карты для AFB-15/16) с допусками измерений и сверкой nec2c."
+            "Запуск 8 опубликованных эталонов IEEE/NBS/Kraus/Balanis/Mie/Rogers (+ 1 неоднородная "
+            "объёмная карта для AFB-16) с допусками измерений и кросс-сверкой."
         ),
         "vm_hw_card": "Эталонная карта",
         "vm_hw_status": "Статус",
@@ -1421,13 +1461,14 @@ CATALOG: dict[str, dict[str, str]] = {
         "cmp_subtitle": (
             "Сравнение встроенных PWS (AFB-EFIE-PWS-3.0), Metal GPU "
             "(Apple Silicon), 3D поверхностного RWG (AFB-EFIE-RWG-3D-1.0), "
-            "Галёркина v2 и внешнего NEC-2 (nec2c) на текущей антенне."
+            "2.5D подложек и 3D PMCHWT диэлектриков, Галёркина v2 и "
+            "внешнего NEC-2 (nec2c) на текущей антенне."
         ),
         "cmp_subtitle_exp": (
             "Сравнение встроенных PWS (AFB-EFIE-PWS-3.0), Metal GPU "
             "(Apple Silicon), 3D поверхностного RWG (AFB-EFIE-RWG-3D-1.0), "
-            "H-матрицы ACA (PWS и 3D RWG), Галёркина v2, внешнего NEC-2 (nec2c) "
-            "и экспериментального безматричного GMRES."
+            "2.5D подложек и 3D PMCHWT диэлектриков, H-матрицы ACA (PWS и 3D RWG), "
+            "Галёркина v2, внешнего NEC-2 (nec2c) и экспериментального GMRES."
         ),
         "cmp_ref_card_title": "Справочный ориентир (учебник / даташит)",
         "cmp_ref_card_modified": "(изменена от пресета)",
@@ -1953,6 +1994,27 @@ CATALOG: dict[str, dict[str, str]] = {
         "s3d_tpl_adaptive_null_array": "Адаптивная патч-решётка с формированием нуля (LCMV)",
         "s3d_tpl_patch_corp_array": "Патч-решётка с корпоративным питанием (H-дерево)",
         "s3d_tpl_corporate_power_divider": "Микрополосковый корпоративный делитель (1×2 / 1×4)",
+        "s3d_tpl_patch_inset_substrate": "Микрополосковый патч с врезкой на подложке (2.5D MoM)",
+        "s3d_tpl_patch_stacked_substrate": "Двухплатный стековый паразитный патч (2.5D MoM)",
+        "s3d_tpl_dielectric_dra": "Цилиндрическая диэлектрическая антенна DRA (PMCHWT 3D)",
+        "s3d_sub_lbl": "Подложка",
+        "s3d_sub_eps": "εr",
+        "s3d_sub_tand": "tan δ",
+        "s3d_sub_std_h": "Станд. h [мм]",
+        "s3d_sub_max_f": "≤ {f:g} ГГц",
+        "s3d_sub_layers": "Стек слоёв",
+        "s3d_sub_layer_h": "h [мм]",
+        "s3d_sub_add_layer": "+ Слой",
+        "s3d_sub_del_layer": "−",
+        "s3d_sub_add_tip": (
+            "Добавить верхний слой диэлектрика (обтекатель, пенопластовый спейсер или вторую плату)"
+        ),
+        "s3d_sub_del_tip": "Удалить выбранный слой диэлектрика",
+        "s3d_sub_custom": "Свой диэлектрик…",
+        "s3d_sub_tip": (
+            "Выберите воздух (только PEC) или диэлектрическую подложку / "
+            "керамику для полноволнового расчёта MoM AFB-15."
+        ),
         "s3d_btn_defaults": "Сбросить по λ",
         "s3d_grp_params": "Параметры 3D-поверхности",
         "s3d_note_surface": (
@@ -1967,6 +2029,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "s3d_p_patch_l": "Длина патча L [мм]",
         "s3d_p_patch_w": "Ширина патча W [мм]",
         "s3d_p_height": "Высота над землёй h [мм]",
+        "s3d_p_sub_h": "Толщина подложки h [мм]",
         "s3d_p_ground_l": "Земля L [мм]",
         "s3d_p_ground_w": "Земля W [мм]",
         "s3d_p_feed_off": "Смещение питания [×L]",
@@ -2084,6 +2147,18 @@ CATALOG: dict[str, dict[str, str]] = {
         "s3d_p_qwt_w": "Ширина λ/4 линии [мм]",
         "s3d_p_gnd_pad": "Запас земли [мм]",
         "s3d_p_branch_pitch": "Шаг выходов [мм]",
+        "s3d_p_inset_d": "Глубина врезки [мм]",
+        "s3d_p_inset_g": "Зазор врезки [мм]",
+        "s3d_p_feed_l": "Длина фидера [мм]",
+        "s3d_p_par_l": "Длина паразит. патча [мм]",
+        "s3d_p_par_w": "Ширина паразит. патча [мм]",
+        "s3d_p_spacer_h": "Спейсер между платами [мм]",
+        "s3d_p_dra_r": "Радиус DRA [мм]",
+        "s3d_p_dra_h": "Высота DRA [мм]",
+        "s3d_p_probe_h": "Высота штыря [мм]",
+        "s3d_p_probe_g": "Зазор штыря [мм]",
+        "s3d_p_probe_w": "Ширина штыря [мм]",
+        "s3d_p_n_z": "Слоёв по Z",
         "hdr_id": "id", "hdr_x1": "x1", "hdr_y1": "y1", "hdr_z1": "z1",
         "hdr_x2": "x2", "hdr_y2": "y2", "hdr_z2": "z2",
         "hdr_r": "r [мм]", "hdr_seg": "сег.",
@@ -2095,6 +2170,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "backend_grp_external": "Внешние решатели",
         "backend_galerkin_pws": "[CPU] PWS Exact-Kernel MoM (FP64)",
         "backend_rwg_surface": "[CPU] Full-Wave 3D Surface MoM — RWG (FP64)",
+        "backend_multilayer_25d_mom": "[CPU] 2.5D MoM для многослойных подложек — MPIE-RWG (FP64)",
+        "backend_pmchwt_rwg": "[CPU] 3D диэлектрический MoM — PMCHWT-RWG (FP64)",
         "backend_auto": "[CPU] Auto — Pulse v1 Policy (Experimental)",
         "backend_galerkin_dense": "[CPU] Galerkin MoM — Linear Rooftop (FP64)",
         "backend_reference_dense": "[CPU] Dense MoM — Direct LU (Experimental)",

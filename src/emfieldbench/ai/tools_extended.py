@@ -66,6 +66,7 @@ from ..model.hashing import document_model_hash
 from ..presets import all_presets
 from .guides import (
     ANTENNA_METHODOLOGY_INSTRUCTIONS,
+    render_dielectrics_and_trust_guide,
     render_methodology_guide,
     render_optimization_guide,
     render_templates_guide,
@@ -77,18 +78,26 @@ from .tools_core import (
     _is_native_surface,
     _jfloat,
     _resolve_backend,
+    _resolve_substrate_dict,
     _solve_single_point,
     _validate_doc_guards,
 )
 
 __all__ = [
     "em_align",
+    "em_corporate_feed",
     "em_edit_antenna",
+    "em_hardware_benchmarks",
+    "em_import_cad_mesh",
     "em_list_catalog",
+    "em_list_materials",
+    "em_mie_rcs",
     "em_s_params",
     "em_set_limits",
     "em_tdr",
     "em_tolerance",
+    "em_validity_audit",
+    "em_verify_mesh",
     "em_vna_import",
 ]
 
@@ -135,11 +144,11 @@ def em_list_catalog(
     kind: str = "all",
     query: str | None = None,
 ) -> dict[str, Any]:
-    """List antenna templates (with guard bounds), presets, grounds, or RF design guides.
+    """List antenna templates (with guard bounds), presets, grounds, materials, or RF design guides.
 
     Allowed ``kind`` values: ``all``, ``templates``, ``presets``, ``grounds``,
-    ``guides``, ``methodology``, ``optimization``, ``workflows``,
-    ``template_specs``.
+    ``materials``, ``guides``, ``methodology``, ``optimization``, ``workflows``,
+    ``template_specs``, ``dielectrics_and_trust``.
     """
     try:
         k = str(kind or "all").strip().lower()
@@ -242,6 +251,89 @@ def em_list_catalog(
                 "em_align / em_s_params / em_match",
             ]
 
+        if q and any(
+            kw in q
+            for kw in (
+                "sub",
+                "rogers",
+                "fr4",
+                "fr-4",
+                "dielectric",
+                "dra",
+                "alumina",
+                "laminate",
+                "pcb",
+                "2.5d",
+                "pmchwt",
+                "mie",
+            )
+        ):
+            out["dielectric_tools"] = [
+                "em_list_materials (curated Rogers / FR-4 / Isola / Megtron / Alumina library)",
+                (
+                    "em_build_template(template='patch_inset_substrate', options="
+                    "{'substrate_material': 'rogers_rt5880', 'substrate_h_mm': 1.575})"
+                ),
+                (
+                    "em_edit_antenna(action='set_substrate', "
+                    "params={'material': 'fr4', 'thickness_mm': 0.8})"
+                ),
+                "em_load_preset('rogers5880_patch_2450' | 'fr4_patch_5800' | 'alumina_dra_3500')",
+                "em_mie_rcs (exact analytical Mie vs 3D PMCHWT sphere scattering cross-check)",
+            ]
+
+        if q and any(
+            kw in q
+            for kw in (
+                "trust",
+                "valid",
+                "audit",
+                "converg",
+                "verify",
+                "bench",
+                "gate",
+                "ieee",
+                "nbs",
+            )
+        ):
+            out["validation_gate_tools"] = [
+                "em_validity_audit (fast physics-regime envelope checks & trust status)",
+                "em_verify_mesh (~1.4x discretization convergence gate + optional apply_out_path)",
+                (
+                    "em_hardware_benchmarks "
+                    "(IEEE/NBS/Balanis/Kraus/Mie/Rogers measured-hardware suite)"
+                ),
+                "em_check_limits (quantitative SWR/Gain/F-B/Zin limit pass/fail report)",
+            ]
+
+        if k in ("all", "materials"):
+            from ..formulation.materials import list_materials
+
+            mats_raw = list_materials()
+            if q:
+                mats_raw = [
+                    m
+                    for m in mats_raw
+                    if q in m.key.lower()
+                    or q in m.name_en.lower()
+                    or q in m.category.lower()
+                    or q in m.citation.lower()
+                ]
+            out["materials"] = [
+                {
+                    "key": m.key,
+                    "name": m.name_en,
+                    "category": m.category,
+                    "eps_r": float(m.eps_r),
+                    "tan_delta": float(m.tan_delta),
+                    "default_thickness_mm": float(m.default_thickness_mm),
+                    "standard_thicknesses_mm": [float(t) for t in m.standard_thicknesses_mm],
+                    "max_freq_ghz": float(m.max_freq_ghz),
+                    "applications": m.applications,
+                }
+                for m in mats_raw
+            ]
+
         if k in ("all", "grounds"):
             g_out = []
             for gp in GROUND_PRESETS:
@@ -273,6 +365,7 @@ def em_list_catalog(
                 "optimization",
                 "workflows",
                 "template_specs",
+                "dielectrics_and_trust",
             ]
             out["methodology_summary"] = ANTENNA_METHODOLOGY_INSTRUCTIONS
 
@@ -282,6 +375,8 @@ def em_list_catalog(
             out["optimization_guide_md"] = render_optimization_guide()
         elif k == "workflows":
             out["workflows_guide_md"] = render_workflows_guide()
+        elif k == "dielectrics_and_trust":
+            out["dielectrics_and_trust_guide_md"] = render_dielectrics_and_trust_guide()
         elif k == "template_specs":
             out["surface_param_specs"] = _surface_param_specs_dict(q)
             out["templates_guide_md"] = render_templates_guide()
@@ -295,12 +390,17 @@ def em_list_catalog(
                 guides_map["templates"] = render_templates_guide()
             if not q or "workflow" in q:
                 guides_map["workflows"] = render_workflows_guide()
+            if not q or any(
+                kw in q for kw in ("dielectric", "sub", "2.5d", "pmchwt", "trust", "valid", "gate")
+            ):
+                guides_map["dielectrics_and_trust"] = render_dielectrics_and_trust_guide()
             if not guides_map:
                 guides_map = {
                     "methodology": render_methodology_guide(),
                     "optimization": render_optimization_guide(),
                     "templates": render_templates_guide(),
                     "workflows": render_workflows_guide(),
+                    "dielectrics_and_trust": render_dielectrics_and_trust_guide(),
                 }
             out["guides"] = guides_map
             if not q or "template" in q or "guard" in q:
@@ -318,8 +418,9 @@ def em_edit_antenna(
     out_path: str | None = None,
 ) -> dict[str, Any]:
     """Perform CAD editor operations on wire or 3D surface antennas with full guard
-    validation. Allowed actions: scale, translate, rotate, set_ground, set_zref,
-    load_file, add_wire, delete_wires, add_load, clear_loads, update_surface_params."""
+    validation. Allowed actions: scale, translate, rotate, set_ground, set_substrate,
+    set_zref, load_file, add_wire, delete_wires, add_load, clear_loads,
+    update_surface_params."""
     try:
         doc = load_project(project_path)
         dd = doc.to_dict()
@@ -549,11 +650,101 @@ def em_edit_antenna(
                     else:
                         cur_p[sk] = float(v_p)
                 s0["params"] = cur_p
+                sub_cur = s0.get("substrate")
+                if isinstance(sub_cur, dict):
+                    lyrs = sub_cur.get("layers")
+                    if isinstance(lyrs, list) and lyrs and isinstance(lyrs[0], dict):
+                        if "dra_height_m" in raw_updates:
+                            lyrs[0]["thickness_m"] = round(float(cur_p["dra_height_m"]), 9)
+                        elif "height_m" in raw_updates:
+                            lyrs[0]["thickness_m"] = round(float(cur_p["height_m"]), 9)
+        elif act == "set_substrate":
+            if not is_surf:
+                raise ValueError("set_substrate requires a 3D surface project")
+            s0 = ant["surface"]
+            tpl_s = str(s0.get("template") or "")
+            mat_raw = str(p.get("material") or "").strip().lower()
+            if mat_raw in ("air", "none", "free", "vacuum") or p.get("clear") is True:
+                s0.pop("substrate", None)
+            else:
+                sh_map: dict[str, Any] = {}
+                if p.get("material") is not None:
+                    sh_map["substrate_material"] = p["material"]
+                if p.get("eps_r") is not None:
+                    sh_map["substrate_eps_r"] = p["eps_r"]
+                if p.get("tan_delta") is not None:
+                    sh_map["substrate_tan_delta"] = p["tan_delta"]
+                if p.get("mu_r") is not None:
+                    sh_map["substrate_mu_r"] = p["mu_r"]
+                if p.get("thickness_m") is not None:
+                    sh_map["substrate_thickness_m"] = p["thickness_m"]
+                elif p.get("thickness_mm") is not None:
+                    sh_map["substrate_h_mm"] = p["thickness_mm"]
+                elif p.get("h_mm") is not None:
+                    sh_map["substrate_h_mm"] = p["h_mm"]
+                if p.get("model") is not None:
+                    sh_map["substrate_model"] = p["model"]
+                raw_sub_in = p if isinstance(p.get("layers"), list) and p["layers"] else None
+                # Auto-fill material default thickness when switching planar substrate
+                # without an explicit thickness override.
+                explicit_h = any(
+                    k in sh_map for k in ("substrate_thickness_m", "substrate_h_mm")
+                )
+                keep_existing_h = (
+                    explicit_h
+                    or tpl_s == "dielectric_dra"
+                    or not sh_map.get("substrate_material")
+                )
+                sub_new = _resolve_substrate_dict(
+                    kind=tpl_s,
+                    raw_sub=raw_sub_in,
+                    shorthand=sh_map,
+                    surf_params=dict(s0.get("params") or {}) if keep_existing_h else {},
+                )
+                if sub_new is None:
+                    s0.pop("substrate", None)
+                else:
+                    s0["substrate"] = sub_new
+                    lyrs = sub_new.get("layers") or []
+                    if lyrs and isinstance(lyrs[0], dict) and lyrs[0].get("thickness_m"):
+                        th_m = float(lyrs[0]["thickness_m"])
+                        p_s = dict(s0.get("params") or {})
+                        if tpl_s == "dielectric_dra":
+                            p_s["dra_height_m"] = th_m
+                        elif tpl_s in (
+                            "patch_inset_substrate",
+                            "patch_stacked_substrate",
+                            "patch_ground",
+                            "patch_eshaped",
+                            "patch_truncated_cp",
+                            "patch_seq_rot_array",
+                            "sotm_phased_array",
+                            "hex_patch_aesa",
+                        ):
+                            p_s["height_m"] = th_m
+                            if (
+                                tpl_s == "patch_stacked_substrate"
+                                and len(lyrs) >= 2
+                                and isinstance(lyrs[1], dict)
+                                and lyrs[1].get("thickness_m")
+                            ):
+                                p_s["spacer_h_m"] = float(lyrs[1]["thickness_m"])
+                        elif tpl_s == "stacked_patch_array":
+                            p_s["h_lower_m"] = th_m
+                            if (
+                                len(lyrs) >= 2
+                                and isinstance(lyrs[1], dict)
+                                and lyrs[1].get("thickness_m")
+                            ):
+                                p_s["h_upper_m"] = round(th_m + float(lyrs[1]["thickness_m"]), 9)
+                        s0["params"] = p_s
+                    if sub_new.get("model") == "multilayer_25d":
+                        dd.setdefault("ground", {})["mode"] = "perfect"
         else:
             raise ValueError(
                 f"unknown action {action!r}; expected one of scale, translate, "
-                "rotate, set_ground, set_zref, load_file, add_wire, delete_wires, "
-                "add_load, clear_loads, update_surface_params"
+                "rotate, set_ground, set_substrate, set_zref, load_file, add_wire, "
+                "delete_wires, add_load, clear_loads, update_surface_params"
             )
 
         new_doc = AntennaDocument.from_dict(dd)
@@ -1207,6 +1398,7 @@ def em_verify_mesh(
     freq_hz: float | None = None,
     backend: str = "auto",
     factor: float = 1.4,
+    apply_out_path: str | None = None,
 ) -> dict[str, Any]:
     """Run 1-click mesh convergence verification (~1.4× denser discretization)
     and explicit physics-regime validity audit (AFB-14) on a project file.
@@ -1216,6 +1408,7 @@ def em_verify_mesh(
     re-solves baseline vs refined meshes, and returns ``Δ|S11|``, ``|ΔΓ|``,
     ``ΔZin``, ``ΔGain``, ``ΔAR``, power-balance residual, convergence verdict
     (``converged`` / ``marginal`` / ``not_converged``), and validity findings.
+    Pass ``apply_out_path`` to save the refined mesh document atomically.
     """
     try:
         from ..analysis.convergence import verify_mesh_convergence
@@ -1230,6 +1423,274 @@ def em_verify_mesh(
         )
         out = json_safe(rep.to_dict())
         out["ok"] = True
+        if apply_out_path and rep.refined_document is not None:
+            saved = save_project(rep.refined_document, apply_out_path)
+            out["applied_path"] = str(saved)
+            out["refined_model_hash"] = document_model_hash(rep.refined_document)
         return out
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def em_validity_audit(
+    project_path: str,
+    freq_hz: float | None = None,
+    backend: str = "auto",
+    run_solve: bool = True,
+) -> dict[str, Any]:
+    """Run EMFieldBench's physics-regime validity envelope audit (AFB-14 validation gate).
+
+    Checks thin-wire Δ/a, h/a, segment/λ, 3D RWG edge length vs λ/10, substrate
+    h/λ_d and tan δ, and (when ``run_solve=true``) live power-balance and solver
+    residual invariants — returning trust status (``trusted`` / ``caution`` /
+    ``refused``) and full structured findings without the cost of a 1.4× re-solve.
+    """
+    try:
+        from ..analysis.trust import audit_validity_envelope
+        from ..io.exports import json_safe
+
+        doc = load_project(project_path)
+        f_hz = float(doc.meta.freq_hz if freq_hz is None else freq_hz)
+        if not (math.isfinite(f_hz) and f_hz > 0.0):
+            raise ValueError(f"freq_hz must be finite and > 0, got {freq_hz!r}")
+        sol_obj = None
+        ff_extras: dict[str, Any] | None = None
+        solve_meta: dict[str, Any] | None = None
+        if run_solve:
+            eff_be = _resolve_backend(doc, backend)
+            from ..fields.farfield import compute_far_field, compute_surface_far_field
+            from ..solver import get_backend
+            from ..solver.protocol import SolveProblem, SolverOptions
+
+            sol_obj = get_backend(eff_be).solve(
+                SolveProblem(document=doc, freq_hz=f_hz),
+                SolverOptions(backend=eff_be, precision="fp64"),
+            )
+            upper = doc.ground.mode in ("perfect", "real")
+            zen = np.repeat(np.arange(0.0, (90.0 if upper else 180.0) + 1e-9, 10.0), 36)
+            az = np.tile(np.arange(0.0, 360.0, 10.0), len(zen) // 36)
+            if _is_native_surface(doc):
+                ds = compute_surface_far_field(
+                    doc,
+                    sol_obj.effective_currents(),
+                    sol_obj.provenance,
+                    freq_hz=f_hz,
+                    p_acc_w=float(sol_obj.diagnostics.get("p_acc_w", 0.0)),
+                    zenith_deg=zen,
+                    azimuth_deg=az,
+                )
+            else:
+                from ..discretization.segment import discretize_document
+
+                mod = discretize_document(doc, f_hz)
+                ds = compute_far_field(
+                    mod,
+                    sol_obj.effective_currents(),
+                    sol_obj.provenance,
+                    zin=sol_obj.zin,
+                    feed_segment=int(mod.feeds[0].segment),
+                    zenith_deg=zen,
+                    azimuth_deg=az,
+                )
+            ff_extras = dict(ds.extras or {})
+            solve_meta = {
+                "backend": getattr(sol_obj.provenance, "backend", eff_be),
+                "formulation": getattr(sol_obj.provenance, "formulation", ""),
+                "zin_ohm": {
+                    "re": _jfloat(complex(sol_obj.zin).real),
+                    "im": _jfloat(complex(sol_obj.zin).imag),
+                },
+                "power_balance_rel": _jfloat(ff_extras.get("power_balance_rel")),
+                "solve_residual_rel": _jfloat(
+                    (sol_obj.diagnostics or {}).get("solve_residual_rel")
+                ),
+            }
+
+        va = audit_validity_envelope(
+            doc, f_hz, solution=sol_obj, farfield_extras=ff_extras
+        )
+        out: dict[str, Any] = json_safe(va.to_dict())
+        out["ok"] = True
+        out["path"] = str(project_path)
+        out["model_hash"] = document_model_hash(doc)
+        if solve_meta is not None:
+            out["solve"] = solve_meta
+        return out
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def em_hardware_benchmarks(
+    card_ids: list[str] | None = None,
+    include_cross_solver: bool = True,
+) -> dict[str, Any]:
+    """Run EMFieldBench's published IEEE/NBS/Balanis/Kraus/Mie/Rogers measured-hardware
+    validation benchmark suite (AFB-14/15).
+
+    Pass ``card_ids`` (exact card IDs or substring tokens like ``["hw-007", "hw-008"]``)
+    to run a subset, or omit to execute all discovered hardware benchmark cards.
+    Returns structured PASS/FAIL/REFUSED counts, per-card observables with error bars,
+    and a Markdown summary table.
+    """
+    try:
+        from ..benchmarks.hardware import (
+            discover_hardware_cards,
+            format_hardware_benchmark_markdown,
+            run_hardware_benchmarks,
+        )
+        from ..io.exports import json_safe
+
+        all_paths = discover_hardware_cards()
+        selected_paths = all_paths
+        if card_ids:
+            tokens = [str(t).strip().lower() for t in card_ids if str(t).strip()]
+            selected_paths = [
+                p for p in all_paths if any(tok in p.stem.lower() for tok in tokens)
+            ]
+            if not selected_paths:
+                raise ValueError(
+                    f"no hardware benchmark cards matched {card_ids!r}; "
+                    f"available: {[p.stem for p in all_paths]}"
+                )
+        results = run_hardware_benchmarks(
+            selected_paths, run_cross_solver=bool(include_cross_solver)
+        )
+        n_pass = sum(1 for r in results if r.status == "passed")
+        n_fail = sum(1 for r in results if r.status == "failed")
+        n_refused = sum(1 for r in results if r.status == "refused")
+        n_error = sum(1 for r in results if r.status == "error")
+        return json_safe(
+            {
+                "ok": True,
+                "n_cards": len(results),
+                "n_pass": n_pass,
+                "n_fail": n_fail,
+                "n_refused": n_refused,
+                "n_error": n_error,
+                "all_passed": (n_fail == 0 and n_error == 0),
+                "results": [r.to_dict() for r in results],
+                "markdown_table": format_hardware_benchmark_markdown(results),
+            }
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def em_mie_rcs(
+    radius_m: float,
+    freq_hz: float,
+    eps_r: float = 4.0,
+    tan_delta: float = 0.0,
+    mu_r: float = 1.0,
+    compare_pmchwt: bool = False,
+    subdiv: int = 1,
+) -> dict[str, Any]:
+    """Compute exact analytical Mie scattering RCS for a homogeneous dielectric sphere
+    and optionally cross-check against EMFieldBench's 3D PMCHWT MoM solver (AFB-15)."""
+    try:
+        from ..formulation.pmchwt import (
+            build_icosphere_mesh,
+            mie_sphere_rcs,
+            solve_pmchwt_scattering,
+        )
+        from ..io.exports import json_safe
+
+        rad = float(radius_m)
+        f_hz = float(freq_hz)
+        er = float(eps_r)
+        td = float(tan_delta)
+        mr = float(mu_r)
+        if not (math.isfinite(rad) and rad > 0.0):
+            raise ValueError(f"radius_m must be finite and > 0, got {radius_m!r}")
+        if not (math.isfinite(f_hz) and f_hz > 0.0):
+            raise ValueError(f"freq_hz must be finite and > 0, got {freq_hz!r}")
+        if not (math.isfinite(er) and er >= 1.0):
+            raise ValueError(f"eps_r must be finite and >= 1.0, got {eps_r!r}")
+        if not (math.isfinite(td) and td >= 0.0):
+            raise ValueError(f"tan_delta must be finite and >= 0.0, got {tan_delta!r}")
+
+        mie = mie_sphere_rcs(f_hz, rad, er, td, mr)
+        out: dict[str, Any] = {
+            "ok": True,
+            "freq_hz": f_hz,
+            "radius_m": rad,
+            "ka": float(mie.ka),
+            "eps_r": er,
+            "tan_delta": td,
+            "mu_r": mr,
+            "mie_monostatic_rcs_m2": float(mie.monostatic_rcs_m2),
+            "mie_monostatic_rcs_dbsm": float(mie.monostatic_rcs_dbsm),
+            "mie_forward_rcs_m2": float(mie.forward_rcs_m2),
+            "mie_forward_rcs_dbsm": float(mie.forward_rcs_dbsm),
+            "mie_scattering_cs_m2": float(mie.scattering_cs_m2),
+            "mie_absorption_cs_m2": float(mie.absorption_cs_m2),
+            "mie_extinction_cs_m2": float(mie.extinction_cs_m2),
+        }
+        if compare_pmchwt:
+            sd = max(0, min(2, int(subdiv)))
+            verts, tris = build_icosphere_mesh(rad, subdiv=sd)
+            pm = solve_pmchwt_scattering(
+                verts, tris, f_hz, eps_r=er, tan_delta=td, mu_r=mr
+            )
+            out.update(
+                {
+                    "subdiv": sd,
+                    "n_triangles": int(pm.n_triangles),
+                    "n_edges": int(pm.n_edges),
+                    "n_unknowns": int(pm.n_unknowns),
+                    "pmchwt_monostatic_rcs_dbsm": float(pm.monostatic_rcs_dbsm),
+                    "delta_monostatic_db": float(
+                        pm.monostatic_rcs_dbsm - mie.monostatic_rcs_dbsm
+                    ),
+                    "pmchwt_forward_rcs_dbsm": float(pm.forward_rcs_dbsm),
+                    "delta_forward_db": float(
+                        pm.forward_rcs_dbsm - mie.forward_rcs_dbsm
+                    ),
+                    "pmchwt_scattering_cs_m2": float(pm.scattering_cs_m2),
+                    "pmchwt_absorption_cs_m2": float(pm.absorption_cs_m2),
+                    "optical_theorem_rel_err": float(pm.optical_theorem_rel_err),
+                    "solve_residual_rel": float(pm.solve_residual_rel),
+                }
+            )
+        return json_safe(out)
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
+
+
+def em_list_materials(
+    query: str | None = None,
+    category: str | None = None,
+) -> dict[str, Any]:
+    """Return EMFieldBench's curated RF dielectric & planar substrate material library (AFB-15).
+
+    Lists citation-backed PCB laminates (Rogers RT/duroid 5880, RO4003C, RO4350B,
+    Isola I-Tera MT40, Panasonic Megtron 6, PTFE, FR-4), ceramics (Alumina 99.5%,
+    Quartz, High-K DRA), and radome polymers with ``eps_r``, ``tan_delta``,
+    ``mu_r``, and nominal thickness for ``multilayer_25d_mom`` and ``pmchwt_rwg``.
+    Optional ``query`` / ``category`` filters narrow the returned list.
+    """
+    try:
+        from ..formulation.materials import list_materials
+
+        q = str(query or "").strip().lower()
+        cat = str(category or "").strip().lower()
+        mats = []
+        for m in list_materials():
+            if cat and cat not in m.category.lower():
+                continue
+            if q and not (
+                q in m.key.lower()
+                or q in m.name_en.lower()
+                or q in m.name_ru.lower()
+                or q in m.category.lower()
+                or q in m.citation.lower()
+            ):
+                continue
+            mats.append(m.to_dict())
+        return {
+            "ok": True,
+            "count": len(mats),
+            "materials": mats,
+        }
     except Exception as exc:  # noqa: BLE001
         return _err(exc)

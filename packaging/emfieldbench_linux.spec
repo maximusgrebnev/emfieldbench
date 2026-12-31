@@ -28,6 +28,7 @@ BUNDLE_CUDA = os.environ.get("EMFIELDBENCH_BUNDLE_CUDA", "").strip() == "1"
 
 datas = [
     (str(ASSETS), "emfieldbench/ui/assets"),
+    (str(ROOT / "benchmarks" / "hardware"), "benchmarks/hardware"),
     (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "NOTICE"), "."),
     (str(ROOT / "README.md"), "."),

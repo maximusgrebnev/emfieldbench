@@ -38,7 +38,9 @@ __all__ = [
     "MCP_WORKFLOW_PROMPTS",
     "design_optimal_antenna",
     "design_subarray",
+    "design_substrate_patch",
     "make_cp",
+    "render_dielectrics_and_trust_guide",
     "render_methodology_guide",
     "render_optimization_guide",
     "render_templates_guide",
@@ -46,6 +48,7 @@ __all__ = [
     "scale_band",
     "sweep_bw",
     "tune_match",
+    "verify_and_audit",
     "wideband_patch",
 ]
 
@@ -61,14 +64,48 @@ RF Engineering Methodology (EMFieldBench):
   configurable in Settings) and avoid extreme
   feed offsets that create sliver triangles near edges.
 - Physics tuning knobs:
-  * Patch (`patch_ground`, `patch_eshaped`, `patch_truncated_cp`, arrays):
-    all built-in RWG patches are **air-dielectric (`eps_r = 1`)**, so resonant
-    length is ~0.46..0.49 lambda_0 (e.g. ~56..60 mm at 2.45 GHz, NOT FR-4
-    38 mm — omit dimensions or check defaults first);
+  * Patch (`patch_ground`, `patch_inset_substrate`, `patch_stacked_substrate`,
+    `patch_eshaped`, `patch_truncated_cp`, arrays):
+    without a `substrate`, built-in RWG patches are **air-dielectric (`eps_r = 1`)**,
+    so resonant length is ~0.46..0.49 lambda_0 (~56..60 mm at 2.45 GHz);
+    **with a planar dielectric substrate** (`multilayer_25d_mom`, AFB-15 — single-layer
+    `patch_inset_substrate`, embedded radome stackups, or Dual-PCB wideband stacked
+    parasitic patches `patch_stacked_substrate`, built with
+    `options={{"substrate_material": "rogers_rt5880", "substrate_h_mm": 1.575}}` or
+    multi-layer `options={{"substrate": {{"layers": [...]}}}}`, edited with
+    `em_edit_antenna('set_substrate', ...)`, or loaded from the **Dielectric & PCB
+    Substrates** preset group: `rogers5880_patch_2450`, `fr4_patch_5800`,
+    `ro3003_mmwave_patch_28ghz`, `ro3010_gps_patch_1575`, `faf4d_xband_patch_10ghz`,
+    `multilayer_radome_patch_2450`, `stacked_dual_pcb_patch_5800`,
+    `satcom_ku_dual_pcb_array_12ghz`, `satcom_ka_sotm_pcb_array_20ghz`,
+    `satcom_lband_iridium_dual_pcb_1620`, `fpv_58ghz_dual_pcb_cp_array`,
+    `fpv_58ghz_cp_radome_patch`, and `uav_915mhz_elrs_dual_pcb_cp`), resonant length
+    shrinks by `~1 / sqrt(eps_eff)` and dielectric loss `tan_delta` lowers radiation
+    efficiency (`radiation_efficiency`). Call `em_list_materials()` for the 17-substrate
+    RF laminate & ceramic catalog (`eps_r`, `tan_delta`, standard thicknesses, `max_freq_ghz`).
     `patch_l_m` / `patch_size_m` shifts resonance (f_r ~ 1/L_eff);
-    `feed_offset_frac` tunes R_in (toward center lowers R_in, toward edge
-    raises R_in); `height_m` increases impedance BW and probe inductance X_in;
-    `patch_w_m` adjusts radiation conductance/BW; `chamfer_m` tunes CP AR.
+    `par_l_m` / `spacer_h_m` on `patch_stacked_substrate` couples the upper parasitic
+    PCB resonance for wideband dual-resonance matching;
+    `feed_offset_frac` or `inset_depth_m` tunes R_in (deeper inset / closer to
+    center lowers R_in, closer to edge raises R_in); `height_m` increases
+    impedance BW and probe inductance X_in (and stays synced with
+    `substrate.layers[0].thickness_m`); `patch_w_m` adjusts radiation
+    conductance/BW; `chamfer_m` tunes CP AR.
+  * 3D Homogeneous Dielectrics & DRAs (`pmchwt_rwg`, AFB-15): `dielectric_dra`
+    (e.g. preset `alumina_dra_3500`, `eps_r = 9.8`) solves coupled PEC-probe +
+    PMCHWT surface MoM over infinite PEC ground (`HEM11delta` broadside mode).
+    Validate homogeneous dielectric scattering against exact Mie theory with
+    `em_mie_rcs(radius_m, freq_hz, eps_r=..., compare_pmchwt=true)`.
+  * Validation Gates & Engineering Trust (AFB-14/15 — run before sign-off!):
+    - `em_validity_audit(project_path)` checks physics-regime validity (thin-wire
+      `Delta/a`, `h/a`, RWG edge length vs `lambda/10`, substrate `h/lambda_d`
+      and `tan_delta`, power balance, and trust status `trusted`/`caution`/`refused`).
+    - `em_verify_mesh(project_path, factor=1.4)` runs baseline vs ~1.4x refined
+      discretization convergence verification (`Delta|S11|`, `|Delta Gamma|`,
+      `Delta Zin`, `Delta Gain`, `Delta AR`, `converged`/`marginal`/`not_converged`)
+      and optionally writes the refined mesh via `apply_out_path`.
+    - `em_hardware_benchmarks()` runs EMFieldBench's published IEEE/NBS/Balanis/
+      Kraus/Mie/Rogers 5880 measured-hardware validation suite (`hw-001`..`hw-009`).
   * Circular polarization: `patch_ground` is single-probe linear. For RHCP/LHCP
     (AR < 3 dB), use `patch_truncated_cp`, `patch_seq_rot_array`,
     `sotm_phased_array`, `hex_patch_aesa`, `stacked_patch_array`, `qfh`, or
@@ -184,14 +221,28 @@ RF Engineering Methodology (EMFieldBench):
     `em_corporate_feed` (cascades directly with full-wave `[S_ant]` and reports
     common-port SWR, isolation resistor loss, and microstrip W/L dimensions).
 - On-demand guides: read MCP resources `emfieldbench://guides/methodology`,
-  `emfieldbench://guides/optimization`, `emfieldbench://guides/templates`, and
-  `emfieldbench://guides/workflows`, OR call `em_list_catalog(kind="guides" |
-  "methodology" | "optimization" | "workflows" | "template_specs")` when your
-  client exposes tools only.
+  `emfieldbench://guides/optimization`, `emfieldbench://guides/templates`,
+  `emfieldbench://guides/workflows`, and `emfieldbench://guides/dielectrics_and_trust`,
+  OR call `em_list_catalog(kind="guides" | "methodology" | "optimization" |
+  "workflows" | "template_specs" | "dielectrics_and_trust" | "materials")` when
+  your client exposes tools only.
 """
 
 _SURFACE_ROLE_NOTES: dict[str, str] = {
-    "patch_ground": "Single-probe linearly polarized microstrip patch over finite ground",
+    "patch_ground": (
+        "Single-probe linearly polarized microstrip patch over finite ground "
+        "(or 2.5D substrate)"
+    ),
+    "patch_inset_substrate": (
+        "Inset-fed microstrip patch on grounded single/multilayer dielectric substrate (2.5D MoM)"
+    ),
+    "patch_stacked_substrate": (
+        "Dual-PCB stacked parasitic wideband patch across multilayer "
+        "dielectric/foam stackup (2.5D MoM)"
+    ),
+    "dielectric_dra": (
+        "Probe-fed cylindrical homogeneous Dielectric Resonator Antenna (3D PMCHWT MoM)"
+    ),
     "patch_eshaped": "Wideband E-shaped slotted single-element patch (linear)",
     "patch_truncated_cp": "Single-element truncated-corner circularly polarized patch (RHCP/LHCP)",
     "patch_seq_rot_array": "2x2 sequentially-rotated CP patch subarray (wide AR & impedance BW)",
@@ -927,6 +978,154 @@ def design_subarray(
     )
 
 
+def render_dielectrics_and_trust_guide() -> str:
+    """Render the AFB-14/15 guide covering 2.5D Substrate MoM, 3D PMCHWT, and Validation Gates."""
+    return """\
+# EMFieldBench Dielectric Solvers (2.5D & PMCHWT) and Validation Gates
+
+This guide covers EMFieldBench's native dielectric MoM formulations (AFB-15)
+and Engineering Trust / Validation Gate tools (AFB-14).
+
+---
+
+## 1. 2.5D Multilayer Grounded-Substrate MoM (`multilayer_25d_mom`)
+
+Models planar metallic patches and microstrip feed networks over grounded
+dielectric substrates (infinite PEC ground at $z = 0$) using a Sommerfeld /
+DCIM multilayer Green's function (MPIE-RWG, FP64).
+
+- **When to use:** Single-layer PCB patches, **multi-layer embedded patches with
+  dielectric radome superstrates**, and **Dual-PCB stacked parasitic wideband patches**
+  (`patch_stacked_substrate`) on Rogers RT/duroid 5880, RO3003/3006/3010, RO4003C,
+  RO4350B, Taconic TLY-5, Isola I-Tera MT40, Megtron 6, GOST FAF-4D / FLAN, or FR-4.
+- **Built-in presets (`Dielectric & PCB Substrates` group):**
+  `rogers5880_patch_2450` (2.45 GHz RT5880), `fr4_patch_5800` (5.8 GHz FR-4 HF),
+  `ro3003_mmwave_patch_28ghz` (28 GHz 5G mmWave RO3003), `ro3010_gps_patch_1575`
+  (1.575 GHz High-Dk GPS L1 RO3010), `faf4d_xband_patch_10ghz` (10 GHz X-Band FAF-4D),
+  `multilayer_radome_patch_2450` (2.45 GHz 2-layer RO4003C + ABS radome superstrate),
+  `stacked_dual_pcb_patch_5800` (5.8 GHz 3-layer Dual-PCB RO4350B + Air + RT5880
+  wideband stacked parasitic patch), `satcom_ku_dual_pcb_array_12ghz` (12.25 GHz
+  3-layer Ku-Band 2×2 Dual-PCB Satcom RHCP array), `satcom_ka_sotm_pcb_array_20ghz`
+  (20 GHz 2-layer Ka-Band SOTM 2×2 TLY-5 + PTFE radome RHCP array),
+  `satcom_lband_iridium_dual_pcb_1620` (1.62 GHz 3-layer L-Band Iridium Dual-PCB
+  RHCP patch), `fpv_58ghz_dual_pcb_cp_array` (5.8 GHz 2-layer FPV goggles 2×2
+  Seq-Rot RHCP array + ABS radome), `fpv_58ghz_cp_radome_patch` (5.8 GHz 2-layer
+  FPV compact truncated-corner RHCP patch + ABS radome),
+  `uav_915mhz_elrs_dual_pcb_cp` (915 MHz 3-layer UAV/ELRS FR-4 Dual-PCB RHCP patch),
+  and `alumina_dra_3500` (3.5 GHz PMCHWT DRA).
+- **MCP workflow:**
+  1. Discover laminate constants with `em_list_materials(query="rogers")` (or `"fr4"` / `"faf"`).
+  2. Single-layer build: `em_build_template("patch_inset_substrate", out_path, freq_hz, options={
+     "substrate_material": "rogers_rt5880", "substrate_h_mm": 1.575})`.
+     Multi-layer / Dual-PCB build: pass `options={"substrate": {"layers": [
+     {"material": "rogers_ro4350b", "thickness_mm": 0.508},
+     {"material": "air", "eps_r": 1.05, "thickness_mm": 1.6},
+     {"material": "rogers_rt5880", "thickness_mm": 0.508}]}}` with
+     `template="patch_stacked_substrate"` (or `patch_inset_substrate` for an embedded radome patch),
+     or update any stackup via `em_edit_antenna(project_path, "set_substrate", {"layers": [...]})`.
+  3. `em_solve`, `em_sweep`, `em_optimize`, and `em_verify_mesh` auto-route to
+     `multilayer_25d_mom` and report `substrate` stackup summary + `radiation_efficiency`.
+  4. Tuning rules: resonant length $L \\approx c / (2 f_0 \\sqrt{\\varepsilon_{\\text{eff}}})
+     - 2\\Delta L$; deeper `inset_depth_m` lowers $R_{in}$ toward 50 Ω; on Dual-PCB
+     stacked patches tune driven `patch_l_m`, parasitic `par_l_m`, and `spacer_h_m`
+     to couple twin resonances for wideband SWR < 2:1 coverage; changing `height_m`
+     / `spacer_h_m` keeps `substrate.layers[0]` / `layers[1]` synchronized.
+
+## 2. 3D Homogeneous Dielectric MoM (`pmchwt_rwg`)
+
+Models closed homogeneous dielectric bodies (with optional PEC feed probes and
+infinite PEC ground image plane) using coupled electric + magnetic surface
+currents ($J_s, M_s$) in the PMCHWT formulation.
+
+- **When to use:** Cylindrical Dielectric Resonator Antennas (`dielectric_dra`,
+  preset `alumina_dra_3500`, $\\varepsilon_r=9.8$, $\\text{HEM}_{11\\delta}$ mode)
+  and dielectric scattering validation.
+- **Analytical cross-check:** Call `em_mie_rcs(radius_m, freq_hz, eps_r=..., tan_delta=...,
+  compare_pmchwt=true)` to compare exact Mie series monostatic/forward RCS and
+  scattering/absorption cross-sections against live 3D PMCHWT MoM.
+- **Honest scope boundary:** Arbitrary inhomogeneous 3D multi-dielectric PCB /
+  enclosure geometries require volumetric FEM/FDTD (AFB-16) and are refused
+  honestly rather than silently approximated.
+
+## 3. Validation Gates & Engineering Trust (AFB-14)
+
+Before signing off on any antenna design, run EMFieldBench's quantitative
+validation gates:
+
+1. **Physics-Regime Validity Audit — `em_validity_audit(project_path)`:**
+   - Fast single-solve (or geometry-only with `run_solve=false`) check of:
+     thin-wire $\\Delta/a \\ge 8$, height $h/a$, segment/edge length vs $\\lambda/10$,
+     substrate $h/\\lambda_d$ and loss tangent, and power-balance conservation.
+   - Returns `status` (`trusted` / `caution` / `refused`) and structured `findings`.
+2. **Discretization Convergence Gate — `em_verify_mesh(project_path, factor=1.4)`:**
+   - Refines thin-wire segments, 3D parametric RWG templates, or imported CAD
+     meshes (conformal 1-to-4 midpoint subdivision preserving feed slits) by ~1.4×.
+   - Grades $\\Delta|S_{11}|$, $|\\Delta\\Gamma|$, $\\Delta Z_{in}$, $\\Delta G$, and
+     $\\Delta\\text{AR}$ into `converged`, `marginal`, or `not_converged`.
+   - Pass `apply_out_path` to save the refined converged mesh cleanly.
+3. **Published Hardware Benchmarks — `em_hardware_benchmarks()`:**
+   - Runs 8 passing IEEE/NBS/Balanis/Kraus/Mie/Rogers 5880 measured-hardware
+     validation cards (`hw-001`..`hw-008`) plus the honest volumetric refusal
+     sentinel (`hw-009`) with measured $\\pm$ tolerance bars and cross-solver checks.
+"""
+
+
+def design_substrate_patch(
+    freq_hz: float = 2.45e9,
+    material: str = "rogers_rt5880",
+    thickness_mm: float = 1.575,
+    target_swr: float = 1.3,
+) -> str:
+    """Design and converge-verify a 2.5D substrate microstrip patch antenna."""
+    f_mhz = float(freq_hz) / 1e6
+    return (
+        f"Design an inset-fed microstrip patch at {f_mhz:.3f} MHz on `{material}` "
+        f"(h = {float(thickness_mm):.3f} mm, target SWR <= {float(target_swr):.2f}) "
+        "using EMFieldBench's 2.5D Multilayer Substrate MoM (`multilayer_25d_mom`).\n\n"
+        "Workflow:\n"
+        f"1. Call `em_list_materials(query={material!r})` to confirm exact `eps_r`, "
+        "`tan_delta`, and guided wavelength scaling `1 / sqrt(eps_eff)`.\n"
+        f"2. Build a starting model with `em_build_template(template='patch_inset_substrate', "
+        f"freq_hz={float(freq_hz)}, options={{'substrate_material': {material!r}, "
+        f"'substrate_h_mm': {float(thickness_mm)}}})` and encode limits via `em_set_limits`.\n"
+        "3. Tune `patch_l_m` (resonance X_in -> 0) and `inset_depth_m` (R_in -> 50 Ohm) "
+        "using `em_optimize` or Coarse -> Fine `em_edit_antenna('update_surface_params', ...)`.\n"
+        "4. Run `em_solve(include_farfield=true)` and `em_sweep` to report Zin, SWR, "
+        "Max Gain, Realized Gain, `radiation_efficiency`, and 2:1 / 1.5:1 bandwidth.\n"
+        "5. Run validation gates: `em_validity_audit`, `em_verify_mesh(factor=1.4)`, "
+        "and `em_check_limits` before signing off."
+    )
+
+
+def verify_and_audit(
+    project_path: str,
+    refinement_factor: float = 1.4,
+    run_hardware_benchmarks: bool = False,
+) -> str:
+    """Run EMFieldBench's full AFB-14/15 validation gates on an antenna project."""
+    bench_step = (
+        "\n4. Run `em_hardware_benchmarks()` to verify solver compliance against "
+        "published IEEE/NBS/Mie/Rogers measured-hardware cards."
+        if run_hardware_benchmarks
+        else ""
+    )
+    return (
+        f"Run full Engineering Trust & Validation Gates on `{project_path}` "
+        f"(mesh refinement factor = {float(refinement_factor):.2f}x).\n\n"
+        "Workflow:\n"
+        f"1. Call `em_validity_audit(project_path={project_path!r}, run_solve=true)` "
+        "and report `status` (`trusted`/`caution`/`refused`) and any `warn`/`fail` findings.\n"
+        f"2. Call `em_verify_mesh(project_path={project_path!r}, "
+        f"factor={float(refinement_factor)})` "
+        "and report baseline vs refined discretization, Δ|S11|, ΔZin, ΔGain, ΔAR, "
+        "power balance, and convergence verdict (`converged`/`marginal`/`not_converged`).\n"
+        f"3. Call `em_check_limits(project_path={project_path!r})` if limits are configured."
+        f"{bench_step}\n"
+        "Present a concise Markdown Trust & Convergence table and state honestly "
+        "whether the model passes sign-off or needs mesh refinement / geometry fixes."
+    )
+
+
 #: Registered MCP guide resources: ``(uri, name, title, description, renderer)``.
 MCP_GUIDE_RESOURCES: tuple[tuple[str, str, str, str, Any], ...] = (
     (
@@ -950,7 +1149,7 @@ MCP_GUIDE_RESOURCES: tuple[tuple[str, str, str, str, Any], ...] = (
         "emfieldbench://guides/templates",
         "templates",
         "Live Template & Guard Parameter Reference",
-        "Live-generated catalog of all 20 3D surface templates and wire "
+        "Live-generated catalog of all 3D surface templates and wire "
         "templates with exact parameter names, units, and valid guard ranges.",
         render_templates_guide,
     ),
@@ -961,6 +1160,14 @@ MCP_GUIDE_RESOURCES: tuple[tuple[str, str, str, str, Any], ...] = (
         "Reusable step-by-step recipes for impedance matching, BW sweeps, "
         "wideband patches, circular polarization, band scaling, and subarrays.",
         render_workflows_guide,
+    ),
+    (
+        "emfieldbench://guides/dielectrics_and_trust",
+        "dielectrics_and_trust",
+        "2.5D Substrate MoM, 3D PMCHWT & Validation Gates",
+        "Guide to 2.5D multilayer grounded-substrate MoM, 3D PMCHWT dielectric "
+        "MoM, curated RF laminate/ceramic materials, and AFB-14 validation gates.",
+        render_dielectrics_and_trust_guide,
     ),
 )
 
@@ -973,4 +1180,6 @@ MCP_WORKFLOW_PROMPTS: tuple[Any, ...] = (
     make_cp,
     scale_band,
     design_subarray,
+    design_substrate_patch,
+    verify_and_audit,
 )

@@ -55,6 +55,9 @@ _SURFACE_REFINE_PARAMS: dict[str, tuple[tuple[str, int], ...]] = {
     "adaptive_null_array": (("mesh_subdiv", 1),),
     "patch_corp_array": (("mesh_subdiv", 1),),
     "corporate_power_divider": (("mesh_subdiv", 1),),
+    "patch_inset_substrate": (("nx_patch", 2), ("ny_patch", 2)),
+    "patch_stacked_substrate": (("nx_patch", 2), ("ny_patch", 2)),
+    "dielectric_dra": (("n_az", 2), ("n_z", 1)),
 }
 
 
@@ -706,7 +709,15 @@ def verify_mesh_convergence(
     # Use the same resolved solver family for apples-to-apples convergence comparison
     # (except auto overflow to hmat handled inside _solve_snapshot).
     ref_backend = base_snap.backend if backend == "auto" else backend
-    if is_surface and ref_backend not in ("rwg_surface", "gpu_metal", "gpu_dense", "hmat", "auto"):
+    if is_surface and ref_backend not in (
+        "rwg_surface",
+        "gpu_metal",
+        "gpu_dense",
+        "hmat",
+        "multilayer_25d_mom",
+        "pmchwt_rwg",
+        "auto",
+    ):
         ref_backend = "rwg_surface"
 
     if progress_cb is not None:

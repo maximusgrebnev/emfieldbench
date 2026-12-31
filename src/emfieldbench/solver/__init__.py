@@ -12,7 +12,9 @@ from .gpu_metal import GpuMetalBackend
 from .hmat import HmatBackend
 from .matrix_free import MatrixFreeBackend
 from .mixed_dense import MixedDenseBackend
+from .multilayer_25d_mom import Multilayer25dMomBackend
 from .nec2c import Nec2cBackend
+from .pmchwt_rwg import PmchwtRwgBackend
 from .protocol import (
     KNOWN_OUTPUTS,
     Provenance,
@@ -40,6 +42,8 @@ BACKENDS: dict[str, SolverBackend] = {
     "mixed_dense": MixedDenseBackend(),
     "matrix_free": MatrixFreeBackend(),
     "hmat": HmatBackend(),
+    "pmchwt_rwg": PmchwtRwgBackend(),
+    "multilayer_25d_mom": Multilayer25dMomBackend(),
     "auto": AutoBackend(),
 }
 
@@ -66,7 +70,9 @@ __all__ = [
     "HmatBackend",
     "MatrixFreeBackend",
     "MixedDenseBackend",
+    "Multilayer25dMomBackend",
     "Nec2cBackend",
+    "PmchwtRwgBackend",
     "Provenance",
     "ReferenceDenseBackend",
     "RwgSurfaceBackend",

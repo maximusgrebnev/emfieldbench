@@ -36,6 +36,8 @@ _PLANAR_PATCH_TEMPLATES = frozenset(
         "patch_corp_array",
         "corporate_power_divider",
         "gnss_choke_patch",
+        "patch_inset_substrate",
+        "patch_stacked_substrate",
     }
 )
 
@@ -435,9 +437,18 @@ def _audit_surface_geometry(
         if ant.surface is None:
             continue
         templates.append(str(ant.surface.template))
-        verts, tris, edges, _, _ = build_surface_mesh_from_spec(
+        verts, tris, edges, feeds, _ = build_surface_mesh_from_spec(
             ant.surface, float(doc.meta.freq_hz)
         )
+        if (
+            ant.surface.substrate is not None
+            and ant.surface.substrate.model == "multilayer_25d"
+        ):
+            from ..formulation.substrate_25d import strip_finite_ground_for_25d
+
+            verts, tris, edges, feeds, _ = strip_finite_ground_for_25d(
+                verts, tris, edges, feeds
+            )
         n_tris_total += int(tris.shape[0])
         n_edges_total += len(edges)
         if edges:
@@ -564,28 +575,163 @@ def _audit_surface_geometry(
                 )
             )
 
-    # Explicit PEC-only planar patch disclosure (no silent substrate approximation)
-    patch_tpls = [t for t in templates if t in _PLANAR_PATCH_TEMPLATES]
-    if patch_tpls:
+    # Explicit PEC-only planar patch disclosure vs active AFB-15 dielectric substrate check
+    active_subs = [
+        (ant.surface.template, ant.surface.substrate)
+        for ant in doc.antennas
+        if ant.surface is not None and ant.surface.substrate is not None
+    ]
+    if active_subs:
+        tpl_s, sub_s = active_subs[0]
+        n_sub_layers = len(sub_s.layers)
+        eps_max = max(float(layer["eps_r"]) for layer in sub_s.layers)
+        td_max = max(float(layer.get("tan_delta", 0.0)) for layer in sub_s.layers)
+        h_tot = float(sum(float(layer["thickness_m"]) for layer in sub_s.layers))
+        lam_d = lam / math.sqrt(max(eps_max, 1.0))
+        # Optical thickness of dielectric layers (excludes air/foam spacers with εr <= 1.15)
+        if n_sub_layers == 1:
+            h_over_lam_d = h_tot / lam_d
+        else:
+            diel_opt = sum(
+                float(layer["thickness_m"]) * math.sqrt(max(float(layer["eps_r"]), 1.0))
+                for layer in sub_s.layers
+                if float(layer["eps_r"]) > 1.15
+            )
+            h_over_lam_d = diel_opt / lam
+        metrics["substrate_model"] = sub_s.model
+        metrics["substrate_material"] = sub_s.material
+        metrics["substrate_n_layers"] = n_sub_layers
+        metrics["substrate_eps_r"] = round(eps_max, 4)
+        metrics["substrate_tan_delta"] = round(td_max, 6)
+        metrics["substrate_h_over_lambda_d"] = round(h_over_lam_d, 5)
+        layer_tag_en = f"{n_sub_layers}L · " if n_sub_layers > 1 else ""
+        layer_tag_ru = f"{n_sub_layers} сл. · " if n_sub_layers > 1 else ""
         findings.append(
             TrustFinding(
-                code="pec_substrate_approx",
+                code="active_dielectric_substrate",
                 severity="info",
                 category="physics",
-                title_en="PEC-in-air RWG model (no finite-εr dielectric substrate)",
-                title_ru="Модель PEC в воздухе (без диэлектрической подложки εr)",
+                title_en=(
+                    f"Active dielectric model ({sub_s.model}: {layer_tag_en}εr = {eps_max:.2f}, "
+                    f"tan δ = {td_max:.4g}, h = {h_tot * 1e3:.2f} mm)"
+                ),
+                title_ru=(
+                    f"Активная модель диэлектрика ({sub_s.model}: {layer_tag_ru}"
+                    f"εr = {eps_max:.2f}, tan δ = {td_max:.4g}, h = {h_tot * 1e3:.2f} мм)"
+                ),
                 detail_en=(
-                    f"Template '{patch_tpls[0]}' is solved with free-space PEC RWG MoM "
-                    "(εr = 1). Finite-substrate / FR-4 / Rogers effects are not modeled "
-                    "by PEC MoM (planned in AFB-15 PMCHWT / 2.5D multilayer MoM)."
+                    f"Template '{tpl_s}' uses native AFB-15 full-wave dielectric MoM "
+                    f"({n_sub_layers} layer(s), λ_d = {lam_d * 1e3:.1f} mm, "
+                    f"h_d/λ_d = {h_over_lam_d:.3f})."
                 ),
                 detail_ru=(
-                    f"Шаблон «{patch_tpls[0]}» решается методом PEC RWG в воздухе (εr = 1). "
-                    "Влияние диэлектрической подложки FR-4/Rogers не моделируется (AFB-15)."
+                    f"Шаблон «{tpl_s}» решается полноволновым диэлектрическим MoM AFB-15 "
+                    f"(слоёв: {n_sub_layers}, λ_d = {lam_d * 1e3:.1f} мм, "
+                    f"h_d/λ_d = {h_over_lam_d:.3f})."
                 ),
-                metrics={"templates": patch_tpls},
+                metrics={
+                    "model": sub_s.model,
+                    "material": sub_s.material,
+                    "n_layers": n_sub_layers,
+                    "eps_r": eps_max,
+                    "tan_delta": td_max,
+                    "h_over_lambda_d": h_over_lam_d,
+                },
             )
         )
+        if sub_s.model == "multilayer_25d" and h_over_lam_d > 0.05 and eps_max > 1.15:
+            findings.append(
+                TrustFinding(
+                    code="thick_substrate_surface_wave",
+                    severity="warn",
+                    category="physics",
+                    title_en=f"Electrically thick substrate (h/λ_d = {h_over_lam_d:.3f} > 0.05)",
+                    title_ru=f"Электрически толстая подложка (h/λ_d = {h_over_lam_d:.3f} > 0.05)",
+                    detail_en=(
+                        f"Grounded slab thickness h/λ_d = {h_over_lam_d:.3f} (> 0.05) excites "
+                        "significant TM₀/TE₁ surface-wave modes, lowering radiation efficiency "
+                        "and degrading thin-substrate approximations."
+                    ),
+                    detail_ru=(
+                        f"Толщина подложки h/λ_d = {h_over_lam_d:.3f} (> 0.05) возбуждает "
+                        "заметные поверхностные моды TM₀/TE₁, снижая КПД излучения "
+                        "и точность тонкослойного приближения."
+                    ),
+                    metrics={"h_over_lambda_d": h_over_lam_d, "eps_r": eps_max},
+                )
+            )
+        from ..formulation.materials import find_material
+
+        freq_ghz = float(freq_hz) / 1.0e9
+        checked_mats = []
+        if sub_s.material:
+            m_top = find_material(sub_s.material)
+            if m_top is not None:
+                checked_mats.append(m_top)
+        for layer in sub_s.layers:
+            lname = str(layer.get("name", "") or "").strip()
+            if lname:
+                m_l = find_material(lname)
+                if m_l is not None and m_l not in checked_mats:
+                    checked_mats.append(m_l)
+        rated_ceilings = [float(m.max_freq_ghz) for m in checked_mats if m.max_freq_ghz > 0.0]
+        if rated_ceilings:
+            metrics["substrate_max_freq_ghz"] = min(rated_ceilings)
+        for mat_info in checked_mats:
+            if mat_info.max_freq_ghz > 0.0 and freq_ghz > float(mat_info.max_freq_ghz) + 1e-6:
+                findings.append(
+                    TrustFinding(
+                        code="substrate_freq_exceeds_rated",
+                        severity="warn",
+                        category="physics",
+                        title_en=(
+                            f"Frequency exceeds substrate rating "
+                            f"({freq_ghz:.2f} GHz > {mat_info.max_freq_ghz:g} GHz)"
+                        ),
+                        title_ru=(
+                            f"Частота выше рабочего диапазона подложки "
+                            f"({freq_ghz:.2f} ГГц > {mat_info.max_freq_ghz:g} ГГц)"
+                        ),
+                        detail_en=(
+                            f"Operating at {freq_ghz:.3g} GHz exceeds the recommended "
+                            f"≤ {mat_info.max_freq_ghz:g} GHz ceiling for {mat_info.name_en}; "
+                            "expect dispersion, elevated dielectric loss, or glass-weave skew."
+                        ),
+                        detail_ru=(
+                            f"Рабочая частота {freq_ghz:.3g} ГГц превышает рекомендуемый предел "
+                            f"≤ {mat_info.max_freq_ghz:g} ГГц для {mat_info.name_ru}; "
+                            "возможны дисперсия εr, рост потерь и неоднородность стеклоткани."
+                        ),
+                        metrics={
+                            "freq_ghz": round(freq_ghz, 4),
+                            "max_freq_ghz": float(mat_info.max_freq_ghz),
+                            "material": mat_info.key,
+                        },
+                    )
+                )
+                break
+    else:
+        patch_tpls = [t for t in templates if t in _PLANAR_PATCH_TEMPLATES]
+        if patch_tpls:
+            findings.append(
+                TrustFinding(
+                    code="pec_substrate_approx",
+                    severity="info",
+                    category="physics",
+                    title_en="PEC-in-air RWG model (no finite-εr dielectric substrate)",
+                    title_ru="Модель PEC в воздухе (без диэлектрической подложки εr)",
+                    detail_en=(
+                        f"Template '{patch_tpls[0]}' is solved with free-space PEC RWG MoM "
+                        "(εr = 1). Select a dielectric laminate (Rogers / FR-4 / Custom) in "
+                        "Geometry to activate AFB-15 2.5D multilayer substrate MoM."
+                    ),
+                    detail_ru=(
+                        f"Шаблон «{patch_tpls[0]}» решается методом PEC RWG в воздухе (εr = 1). "
+                        "Выберите подложку (Rogers / FR-4 / др.) в редакторе для 2.5D MoM AFB-15."
+                    ),
+                    metrics={"templates": patch_tpls},
+                )
+            )
 
 
 def _audit_solution_invariants(
@@ -751,7 +897,15 @@ def _audit_solution_invariants(
         has_lossy_cond = bool(getattr(doc.setup, "wire_conductivity_s_per_m", None))
         has_loads = any(bool(a.loads) for a in doc.antennas)
         is_real_gnd = doc.ground.mode == "real"
-        is_lossless = not (has_lossy_cond or has_loads or is_real_gnd)
+        has_lossy_diel = any(
+            (
+                a.surface is not None
+                and a.surface.substrate is not None
+                and any(float(ly.get("tan_delta", 0.0)) > 0.0 for ly in a.surface.substrate.layers)
+            )
+            for a in doc.antennas
+        )
+        is_lossless = not (has_lossy_cond or has_loads or is_real_gnd or has_lossy_diel)
         if is_lossless:
             if pb_f > 0.05:
                 findings.append(
@@ -793,17 +947,25 @@ def _audit_solution_invariants(
                 )
         elif pb_f > 0.01:
             reason_en = (
-                "real-ground absorption"
-                if is_real_gnd
-                else ("conductor loss" if has_lossy_cond else "lumped loads")
+                "dielectric loss & surface waves"
+                if has_lossy_diel
+                else (
+                    "real-ground absorption"
+                    if is_real_gnd
+                    else ("conductor loss" if has_lossy_cond else "lumped loads")
+                )
             )
             reason_ru = (
-                "поглощение в реальном грунте"
-                if is_real_gnd
+                "диэлектрические потери и поверхностные волны"
+                if has_lossy_diel
                 else (
-                    "омические потери проводника"
-                    if has_lossy_cond
-                    else "сосредоточенные нагрузки"
+                    "поглощение в реальном грунте"
+                    if is_real_gnd
+                    else (
+                        "омические потери проводника"
+                        if has_lossy_cond
+                        else "сосредоточенные нагрузки"
+                    )
                 )
             )
             findings.append(

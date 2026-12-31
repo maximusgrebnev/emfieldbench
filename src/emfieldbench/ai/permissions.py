@@ -48,6 +48,7 @@ _MUTATING_TOOLS: frozenset[str] = frozenset(
         "em_rev_branch",
         "em_rev_commit",
         "em_align",
+        "em_corporate_feed",
         "em_write_text_file",
         "em_open_project",
     }

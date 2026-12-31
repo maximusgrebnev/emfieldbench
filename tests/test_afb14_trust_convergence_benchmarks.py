@@ -252,21 +252,20 @@ def test_mesh_convergence_imported_cad_conformal_1to4_subdivision() -> None:
 
 
 def test_hardware_benchmarks_pass_refuse_tamper_and_plot(tmp_path: Path) -> None:
-    """All 6 runnable IEEE/NBS cards pass, 2 dielectric cards refuse, tamper fails, plot works."""
+    """All 8 wire/RWG/PMCHWT/2.5D cards pass, volumetric card refuses, tamper fails, plot works."""
     cards = discover_hardware_cards()
-    assert len(cards) >= 8
+    assert len(cards) >= 9
 
     results = run_hardware_benchmarks(run_cross_solver=False)
     by_id = {r.card_id: r for r in results}
     passed_ids = [r.card_id for r in results if r.status == "passed"]
     refused_ids = [r.card_id for r in results if r.status == "refused"]
-    assert len(passed_ids) == 6, [r.to_dict() for r in results]
+    assert len(passed_ids) == 8, [r.to_dict() for r in results]
     assert set(refused_ids) == {
-        "hw-007-mie-dielectric-sphere-ref",
-        "hw-008-rogers-patch-substrate-ref",
+        "hw-009-inhomogeneous-pcb-shield-ref",
     }
     assert all(r.status in ("passed", "refused") for r in results)
-    assert "AFB-15" in by_id["hw-007-mie-dielectric-sphere-ref"].message
+    assert "AFB-16" in by_id["hw-009-inhomogeneous-pcb-shield-ref"].message
 
     md = format_hardware_benchmark_markdown(results)
     assert "hw-001-nbs-yagi-5el" in md and "REFUSED" in md
@@ -309,7 +308,7 @@ def test_cli_verify_mesh_trust_audit_hw_bench_and_report(
     rc = cli_main(["hw-bench", "--no-cross-solver", "--plot", str(plot_png), "--json"])
     assert rc == 0
     hw_data = json.loads(capsys.readouterr().out)
-    assert hw_data["n_passed"] == 6 and hw_data["n_refused"] == 2
+    assert hw_data["n_passed"] == 8 and hw_data["n_refused"] == 1
     assert plot_png.is_file() and plot_png.stat().st_size > 4000
 
     pdf_en = tmp_path / "dossier_en.pdf"

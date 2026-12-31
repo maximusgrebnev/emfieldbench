@@ -4,11 +4,10 @@
   "title": "Canonical Homogeneous Dielectric Mie Sphere (εr = 4.0, ka = 1.5)",
   "category": "dielectric_canonical",
   "created": "2026-12-31",
-  "requires_capability": "dielectric_mom_or_fem",
+  "requires_capability": "dielectric_mom_pmchwt",
   "recommended_backend": "pmchwt_rwg",
-  "refusal_reason": "Requires homogeneous dielectric PMCHWT MoM (AFB-15) or volumetric FEM/FDTD (AFB-16); PEC-only MoM cannot model εr = 4.0 bodies.",
   "planned_cross_solvers": [
-    "pmchwt_rwg",
+    "mie_exact",
     "palace_fem",
     "openems_fdtd"
   ],
@@ -21,22 +20,30 @@
   },
   "expected": [
     {
-      "observable": "max_gain_dbi",
-      "measured": 0.0,
-      "uncertainty": 0.1,
+      "observable": "monostatic_rcs_dbsm",
+      "measured": -30.11,
+      "uncertainty": 0.35,
       "unit": "dBsm",
-      "reference": "Mie (1908) / Harrington Ch. 6 analytical bistatic & monostatic RCS series"
+      "reference": "Mie (1908) / Harrington Ch. 6 exact monostatic backscatter RCS (θ = 180°)"
+    },
+    {
+      "observable": "forward_rcs_dbsm",
+      "measured": -15.89,
+      "uncertainty": 0.35,
+      "unit": "dBsm",
+      "reference": "Mie (1908) / Harrington Ch. 6 exact forward-scatter RCS (θ = 0°)"
     }
   ],
   "provenance": {
     "citation": "G. Mie (1908); R. F. Harrington, 'Time-Harmonic Electromagnetic Fields', Ch. 6.",
-    "measurement_method": "Closed-form analytical Mie series oracle",
-    "tolerance_rationale": "Frozen placeholder awaiting AFB-15 PMCHWT & AFB-16 Palace FEM; refused honestly by PEC MoM."
+    "measurement_method": "Closed-form analytical Mie series oracle (Bohren–Huffman / Harrington)",
+    "tolerance_rationale": "±0.35 dBsm accounts for 320-triangle icosphere discretization error against exact Mie series."
   },
   "tags": [
     "hardware",
     "dielectric",
     "mie-sphere",
+    "pmchwt",
     "afb-15",
     "afb-16"
   ],

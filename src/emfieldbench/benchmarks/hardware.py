@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,10 +33,30 @@ from ..solver.nec2c import is_engine_installed as is_nec2c_installed
 from ..solver.protocol import SolveProblem, SolverOptions
 
 HARDWARE_CARD_SCHEMA = "emfieldbench/hardware-benchmark@0.1"
-DEFAULT_HARDWARE_DIR = Path(__file__).resolve().parents[3] / "benchmarks" / "hardware"
+
+
+def _default_hardware_dir() -> Path:
+    """Resolve ``benchmarks/hardware`` cleanly in source checkouts and frozen bundles."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        cand = Path(meipass) / "benchmarks" / "hardware"
+        if cand.is_dir():
+            return cand
+    return Path(__file__).resolve().parents[3] / "benchmarks" / "hardware"
+
+
+DEFAULT_HARDWARE_DIR = _default_hardware_dir()
 
 #: Capabilities currently implemented by EMFieldBench's native solver stack.
-AVAILABLE_CAPABILITIES = frozenset({"wire_mom_pws", "surface_mom_rwg_pec"})
+AVAILABLE_CAPABILITIES = frozenset(
+    {
+        "wire_mom_pws",
+        "surface_mom_rwg_pec",
+        "dielectric_mom_pmchwt",
+        "substrate_25d_mom",
+        "dielectric_mom_or_fem",
+    }
+)
 
 KNOWN_HW_OBSERVABLES = frozenset(
     {
@@ -47,6 +68,9 @@ KNOWN_HW_OBSERVABLES = frozenset(
         "zin_ohm_re",
         "zin_ohm_im",
         "power_balance_rel",
+        "monostatic_rcs_dbsm",
+        "forward_rcs_dbsm",
+        "extinction_cs_m2",
     }
 )
 
@@ -128,6 +152,48 @@ class HardwareCard:
             if "zref_ohm" in prob:
                 doc.setup.zref_ohm = float(prob["zref_ohm"])
             return doc
+
+        if prob.get("kind") == "microstrip_patch_substrate":
+            from ..model.builders import build_surface
+
+            sub = dict(prob["substrate"])
+            h_m = float(sub["h_mm"]) * 1.0e-3
+            l_m = float(prob["patch_l_mm"]) * 1.0e-3
+            w_m = float(prob["patch_w_mm"]) * 1.0e-3
+            y_in_m = float(prob.get("inset_depth_mm", 11.5)) * 1.0e-3
+            gap_m = float(prob.get("inset_gap_mm", 1.2)) * 1.0e-3
+            lw_m = float(prob.get("feed_line_w_mm", 4.8)) * 1.0e-3
+            ll_m = float(prob.get("feed_line_l_mm", 5.0)) * 1.0e-3
+            return build_surface(
+                float(prob["freq_hz"]),
+                kind="patch_inset_substrate",
+                ground_mode="perfect",
+                zref_ohm=float(prob.get("zref_ohm", 50.0)),
+                params={
+                    "patch_l_m": l_m,
+                    "patch_w_m": w_m,
+                    "height_m": h_m,
+                    "inset_depth_m": y_in_m,
+                    "inset_gap_m": gap_m,
+                    "feed_line_w_m": lw_m,
+                    "feed_line_l_m": ll_m,
+                    "nx_patch": float(prob.get("nx_patch", 14)),
+                    "ny_patch": float(prob.get("ny_patch", 8)),
+                },
+                substrate={
+                    "model": "multilayer_25d",
+                    "material": str(sub.get("material", "rogers_rt5880")),
+                    "layers": [
+                        {
+                            "name": str(sub.get("name", "Substrate")),
+                            "thickness_m": h_m,
+                            "eps_r": float(sub["eps_r"]),
+                            "tan_delta": float(sub.get("tan_delta", 0.0)),
+                            "mu_r": float(sub.get("mu_r", 1.0)),
+                        }
+                    ],
+                },
+            )
 
         project = {
             "schema": SCHEMA_ID,
@@ -375,20 +441,54 @@ def run_hardware_card(
             elapsed_s=time.perf_counter() - t0,
         )
 
-    doc = card.document()
-    sim_vals, backend_used, formulation_used = _extract_observables(
-        doc, card.recommended_backend
-    )
+    prob = card.data["problem"]
+    if prob.get("kind") == "dielectric_sphere":
+        from ..formulation.pmchwt import (
+            FORMULATION_PMCHWT_ID,
+            build_icosphere_mesh,
+            mie_sphere_rcs,
+            solve_pmchwt_scattering,
+        )
 
-    cross_name: str | None = None
-    cross_vals: dict[str, float] | None = None
-    is_wire = not doc.has_surface
-    if run_cross_solver and is_wire and is_nec2c_installed():
-        try:
-            cross_vals, cross_name, _ = _extract_observables(doc, "nec2c")
-        except Exception:
-            cross_vals = None
-            cross_name = None
+        f_hz = float(prob["freq_hz"])
+        a_m = float(prob["radius_m"])
+        er = float(prob["eps_r"])
+        td = float(prob.get("tan_delta", 0.0))
+        mr = float(prob.get("mu_r", 1.0))
+        subdiv = int(prob.get("subdiv", 2))
+        verts_s, tris_s = build_icosphere_mesh(a_m, subdiv=subdiv)
+        pm_res = solve_pmchwt_scattering(
+            verts_s, tris_s, f_hz, eps_r=er, tan_delta=td, mu_r=mr
+        )
+        mie_ref = mie_sphere_rcs(f_hz, a_m, er, td, mr)
+        sim_vals = {
+            "monostatic_rcs_dbsm": float(pm_res.monostatic_rcs_dbsm),
+            "forward_rcs_dbsm": float(pm_res.forward_rcs_dbsm),
+            "extinction_cs_m2": float(pm_res.extinction_cs_m2),
+        }
+        cross_name = "mie_exact"
+        cross_vals = {
+            "monostatic_rcs_dbsm": float(mie_ref.monostatic_rcs_dbsm),
+            "forward_rcs_dbsm": float(mie_ref.forward_rcs_dbsm),
+            "extinction_cs_m2": float(mie_ref.extinction_cs_m2),
+        }
+        backend_used = "pmchwt_rwg"
+        formulation_used = FORMULATION_PMCHWT_ID
+    else:
+        doc = card.document()
+        sim_vals, backend_used, formulation_used = _extract_observables(
+            doc, card.recommended_backend
+        )
+
+        cross_name = None
+        cross_vals = None
+        is_wire = not doc.has_surface
+        if run_cross_solver and is_wire and is_nec2c_installed():
+            try:
+                cross_vals, cross_name, _ = _extract_observables(doc, "nec2c")
+            except Exception:
+                cross_vals = None
+                cross_name = None
 
     obs_results: list[HardwareObservableResult] = []
     for obs in card.observables:

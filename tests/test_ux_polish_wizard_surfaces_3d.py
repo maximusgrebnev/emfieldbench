@@ -123,6 +123,9 @@ def test_surface_mesh_subdivision_and_wire_reflector_parametric():
         "adaptive_null_array": ("n_elements",),
         "patch_corp_array": ("mesh_subdiv",),
         "corporate_power_divider": ("mesh_subdiv",),
+        "patch_inset_substrate": ("nx_patch", "ny_patch"),
+        "patch_stacked_substrate": ("nx_patch", "ny_patch"),
+        "dielectric_dra": ("n_az", "n_z"),
     }
     for tpl in SURFACE_TEMPLATES:
         defs = default_surface_params(tpl, freq)

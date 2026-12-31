@@ -68,7 +68,12 @@ SURFACE_TEMPLATES = (
     "adaptive_null_array",
     "patch_corp_array",
     "corporate_power_divider",
+    "patch_inset_substrate",
+    "patch_stacked_substrate",
+    "dielectric_dra",
 )
+#: Supported native dielectric / planar substrate formulations (AFB-15).
+SUBSTRATE_MODELS = ("multilayer_25d", "pmchwt_3d")
 #: Imported external 3D CAD surface mesh template (AFB-11). Kept outside
 #: ``SURFACE_TEMPLATES`` so parametric template enumerations stay explicit.
 IMPORTED_MESH_TEMPLATE = "imported_mesh"
@@ -562,15 +567,97 @@ class ProjectMeta:
 
 
 @dataclass
-class SurfaceSpec:
-    """Solid 3D metallic surface antenna specification (RWG MoM).
+class SurfaceSubstrateSpec:
+    """Additive dielectric body or planar multilayer substrate specification (AFB-15).
 
-    Supports the 20 parametric built-in templates (``SURFACE_TEMPLATES``) as
+    Attached optionally to :class:`SurfaceSpec` (omitted when ``None`` so all
+    legacy PEC-in-air project files and model hashes stay bit-exact unchanged).
+    """
+
+    model: str  # "multilayer_25d" | "pmchwt_3d"
+    material: str = "rogers_rt5880"
+    layers: list[dict[str, Any]] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "model": str(self.model),
+            "material": str(self.material),
+            "layers": [
+                {
+                    **(
+                        {"name": str(layer["name"])}
+                        if layer.get("name")
+                        else {}
+                    ),
+                    "thickness_m": float(layer["thickness_m"]),
+                    "eps_r": float(layer["eps_r"]),
+                    "tan_delta": float(layer.get("tan_delta", 0.0)),
+                    "mu_r": float(layer.get("mu_r", 1.0)),
+                }
+                for layer in self.layers
+            ],
+        }
+        return out
+
+    @staticmethod
+    def from_dict(name: str, data: Any) -> SurfaceSubstrateSpec:
+        obj = _obj(name, data)
+        _no_unknown_keys(name, obj, ("model", "material", "layers"))
+        model = _enum(f"{name}.model", obj.get("model"), SUBSTRATE_MODELS)
+        material = _nonempty_str(f"{name}.material", obj.get("material", "custom"))
+        raw_layers = obj.get("layers")
+        if not isinstance(raw_layers, list) or not raw_layers:
+            raise ProjectFileError(f"{name}.layers: expected a non-empty list")
+        layers: list[dict[str, Any]] = []
+        for i, raw in enumerate(raw_layers):
+            lname = f"{name}.layers[{i}]"
+            lob = _obj(lname, raw)
+            _no_unknown_keys(lname, lob, ("name", "thickness_m", "eps_r", "tan_delta", "mu_r"))
+            eps_r = _finite(f"{lname}.eps_r", lob.get("eps_r"))
+            if eps_r < 1.0:
+                raise ProjectFileError(f"{lname}.eps_r: expected >= 1.0, got {eps_r}")
+            mu_r = _finite(f"{lname}.mu_r", lob.get("mu_r", 1.0))
+            if mu_r < 1.0:
+                raise ProjectFileError(f"{lname}.mu_r: expected >= 1.0, got {mu_r}")
+            entry: dict[str, Any] = {
+                "thickness_m": _positive(f"{lname}.thickness_m", lob.get("thickness_m")),
+                "eps_r": eps_r,
+                "tan_delta": _nonneg(f"{lname}.tan_delta", lob.get("tan_delta", 0.0)),
+                "mu_r": mu_r,
+            }
+            if lob.get("name") is not None:
+                entry["name"] = _str(f"{lname}.name", lob["name"])
+            layers.append(entry)
+        return SurfaceSubstrateSpec(model=model, material=material, layers=layers)
+
+    def to_layer_specs(self) -> tuple[Any, ...]:
+        """Convert to immutable :class:`SubstrateLayerSpec` tuple for solver core."""
+        from ..formulation.materials import SubstrateLayerSpec
+
+        return tuple(
+            SubstrateLayerSpec(
+                thickness_m=float(layer["thickness_m"]),
+                eps_r=float(layer["eps_r"]),
+                tan_delta=float(layer.get("tan_delta", 0.0)),
+                mu_r=float(layer.get("mu_r", 1.0)),
+                name=str(layer.get("name", "")),
+            )
+            for layer in self.layers
+        )
+
+
+@dataclass
+class SurfaceSpec:
+    """Solid 3D metallic surface antenna specification (RWG MoM / AFB-15 Dielectric).
+
+    Supports the 24 parametric built-in templates (``SURFACE_TEMPLATES``) as
     well as imported external CAD meshes (``template == "imported_mesh"``,
-    AFB-11). All length entries in ``params`` are stored in SI metres; angular
-    entries in degrees; dimensionless fractions as floats. ``offset_m`` and
-    ``rotation_deg`` store rigid-body translation [m] and Roll/Pitch/Yaw
-    rotation [deg] applied around the surface bounding-box center.
+    AFB-11). Optional ``substrate`` attaches a 2.5D multilayer planar dielectric
+    stackup or 3D homogeneous PMCHWT dielectric medium (AFB-15). All length
+    entries in ``params`` are stored in SI metres; angular entries in degrees;
+    dimensionless fractions as floats. ``offset_m`` and ``rotation_deg`` store
+    rigid-body translation [m] and Roll/Pitch/Yaw rotation [deg] applied around
+    the surface bounding-box center.
     """
 
     template: str
@@ -584,6 +671,7 @@ class SurfaceSpec:
     vertices_b64: str | None = None
     triangles_b64: str | None = None
     feeds: list[dict[str, Any]] | None = None
+    substrate: SurfaceSubstrateSpec | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"template": self.template}
@@ -619,6 +707,8 @@ class SurfaceSpec:
             out["offset_m"] = [float(x) for x in self.offset_m]
         if any(abs(float(x)) > 0.0 for x in self.rotation_deg):
             out["rotation_deg"] = [float(x) for x in self.rotation_deg]
+        if self.substrate is not None:
+            out["substrate"] = self.substrate.to_dict()
         return out
 
     @staticmethod
@@ -641,11 +731,12 @@ class SurfaceSpec:
                     "vertices_b64",
                     "triangles_b64",
                     "feeds",
+                    "substrate",
                 ),
             )
         else:
             _no_unknown_keys(
-                name, obj, ("template", "params", "offset_m", "rotation_deg")
+                name, obj, ("template", "params", "offset_m", "rotation_deg", "substrate")
             )
         raw_p = obj.get("params", {})
         p_obj = _obj(f"{name}.params", raw_p)
@@ -782,6 +873,13 @@ class SurfaceSpec:
                     }
                 )
 
+        raw_sub = obj.get("substrate")
+        substrate = (
+            None
+            if raw_sub is None
+            else SurfaceSubstrateSpec.from_dict(f"{name}.substrate", raw_sub)
+        )
+
         return SurfaceSpec(
             template=tpl,
             params=params,
@@ -794,6 +892,7 @@ class SurfaceSpec:
             vertices_b64=vertices_b64,
             triangles_b64=triangles_b64,
             feeds=feeds,
+            substrate=substrate,
         )
 
 

@@ -22,12 +22,16 @@ from .tools_extended import (
     em_align,
     em_corporate_feed,
     em_edit_antenna,
+    em_hardware_benchmarks,
     em_import_cad_mesh,
     em_list_catalog,
+    em_list_materials,
+    em_mie_rcs,
     em_s_params,
     em_set_limits,
     em_tdr,
     em_tolerance,
+    em_validity_audit,
     em_verify_mesh,
     em_vna_import,
 )
@@ -58,6 +62,10 @@ EXTENDED_TOOL_NAMES: tuple[str, ...] = (
     "em_align",
     "em_corporate_feed",
     "em_verify_mesh",
+    "em_validity_audit",
+    "em_hardware_benchmarks",
+    "em_list_materials",
+    "em_mie_rcs",
 )
 
 ALL_TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
@@ -83,6 +91,10 @@ ALL_TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "em_align": em_align,
     "em_corporate_feed": em_corporate_feed,
     "em_verify_mesh": em_verify_mesh,
+    "em_validity_audit": em_validity_audit,
+    "em_hardware_benchmarks": em_hardware_benchmarks,
+    "em_list_materials": em_list_materials,
+    "em_mie_rcs": em_mie_rcs,
 }
 
 MUTATING_TOOL_NAMES: frozenset[str] = frozenset(
@@ -138,12 +150,41 @@ def _build_openai_schema(name: str, fn: Callable[..., Any]) -> dict[str, Any]:
                     "templates",
                     "presets",
                     "grounds",
+                    "materials",
                     "guides",
                     "methodology",
                     "optimization",
                     "workflows",
                     "template_specs",
+                    "dielectrics_and_trust",
                 ],
+            }
+        elif name == "em_edit_antenna" and pname == "action":
+            schema = {
+                "type": "string",
+                "enum": [
+                    "scale",
+                    "translate",
+                    "rotate",
+                    "set_ground",
+                    "set_substrate",
+                    "set_zref",
+                    "load_file",
+                    "add_wire",
+                    "delete_wires",
+                    "add_load",
+                    "clear_loads",
+                    "update_surface_params",
+                ],
+            }
+        elif name == "em_hardware_benchmarks" and pname == "card_ids":
+            schema = {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": (
+                    "Optional card ID substrings (e.g. ['hw-007', 'hw-008']); "
+                    "omit to run all hardware benchmark cards."
+                ),
             }
         elif name == "em_set_limits" and pname == "rules":
             schema = {
@@ -241,11 +282,14 @@ __all__ = [
     "em_check_limits",
     "em_corporate_feed",
     "em_edit_antenna",
+    "em_hardware_benchmarks",
     "em_import_cad_mesh",
     "em_inspect_project",
     "em_list_catalog",
+    "em_list_materials",
     "em_load_preset",
     "em_match",
+    "em_mie_rcs",
     "em_optimize",
     "em_rev_branch",
     "em_rev_commit",
@@ -256,6 +300,8 @@ __all__ = [
     "em_tdr",
     "em_tolerance",
     "em_update_geometry",
+    "em_validity_audit",
+    "em_verify_mesh",
     "em_vna_import",
     "dispatch_tool",
 ]

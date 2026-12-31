@@ -229,7 +229,7 @@ def test_preset_groups_strict_engineering_taxonomy_and_legacy_user_group(tmp_pat
 
     builtin_groups = P.PRESET_GROUPS[:-1]
     assert P.PRESET_GROUPS[-1] == P.USER_GROUP == "User Presets"
-    assert len(builtin_groups) == 10
+    assert len(builtin_groups) == 11
     banned = ("real-world", "practical", "theory", "reference", "validated")
     for grp in builtin_groups:
         low = grp.lower()
@@ -237,7 +237,7 @@ def test_preset_groups_strict_engineering_taxonomy_and_legacy_user_group(tmp_pat
 
     grouped = dict(P.grouped_presets(tmp_path / "empty.json"))
     assert list(grouped.keys()) == list(builtin_groups)
-    assert sum(len(v) for v in grouped.values()) == len(P.BUILTIN_PRESETS) == 99
+    assert sum(len(v) for v in grouped.values()) == len(P.BUILTIN_PRESETS) == 113
     for e in P.BUILTIN_PRESETS:
         assert e["group"] in builtin_groups, (e["key"], e["group"])
 

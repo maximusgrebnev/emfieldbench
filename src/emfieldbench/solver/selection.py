@@ -163,7 +163,24 @@ class AutoBackend(ReferenceDenseBackend):
                 "RWG MoM (AFB-EFIE-RWG-3D-1.0)"
             )
             n_edges_est: int | None = None
-            if surf is not None:
+            if surf is not None and (
+                surf.template == "dielectric_dra"
+                or (surf.substrate is not None and surf.substrate.model == "pmchwt_3d")
+            ):
+                chosen_be = "pmchwt_rwg"
+                reason = (
+                    "3D homogeneous dielectric body / DRA uses Full-Wave PMCHWT "
+                    "RWG MoM (AFB-PMCHWT-RWG-3D-1.0)"
+                )
+            elif surf is not None and (
+                surf.substrate is not None and surf.substrate.model == "multilayer_25d"
+            ):
+                chosen_be = "multilayer_25d_mom"
+                reason = (
+                    "planar dielectric substrate stackup uses Full-Wave 2.5D "
+                    "Multilayer Grounded-Slab MPIE MoM (AFB-MPIE-25D-SUBSTRATE-1.0)"
+                )
+            elif surf is not None:
                 prebuilt = extra.get("prebuilt_surface_mesh")
                 if prebuilt is None:
                     try:

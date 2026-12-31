@@ -1,0 +1,62 @@
+{
+  "card_schema": "emfieldbench/hardware-benchmark@0.1",
+  "id": "hw-009-inhomogeneous-pcb-shield-ref",
+  "title": "Slotted RF Shield-Can Enclosure over Multilayer PCB (Volumetric FEM/FDTD)",
+  "category": "volumetric_enclosure",
+  "created": "2026-12-31",
+  "requires_capability": "volumetric_fem_or_fdtd",
+  "recommended_backend": "palace_fem",
+  "refusal_reason": "Requires inhomogeneous 3D volumetric FEM (Palace) or FDTD (openEMS) backend (planned in AFB-16); homogeneous MoM/2.5D substrate MoM refuses honestly.",
+  "planned_cross_solvers": [
+    "palace_fem",
+    "openems_fdtd"
+  ],
+  "problem": {
+    "kind": "shielded_pcb_enclosure",
+    "freq_hz": 5800000000.0,
+    "enclosure_mm": [
+      60.0,
+      40.0,
+      12.0
+    ],
+    "slot_len_mm": 22.0,
+    "pcb_stackup": [
+      {
+        "material": "rogers_ro4350b",
+        "eps_r": 3.66,
+        "tan_delta": 0.0037,
+        "h_mm": 0.508
+      },
+      {
+        "material": "fr4",
+        "eps_r": 4.4,
+        "tan_delta": 0.02,
+        "h_mm": 1.0
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "max_gain_dbi",
+      "measured": 0.0,
+      "uncertainty": 1.0,
+      "unit": "dB",
+      "reference": "IEEE Std 299 / Robinson et al. (1998 IEEE TEMC) slotted enclosure shielding effectiveness benchmark"
+    }
+  ],
+  "provenance": {
+    "citation": "M. P. Robinson et al., 'Analytical Formulation for the Shielding Effectiveness of Enclosures with Apertures', IEEE Trans. EMC, Vol. 40, No. 3, pp. 240–248, Aug. 1998.",
+    "measurement_method": "Reverberation / anechoic enclosure shielding effectiveness measurement",
+    "tolerance_rationale": "Frozen volumetric multi-material benchmark awaiting AFB-16 Palace FEM / openEMS FDTD; refused honestly by surface MoM."
+  },
+  "tags": [
+    "hardware",
+    "volumetric",
+    "shield-can",
+    "enclosure",
+    "afb-16"
+  ],
+  "size": {
+    "model_hash": "sha256:27c4a911cccd02637eadbc928bd4a87e7f67eb30d9d49bff1e1feb77940e2af9"
+  }
+}

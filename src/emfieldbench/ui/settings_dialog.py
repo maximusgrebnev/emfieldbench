@@ -296,8 +296,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "lbl_show_experimental": "Show experimental solvers",
         "desc_show_experimental": (
             "Display experimental PWS iterative solvers (Matrix-Free GMRES) "
-            "and hierarchical matrix accelerators (H-Matrix ACA) in the "
-            "solver menu."
+            "in the solver menu."
         ),
         "lbl_cpu_threads": "CPU Parallel Threads",
         "desc_cpu_threads": (
@@ -336,6 +335,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "backend_grp_external": "External Solvers",
         "backend_galerkin_pws": "[CPU] PWS Exact-Kernel MoM (FP64)",
         "backend_rwg_surface": "[CPU] Full-Wave 3D Surface MoM — RWG (FP64)",
+        "backend_multilayer_25d_mom": "[CPU] 2.5D Multilayer Substrate MoM — MPIE-RWG (FP64)",
+        "backend_pmchwt_rwg": "[CPU] 3D Dielectric Surface MoM — PMCHWT-RWG (FP64)",
         "backend_auto": "[CPU] Auto — Pulse v1 Policy (Experimental)",
         "backend_galerkin_dense": "[CPU] Galerkin MoM — Linear Rooftop (FP64)",
         "backend_reference_dense": "[CPU] Dense MoM — Direct LU (Experimental)",
@@ -619,8 +620,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "lbl_show_experimental": "Показывать экспериментальные решатели",
         "desc_show_experimental": (
             "Отображать экспериментальные итерационные PWS-решатели "
-            "(Matrix-Free GMRES) и иерархические ускорители (H-Matrix ACA) "
-            "в списке методов."
+            "(Matrix-Free GMRES) в списке методов."
         ),
         "lbl_cpu_threads": "Потоки CPU (многоядерность)",
         "desc_cpu_threads": (
@@ -659,6 +659,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "backend_grp_external": "Внешние решатели",
         "backend_galerkin_pws": "[CPU] PWS Exact-Kernel MoM (FP64)",
         "backend_rwg_surface": "[CPU] Full-Wave 3D Surface MoM — RWG (FP64)",
+        "backend_multilayer_25d_mom": "[CPU] 2.5D MoM для многослойных подложек — MPIE-RWG (FP64)",
+        "backend_pmchwt_rwg": "[CPU] 3D диэлектрический MoM — PMCHWT-RWG (FP64)",
         "backend_auto": "[CPU] Auto — Pulse v1 Policy (Experimental)",
         "backend_galerkin_dense": "[CPU] Galerkin MoM — Linear Rooftop (FP64)",
         "backend_reference_dense": "[CPU] Dense MoM — Direct LU (Experimental)",

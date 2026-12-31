@@ -520,6 +520,81 @@ def cmd_build(args: argparse.Namespace) -> int:
                     return 2
                 k, _, v = raw.partition("=")
                 s_params[k.strip()] = float(v.strip())
+            sub_dict: dict[str, Any] | None = None
+            raw_sub_layers = list(getattr(args, "substrate_layer", None) or [])
+            if (
+                args.substrate_model is not None
+                or args.substrate_material is not None
+                or args.eps_r is not None
+                or raw_sub_layers
+            ):
+                from .formulation.materials import find_material
+
+                mat_key = args.substrate_material or "custom"
+                mat_entry = find_material(mat_key)
+                sub_model = args.substrate_model or (
+                    "pmchwt_3d" if args.surface_kind == "dielectric_dra" else "multilayer_25d"
+                )
+                if raw_sub_layers:
+                    parsed_layers: list[dict[str, Any]] = []
+                    for spec_s in raw_sub_layers:
+                        bits = spec_s.split(":")
+                        if len(bits) not in (3, 4):
+                            _err(
+                                "--substrate-layer expects H_MM:EPS_R:TAN_DELTA[:NAME], "
+                                f"got {spec_s!r}"
+                            )
+                            return 2
+                        l_entry: dict[str, Any] = {
+                            "thickness_m": round(float(bits[0]) * 1.0e-3, 9),
+                            "eps_r": float(bits[1]),
+                            "tan_delta": float(bits[2]),
+                            "mu_r": 1.0,
+                        }
+                        if len(bits) == 4 and bits[3].strip():
+                            l_entry["name"] = bits[3].strip()
+                        parsed_layers.append(l_entry)
+                    sub_dict = {
+                        "model": sub_model,
+                        "material": mat_entry.key if mat_entry is not None else mat_key,
+                        "layers": parsed_layers,
+                    }
+                else:
+                    eps_r_v = (
+                        float(args.eps_r)
+                        if args.eps_r is not None
+                        else (float(mat_entry.eps_r) if mat_entry is not None else 2.2)
+                    )
+                    td_v = (
+                        float(args.tan_delta)
+                        if args.tan_delta is not None
+                        else (float(mat_entry.tan_delta) if mat_entry is not None else 0.0)
+                    )
+                    h_mm_v = (
+                        float(args.substrate_h_mm)
+                        if args.substrate_h_mm is not None
+                        else (
+                            float(s_params.get("height_m", 0.0)) * 1000.0
+                            if s_params.get("height_m")
+                            else (
+                                float(mat_entry.default_thickness_mm)
+                                if mat_entry is not None
+                                else 1.575
+                            )
+                        )
+                    )
+                    sub_dict = {
+                        "model": sub_model,
+                        "material": mat_entry.key if mat_entry is not None else mat_key,
+                        "layers": [
+                            {
+                                "thickness_m": round(h_mm_v * 1.0e-3, 9),
+                                "eps_r": eps_r_v,
+                                "tan_delta": td_v,
+                                "mu_r": 1.0,
+                            }
+                        ],
+                    }
             doc = builders.build_surface(
                 args.freq,
                 kind=args.surface_kind,
@@ -527,6 +602,7 @@ def cmd_build(args: argparse.Namespace) -> int:
                 ground_mode=args.ground_mode,
                 zref_ohm=args.zref,
                 wire_conductivity_s_per_m=args.conductivity,
+                substrate=sub_dict,
             )
         elif args.template == "aesa-custom":
             from .analysis.array_taper import estimate_aesa_footprint
@@ -1967,6 +2043,47 @@ def build_parser() -> argparse.ArgumentParser:
         help="surface: finite metallic conductivity sigma [S/m] (default: PEC)",
     )
     p_build.add_argument(
+        "--substrate-model",
+        default=None,
+        choices=("multilayer_25d", "pmchwt_3d"),
+        help="surface: AFB-15 dielectric solver model (multilayer_25d | pmchwt_3d)",
+    )
+    p_build.add_argument(
+        "--substrate-material",
+        default=None,
+        help=(
+            "surface: curated RF material key "
+            "(rogers_rt5880, fr4, rogers_ro4350b, alumina_995, ...)"
+        ),
+    )
+    p_build.add_argument(
+        "--eps-r",
+        type=float,
+        default=None,
+        help="surface: dielectric relative permittivity εr (>= 1.0)",
+    )
+    p_build.add_argument(
+        "--tan-delta",
+        type=float,
+        default=None,
+        help="surface: dielectric loss tangent tan δ (>= 0.0)",
+    )
+    p_build.add_argument(
+        "--substrate-h-mm",
+        type=float,
+        default=None,
+        help="surface: dielectric thickness [mm]",
+    )
+    p_build.add_argument(
+        "--substrate-layer",
+        action="append",
+        default=[],
+        help=(
+            "surface: repeatable bottom-to-top multilayer stackup layer "
+            "H_MM:EPS_R:TAN_DELTA[:NAME] (overrides single-layer flags)"
+        ),
+    )
+    p_build.add_argument(
         "--force", action="store_true", help="overwrite existing output file"
     )
     p_build.set_defaults(func=cmd_build)
@@ -2945,6 +3062,42 @@ def build_parser() -> argparse.ArgumentParser:
     p_hw.add_argument("--markdown", action="store_true", help="print Markdown benchmark table")
     p_hw.add_argument("--json", action="store_true", help="machine-readable JSON report")
     p_hw.set_defaults(func=cmd_hw_bench)
+
+    p_mat = sub.add_parser(
+        "materials",
+        help="list curated RF dielectric & planar substrate materials (AFB-15)",
+    )
+    p_mat.add_argument("--json", action="store_true", help="machine-readable JSON catalog")
+    p_mat.set_defaults(func=cmd_materials)
+
+    p_mie = sub.add_parser(
+        "mie-rcs",
+        help="solve 3D dielectric sphere PMCHWT scattering & compare vs exact Mie series (AFB-15)",
+    )
+    p_mie.add_argument(
+        "--freq-mhz", type=float, default=3000.0, help="frequency [MHz] (default: 3000)"
+    )
+    p_mie.add_argument(
+        "--radius-mm", type=float, default=23.873, help="sphere radius [mm] (default: 23.873)"
+    )
+    p_mie.add_argument(
+        "--eps-r", type=float, default=4.0, help="relative permittivity εr (default: 4.0)"
+    )
+    p_mie.add_argument(
+        "--tan-delta", type=float, default=0.0, help="loss tangent tan δ (default: 0.0)"
+    )
+    p_mie.add_argument(
+        "--mu-r", type=float, default=1.0, help="relative permeability μr (default: 1.0)"
+    )
+    p_mie.add_argument(
+        "--subdiv",
+        type=int,
+        default=2,
+        choices=(0, 1, 2, 3),
+        help="icosphere subdivision (default: 2)",
+    )
+    p_mie.add_argument("--json", action="store_true", help="machine-readable JSON output")
+    p_mie.set_defaults(func=cmd_mie_rcs)
 
     for command in _PLANNED:
         p = sub.add_parser(command, help=f"not implemented yet — planned: {_PLANNED[command]}")
@@ -4124,6 +4277,112 @@ def cmd_hw_bench(args: argparse.Namespace) -> int:
 
     if any(r.status in ("failed", "error") for r in results) or not results:
         return 2
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# AFB-15 commands: materials, mie-rcs
+# ---------------------------------------------------------------------------
+
+
+def cmd_materials(args: argparse.Namespace) -> int:
+    from .formulation.materials import list_materials, substrates_catalog_dict
+
+    mats = list_materials()
+    if args.json:
+        cat = substrates_catalog_dict()
+        print(
+            json.dumps(
+                {
+                    "kind": "materials",
+                    "schema_version": cat["schema_version"],
+                    "materials": [m.to_dict() for m in mats],
+                    "substrates": cat["substrates"],
+                },
+                indent=2,
+            )
+        )
+        return 0
+    print(
+        f"{'Key':20s} {'εr':>6s} {'tan δ':>8s} {'Def h':>7s} {'Max f':>8s}  "
+        f"{'Std h [mm]':34s}  {'Name'}"
+    )
+    print("-" * 116)
+    for m in mats:
+        std_s = ", ".join(f"{h:g}" for h in m.standard_thicknesses_mm) or "—"
+        print(
+            f"{m.key:20s} {m.eps_r:6.2f} {m.tan_delta:8.4f} "
+            f"{m.default_thickness_mm:7.3f} {m.max_freq_ghz:6.1f}G  "
+            f"{std_s:34s}  {m.name_en}"
+        )
+    return 0
+
+
+def cmd_mie_rcs(args: argparse.Namespace) -> int:
+    from .formulation.pmchwt import (
+        build_icosphere_mesh,
+        mie_sphere_rcs,
+        solve_pmchwt_scattering,
+    )
+    from .io.exports import json_safe
+
+    freq_hz = float(args.freq_mhz) * 1.0e6
+    radius_m = float(args.radius_mm) * 1.0e-3
+    eps_r = float(args.eps_r)
+    tan_d = float(args.tan_delta)
+    mu_r = float(args.mu_r)
+    subdiv = int(args.subdiv)
+
+    mie = mie_sphere_rcs(freq_hz, radius_m, eps_r, tan_d, mu_r)
+    verts, tris = build_icosphere_mesh(radius_m, subdiv=subdiv)
+    pm = solve_pmchwt_scattering(verts, tris, freq_hz, eps_r=eps_r, tan_delta=tan_d, mu_r=mu_r)
+
+    payload = {
+        "kind": "mie_pmchwt_rcs",
+        "freq_hz": freq_hz,
+        "radius_m": radius_m,
+        "ka": mie.ka,
+        "eps_r": eps_r,
+        "tan_delta": tan_d,
+        "mu_r": mu_r,
+        "subdiv": subdiv,
+        "n_triangles": pm.n_triangles,
+        "n_unknowns": pm.n_unknowns,
+        "pmchwt_monostatic_rcs_dbsm": pm.monostatic_rcs_dbsm,
+        "mie_monostatic_rcs_dbsm": mie.monostatic_rcs_dbsm,
+        "delta_monostatic_db": pm.monostatic_rcs_dbsm - mie.monostatic_rcs_dbsm,
+        "pmchwt_forward_rcs_dbsm": pm.forward_rcs_dbsm,
+        "mie_forward_rcs_dbsm": mie.forward_rcs_dbsm,
+        "delta_forward_db": pm.forward_rcs_dbsm - mie.forward_rcs_dbsm,
+        "pmchwt_scattering_cs_m2": pm.scattering_cs_m2,
+        "mie_scattering_cs_m2": mie.scattering_cs_m2,
+        "pmchwt_absorption_cs_m2": pm.absorption_cs_m2,
+        "mie_absorption_cs_m2": mie.absorption_cs_m2,
+        "optical_theorem_rel_err": pm.optical_theorem_rel_err,
+        "solve_residual_rel": pm.solve_residual_rel,
+    }
+    if args.json:
+        print(json.dumps(json_safe(payload), indent=2))
+        return 0
+
+    print(
+        f"PMCHWT vs Exact Mie Sphere: f={args.freq_mhz:g} MHz, a={args.radius_mm:g} mm "
+        f"(ka={mie.ka:.4f}), εr={eps_r:g}, tanδ={tan_d:g}"
+    )
+    print(f"  Mesh: {pm.n_triangles} tris, {pm.n_edges} RWG edges, 2M={pm.n_unknowns} unknowns")
+    print(
+        f"  Monostatic RCS: PMCHWT = {pm.monostatic_rcs_dbsm:+.3f} dBsm | "
+        f"Mie = {mie.monostatic_rcs_dbsm:+.3f} dBsm (Δ = {payload['delta_monostatic_db']:+.3f} dB)"
+    )
+    print(
+        f"  Forward RCS:    PMCHWT = {pm.forward_rcs_dbsm:+.3f} dBsm | "
+        f"Mie = {mie.forward_rcs_dbsm:+.3f} dBsm (Δ = {payload['delta_forward_db']:+.3f} dB)"
+    )
+    print(
+        f"  Cross sections: σ_sca={pm.scattering_cs_m2:.5e} m² (Mie {mie.scattering_cs_m2:.5e}), "
+        f"σ_abs={pm.absorption_cs_m2:.5e} m² (Mie {mie.absorption_cs_m2:.5e}), "
+        f"optical_err={pm.optical_theorem_rel_err:.2e}"
+    )
     return 0
 
 

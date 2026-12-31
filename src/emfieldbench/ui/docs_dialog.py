@@ -661,6 +661,15 @@ emfieldbench verify-mesh ant.emfb.json --factor 1.4 --backend auto --json
 emfieldbench trust-audit ant.emfb.json --backend auto --json
 emfieldbench hw-bench --plot hardware_overlay.png --markdown
 emfieldbench report ant.emfb.json --verify-mesh --out dossier.pdf --lang en
+
+# AFB-15: Native Dielectric PMCHWT & 2.5D Multilayer Substrate MoM
+emfieldbench materials --json
+emfieldbench mie-rcs --freq-mhz 3000 --radius-mm 23.873 --eps-r 4.0 --subdiv 2 --json
+emfieldbench build surface patch5880.emfb.json --freq 2.45e9 --surface-kind patch_inset_substrate \
+  --substrate-model multilayer_25d --substrate-material rogers_rt5880 --force
+emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_stacked_substrate \
+  --substrate-layer 0.508:3.66:0.0037:rogers_ro4350b --substrate-layer 2.4:1.0:0.0:air \
+  --substrate-layer 0.508:2.2:0.0009:rogers_rt5880 --force
 </pre>
         <p><b>Wavelet / Ringing note (AFB-08):</b> In the TDR view, switching to
         <i>Wavelet / Waterfall</i> applies a pure-NumPy Morlet CWT
@@ -1236,6 +1245,15 @@ emfieldbench verify-mesh ant.emfb.json --factor 1.4 --backend auto --json
 emfieldbench trust-audit ant.emfb.json --backend auto --json
 emfieldbench hw-bench --plot hardware_overlay.png --markdown
 emfieldbench report ant.emfb.json --verify-mesh --out dossier.pdf --lang ru
+
+# Нативный диэлектрический MoM PMCHWT и 2.5D многослойные подложки (AFB-15)
+emfieldbench materials --json
+emfieldbench mie-rcs --freq-mhz 3000 --radius-mm 23.873 --eps-r 4.0 --subdiv 2 --json
+emfieldbench build surface patch5880.emfb.json --freq 2.45e9 --surface-kind patch_inset_substrate \
+  --substrate-model multilayer_25d --substrate-material rogers_rt5880 --force
+emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_stacked_substrate \
+  --substrate-layer 0.508:3.66:0.0037:rogers_ro4350b --substrate-layer 2.4:1.0:0.0:air \
+  --substrate-layer 0.508:2.2:0.0009:rogers_rt5880 --force
 </pre>
         <p><b>Вейвлет-спектрограмма (AFB-08):</b> В режиме TDR вкладка
         <i>Вейвлет-спектрограмма</i> строит непрерывное вейвлет-преобразование

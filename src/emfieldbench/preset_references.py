@@ -864,6 +864,164 @@ PRESET_REFERENCE_SPECS: dict[str, dict[str, str]] = {
             "(S11 ≈ −17 dB, S21..S51 ≈ −6.3 dB, <3° phase spread)."
         ),
     },
+    "rogers5880_patch_2450": {
+        "zin": "42–58 ± 10j",
+        "swr": "1.05–1.35 (50 Ω)",
+        "gain_dbi": "6.6–7.6",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": "Balanis §14.2 / Rogers RT/duroid 5880 Datasheet (εr = 2.20, tan δ = 0.0009)",
+        "note": (
+            "2.45 GHz inset-fed microstrip patch on 1.575 mm Rogers RT/duroid 5880 "
+            "solved natively via 2.5D multilayer grounded-substrate MPIE MoM (AFB-15)."
+        ),
+    },
+    "fr4_patch_5800": {
+        "zin": "42–60 ± 12j",
+        "swr": "1.02–1.35 (50 Ω)",
+        "gain_dbi": "1.6–3.5 (dielectric lossy, η ≈ 32–42%)",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": "Balanis §14.2 / IPC-4101 FR-4 High-Freq (εr = 4.20, tan δ = 0.025)",
+        "note": (
+            "5.8 GHz inset-fed patch on 0.80 mm FR-4 High-Freq showing realistic "
+            "substrate loss (η_rad ≈ 35%, G ≈ 1.9 dBi) and TM0 surface-wave excitation "
+            "via 2.5D MoM (AFB-15)."
+        ),
+    },
+    "alumina_dra_3500": {
+        "zin": "42–62 ± 15j",
+        "swr": "1.05–1.45 (50 Ω)",
+        "gain_dbi": "5.2–6.2 (broadside HEM11δ)",
+        "fb_db": "∞ (PEC ground image)",
+        "source": "Long, McAllister & Shen, IEEE TAP 1983 / Petosa DRA Handbook (εr = 9.8)",
+        "note": (
+            "3.5 GHz probe-fed cylindrical Alumina (εr = 9.8) HEM11δ Dielectric "
+            "Resonator Antenna solved via coupled PEC-probe + PMCHWT 3D MoM (AFB-15)."
+        ),
+    },
+    "ro3003_mmwave_patch_28ghz": {
+        "zin": "44–58 ± 10j",
+        "swr": "1.01–1.30 (50 Ω)",
+        "gain_dbi": "5.2–6.5 (broadside, η ≈ 65–72%)",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": "Rogers RO3003 Datasheet (0.254 mm, εr = 3.00, tan δ = 0.0010, ≤ 77 GHz)",
+        "note": (
+            "28 GHz 5G FR2 mmWave inset-fed microstrip patch on 10-mil Rogers RO3003 "
+            "ceramic-PTFE laminate solved with 2.5D multilayer MPIE (AFB-15)."
+        ),
+    },
+    "ro3010_gps_patch_1575": {
+        "zin": "42–58 ± 10j",
+        "swr": "1.05–1.35 (50 Ω)",
+        "gain_dbi": "3.0–4.2 (miniaturized High-Dk, η ≈ 55–65%)",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": "Rogers RO3010 Datasheet (1.27 mm, εr = 10.2, tan δ = 0.0022) / Balanis §14.2",
+        "note": (
+            "1.57542 GHz GPS L1 ceramic-PTFE patch showing ~3× linear miniaturization "
+            "(29.6 mm length) vs free-space patch and realistic High-Dk gain/efficiency."
+        ),
+    },
+    "faf4d_xband_patch_10ghz": {
+        "zin": "44–56 ± 10j",
+        "swr": "1.01–1.25 (50 Ω)",
+        "gain_dbi": "6.0–7.0 (broadside, η ≈ 78–84%)",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": "TU 6-05-051-177 / GOST FAF-4D PTFE (0.50 mm, εr = 2.50, tan δ = 0.0010)",
+        "note": (
+            "10 GHz X-Band inset-fed patch on 0.50 mm GOST FAF-4D low-loss PTFE laminate "
+            "solved natively with 2.5D multilayer grounded-slab MPIE (AFB-15)."
+        ),
+    },
+    "multilayer_radome_patch_2450": {
+        "zin": "44–56 ± 10j",
+        "swr": "1.01–1.25 (50 Ω)",
+        "gain_dbi": "4.8–5.8 (embedded under ABS radome, η ≈ 65–72%)",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": "Pozar & Schaubert / Rogers RO4003C (1.524 mm) + ABS Radome (1.50 mm)",
+        "note": (
+            "2.45 GHz 2-layer embedded PCB patch (L1: RO4003C, L2: ABS radome superstrate) "
+            "demonstrating exact embedded-elevation 2.5D multilayer MPIE radome loading."
+        ),
+    },
+    "stacked_dual_pcb_patch_5800": {
+        "zin": "45–60 ± 12j",
+        "swr": "1.05–1.35 (50 Ω; ~3.6% 2:1 BW)",
+        "gain_dbi": "7.5–8.4 (broadside dual-PCB, η ≈ 85–90%)",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": "Waterhouse Stacked Patch Design / RO4350B + Foam Spacer + RT/duroid 5880",
+        "note": (
+            "5.8 GHz 3-layer Dual-PCB stacked parasitic patch (bottom driven RO4350B PCB + "
+            "2.4 mm foam spacer + inverted RT5880 parasitic radome PCB) solved via exact "
+            "multi-elevation 2.5D multilayer MPIE."
+        ),
+    },
+    "satcom_ku_dual_pcb_array_12ghz": {
+        "zin": "42–58 ± 12j (active port)",
+        "swr": "1.02–1.30 (50 Ω)",
+        "gain_dbi": "12.2–13.4 dBic (2×2 RHCP, AR < 0.5 dB, η ≈ 93%)",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": "Waterhouse / Ku-Band LEO/GEO Dual-PCB Satcom Subarray (RO4350B + Air + RT5880)",
+        "note": (
+            "12.25 GHz 3-layer Dual-PCB 2×2 satcom terminal RHCP subarray solved via "
+            "exact multi-elevation 2.5D multilayer MPIE with mirrored probe coupling cancellation."
+        ),
+    },
+    "satcom_ka_sotm_pcb_array_20ghz": {
+        "zin": "42–65 ± 15j (active port)",
+        "swr": "1.05–1.35 (50 Ω)",
+        "gain_dbi": "11.8–13.0 dBic (2×2 RHCP, AR < 0.5 dB, η ≈ 95%)",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": "Taconic TLY-5 (0.254 mm) + PTFE Radome (0.20 mm) / Ka-Band SOTM Satcom",
+        "note": (
+            "20 GHz Ka-Band Satcom-on-the-Move 2×2 flat-panel RHCP subarray under a "
+            "weatherproof PTFE radome skin solved with 2-layer 2.5D multilayer MPIE."
+        ),
+    },
+    "satcom_lband_iridium_dual_pcb_1620": {
+        "zin": "42–58 ± 10j (active port)",
+        "swr": "1.01–1.25 (50 Ω)",
+        "gain_dbi": "7.0–8.2 dBic (RHCP, AR < 1.5 dB, η ≈ 89%)",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": (
+            "Rogers RO3006 (2.54 mm) + Air (7.0 mm) + RT/duroid 5880 (1.575 mm) / Iridium L-Band"
+        ),
+        "note": (
+            "1.62 GHz compact L-Band satcom Dual-PCB stacked RHCP terminal element combining "
+            "High-Dk RO3006 miniaturization with an upper RT5880 air-cavity parasitic radiator."
+        ),
+    },
+    "fpv_58ghz_dual_pcb_cp_array": {
+        "zin": "42–58 ± 10j (active port)",
+        "swr": "1.01–1.25 (50 Ω)",
+        "gain_dbi": "10.0–11.2 dBic (2×2 Seq-Rot RHCP, AR < 0.3 dB, η ≈ 72%)",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": "Hall Sequential-Rotation 2×2 CP Array / Rogers RO4003C + 0.5 mm ABS Radome",
+        "note": (
+            "5.8 GHz FPV goggles 2×2 sequential-rotation RHCP array sealed under an ABS "
+            "protective radome solved with embedded 2-layer 2.5D multilayer MPIE."
+        ),
+    },
+    "fpv_58ghz_cp_radome_patch": {
+        "zin": "42–62 ± 14j",
+        "swr": "1.05–1.35 (50 Ω)",
+        "gain_dbi": "6.3–7.4 dBic (RHCP, AR < 0.5 dB, η ≈ 83%)",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": "Balanis §14.7 Truncated-Corner CP Patch / RT/duroid 5880 + 0.75 mm ABS Radome",
+        "note": (
+            "5.8 GHz compact single-feed FPV goggles RHCP patch under a 0.75 mm ABS radome "
+            "simultaneously matched for AR ≈ 0.01 dB and SWR 1.23 via 2-layer 2.5D MPIE."
+        ),
+    },
+    "uav_915mhz_elrs_dual_pcb_cp": {
+        "zin": "42–58 ± 10j (active port)",
+        "swr": "1.01–1.65 across full 902–928 MHz ISM/ELRS band",
+        "gain_dbi": "5.8–6.8 dBic (RHCP, AR < 1.5 dB, η ≈ 67%)",
+        "fb_db": "∞ (infinite PEC ground)",
+        "source": "Waterhouse Stacked Dual-PCB / FR-4 + 16 mm Air Cavity + FR-4 Radome (915 MHz)",
+        "note": (
+            "915 MHz UAV telemetry / ExpressLRS ground-station Dual-PCB RHCP patch using an "
+            "air standoff cavity to overcome FR-4 loss and cover the entire 902–928 MHz band."
+        ),
+    },
 }
 
 

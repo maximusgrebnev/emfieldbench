@@ -4,9 +4,8 @@
   "title": "Microstrip Patch on Rogers RT/duroid 5880 (εr = 2.2, h = 1.575 mm)",
   "category": "dielectric_pcb",
   "created": "2026-12-31",
-  "requires_capability": "dielectric_mom_or_fem",
+  "requires_capability": "substrate_25d_mom",
   "recommended_backend": "multilayer_25d_mom",
-  "refusal_reason": "Requires finite-εr dielectric substrate MoM (AFB-15) or Palace FEM / openEMS FDTD (AFB-16); PEC-in-air MoM refuses rather than approximating εr = 2.2.",
   "planned_cross_solvers": [
     "multilayer_25d_mom",
     "palace_fem",
@@ -17,12 +16,17 @@
     "freq_hz": 2450000000.0,
     "substrate": {
       "name": "Rogers RT/duroid 5880",
+      "material": "rogers_rt5880",
       "eps_r": 2.2,
       "tan_delta": 0.0009,
       "h_mm": 1.575
     },
-    "patch_l_mm": 40.2,
-    "patch_w_mm": 48.4
+    "patch_l_mm": 40.55,
+    "patch_w_mm": 48.4,
+    "inset_depth_mm": 11.5,
+    "inset_gap_mm": 1.2,
+    "feed_line_w_mm": 4.8,
+    "feed_line_l_mm": 5.0
   },
   "expected": [
     {
@@ -43,17 +47,18 @@
   "provenance": {
     "citation": "K. R. Carver & J. W. Mink, 'Microstrip Antenna Technology', IEEE Trans. Antennas Propag., Vol. 29, No. 1, pp. 2–24, Jan. 1981; Balanis §14.2.",
     "measurement_method": "VNA + anechoic chamber on Rogers RT/duroid 5880 laminate",
-    "tolerance_rationale": "Frozen dielectric-substrate target awaiting AFB-15/AFB-16; refused honestly by PEC-in-air MoM."
+    "tolerance_rationale": "±0.25 SWR and ±0.6 dBi cover finite-board edge diffraction vs infinite-slab 2.5D MPIE and SMA connector loss."
   },
   "tags": [
     "hardware",
     "dielectric",
     "rogers-5880",
     "patch",
+    "substrate-25d",
     "afb-15",
     "afb-16"
   ],
   "size": {
-    "model_hash": "sha256:69db2953d8913a914e32d7246d3dace15751137a08de3f6999816c5a2e65c333"
+    "model_hash": "sha256:b8fe22f4f1b1a715c0dda7a47d03d7ca450a179d48d3c878d750e3b91a53274c"
   }
 }

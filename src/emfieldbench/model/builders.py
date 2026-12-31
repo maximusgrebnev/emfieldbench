@@ -2124,6 +2124,7 @@ def build_surface(
     offset_m: tuple[float, float, float] = (0.0, 0.0, 0.0),
     rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0),
     limits: list[dict[str, Any]] | None = None,
+    substrate: dict[str, Any] | None = None,
 ) -> AntennaDocument:
     """Build a guard-valid solid 3D metallic surface antenna document (RWG MoM)."""
     from ..formulation.rwg_meshes import (
@@ -2183,6 +2184,8 @@ def build_surface(
         surf_dict["offset_m"] = [float(x) for x in offset_m]
     if any(abs(float(x)) > 0.0 for x in rotation_deg):
         surf_dict["rotation_deg"] = [float(x) for x in rotation_deg]
+    if substrate is not None:
+        surf_dict["substrate"] = dict(substrate)
 
     setup: dict[str, Any] = {
         "zref_ohm": float(zref_ohm),

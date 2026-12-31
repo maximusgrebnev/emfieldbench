@@ -90,8 +90,20 @@ def _is_native_surface(doc: AntennaDocument) -> bool:
 
 def _resolve_backend(doc: AntennaDocument, backend: str | None) -> str:
     b = str(backend or "galerkin_pws").strip() or "galerkin_pws"
-    if _is_native_surface(doc) and b in ("galerkin_pws", "auto", ""):
-        return "rwg_surface"
+    if _is_native_surface(doc):
+        spec = doc.primary_surface
+        sub = spec.substrate if spec is not None else None
+        is_pmchwt = spec is not None and (
+            spec.template == "dielectric_dra"
+            or (sub is not None and sub.model == "pmchwt_3d")
+        )
+        is_25d = sub is not None and sub.model == "multilayer_25d"
+        if is_pmchwt and b in ("galerkin_pws", "auto", "rwg_surface", ""):
+            return "pmchwt_rwg"
+        if is_25d and b in ("galerkin_pws", "auto", "rwg_surface", ""):
+            return "multilayer_25d_mom"
+        if b in ("galerkin_pws", "auto", ""):
+            return "rwg_surface"
     return b
 
 
@@ -474,6 +486,40 @@ def _solve_single_point(
     }
     if ext_info is not None:
         out_sol["extent_mm"] = ext_info["extent_mm"]
+    if (
+        is_surf_sol
+        and doc.primary_surface is not None
+        and doc.primary_surface.substrate is not None
+    ):
+        sub_s = doc.primary_surface.substrate
+        sub_summary: dict[str, Any] = {
+            "model": str(sub_s.model),
+            "material": str(sub_s.material or ""),
+            "n_layers": len(sub_s.layers),
+        }
+        if sub_s.layers:
+            l0 = sub_s.layers[0]
+            sub_summary["eps_r"] = _jfloat(l0.get("eps_r"))
+            sub_summary["tan_delta"] = _jfloat(l0.get("tan_delta"))
+            th_m = _jfloat(l0.get("thickness_m"))
+            if th_m is not None:
+                sub_summary["thickness_mm"] = round(th_m * 1e3, 4)
+            if len(sub_s.layers) > 1:
+                tot_mm = sum(float(ld.get("thickness_m", 0.0)) * 1e3 for ld in sub_s.layers)
+                sub_summary["total_thickness_mm"] = round(tot_mm, 4)
+                sub_summary["layers"] = [
+                    {
+                        **({"name": str(ld["name"])} if ld.get("name") else {}),
+                        "thickness_mm": round(float(ld.get("thickness_m", 0.0)) * 1e3, 4),
+                        "eps_r": _jfloat(ld.get("eps_r")),
+                        "tan_delta": _jfloat(ld.get("tan_delta", 0.0)),
+                    }
+                    for ld in sub_s.layers
+                ]
+        out_sol["substrate"] = sub_summary
+    rad_eff = _jfloat(diag.get("radiation_efficiency"))
+    if rad_eff is not None:
+        out_sol["radiation_efficiency"] = rad_eff
     try:
         from ..analysis.trust import audit_validity_envelope
 
@@ -484,6 +530,11 @@ def _solve_single_point(
             farfield_extras={"power_balance_rel": p_bal} if p_bal is not None else None,
         )
         out_sol["validity_status"] = va.status
+        out_sol["validity_counts"] = {
+            "fail": int(va.n_fail),
+            "warn": int(va.n_warn),
+            "info": int(va.n_info),
+        }
         out_sol["validity_warnings"] = [
             f"[{fitem.severity}] {fitem.title_en}"
             for fitem in va.findings
@@ -501,7 +552,173 @@ _BUILD_SURFACE_KWARGS = frozenset({
     "offset_m",
     "rotation_deg",
     "limits",
+    "substrate",
 })
+
+_SUBSTRATE_SHORTHAND_KEYS = frozenset({
+    "substrate_material",
+    "substrate_h_mm",
+    "substrate_thickness_m",
+    "substrate_eps_r",
+    "substrate_tan_delta",
+    "substrate_mu_r",
+    "substrate_model",
+})
+
+
+def _resolve_substrate_dict(
+    *,
+    kind: str,
+    raw_sub: dict[str, Any] | None = None,
+    shorthand: dict[str, Any] | None = None,
+    surf_params: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Build a normalized ``SurfaceSpec.substrate`` dict from explicit dict or shorthand options."""
+    from ..formulation.materials import find_material
+
+    sh = dict(shorthand or {})
+    if isinstance(raw_sub, dict):
+        sub_out = dict(raw_sub)
+        if not sub_out.get("layers") and (
+            sub_out.get("material")
+            or sub_out.get("eps_r") is not None
+            or sub_out.get("thickness_m") is not None
+            or sub_out.get("thickness_mm") is not None
+        ):
+            # Allow convenient single-layer flat dict inside substrate={...}
+            sh.setdefault("substrate_material", sub_out.get("material"))
+            if sub_out.get("eps_r") is not None:
+                sh.setdefault("substrate_eps_r", sub_out.get("eps_r"))
+            if sub_out.get("tan_delta") is not None:
+                sh.setdefault("substrate_tan_delta", sub_out.get("tan_delta"))
+            if sub_out.get("mu_r") is not None:
+                sh.setdefault("substrate_mu_r", sub_out.get("mu_r"))
+            if sub_out.get("thickness_m") is not None:
+                sh.setdefault("substrate_thickness_m", sub_out.get("thickness_m"))
+            elif sub_out.get("thickness_mm") is not None:
+                sh.setdefault("substrate_h_mm", sub_out.get("thickness_mm"))
+            if sub_out.get("model"):
+                sh.setdefault("substrate_model", sub_out.get("model"))
+        else:
+            raw_layers = sub_out.get("layers")
+            if isinstance(raw_layers, list) and raw_layers:
+                norm_layers: list[dict[str, Any]] = []
+                for ld in raw_layers:
+                    if not isinstance(ld, dict):
+                        continue
+                    lm_key = str(ld.get("material") or ld.get("name") or "").strip()
+                    lm_entry = find_material(lm_key) if lm_key else None
+                    if ld.get("thickness_m") is not None:
+                        th_l = float(ld["thickness_m"])
+                    elif ld.get("thickness_mm") is not None:
+                        th_l = round(float(ld["thickness_mm"]) * 1.0e-3, 9)
+                    elif ld.get("h_mm") is not None:
+                        th_l = round(float(ld["h_mm"]) * 1.0e-3, 9)
+                    elif lm_entry is not None:
+                        th_l = round(float(lm_entry.default_thickness_mm) * 1.0e-3, 9)
+                    else:
+                        th_l = 0.001575
+                    eps_l = (
+                        float(ld["eps_r"])
+                        if ld.get("eps_r") is not None
+                        else (float(lm_entry.eps_r) if lm_entry is not None else 2.2)
+                    )
+                    td_l = (
+                        float(ld["tan_delta"])
+                        if ld.get("tan_delta") is not None
+                        else (float(lm_entry.tan_delta) if lm_entry is not None else 0.0)
+                    )
+                    mu_l = (
+                        float(ld["mu_r"])
+                        if ld.get("mu_r") is not None
+                        else (float(lm_entry.mu_r) if lm_entry is not None else 1.0)
+                    )
+                    entry_l: dict[str, Any] = {
+                        "thickness_m": round(th_l, 9),
+                        "eps_r": eps_l,
+                        "tan_delta": td_l,
+                        "mu_r": mu_l,
+                    }
+                    name_val = lm_entry.key if lm_entry is not None else lm_key
+                    if name_val:
+                        entry_l["name"] = name_val
+                    norm_layers.append(entry_l)
+                if norm_layers:
+                    sub_model = str(
+                        sub_out.get("model")
+                        or sh.get("substrate_model")
+                        or ("pmchwt_3d" if kind == "dielectric_dra" else "multilayer_25d")
+                    ).strip().lower()
+                    top_mat = str(
+                        sub_out.get("material")
+                        or sh.get("substrate_material")
+                        or norm_layers[0].get("name")
+                        or "custom"
+                    )
+                    m_top = find_material(top_mat)
+                    return {
+                        "model": sub_model,
+                        "material": m_top.key if m_top is not None else top_mat,
+                        "layers": norm_layers,
+                    }
+            return sub_out
+
+    if not any(v is not None and v != "" for v in sh.values()):
+        return None
+
+    mat_key = str(sh.get("substrate_material") or "").strip().lower()
+    if mat_key in ("air", "none", "free", "vacuum"):
+        return None
+    mat_entry = find_material(mat_key) if mat_key else None
+    if mat_key and mat_entry is None and sh.get("substrate_eps_r") is None:
+        raise ValueError(
+            f"unknown dielectric material {mat_key!r}; call em_list_materials() for valid keys "
+            "or pass substrate_eps_r / substrate_tan_delta explicitly"
+        )
+    eps_r_v = (
+        float(sh["substrate_eps_r"])
+        if sh.get("substrate_eps_r") is not None
+        else (float(mat_entry.eps_r) if mat_entry is not None else 2.2)
+    )
+    td_v = (
+        float(sh["substrate_tan_delta"])
+        if sh.get("substrate_tan_delta") is not None
+        else (float(mat_entry.tan_delta) if mat_entry is not None else 0.0)
+    )
+    mu_r_v = (
+        float(sh["substrate_mu_r"])
+        if sh.get("substrate_mu_r") is not None
+        else (float(mat_entry.mu_r) if mat_entry is not None else 1.0)
+    )
+    sp = surf_params or {}
+    if sh.get("substrate_thickness_m") is not None:
+        th_m = float(sh["substrate_thickness_m"])
+    elif sh.get("substrate_h_mm") is not None:
+        th_m = round(float(sh["substrate_h_mm"]) * 1.0e-3, 9)
+    elif kind == "dielectric_dra" and sp.get("dra_height_m"):
+        th_m = float(sp["dra_height_m"])
+    elif sp.get("height_m"):
+        th_m = float(sp["height_m"])
+    elif mat_entry is not None:
+        th_m = round(float(mat_entry.default_thickness_mm) * 1.0e-3, 9)
+    else:
+        th_m = 0.001575
+    sub_model = str(
+        sh.get("substrate_model")
+        or ("pmchwt_3d" if kind == "dielectric_dra" else "multilayer_25d")
+    ).strip().lower()
+    return {
+        "model": sub_model,
+        "material": mat_entry.key if mat_entry is not None else (mat_key or "custom"),
+        "layers": [
+            {
+                "thickness_m": round(th_m, 9),
+                "eps_r": eps_r_v,
+                "tan_delta": td_v,
+                "mu_r": mu_r_v,
+            }
+        ],
+    }
 
 
 def _build_surface_from_options(
@@ -512,6 +729,7 @@ def _build_surface_from_options(
     raw.pop("kind", None)
     kwargs: dict[str, Any] = {}
     surf_params: dict[str, Any] = {}
+    sub_shorthand: dict[str, Any] = {}
     nested_params = raw.pop("params", None)
     if isinstance(nested_params, dict):
         surf_params.update(nested_params)
@@ -521,8 +739,54 @@ def _build_surface_from_options(
                 kwargs[k] = (float(v[0]), float(v[1]), float(v[2]))
             else:
                 kwargs[k] = v
+        elif k in _SUBSTRATE_SHORTHAND_KEYS:
+            sub_shorthand[k] = v
         else:
             surf_params[str(k)] = v
+    raw_sub = kwargs.pop("substrate", None)
+    sub_dict = _resolve_substrate_dict(
+        kind=kind,
+        raw_sub=raw_sub if isinstance(raw_sub, dict) else None,
+        shorthand=sub_shorthand,
+        surf_params=surf_params,
+    )
+    if sub_dict is not None:
+        kwargs["substrate"] = sub_dict
+        layers = sub_dict.get("layers") or []
+        if layers and isinstance(layers[0], dict) and layers[0].get("thickness_m"):
+            th_m = float(layers[0]["thickness_m"])
+            if kind == "dielectric_dra":
+                surf_params.setdefault("dra_height_m", th_m)
+            elif kind in (
+                "patch_inset_substrate",
+                "patch_stacked_substrate",
+                "patch_ground",
+                "patch_eshaped",
+                "patch_truncated_cp",
+                "patch_seq_rot_array",
+                "sotm_phased_array",
+                "hex_patch_aesa",
+            ):
+                surf_params.setdefault("height_m", th_m)
+                if (
+                    kind == "patch_stacked_substrate"
+                    and len(layers) >= 2
+                    and isinstance(layers[1], dict)
+                    and layers[1].get("thickness_m")
+                ):
+                    surf_params.setdefault("spacer_h_m", float(layers[1]["thickness_m"]))
+            elif kind == "stacked_patch_array":
+                surf_params.setdefault("h_lower_m", th_m)
+                if (
+                    len(layers) >= 2
+                    and isinstance(layers[1], dict)
+                    and layers[1].get("thickness_m")
+                ):
+                    surf_params.setdefault(
+                        "h_upper_m", round(th_m + float(layers[1]["thickness_m"]), 9)
+                    )
+        if sub_dict.get("model") == "multilayer_25d" and "ground_mode" not in kwargs:
+            kwargs["ground_mode"] = "perfect"
     if surf_params:
         kwargs["params"] = surf_params
     return builders.build_surface(f_hz, kind=kind, **kwargs)
@@ -1089,6 +1353,44 @@ def em_update_geometry(
                     mp = dict(merged_s.get("params") or {})
                     mp.update(surf_in["params"])
                     merged_s["params"] = mp
+                    sub_m = merged_s.get("substrate")
+                    if isinstance(sub_m, dict):
+                        lyrs = sub_m.get("layers")
+                        if isinstance(lyrs, list) and lyrs and isinstance(lyrs[0], dict):
+                            if "dra_height_m" in surf_in["params"]:
+                                lyrs[0]["thickness_m"] = round(
+                                    float(surf_in["params"]["dra_height_m"]), 9
+                                )
+                            elif "height_m" in surf_in["params"]:
+                                lyrs[0]["thickness_m"] = round(
+                                    float(surf_in["params"]["height_m"]), 9
+                                )
+                            elif "h_lower_m" in surf_in["params"]:
+                                lyrs[0]["thickness_m"] = round(
+                                    float(surf_in["params"]["h_lower_m"]), 9
+                                )
+                            if (
+                                str(merged_s.get("template") or "") == "patch_stacked_substrate"
+                                and len(lyrs) >= 2
+                                and isinstance(lyrs[1], dict)
+                                and "spacer_h_m" in surf_in["params"]
+                            ):
+                                lyrs[1]["thickness_m"] = round(
+                                    float(surf_in["params"]["spacer_h_m"]), 9
+                                )
+                            elif (
+                                str(merged_s.get("template") or "") == "stacked_patch_array"
+                                and len(lyrs) >= 2
+                                and isinstance(lyrs[1], dict)
+                                and (
+                                    "h_lower_m" in surf_in["params"]
+                                    or "h_upper_m" in surf_in["params"]
+                                )
+                            ):
+                                h1_m = float(mp.get("h_lower_m", lyrs[0]["thickness_m"]))
+                                h2_m = float(mp.get("h_upper_m", h1_m + lyrs[1]["thickness_m"]))
+                                if h2_m > h1_m + 1e-5:
+                                    lyrs[1]["thickness_m"] = round(h2_m - h1_m, 9)
                 for k_s, v_s in surf_in.items():
                     if k_s == "params":
                         continue

@@ -588,7 +588,11 @@ class VerifyMeshDialog(QDialog):
         n_pass = sum(1 for r in results if r.status == "passed")
         n_fail = sum(1 for r in results if r.status == "failed")
         n_ref = sum(1 for r in results if r.status == "refused")
-        summary_txt = f"PASS {n_pass} · FAIL {n_fail} · REFUSED {n_ref} (dielectric AFB-15/16)"
+        summary_txt = (
+            f"PASS {n_pass} · FAIL {n_fail} · REFUSED {n_ref} (volumetric AFB-16)"
+            if n_ref > 0
+            else f"PASS {n_pass} · FAIL {n_fail} · REFUSED 0"
+        )
         self.hw_summary_lbl.setText(summary_txt)
         self.status_lbl.setText(summary_txt)
         rows: list[tuple[str, str, str, str, str, str]] = []
@@ -598,7 +602,7 @@ class VerifyMeshDialog(QDialog):
                     (
                         r.card_id,
                         "REFUSED",
-                        "dielectric",
+                        "volumetric",
                         "—",
                         "—",
                         ", ".join(r.planned_cross_solvers) or r.message,

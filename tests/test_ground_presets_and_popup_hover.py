@@ -322,7 +322,7 @@ def test_all_presets_orientation_and_real_ground_placement():
     }
 
     presets = all_presets()
-    assert len(presets) == 99
+    assert len(presets) == 113
     for p in presets:
         key = p["key"]
         doc = preset_document(p)

@@ -35,6 +35,7 @@ INCLUDE_CUPY = BUNDLE_CUDA or HOST_CUDA
 
 datas = [
     (str(ASSETS), "emfieldbench/ui/assets"),
+    (str(ROOT / "benchmarks" / "hardware"), "benchmarks/hardware"),
     (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "NOTICE"), "."),
     (str(ROOT / "README.md"), "."),

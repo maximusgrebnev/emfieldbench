@@ -167,7 +167,8 @@ def test_visible_backend_groups_platform_matrix():
     )
     assert g_mac[1][1] == ("nec2c",)
 
-    # macOS advanced (show_experimental=True): Experimental section revealed
+    # macOS advanced (show_experimental=True): Experimental section holds only
+    # truly experimental solvers (never CUDA gpu_dense)
     g_mac_exp = visible_backend_groups(
         show_experimental=True, platform_name="darwin", metal_available=True
     )
@@ -176,7 +177,21 @@ def test_visible_backend_groups_platform_matrix():
         "backend_grp_experimental",
         "backend_grp_external",
     ]
-    assert g_mac_exp[1][1] == ("matrix_free", "gpu_dense")
+    assert g_mac_exp[1][1] == ("matrix_free",)
+    assert "gpu_dense" not in g_mac_exp[1][1]
+
+    # macOS pinned project referencing gpu_dense places it in Internal, not Experimental
+    g_mac_pin_cuda = visible_backend_groups(
+        show_experimental=False,
+        platform_name="darwin",
+        metal_available=True,
+        pinned_backend="gpu_dense",
+    )
+    assert [k for k, _ in g_mac_pin_cuda] == [
+        "backend_grp_internal",
+        "backend_grp_external",
+    ]
+    assert "gpu_dense" in g_mac_pin_cuda[0][1]
 
     # macOS pinned experimental project keeps only that solver visible
     g_mac_pin = visible_backend_groups(
@@ -199,16 +214,18 @@ def test_visible_backend_groups_platform_matrix():
     assert "gpu_dense" in g_lin_cuda[0][1]
     assert "gpu_metal" not in g_lin_cuda[0][1]
 
-    # Linux without CUDA: neither gpu_metal nor gpu_dense in default view
+    # Linux without CUDA: gpu_dense stays in Internal (disabled in UI), never Experimental
     g_lin_cpu = visible_backend_groups(
-        show_experimental=False, platform_name="linux", cuda_available=False
+        show_experimental=True, platform_name="linux", cuda_available=False
     )
     assert g_lin_cpu[0][1] == (
         "galerkin_pws",
         "rwg_surface",
         "hmat",
         "galerkin_dense",
+        "gpu_dense",
     )
+    assert g_lin_cpu[1][1] == ("matrix_free",)
 
 
 def test_settings_toggle_pinned_project_and_ground_tooltips(tmp_path: Path):
@@ -269,7 +286,10 @@ def test_settings_toggle_pinned_project_and_ground_tooltips(tmp_path: Path):
             codes = combo.backend_codes()
             assert "hmat" in codes
             assert "matrix_free" in codes
-            assert "gpu_dense" in codes
+            if sys.platform == "darwin" and not cuda_ok:
+                assert "gpu_dense" not in codes
+            else:
+                assert "gpu_dense" in codes
             assert "reference_dense" not in codes
             assert "mixed_dense" not in codes
             assert "auto" not in codes

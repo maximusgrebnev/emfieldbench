@@ -482,6 +482,9 @@ SURFACE_TEMPLATES: tuple[str, ...] = (
     "adaptive_null_array",
     "patch_corp_array",
     "corporate_power_divider",
+    "patch_inset_substrate",
+    "patch_stacked_substrate",
+    "dielectric_dra",
 )
 
 #: Default design frequency [MHz] for each solid 3D surface template.
@@ -508,6 +511,9 @@ SURFACE_DEFAULT_FREQ_MHZ: dict[str, float] = {
     "adaptive_null_array": 2450.0,
     "patch_corp_array": 5800.0,
     "corporate_power_divider": 5800.0,
+    "patch_inset_substrate": 2450.0,
+    "patch_stacked_substrate": 5800.0,
+    "dielectric_dra": 3500.0,
 }
 
 #: Headless parameter schema per solid 3D surface template.
@@ -759,6 +765,40 @@ SURFACE_PARAM_SPECS: dict[
         ("height_m", "s3d_p_height", "mm", 0.1, 500.0, 2, 0.1, lambda lam: 0.01935 * lam),
         ("ground_pad_m", "s3d_p_gnd_pad", "mm", 1.0, 4000.0, 2, 0.5, lambda lam: 0.220 * lam),
         ("mesh_subdiv", "s3d_p_mesh_sub", "int", 1, 3, 0, 1, lambda _lam: 1),
+    ],
+    "patch_inset_substrate": [
+        ("patch_l_m", "s3d_p_patch_l", "mm", 1.0, 5000.0, 2, 0.2, lambda lam: 0.3314 * lam),
+        ("patch_w_m", "s3d_p_patch_w", "mm", 1.0, 5000.0, 2, 0.2, lambda lam: 0.3955 * lam),
+        ("height_m", "s3d_p_sub_h", "mm", 0.1, 500.0, 3, 0.1, lambda _lam: 0.001575),
+        ("inset_depth_m", "s3d_p_inset_d", "mm", 0.0, 2000.0, 2, 0.2, lambda lam: 0.0940 * lam),
+        ("inset_gap_m", "s3d_p_inset_g", "mm", 0.1, 500.0, 2, 0.1, lambda _lam: 0.0012),
+        ("feed_line_w_m", "s3d_p_line_w", "mm", 0.1, 500.0, 2, 0.1, lambda _lam: 0.0048),
+        ("feed_line_l_m", "s3d_p_feed_l", "mm", 0.5, 2000.0, 2, 0.5, lambda _lam: 0.0050),
+        ("nx_patch", "s3d_p_nx_patch", "int", 6, 36, 0, 2, lambda _lam: 18),
+        ("ny_patch", "s3d_p_ny_patch", "int", 6, 36, 0, 2, lambda _lam: 10),
+    ],
+    "patch_stacked_substrate": [
+        ("patch_l_m", "s3d_p_patch_l", "mm", 1.0, 5000.0, 2, 0.2, lambda lam: 0.2600 * lam),
+        ("patch_w_m", "s3d_p_patch_w", "mm", 1.0, 5000.0, 2, 0.2, lambda lam: 0.3300 * lam),
+        ("height_m", "s3d_p_sub_h", "mm", 0.1, 500.0, 3, 0.05, lambda _lam: 0.000508),
+        ("par_l_m", "s3d_p_par_l", "mm", 1.0, 5000.0, 2, 0.2, lambda lam: 0.3350 * lam),
+        ("par_w_m", "s3d_p_par_w", "mm", 1.0, 5000.0, 2, 0.2, lambda lam: 0.3800 * lam),
+        ("spacer_h_m", "s3d_p_spacer_h", "mm", 0.1, 500.0, 3, 0.1, lambda _lam: 0.001600),
+        ("inset_depth_m", "s3d_p_inset_d", "mm", 0.0, 2000.0, 2, 0.2, lambda lam: 0.0650 * lam),
+        ("inset_gap_m", "s3d_p_inset_g", "mm", 0.05, 500.0, 2, 0.1, lambda _lam: 0.0005),
+        ("feed_line_w_m", "s3d_p_line_w", "mm", 0.1, 500.0, 2, 0.1, lambda _lam: 0.0011),
+        ("feed_line_l_m", "s3d_p_feed_l", "mm", 0.5, 2000.0, 2, 0.5, lambda _lam: 0.0025),
+        ("nx_patch", "s3d_p_nx_patch", "int", 6, 36, 0, 2, lambda _lam: 12),
+        ("ny_patch", "s3d_p_ny_patch", "int", 6, 36, 0, 2, lambda _lam: 8),
+    ],
+    "dielectric_dra": [
+        ("dra_radius_m", "s3d_p_dra_r", "mm", 1.0, 2000.0, 2, 0.5, lambda lam: 0.1325 * lam),
+        ("dra_height_m", "s3d_p_dra_h", "mm", 1.0, 2000.0, 2, 0.5, lambda lam: 0.2510 * lam),
+        ("probe_height_m", "s3d_p_probe_h", "mm", 0.5, 2000.0, 2, 0.2, lambda lam: 0.2405 * lam),
+        ("probe_gap_m", "s3d_p_probe_g", "mm", 0.05, 500.0, 2, 0.1, lambda _lam: 0.0004),
+        ("probe_width_m", "s3d_p_probe_w", "mm", 0.2, 500.0, 2, 0.1, lambda _lam: 0.0010),
+        ("n_az", "s3d_p_n_az", "int", 8, 32, 0, 2, lambda _lam: 16),
+        ("n_z", "s3d_p_n_z", "int", 2, 10, 0, 1, lambda _lam: 5),
     ],
 }
 
@@ -1255,6 +1295,103 @@ def build_surface_mesh_from_spec(
             ground_pad_m=p["ground_pad_m"],
             mesh_subdiv=int(round(p["mesh_subdiv"])),
         )
+    elif tpl == "patch_inset_substrate":
+        from .substrate_25d import build_inset_microstrip_patch
+
+        sub_obj = (
+            spec.get("substrate") if isinstance(spec, dict) else getattr(spec, "substrate", None)
+        )
+        eps_r_hint = 2.2
+        if sub_obj is not None:
+            layers_s = (
+                sub_obj.get("layers")
+                if isinstance(sub_obj, dict)
+                else getattr(sub_obj, "layers", None)
+            )
+            if layers_s:
+                eps_r_hint = float(layers_s[0].get("eps_r", 2.2))
+        verts, tris, edges, feeds, meta = build_inset_microstrip_patch(
+            design_freq_hz,
+            patch_l_m=p["patch_l_m"],
+            patch_w_m=p["patch_w_m"],
+            height_m=p["height_m"],
+            inset_depth_m=p["inset_depth_m"],
+            inset_gap_m=p["inset_gap_m"],
+            feed_line_w_m=p["feed_line_w_m"],
+            feed_line_l_m=p["feed_line_l_m"],
+            nx_patch=int(round(p["nx_patch"])),
+            ny_patch=int(round(p["ny_patch"])),
+            eps_r=eps_r_hint,
+        )
+    elif tpl == "patch_stacked_substrate":
+        from .substrate_25d import build_stacked_substrate_patch
+
+        sub_obj = (
+            spec.get("substrate") if isinstance(spec, dict) else getattr(spec, "substrate", None)
+        )
+        eps_r_hint = 3.48
+        if sub_obj is not None:
+            layers_s = (
+                sub_obj.get("layers")
+                if isinstance(sub_obj, dict)
+                else getattr(sub_obj, "layers", None)
+            )
+            if layers_s:
+                eps_r_hint = float(layers_s[0].get("eps_r", 3.48))
+        verts, tris, edges, feeds, meta = build_stacked_substrate_patch(
+            design_freq_hz,
+            patch_l_m=p["patch_l_m"],
+            patch_w_m=p["patch_w_m"],
+            height_m=p["height_m"],
+            par_l_m=p["par_l_m"],
+            par_w_m=p["par_w_m"],
+            spacer_h_m=p["spacer_h_m"],
+            inset_depth_m=p["inset_depth_m"],
+            inset_gap_m=p["inset_gap_m"],
+            feed_line_w_m=p["feed_line_w_m"],
+            feed_line_l_m=p["feed_line_l_m"],
+            nx_patch=int(round(p["nx_patch"])),
+            ny_patch=int(round(p["ny_patch"])),
+            eps_r=eps_r_hint,
+        )
+    elif tpl == "dielectric_dra":
+        from .pmchwt import build_dra_over_ground_mesh
+
+        vd, td, ed, vp, tp, ep, feeds_p, meta = build_dra_over_ground_mesh(
+            design_freq_hz,
+            dra_radius_m=p["dra_radius_m"],
+            dra_height_m=p["dra_height_m"],
+            probe_height_m=p["probe_height_m"],
+            probe_gap_m=p["probe_gap_m"],
+            probe_width_m=p["probe_width_m"],
+            n_az=int(round(p["n_az"])),
+            n_z=int(round(p["n_z"])),
+        )
+        # Combined mesh for 3D viewer / audit; PMCHWT backend uses exact separated components
+        v_off = len(vd)
+        t_off = len(td)
+        verts = np.vstack([vd, vp])
+        tris = np.vstack([td, tp + v_off])
+        edges = list(ed) + [
+            RwgEdge(
+                e.u + v_off,
+                e.v + v_off,
+                e.t_plus + t_off,
+                e.opp_plus + v_off,
+                (e.t_minus + t_off) if e.t_minus >= 0 else -1,
+                (e.opp_minus + v_off) if e.opp_minus >= 0 else -1,
+                e.length,
+            )
+            for e in ep
+        ]
+        feeds = [(len(ed) + ei, vc) for ei, vc in feeds_p]
+        meta = dict(meta)
+        meta["dra_split"] = {
+            "n_d_verts": int(v_off),
+            "n_d_tris": int(t_off),
+            "n_d_edges": int(len(ed)),
+            "n_p_edges": int(len(ep)),
+        }
     else:  # pragma: no cover
         raise ValueError(f"Unknown 3D surface template: {tpl!r}")
 

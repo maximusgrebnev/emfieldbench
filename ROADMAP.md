@@ -27,7 +27,7 @@
   with a full audit trail (`diagnostics['auto_selection']`), reproducible
   bake-off dashboards, decision report `docs/SOLVER_SELECTION.md`.
 
-### Solver portfolio (current, verified 2026-12-26)
+### Solver portfolio (current, verified 2027-01-01 — `v0.3.0`)
 
 - **`[CPU] PWS Exact-Kernel MoM (FP64)` (`galerkin_pws`) — default wire solver**
   (formulation `AFB-EFIE-PWS-3.0`): Piecewise-Sinusoidal Galerkin basis + exact
@@ -39,7 +39,8 @@
   (formulation `AFB-EFIE-RWG-3D-1.0`): Rao–Wilton–Glisson triangular-patch EFIE
   with exact Wilton `1/R` singularity extraction, PEC image ground, sheet loss,
   and multi-core CPU parallel assembly/accumulation (`3.6×–4.1×` on 10-core
-  Apple Silicon) — **20 solid 3D templates** (patches, E-shaped & truncated-corner
+  Apple Silicon) — **25 solid 3D templates** (patches, inset & stacked Dual-PCB
+  substrate patches, dielectric DRAs, corporate-feed arrays, E-shaped & truncated-corner
   CP patches, 2×2 sequential-rotation CP array, 77 GHz 1×8 series-fed radar array,
   Vivaldi 4-el TSA & dual-pol egg-crate UWB array, airborne conformal cylindrical
   & adaptive nulling arrays, LEO 19-el hex AESA & 37-el DRA, stacked 4×4 satcom
@@ -72,8 +73,15 @@
 
 ### Presets & parametric builders
 
-- **96 built-in presets across 10 engineering categories**, every built-in
+- **113 built-in presets across 11 engineering categories**, every built-in
   CLI-replay verified to the same model hash, including:
+  - **Dielectric & PCB Substrates (14 `Trusted` presets — `v0.3.0`):** Single-layer
+    Rogers RT/duroid 5880 (2.45 GHz), FR-4 (5.8 GHz), RO3003 mmWave (28 GHz),
+    RO3010 GPS L1 (1.575 GHz), GOST FAF-4D X-Band (10 GHz), Alumina 3.5 GHz DRA
+    (`pmchwt_rwg`), plus 8 multi-layer / Dual-PCB stackups (2-layer embedded
+    RO4003C+ABS radome, 3-layer Dual-PCB 5.8 GHz, Ku-Band 12 GHz & Ka-Band 20 GHz
+    2×2 RHCP Satcom SOTM arrays, L-Band 1.62 GHz Iridium Dual-PCB CP patch, FPV
+    5.8 GHz 2×2 Seq-Rot RHCP array & radome patch, UAV 915 MHz ELRS Dual-PCB CP).
   - **Satcom, Spacecraft & Airborne / Radar AESAs (15 presets, 10 native 3D RWG templates):** LEO 19-el
     hex AESA, 4×4 stacked satcom patch, Taylor-tapered Ka-band SOTM array,
     37-el LEO multi-beam DRA, Airborne X-band fire-control fighter AESA,
@@ -142,7 +150,7 @@
 
 ---
 
-## 🚧 Active Track — `v0.3.0` Scale, Native Kernels, Trust & Dielectric MoM (`AFB-11`…`AFB-15`, M10 Pt 2)
+## ✅ Shipped — `v0.3.0` Scale, Native Kernels, Trust & Dielectric MoM (`AFB-11`…`AFB-15`, 5/5 Shipped)
 
 ### `AFB-11` — CAD Mesh Import (`.stl`/`.obj`) & Parametric Arbitrary-Ring Custom AESA ✅
 
@@ -167,14 +175,15 @@
 - **Audited Spec:** [AFB-14_Trust_Convergence_Benchmarks.md](docs/plans/v0.3.0/specs/AFB-14_Trust_Convergence_Benchmarks.md) · **Benchmarks:** [docs/HARDWARE_BENCHMARKS.md](docs/HARDWARE_BENCHMARKS.md)
 - **1-Click Mesh Convergence Verification (`analysis/convergence.py`, CLI `emfieldbench verify-mesh`, MCP `em_verify_mesh`, GUI `Verify Mesh`):** Automatically refines thin-wire segments, 3D parametric RWG templates, or imported CAD meshes (conformal 1-to-4 midpoint subdivision preserving connected feed slits) by `~1.4×`, re-solves baseline vs refined models (auto-routing dense RWG overflow to `hmat`), and stamps `Δ|S11|`, `|ΔΓ|`, `ΔZin`, `ΔGain`, `ΔAR`, power-balance residual, and `CONVERGED / MARGINAL / NOT CONVERGED` verdict into the `Solve Results` card, live banner, and vector PDF dossier (`report --verify-mesh`).
 - **Explicit Validity Envelope & Physics-Regime Audit (`analysis/trust.py`, CLI `emfieldbench trust-audit`, GUI Trust Pill):** Deterministic pre- and post-solve audit across thin-wire (`Δ/λ`, `a/Δ`, `a/λ`, wire proximity, low-height Fresnel ground) and 3D RWG surfaces (`median`/`max` edge/λ, sliver angles, explicit PEC-in-air substrate disclosure citing `AFB-15`, lossless power balance, linear residual, passivity), wired into `em_solve`, PDF dossiers, and the clickable theme-aware banner Trust pill (`TRUSTED / CAUTION / WARNING`).
-- **Public Measured-Hardware & Cross-Solver Benchmark Suite (`benchmarks/hardware/`, `benchmarks/hardware.py`, CLI `emfieldbench hw-bench`):** 8 versioned, SHA-256 hash-verified `emfieldbench/hardware-benchmark@0.1` cards — 6 runnable IEEE/NBS/Kraus/Balanis/Yang/Hall wire & 3D RWG benchmarks passing within published ± error bars with live `nec2c` cross-validation and Matplotlib overlay plot export, plus 2 honest-refusal dielectric cards (`hw-007` Mie sphere, `hw-008` Rogers RT/duroid 5880 patch) awaiting `AFB-15`/`AFB-16` (`tests/test_afb14_trust_convergence_benchmarks.py`).
+- **Public Measured-Hardware & Cross-Solver Benchmark Suite (`benchmarks/hardware/`, `benchmarks/hardware.py`, CLI `emfieldbench hw-bench`):** 9 versioned, SHA-256 hash-verified `emfieldbench/hardware-benchmark@0.1` cards — 8 runnable IEEE/NBS/Kraus/Balanis/Yang/Hall/Mie/Rogers wire, 3D RWG & dielectric benchmarks passing within published ± error bars with live `nec2c` & Mie cross-validation and Matplotlib overlay plot export, plus 1 honest-refusal volumetric inhomogeneous card (`hw-009`) awaiting `AFB-16` (`tests/test_afb14_trust_convergence_benchmarks.py`, `tests/test_afb15_dielectric_mom.py`).
 
-### `AFB-15` — Native Dielectric & Planar Substrate MoM (PMCHWT & 2.5D Multilayer)
+### `AFB-15` — Native Dielectric & Planar Substrate MoM (PMCHWT & 2.5D Multilayer) ✅
 
-- **PMCHWT Homogeneous 3D Dielectric RWG MoM:** Coupled electric + magnetic surface currents `(J_s, M_s)` on triangular surface meshes extending the native Rust + Apple Metal + NVIDIA CUDA MoM stack to finite homogeneous dielectric bodies (`ε_r`, `tan δ`, `μ_r`) — unlocking radomes, dielectric lenses, dielectric resonator antennas (DRAs), plastic device housings, and finite patch substrates with zero volumetric air-box meshing.
-- **2.5D Multilayer Planar Green's Function MoM:** Stratified planar dielectric stackups (FR-4, Rogers RO4350B / RT5880, Isola, Megtron, prepreg/core/soldermask) with vertical via/probe transitions for fast full-wave modeling of microstrip patches, stacked patches, CPW lines, and planar phased arrays.
+- **Audited Spec:** [AFB-15_Dielectric_PMCHWT_and_25D_Substrate_MoM.md](docs/plans/v0.3.0/specs/AFB-15_Dielectric_PMCHWT_and_25D_Substrate_MoM.md)
+- **Track A — PMCHWT Homogeneous 3D Dielectric RWG MoM (`formulation/pmchwt.py`, `--backend pmchwt_rwg`, `AFB-PMCHWT-RWG-3D-1.0`):** Coupled electric + magnetic surface currents `(J_s, M_s)` on closed triangular meshes with exact Wilton `1/R` + Graglia `∇(1/R)` + cubic Duffy edge-clustered singularity extraction, coupled PEC+dielectric DRA excitation over PEC ground (`dielectric_dra` template + `alumina_dra_3500` preset), closed-form analytical Mie (1908) series oracle (`emfieldbench mie-rcs`), and `hw-007-mie-dielectric-sphere-ref` PASS (`-29.99` vs `-30.11 dBsm` monostatic, `-15.80` vs `-15.89 dBsm` forward).
+- **Track B — 2.5D Multilayer & Dual-PCB Planar Grounded-Substrate MPIE MoM (`formulation/substrate_25d.py`, `--backend multilayer_25d_mom`, `AFB-MPIE-25D-SUBSTRATE-1.0`):** Arbitrary $L$-layer grounded dielectric stackups and exact multi-elevation embedded/stacked conductors (Michalski–Zheng Formulation C `with_conductor_elevations`, bounded Fresnel `_tl_cascade`, 1st-quadrant deformed Sommerfeld contour avoiding $\text{TM}_0/\text{TE}_1$ poles, quasi-static multi-image + Wilton `1/R` extraction, multi-elevation reciprocity far-field & $\text{TM}_0$ surface-wave power balance `0.16%`, and multi-port edge-group preservation) backed by a **22-material commercial & GOST RF substrate library** (`formulation/materials.py`: Rogers RT/duroid 5880/5870, RO3003/RO3006/RO3010, RO4003C/RO4350B, Taconic TLY-5, Isola I-Tera MT40 / Astra MT77, Megtron 6, Arlon AD255C, FAF-4D, FLAN-10, FR-4, PTFE, Alumina, Quartz, ABS/PC; CLI `emfieldbench materials` & `--substrate-layer`, MCP `em_list_materials`), `patch_inset_substrate` & `patch_stacked_substrate` templates, **14 verified `Trusted` presets** in the dedicated `Dielectric & PCB Substrates` group (single-layer, radome, Dual-PCB Ku/Ka/L-band Satcom, FPV 5.8 GHz, and UAV 915 MHz ELRS), `hw-008-rogers-patch-substrate-ref` PASS (`SWR 1.11`, `7.08 dBi` vs Balanis `1.15 ± 0.25`, `7.20 ± 0.60 dBi`), Trust audit integration, and interactive GUI multi-layer Stackup editor.
 
-### M10 — Multi-Port Arrays & External Matching / Circuit Cascade
+### 🚧 Active Next (`v0.3.x`) — M10 Part 2: External Matching / Circuit Cascade
 
 - **Part 1 (✅ shipped — delivered by `AFB-05` in `v0.2.0`):** Multi-port `Y`/`Z`/`S`
   matrix (reciprocity-gated `S_ij = S_ji`, passivity `I − SᴴS > 0`, radiation

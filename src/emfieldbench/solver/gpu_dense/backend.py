@@ -484,6 +484,29 @@ class GpuDenseBackend:
         spec = doc.primary_surface
         if spec is None:  # pragma: no cover
             raise ModelGuardError("surface solve called without a SurfaceSpec")
+        if spec.template == "dielectric_dra" or (
+            spec.substrate is not None and spec.substrate.model == "pmchwt_3d"
+        ):
+            from ..pmchwt_rwg import PmchwtRwgBackend
+
+            sub_opts = SolverOptions(
+                backend="pmchwt_rwg",
+                precision="fp64",
+                extra={"multiport_basis": multiport_basis},
+            )
+            return PmchwtRwgBackend().solve(problem, sub_opts)
+        if spec.substrate is not None and spec.substrate.model == "multilayer_25d":
+            from ..multilayer_25d_mom import Multilayer25dMomBackend
+
+            sub_extra: dict[str, Any] = {"multiport_basis": multiport_basis}
+            if prebuilt_surface_mesh is not None:
+                sub_extra["prebuilt_surface_mesh"] = prebuilt_surface_mesh
+            sub_opts = SolverOptions(
+                backend="multilayer_25d_mom",
+                precision="fp64",
+                extra=sub_extra,
+            )
+            return Multilayer25dMomBackend().solve(problem, sub_opts)
 
         gmode = doc.ground.mode
         if gmode == "real" and doc.setup.ground_impedance_mode == "sommerfeld":

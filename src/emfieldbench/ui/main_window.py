@@ -1572,8 +1572,8 @@ def _make_workbench_class():
             )
             self.top_preset_combo.setMinimumContentsLength(8)
             self.top_preset_combo.setMinimumWidth(130)
-            # Expand to fit long array names on wide screens while shrinking cleanly on laptops.
-            self.top_preset_combo.setMaximumWidth(420)
+            # Expand to fit long preset names on wide screens while shrinking cleanly on laptops.
+            self.top_preset_combo.setMaximumWidth(540)
             self.top_preset_combo.setSizePolicy(
                 QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
             )
@@ -2757,6 +2757,148 @@ def _make_workbench_class():
             self.aesa_bar.setVisible(False)
             splay.addWidget(self.aesa_bar)
 
+            # AFB-15 Dielectric / Planar Substrate Material selector bar
+            self.substrate_bar = QFrame()
+            self.substrate_bar.setObjectName("InfoCard")
+            sub_outer = QVBoxLayout(self.substrate_bar)
+            sub_outer.setContentsMargins(10, 6, 10, 6)
+            sub_outer.setSpacing(6)
+
+            # Row 0: Multi-layer stackup layer selector pills + per-layer h + Add/Remove
+            self._sub_active_layer_idx: int = 0
+            self.sub_stack_row = QWidget()
+            self._sub_stack_lay = QHBoxLayout(self.sub_stack_row)
+            self._sub_stack_lay.setContentsMargins(0, 0, 0, 0)
+            self._sub_stack_lay.setSpacing(4)
+            self.sub_stack_lbl = self._lbl("s3d_sub_layers")
+            self.sub_stack_lbl.setObjectName("Subtle")
+            self.sub_stack_lbl.setSizePolicy(
+                QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
+            )
+            self._sub_layer_pills_box = QWidget()
+            self._sub_layer_pills_lay = QHBoxLayout(self._sub_layer_pills_box)
+            self._sub_layer_pills_lay.setContentsMargins(0, 0, 0, 0)
+            self._sub_layer_pills_lay.setSpacing(4)
+            self._sub_layer_pills: list[QPushButton] = []
+            self.sub_layer_h_lbl = self._lbl("s3d_sub_layer_h")
+            self.sub_layer_h_lbl.setObjectName("Subtle")
+            self.sub_layer_h_lbl.setSizePolicy(
+                QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
+            )
+            self.sub_layer_h_spin = QDoubleSpinBox()
+            self.sub_layer_h_spin.setRange(0.05, 500.0)
+            self.sub_layer_h_spin.setDecimals(3)
+            self.sub_layer_h_spin.setSingleStep(0.1)
+            self.sub_layer_h_spin.setFixedWidth(74)
+            disable_wheel_scroll(self.sub_layer_h_spin)
+            self.sub_layer_h_spin.editingFinished.connect(
+                self._on_substrate_layer_h_committed
+            )
+            self.btn_sub_add_layer = QPushButton(self.T("s3d_sub_add_layer"))
+            self.btn_sub_add_layer.setObjectName("SegBtn")
+            self.btn_sub_add_layer.setFixedHeight(24)
+            self.btn_sub_add_layer.setStyleSheet("padding: 0px 7px;")
+            self.btn_sub_add_layer.clicked.connect(self._on_substrate_add_layer)
+            self.btn_sub_del_layer = QPushButton(self.T("s3d_sub_del_layer"))
+            self.btn_sub_del_layer.setObjectName("SegBtn")
+            self.btn_sub_del_layer.setFixedSize(26, 24)
+            self.btn_sub_del_layer.setStyleSheet("padding: 0px;")
+            self.btn_sub_del_layer.clicked.connect(self._on_substrate_del_layer)
+            self._sub_stack_lay.addWidget(self.sub_stack_lbl)
+            self._sub_stack_lay.addWidget(self._sub_layer_pills_box)
+            self._sub_stack_lay.addStretch(1)
+            self._sub_stack_lay.addWidget(self.sub_layer_h_lbl)
+            self._sub_stack_lay.addWidget(self.sub_layer_h_spin)
+            self._sub_stack_lay.addWidget(self.btn_sub_add_layer)
+            self._sub_stack_lay.addWidget(self.btn_sub_del_layer)
+            self.sub_stack_row.setVisible(False)
+            sub_outer.addWidget(self.sub_stack_row)
+
+            sub_lay = QHBoxLayout()
+            sub_lay.setContentsMargins(0, 0, 0, 0)
+            sub_lay.setSpacing(6)
+            self.sub_mat_lbl = self._lbl("s3d_sub_lbl")
+            self.sub_mat_lbl.setSizePolicy(
+                QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
+            )
+            self.sub_mat_combo = CleanComboBox()
+            self.sub_mat_combo.setObjectName("CompactCombo")
+            self.sub_mat_combo.setMinimumWidth(160)
+            self.sub_mat_combo.currentIndexChanged.connect(
+                self._on_substrate_material_changed
+            )
+            self.sub_eps_lbl = self._lbl("s3d_sub_eps")
+            self.sub_eps_lbl.setSizePolicy(
+                QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
+            )
+            self.sub_eps_spin = QDoubleSpinBox()
+            self.sub_eps_spin.setRange(1.0, 100.0)
+            self.sub_eps_spin.setDecimals(2)
+            self.sub_eps_spin.setSingleStep(0.1)
+            self.sub_eps_spin.setFixedWidth(68)
+            disable_wheel_scroll(self.sub_eps_spin)
+            self.sub_eps_spin.editingFinished.connect(
+                self._on_substrate_values_committed
+            )
+            self.sub_tand_lbl = self._lbl("s3d_sub_tand")
+            self.sub_tand_lbl.setSizePolicy(
+                QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
+            )
+            self.sub_tand_spin = QDoubleSpinBox()
+            self.sub_tand_spin.setRange(0.0, 0.5)
+            self.sub_tand_spin.setDecimals(4)
+            self.sub_tand_spin.setSingleStep(0.0005)
+            self.sub_tand_spin.setFixedWidth(78)
+            disable_wheel_scroll(self.sub_tand_spin)
+            self.sub_tand_spin.editingFinished.connect(
+                self._on_substrate_values_committed
+            )
+            sub_lay.addWidget(self.sub_mat_lbl)
+            sub_lay.addWidget(self.sub_mat_combo, 1)
+            sub_lay.addWidget(self.sub_eps_lbl)
+            sub_lay.addWidget(self.sub_eps_spin)
+            sub_lay.addWidget(self.sub_tand_lbl)
+            sub_lay.addWidget(self.sub_tand_spin)
+            sub_outer.addLayout(sub_lay)
+
+            # Row 2: commercial standard thickness quick-pick chips + max-freq badge
+            self.sub_thick_row = QWidget()
+            self._sub_thick_lay = QHBoxLayout(self.sub_thick_row)
+            self._sub_thick_lay.setContentsMargins(0, 0, 0, 0)
+            self._sub_thick_lay.setSpacing(4)
+            self.sub_thick_lbl = self._lbl("s3d_sub_std_h")
+            self.sub_thick_lbl.setObjectName("Subtle")
+            self.sub_thick_lbl.setSizePolicy(
+                QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
+            )
+            self._sub_thick_chips_box = QWidget()
+            self._sub_thick_chips_lay = QHBoxLayout(self._sub_thick_chips_box)
+            self._sub_thick_chips_lay.setContentsMargins(0, 0, 0, 0)
+            self._sub_thick_chips_lay.setSpacing(4)
+            self._sub_thick_chips: list[QPushButton] = []
+            self.sub_maxf_lbl = QLabel("")
+            self.sub_maxf_lbl.setObjectName("Subtle")
+            self.sub_maxf_lbl.setSizePolicy(
+                QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
+            )
+            self._sub_thick_lay.addWidget(self.sub_thick_lbl)
+            self._sub_thick_lay.addWidget(self._sub_thick_chips_box)
+            self._sub_thick_lay.addStretch(1)
+            self._sub_thick_lay.addWidget(self.sub_maxf_lbl)
+            self.sub_thick_row.setVisible(False)
+            sub_outer.addWidget(self.sub_thick_row)
+
+            self._reg(lambda: (
+                self.substrate_bar.setToolTip(self.T("s3d_sub_tip")),
+                self.btn_sub_add_layer.setText(self.T("s3d_sub_add_layer")),
+                self.btn_sub_add_layer.setToolTip(self.T("s3d_sub_add_tip")),
+                self.btn_sub_del_layer.setText(self.T("s3d_sub_del_layer")),
+                self.btn_sub_del_layer.setToolTip(self.T("s3d_sub_del_tip")),
+                self._refill_substrate_combo(),
+                self._populate_substrate_bar(),
+            ))
+            splay.addWidget(self.substrate_bar)
+
             self._surface_params_card = QFrame()
             self._surface_params_card.setObjectName("InfoCard")
             self.surface_param_form = QFormLayout(self._surface_params_card)
@@ -3908,9 +4050,496 @@ def _make_workbench_class():
                     sp.blockSignals(True)
                     sp.setValue(disp_val)
                     sp.blockSignals(False)
+                self._populate_substrate_bar()
                 self._update_aesa_footprint_banner()
             finally:
                 self._populating_surface_panel = False
+
+        def _refill_substrate_combo(self) -> None:
+            from ..formulation.materials import list_materials
+
+            if not hasattr(self, "sub_mat_combo"):
+                return
+            cur = str(self.sub_mat_combo.currentData() or "air")
+            self.sub_mat_combo.blockSignals(True)
+            self.sub_mat_combo.clear()
+            for mat in list_materials():
+                self.sub_mat_combo.addItem(mat.label(self.lang), mat.key)
+            self.sub_mat_combo.addItem(self.T("s3d_sub_custom"), "custom")
+            idx = self.sub_mat_combo.findData(cur)
+            self.sub_mat_combo.setCurrentIndex(idx if idx >= 0 else 0)
+            self.sub_mat_combo.blockSignals(False)
+
+        def _layer_material_key(
+            self,
+            sub: Any,
+            layer_idx: int,
+        ) -> tuple[str, Any]:
+            from ..formulation.materials import find_material
+
+            if sub is None or not sub.layers:
+                return "air", None
+            idx = max(0, min(int(layer_idx), len(sub.layers) - 1))
+            layer = sub.layers[idx]
+            lname = str(layer.get("name", "") or "").strip()
+            eps_l = float(layer.get("eps_r", 1.0))
+            td_l = float(layer.get("tan_delta", 0.0))
+            if lname:
+                m_l = find_material(lname)
+                if (
+                    m_l is not None
+                    and abs(eps_l - m_l.eps_r) <= 1e-4
+                    and abs(td_l - m_l.tan_delta) <= 1e-5
+                ):
+                    return m_l.key, m_l
+            if idx == 0 and sub.material:
+                m0 = find_material(sub.material)
+                if (
+                    m0 is not None
+                    and abs(eps_l - m0.eps_r) <= 1e-4
+                    and abs(td_l - m0.tan_delta) <= 1e-5
+                ):
+                    return m0.key, m0
+            if abs(eps_l - 1.0) <= 1e-6 and abs(td_l) <= 1e-6:
+                m_air = find_material("air")
+                return "air", m_air
+            return "custom", None
+
+        def _populate_substrate_bar(self) -> None:
+            if not hasattr(self, "substrate_bar") or self.doc is None:
+                return
+            spec = self.doc.primary_surface
+            if spec is None:
+                self.substrate_bar.setVisible(False)
+                return
+            from ..analysis.trust import _PLANAR_PATCH_TEMPLATES
+
+            show_sub = (
+                spec.substrate is not None
+                or spec.template in _PLANAR_PATCH_TEMPLATES
+                or spec.template == "dielectric_dra"
+            )
+            self.substrate_bar.setVisible(show_sub)
+            if not show_sub:
+                return
+            sub = spec.substrate
+            is_air = sub is None
+            n_layers = len(sub.layers) if (sub is not None and sub.layers) else 0
+            if n_layers == 0:
+                self._sub_active_layer_idx = 0
+            else:
+                self._sub_active_layer_idx = max(
+                    0, min(int(getattr(self, "_sub_active_layer_idx", 0)), n_layers - 1)
+                )
+            li = self._sub_active_layer_idx
+
+            # Row 0: Multi-layer stackup pills (shown for all active 2.5D substrates)
+            if hasattr(self, "sub_stack_row"):
+                for btn in self._sub_layer_pills:
+                    btn.setParent(None)
+                    btn.deleteLater()
+                self._sub_layer_pills.clear()
+                show_stack = (not is_air) and spec.template != "dielectric_dra"
+                self.sub_stack_row.setVisible(show_stack)
+                if show_stack and sub is not None:
+                    for idx_l, ld in enumerate(sub.layers):
+                        mk_l, m_obj = self._layer_material_key(sub, idx_l)
+                        h_mm_l = float(ld.get("thickness_m", 0.0)) * 1000.0
+                        eps_l = float(ld.get("eps_r", 1.0))
+                        td_l = float(ld.get("tan_delta", 0.0))
+                        full_name = (
+                            m_obj.label(self.lang)
+                            if m_obj is not None
+                            else f"Custom (εr={eps_l:g})"
+                        )
+                        pill = QPushButton(f"L{idx_l + 1} · {h_mm_l:g}")
+                        pill.setObjectName("SegBtn")
+                        pill.setCheckable(True)
+                        pill.setChecked(idx_l == li)
+                        pill.setFixedHeight(24)
+                        pill.setStyleSheet("padding: 0px 6px;")
+                        pill.setToolTip(
+                            f"L{idx_l + 1}: {full_name} · "
+                            f"εr={eps_l:g}, tan δ={td_l:g}, h={h_mm_l:g} mm"
+                        )
+                        pill.clicked.connect(
+                            lambda _chk=False, k_i=idx_l: self._on_substrate_select_layer(k_i)
+                        )
+                        self._sub_layer_pills_lay.addWidget(pill)
+                        self._sub_layer_pills.append(pill)
+                    multi = n_layers >= 2
+                    self.sub_layer_h_lbl.setVisible(multi)
+                    self.sub_layer_h_spin.setVisible(multi)
+                    self.btn_sub_del_layer.setVisible(multi)
+                    if multi:
+                        cur_lh = float(sub.layers[li].get("thickness_m", 0.001)) * 1000.0
+                        self.sub_layer_h_spin.blockSignals(True)
+                        self.sub_layer_h_spin.setValue(cur_lh)
+                        self.sub_layer_h_spin.blockSignals(False)
+
+            if is_air or sub is None:
+                mat_key, mat_resolved = "air", None
+                eps_v, td_v = 1.0, 0.0
+            else:
+                mat_key, mat_resolved = self._layer_material_key(sub, li)
+                eps_v = float(sub.layers[li]["eps_r"])
+                td_v = float(sub.layers[li].get("tan_delta", 0.0))
+
+            self.sub_mat_combo.blockSignals(True)
+            idx = self.sub_mat_combo.findData(mat_key)
+            if idx < 0:
+                idx = self.sub_mat_combo.findData("custom")
+            self.sub_mat_combo.setCurrentIndex(idx if idx >= 0 else 0)
+            self.sub_mat_combo.blockSignals(False)
+
+            self.sub_eps_spin.blockSignals(True)
+            self.sub_eps_spin.setValue(eps_v)
+            self.sub_eps_spin.setEnabled(not is_air)
+            self.sub_eps_spin.blockSignals(False)
+            self.sub_tand_spin.blockSignals(True)
+            self.sub_tand_spin.setValue(td_v)
+            self.sub_tand_spin.setEnabled(not is_air)
+            self.sub_tand_spin.blockSignals(False)
+
+            # Populate commercial standard thickness quick-pick chips + max-freq badge
+            if hasattr(self, "sub_thick_row"):
+                for btn in self._sub_thick_chips:
+                    btn.setParent(None)
+                    btn.deleteLater()
+                self._sub_thick_chips.clear()
+                std_hs = (
+                    tuple(mat_resolved.standard_thicknesses_mm)
+                    if (
+                        mat_resolved is not None
+                        and not is_air
+                        and spec.template != "dielectric_dra"
+                    )
+                    else ()
+                )
+                if std_hs:
+                    cur_h_mm = (
+                        float(sub.layers[li].get("thickness_m", 0.0)) * 1000.0
+                        if (sub is not None and sub.layers)
+                        else float(spec.params.get("height_m", 0.0)) * 1000.0
+                    )
+                    for th_mm in std_hs:
+                        btn = QPushButton(f"{th_mm:g}")
+                        btn.setObjectName("SegBtn")
+                        btn.setCheckable(True)
+                        btn.setChecked(abs(cur_h_mm - float(th_mm)) <= 0.015)
+                        btn.setFixedHeight(22)
+                        btn.setProperty("thickness_mm", float(th_mm))
+                        btn.clicked.connect(
+                            lambda _chk=False, v=float(th_mm): (
+                                self._on_substrate_thickness_chip(v)
+                            )
+                        )
+                        self._sub_thick_chips_lay.addWidget(btn)
+                        self._sub_thick_chips.append(btn)
+                    self.sub_maxf_lbl.setText(
+                        self.T("s3d_sub_max_f").format(f=mat_resolved.max_freq_ghz)
+                    )
+                    self.sub_thick_row.setVisible(True)
+                else:
+                    self.sub_maxf_lbl.setText("")
+                    self.sub_thick_row.setVisible(False)
+
+        def _on_substrate_select_layer(self, layer_idx: int) -> None:
+            self._sub_active_layer_idx = max(0, int(layer_idx))
+            self._populate_substrate_bar()
+
+        def _on_substrate_add_layer(self) -> None:
+            if self._populating_surface_panel or not self._is_surface_doc():
+                return
+            assert self.doc is not None
+            spec = self.doc.primary_surface
+            if spec is None or spec.substrate is None or spec.template == "dielectric_dra":
+                return
+            dd = self.doc.to_dict()
+            for ant in dd["antennas"]:
+                if ant.get("surface") is not None and isinstance(
+                    ant["surface"].get("substrate"), dict
+                ):
+                    sub_d = ant["surface"]["substrate"]
+                    layers_l = list(sub_d.get("layers") or [])
+                    if len(layers_l) == 1:
+                        # Default 2nd layer: ABS radome superstrate (1.5 mm)
+                        layers_l.append(
+                            {
+                                "name": "abs_radome",
+                                "thickness_m": 0.0015,
+                                "eps_r": 2.75,
+                                "tan_delta": 0.008,
+                                "mu_r": 1.0,
+                            }
+                        )
+                    elif len(layers_l) == 2 and float(layers_l[-1].get("eps_r", 1.0)) <= 1.2:
+                        # Spacer -> add upper Rogers RT/duroid 5880 PCB layer
+                        layers_l.append(
+                            {
+                                "name": "rogers_rt5880",
+                                "thickness_m": 0.000508,
+                                "eps_r": 2.2,
+                                "tan_delta": 0.0009,
+                                "mu_r": 1.0,
+                            }
+                        )
+                    else:
+                        layers_l.append(
+                            {
+                                "name": "air",
+                                "thickness_m": 0.0016,
+                                "eps_r": 1.0,
+                                "tan_delta": 0.0,
+                                "mu_r": 1.0,
+                            }
+                        )
+                    sub_d["layers"] = layers_l
+                    self._sub_active_layer_idx = len(layers_l) - 1
+                    break
+            self.apply_candidate(dd, "substrate add dielectric layer")
+
+        def _on_substrate_del_layer(self) -> None:
+            if self._populating_surface_panel or not self._is_surface_doc():
+                return
+            assert self.doc is not None
+            spec = self.doc.primary_surface
+            if spec is None or spec.substrate is None or len(spec.substrate.layers) <= 1:
+                return
+            dd = self.doc.to_dict()
+            li = max(0, min(self._sub_active_layer_idx, len(spec.substrate.layers) - 1))
+            for ant in dd["antennas"]:
+                if ant.get("surface") is not None and isinstance(
+                    ant["surface"].get("substrate"), dict
+                ):
+                    sub_d = ant["surface"]["substrate"]
+                    layers_l = list(sub_d.get("layers") or [])
+                    if len(layers_l) > 1:
+                        layers_l.pop(li)
+                        sub_d["layers"] = layers_l
+                        self._sub_active_layer_idx = max(0, min(li, len(layers_l) - 1))
+                    break
+            self.apply_candidate(dd, f"substrate remove layer L{li + 1}")
+
+        def _on_substrate_layer_h_committed(self) -> None:
+            if self._populating_surface_panel or not self._is_surface_doc():
+                return
+            assert self.doc is not None
+            spec = self.doc.primary_surface
+            if spec is None or spec.substrate is None or not spec.substrate.layers:
+                return
+            li = max(0, min(self._sub_active_layer_idx, len(spec.substrate.layers) - 1))
+            new_h_mm = float(self.sub_layer_h_spin.value())
+            cur_h_mm = float(spec.substrate.layers[li].get("thickness_m", 0.0)) * 1000.0
+            if abs(new_h_mm - cur_h_mm) <= 1e-6:
+                return
+            mk, _ = self._layer_material_key(spec.substrate, li)
+            eps_v = float(spec.substrate.layers[li]["eps_r"])
+            td_v = float(spec.substrate.layers[li].get("tan_delta", 0.0))
+            self._apply_surface_substrate(
+                mk, eps_v, td_v, thickness_mm=new_h_mm, layer_idx=li
+            )
+
+        def _apply_surface_substrate(
+            self,
+            mat_key: str,
+            eps_r: float,
+            tan_delta: float,
+            *,
+            thickness_mm: float | None = None,
+            layer_idx: int | None = None,
+        ) -> None:
+            if self.doc is None or not self._is_surface_doc():
+                return
+            spec = self.doc.primary_surface
+            if spec is None:
+                return
+            dd = self.doc.to_dict()
+            for ant in dd["antennas"]:
+                if ant.get("surface") is not None:
+                    cur_sub = ant["surface"].get("substrate")
+                    cur_layers = (
+                        list(cur_sub.get("layers") or [])
+                        if isinstance(cur_sub, dict)
+                        else []
+                    )
+                    li = (
+                        0
+                        if not cur_layers
+                        else max(
+                            0,
+                            min(
+                                int(
+                                    self._sub_active_layer_idx
+                                    if layer_idx is None
+                                    else layer_idx
+                                ),
+                                len(cur_layers) - 1,
+                            ),
+                        )
+                    )
+                    if (
+                        mat_key == "air"
+                        and spec.template != "dielectric_dra"
+                        and len(cur_layers) <= 1
+                    ):
+                        ant["surface"].pop("substrate", None)
+                        self._sub_active_layer_idx = 0
+                    else:
+                        sub_model = (
+                            "pmchwt_3d"
+                            if spec.template == "dielectric_dra"
+                            else "multilayer_25d"
+                        )
+                        if (
+                            thickness_mm is not None
+                            and spec.template != "dielectric_dra"
+                        ):
+                            h_m = round(max(float(thickness_mm), 0.05) * 1.0e-3, 9)
+                        elif cur_layers:
+                            h_m = float(cur_layers[li].get("thickness_m", 0.001575))
+                        else:
+                            h_m = float(
+                                spec.params.get(
+                                    "dra_height_m",
+                                    spec.params.get("height_m", 0.001575),
+                                )
+                            )
+
+                        # Sync mesh height params when editing L1 or L2 spacer
+                        if thickness_mm is not None and spec.template != "dielectric_dra":
+                            p_s = dict(ant["surface"].get("params") or {})
+                            if li == 0 and (
+                                "height_m" in p_s
+                                or spec.template
+                                in (
+                                    "patch_inset_substrate",
+                                    "patch_stacked_substrate",
+                                    "patch_ground",
+                                    "patch_eshaped",
+                                    "patch_truncated_cp",
+                                    "patch_seq_rot_array",
+                                    "sotm_phased_array",
+                                    "hex_patch_aesa",
+                                )
+                            ):
+                                p_s["height_m"] = h_m
+                                ant["surface"]["params"] = p_s
+                            elif li == 0 and spec.template == "stacked_patch_array":
+                                old_h1 = float(p_s.get("h_lower_m", h_m))
+                                old_h2 = float(p_s.get("h_upper_m", old_h1 + 0.0016))
+                                dh_cur = max(1e-4, old_h2 - old_h1)
+                                p_s["h_lower_m"] = h_m
+                                p_s["h_upper_m"] = round(h_m + dh_cur, 9)
+                                ant["surface"]["params"] = p_s
+                            elif (
+                                li == 1
+                                and spec.template == "patch_stacked_substrate"
+                                and "spacer_h_m" in p_s
+                            ):
+                                p_s["spacer_h_m"] = h_m
+                                ant["surface"]["params"] = p_s
+                            elif li == 1 and spec.template == "stacked_patch_array":
+                                h1_cur = float(
+                                    p_s.get(
+                                        "h_lower_m",
+                                        cur_layers[0].get("thickness_m", 0.000508),
+                                    )
+                                )
+                                p_s["h_upper_m"] = round(h1_cur + h_m, 9)
+                                ant["surface"]["params"] = p_s
+
+                        new_layer: dict[str, Any] = {
+                            "thickness_m": max(h_m, 5e-5),
+                            "eps_r": max(1.0, float(eps_r)),
+                            "tan_delta": max(0.0, float(tan_delta)),
+                            "mu_r": 1.0,
+                        }
+                        if len(cur_layers) > 1 or li > 0:
+                            if mat_key != "custom":
+                                new_layer["name"] = str(mat_key)
+                            cur_layers[li] = new_layer
+                            top_mat = (
+                                str(mat_key)
+                                if li == 0
+                                else str(cur_sub.get("material", "custom"))
+                            )
+                            ant["surface"]["substrate"] = {
+                                "model": sub_model,
+                                "material": top_mat,
+                                "layers": cur_layers,
+                            }
+                        else:
+                            ant["surface"]["substrate"] = {
+                                "model": sub_model,
+                                "material": str(mat_key),
+                                "layers": [new_layer],
+                            }
+                        if sub_model == "multilayer_25d":
+                            dd.setdefault("ground", {})["mode"] = "perfect"
+                    break
+            self.apply_candidate(
+                dd,
+                f"substrate {mat_key} (εr={eps_r:g}, tanδ={tan_delta:g})",
+            )
+
+        def _on_substrate_thickness_chip(self, th_mm: float) -> None:
+            if self._populating_surface_panel or not self._is_surface_doc():
+                return
+            assert self.doc is not None
+            spec = self.doc.primary_surface
+            if spec is None or spec.substrate is None:
+                return
+            sub = spec.substrate
+            li = max(0, min(self._sub_active_layer_idx, len(sub.layers) - 1))
+            mat_key, _ = self._layer_material_key(sub, li)
+            eps_v = float(sub.layers[li]["eps_r"])
+            td_v = float(sub.layers[li].get("tan_delta", 0.0))
+            self._apply_surface_substrate(
+                mat_key, eps_v, td_v, thickness_mm=float(th_mm), layer_idx=li
+            )
+
+        def _on_substrate_material_changed(self, _idx: int = 0) -> None:
+            if self._populating_surface_panel or not self._is_surface_doc():
+                return
+            from ..formulation.materials import find_material
+
+            key = str(self.sub_mat_combo.currentData() or "air")
+            li = int(getattr(self, "_sub_active_layer_idx", 0))
+            if key == "air":
+                self._apply_surface_substrate("air", 1.0, 0.0, layer_idx=li)
+                return
+            mat = find_material(key)
+            if mat is not None:
+                self._apply_surface_substrate(
+                    mat.key,
+                    mat.eps_r,
+                    mat.tan_delta,
+                    thickness_mm=float(mat.default_thickness_mm),
+                    layer_idx=li,
+                )
+            else:
+                eps_cur = max(1.0, float(self.sub_eps_spin.value()))
+                if eps_cur <= 1.0:
+                    eps_cur = 2.2
+                td_cur = max(0.0, float(self.sub_tand_spin.value()))
+                self._apply_surface_substrate("custom", eps_cur, td_cur, layer_idx=li)
+
+        def _on_substrate_values_committed(self) -> None:
+            if self._populating_surface_panel or not self._is_surface_doc():
+                return
+            assert self.doc is not None
+            spec = self.doc.primary_surface
+            if spec is None or spec.substrate is None:
+                return
+            li = max(0, min(self._sub_active_layer_idx, len(spec.substrate.layers) - 1))
+            eps_v = float(self.sub_eps_spin.value())
+            td_v = float(self.sub_tand_spin.value())
+            cur_eps = float(spec.substrate.layers[li]["eps_r"])
+            cur_td = float(spec.substrate.layers[li].get("tan_delta", 0.0))
+            if abs(eps_v - cur_eps) <= 1e-6 and abs(td_v - cur_td) <= 1e-7:
+                return
+            self._apply_surface_substrate("custom", eps_v, td_v, layer_idx=li)
 
         def _read_surface_panel_params(self) -> dict[str, float]:
             from ..formulation.rwg_meshes import SURFACE_PARAM_SPECS
@@ -3958,6 +4587,39 @@ def _make_workbench_class():
             for ant in dd["antennas"]:
                 if ant.get("surface") is not None:
                     ant["surface"]["params"] = new_params
+                    sub_d = ant["surface"].get("substrate")
+                    if (
+                        isinstance(sub_d, dict)
+                        and isinstance(sub_d.get("layers"), list)
+                        and len(sub_d["layers"]) >= 1
+                    ):
+                        h_new = new_params.get(
+                            "dra_height_m",
+                            new_params.get("h_lower_m", new_params.get("height_m")),
+                        )
+                        if h_new is not None and float(h_new) > 0.0:
+                            sub_d["layers"][0]["thickness_m"] = float(h_new)
+                        if (
+                            spec.template == "patch_stacked_substrate"
+                            and len(sub_d["layers"]) >= 2
+                        ):
+                            dh_new = new_params.get("spacer_h_m")
+                            if dh_new is not None and float(dh_new) > 0.0:
+                                sub_d["layers"][1]["thickness_m"] = float(dh_new)
+                        elif (
+                            spec.template == "stacked_patch_array"
+                            and len(sub_d["layers"]) >= 2
+                        ):
+                            h1_v = new_params.get("h_lower_m")
+                            h2_v = new_params.get("h_upper_m")
+                            if (
+                                h1_v is not None
+                                and h2_v is not None
+                                and float(h2_v) > float(h1_v) + 1e-5
+                            ):
+                                sub_d["layers"][1]["thickness_m"] = round(
+                                    float(h2_v) - float(h1_v), 9
+                                )
                     break
             self.apply_candidate(
                 dd, f"3d surface parameters ({spec.template})"
@@ -3978,6 +4640,21 @@ def _make_workbench_class():
                     ant["surface"].setdefault("params", {})[str(key)] = float(
                         si_value
                     )
+                    sub_d = ant["surface"].get("substrate")
+                    if (
+                        isinstance(sub_d, dict)
+                        and isinstance(sub_d.get("layers"), list)
+                        and len(sub_d["layers"]) >= 1
+                    ):
+                        if str(key) in ("height_m", "dra_height_m") and float(si_value) > 0.0:
+                            sub_d["layers"][0]["thickness_m"] = float(si_value)
+                        elif (
+                            str(key) == "spacer_h_m"
+                            and spec.template == "patch_stacked_substrate"
+                            and len(sub_d["layers"]) >= 2
+                            and float(si_value) > 0.0
+                        ):
+                            sub_d["layers"][1]["thickness_m"] = float(si_value)
                     break
             ok = self.apply_candidate(
                 dd, f"3d surface {key}={si_value:g} ({spec.template})"
@@ -4001,12 +4678,27 @@ def _make_workbench_class():
             dd["meta"]["freq_hz"] = float(freq_hz)
             for ant in dd["antennas"]:
                 if ant.get("surface") is not None:
-                    ant["surface"] = {
+                    new_p = default_surface_params(spec.template, freq_hz)
+                    old_sub = ant["surface"].get("substrate")
+                    new_surf: dict[str, Any] = {
                         "template": spec.template,
-                        "params": default_surface_params(
-                            spec.template, freq_hz
-                        ),
+                        "params": new_p,
                     }
+                    if isinstance(old_sub, dict):
+                        sub_copy = copy.deepcopy(old_sub)
+                        if (
+                            isinstance(sub_copy.get("layers"), list)
+                            and len(sub_copy["layers"]) == 1
+                        ):
+                            h_def = new_p.get(
+                                "dra_height_m", new_p.get("height_m")
+                            )
+                            if h_def is not None and float(h_def) > 0.0:
+                                sub_copy["layers"][0]["thickness_m"] = float(
+                                    h_def
+                                )
+                        new_surf["substrate"] = sub_copy
+                    ant["surface"] = new_surf
                     break
             ok = self.apply_candidate(
                 dd, f"3d surface λ defaults ({spec.template})"
@@ -13290,12 +13982,28 @@ def _make_workbench_class():
                 eff_cur = sol.effective_currents()
                 if is_surf:
                     p_acc_s = float(sol.diagnostics.get("p_acc_w", 0.0))
+                    vis_mesh = sol.diagnostics.get("surface_mesh")
+                    if vis_mesh is not None and len(vis_mesh) >= 3:
+                        s_verts, s_tris, s_edges = vis_mesh[0], vis_mesh[1], vis_mesh[2]
+                        if len(vis_mesh) >= 4:
+                            s_feeds = vis_mesh[3]
+                    s_ff_mesh = (
+                        (s_verts, s_tris, s_edges)
+                        if vis_mesh is not None
+                        else s_prebuilt
+                    )
+                    vis_cur = sol.diagnostics.get("vis_edge_currents")
+                    cur_for_vis = (
+                        np.asarray(vis_cur, dtype=np.complex128)
+                        if vis_cur is not None
+                        else eff_cur
+                    )
                     s_cents, _a, s_j_tri = rwg_triangle_currents(
-                        s_verts, s_tris, s_edges, eff_cur
+                        s_verts, s_tris, s_edges, cur_for_vis
                     )
                     s_j_mag = np.linalg.norm(s_j_tri, axis=-1)
                     s_rho_tri = rwg_triangle_charges(
-                        s_verts, s_tris, s_edges, eff_cur, freq_hz
+                        s_verts, s_tris, s_edges, cur_for_vis, freq_hz
                     )
                     s_hotspots = compute_surface_hotspots(
                         s_cents, s_j_mag, np.abs(s_rho_tri)
@@ -13307,7 +14015,7 @@ def _make_workbench_class():
                         rear_sector_deg=float(doc.setup.fb_rear_sector_deg),
                         progress_cb=lambda f: report_progress(
                             14 + int(34 * f), lbl_p2),
-                        surface_mesh=s_prebuilt,
+                        surface_mesh=s_ff_mesh,
                     )
                 else:
                     s_cents = s_j_tri = s_j_mag = s_rho_tri = s_hotspots = None
@@ -13354,7 +14062,7 @@ def _make_workbench_class():
                         precomputed_p_rad=pre_prad,
                         progress_cb=lambda f: report_progress(
                             48 + int(p3_span * f), lbl_p3),
-                        surface_mesh=s_prebuilt,
+                        surface_mesh=s_ff_mesh,
                     )
                 else:
                     ds3 = compute_far_field(
@@ -13394,7 +14102,7 @@ def _make_workbench_class():
                                 zenith_deg=zen_el, azimuth_deg=az_el,
                                 rear_sector_deg=float(doc.setup.fb_rear_sector_deg),
                                 precomputed_p_rad=pre_prad,
-                                surface_mesh=s_prebuilt,
+                                surface_mesh=s_ff_mesh,
                             )
                         else:
                             ds2_el = compute_far_field(
@@ -14402,7 +15110,17 @@ def _make_workbench_class():
                     verts, tris, edges, feeds, _meta = (
                         build_surface_mesh_from_spec(spec, doc.meta.freq_hz)
                     )
-                    eff_c = sol.effective_currents()
+                    vis_mesh = sol.diagnostics.get("surface_mesh")
+                    if vis_mesh is not None and len(vis_mesh) >= 3:
+                        verts, tris, edges = vis_mesh[0], vis_mesh[1], vis_mesh[2]
+                        if len(vis_mesh) >= 4:
+                            feeds = vis_mesh[3]
+                    vis_cur = sol.diagnostics.get("vis_edge_currents")
+                    eff_c = (
+                        np.asarray(vis_cur, dtype=np.complex128)
+                        if vis_cur is not None
+                        else sol.effective_currents()
+                    )
                     s_cents, _a, j_tri = rwg_triangle_currents(
                         verts, tris, edges, eff_c
                     )

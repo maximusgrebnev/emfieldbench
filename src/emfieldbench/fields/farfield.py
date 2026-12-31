@@ -659,6 +659,218 @@ def compute_surface_far_field(
     spec = getattr(doc, "primary_surface", None)
     if spec is None:
         raise ModelGuardError("compute_surface_far_field requires a document with a surface")
+
+    sub = getattr(spec, "substrate", None)
+    is_pmchwt = (
+        getattr(spec, "template", "") == "dielectric_dra"
+        or (sub is not None and getattr(sub, "model", "") == "pmchwt_3d")
+    )
+    is_sub25d = sub is not None and getattr(sub, "model", "") == "multilayer_25d"
+
+    if is_pmchwt:
+        from ..formulation.pmchwt import (
+            build_dra_over_ground_mesh,
+            pmchwt_absorbed_power,
+            pmchwt_far_field,
+        )
+
+        design_freq_hz = float(doc.meta.freq_hz)  # type: ignore[attr-defined]
+        p_d = dict(getattr(spec, "params", {}))
+        vd, td, ed, vp, tp, ep, _feeds_p, _meta_d = build_dra_over_ground_mesh(
+            design_freq_hz,
+            dra_radius_m=p_d.get("dra_radius_m"),
+            dra_height_m=p_d.get("dra_height_m"),
+            probe_height_m=p_d.get("probe_height_m"),
+            probe_gap_m=p_d.get("probe_gap_m"),
+            probe_width_m=p_d.get("probe_width_m"),
+            n_az=int(round(p_d.get("n_az", 12))),
+            n_z=int(round(p_d.get("n_z", 3))),
+        )
+        mp, md = len(ep), len(ed)
+        sol_c = np.asarray(currents, dtype=np.complex128).ravel()
+        if sol_c.size != mp + 2 * md:
+            raise ModelGuardError(
+                f"pmchwt far-field expected {mp + 2 * md} unknowns, got {sol_c.size}"
+            )
+        i_pec = sol_c[:mp]
+        i_j = sol_c[mp : mp + md]
+        i_m_scaled = sol_c[mp + md :]
+        gmode_p = "perfect" if str(doc.ground.mode) in ("perfect", "real") else "free"  # type: ignore[attr-defined]
+
+        f_theta, f_phi = pmchwt_far_field(
+            vd, td, ed, i_j, i_m_scaled, freq_hz, zenith_deg, azimuth_deg,
+            verts_p=vp, tris_p=tp, edges_p=ep, i_pec=i_pec, ground_mode=gmode_p,
+        )
+        valid = (
+            np.cos(np.deg2rad(zenith_deg)) >= -1.0e-12
+            if gmode_p == "perfect"
+            else np.ones(zenith_deg.size, dtype=bool)
+        )
+        if precomputed_p_rad is not None:
+            p_rad, p_rad_combined = precomputed_p_rad
+        else:
+            gl_u, gl_w = np.polynomial.legendre.leggauss(24)
+            u_q = 0.5 * (gl_u + 1.0) if gmode_p == "perfect" else gl_u
+            w_u = 0.5 * gl_w if gmode_p == "perfect" else gl_w
+            zen_q = np.rad2deg(np.arccos(np.clip(u_q, -1.0, 1.0)))
+            n_phi_q = 48
+            az_q = np.linspace(0.0, 360.0 - 360.0 / n_phi_q, n_phi_q)
+            zq = np.repeat(zen_q, n_phi_q)
+            aq = np.tile(az_q, zen_q.size)
+            wq = np.repeat(w_u, n_phi_q) * (2.0 * math.pi / n_phi_q)
+            eq_t, eq_p = pmchwt_far_field(
+                vd, td, ed, i_j, i_m_scaled, freq_hz, zq, aq,
+                verts_p=vp, tris_p=tp, edges_p=ep, i_pec=i_pec, ground_mode=gmode_p,
+            )
+            p_rad = float(np.sum(wq * (np.abs(eq_t) ** 2 + np.abs(eq_p) ** 2))) / (2.0 * ETA0)
+            p_rad_combined = 2.0 * p_rad if gmode_p == "perfect" else p_rad
+        p_abs = max(0.0, float(pmchwt_absorbed_power(vd, td, ed, i_j, i_m_scaled)))
+        p_acc = float(p_acc_w)
+        balance = abs((p_rad + p_abs) - p_acc) / p_acc if p_acc > 0.0 else float("nan")
+        gain = gain_dbi(f_theta, f_phi, p_acc)
+        if valid.any():
+            g_max, g_idx = canonical_peak_index(gain, valid, zenith_deg, azimuth_deg)
+            fb = fb_ratio_db(gain, valid, rh, rear_sector_deg=sector, forward_index=g_idx)
+            g_dir_zen: float | None = float(zenith_deg[g_idx])
+            g_dir_az: float | None = float(azimuth_deg[g_idx])
+            pol_peak = polarization_summary_at(f_theta, f_phi, p_acc, g_idx)
+        else:
+            g_max, fb, g_dir_zen, g_dir_az, pol_peak = float("nan"), None, None, None, {}
+        if progress_cb is not None:
+            progress_cb(1.0)
+        return FieldDataset(
+            kind="farfield",
+            frame=FRAME_SPHERICAL,
+            freq_hz=float(freq_hz),
+            time_convention=TIME_CONVENTION,
+            amplitude_convention=AMPLITUDE_CONVENTION,
+            normalization=FARFIELD_NORMALIZATION,
+            units=dict(FARFIELD_UNITS),
+            coords=rh,
+            valid=valid,
+            provenance=farfield_provenance_from(provenance, float(freq_hz)),
+            zenith_deg=zenith_deg,
+            azimuth_deg=azimuth_deg,
+            e_theta=f_theta,
+            e_phi=f_phi,
+            extras={
+                "ground_mode": gmode_p,
+                "pmchwt_mode": True,
+                "p_rad_w": p_rad,
+                "p_rad_combined_w": p_rad_combined,
+                "p_abs_w": p_abs,
+                "p_acc_w": p_acc,
+                "radiation_efficiency": (p_rad / p_acc) if p_acc > 0.0 else None,
+                "power_balance_rel": balance,
+                "max_gain_dbi": g_max if math.isfinite(g_max) else None,
+                "max_gain_direction_zenith_deg": g_dir_zen,
+                "max_gain_direction_azimuth_deg": g_dir_az,
+                "gain_valid_samples": int(valid.sum()),
+                "fb_db": fb,
+                "peak_ar_db": pol_peak.get("ar_db"),
+                "peak_pol_sense": pol_peak.get("sense"),
+                "peak_g_v_dbi": pol_peak.get("g_v_dbi"),
+                "peak_g_h_dbi": pol_peak.get("g_h_dbi"),
+                "peak_g_rhcp_dbic": pol_peak.get("g_rhcp_dbic"),
+                "peak_g_lhcp_dbic": pol_peak.get("g_lhcp_dbic"),
+            },
+        )
+
+    if is_sub25d:
+        from ..formulation.substrate_25d import (
+            GroundedMultilayerSlab,
+            compute_substrate_25d_far_field,
+            compute_tm0_surface_wave_power,
+            strip_finite_ground_for_25d,
+        )
+
+        design_freq_hz = float(doc.meta.freq_hz)  # type: ignore[attr-defined]
+        if surface_mesh is not None and len(surface_mesh[2]) == len(currents):
+            verts, tris, edges = surface_mesh[0], surface_mesh[1], surface_mesh[2]
+        else:
+            v_raw, t_raw, e_raw, f_raw, _m_raw = build_surface_mesh_from_spec(spec, design_freq_hz)
+            verts, tris, edges, _f2, _ = strip_finite_ground_for_25d(v_raw, t_raw, e_raw, f_raw)
+        cents, areas, j_tri = rwg_triangle_currents(
+            verts, tris, edges, np.asarray(currents, dtype=np.complex128)
+        )
+        slab = GroundedMultilayerSlab(layers=sub.to_layer_specs(), freq_hz=float(freq_hz))
+        f_theta, f_phi = compute_substrate_25d_far_field(
+            cents, areas, j_tri, slab, zenith_deg, azimuth_deg
+        )
+        valid = np.cos(np.deg2rad(zenith_deg)) >= -1.0e-12
+        if precomputed_p_rad is not None:
+            p_rad, p_rad_combined = precomputed_p_rad
+        else:
+            gl_u, gl_w = np.polynomial.legendre.leggauss(28)
+            u_q = 0.5 * (gl_u + 1.0)
+            w_u = 0.5 * gl_w
+            zen_q = np.rad2deg(np.arccos(np.clip(u_q, -1.0, 1.0)))
+            n_phi_q = 48
+            az_q = np.linspace(0.0, 360.0 - 360.0 / n_phi_q, n_phi_q)
+            zq = np.repeat(zen_q, n_phi_q)
+            aq = np.tile(az_q, zen_q.size)
+            wq = np.repeat(w_u, n_phi_q) * (2.0 * math.pi / n_phi_q)
+            eq_t, eq_p = compute_substrate_25d_far_field(cents, areas, j_tri, slab, zq, aq)
+            p_rad = float(np.sum(wq * (np.abs(eq_t) ** 2 + np.abs(eq_p) ** 2))) / (2.0 * ETA0)
+            p_rad_combined = 2.0 * p_rad
+        p_sw = compute_tm0_surface_wave_power(cents, areas, j_tri, slab)
+        p_acc = float(p_acc_w)
+        balance = (
+            abs((p_rad + p_sw) - p_acc) / p_acc
+            if (p_acc > 0.0 and not slab.is_lossy)
+            else (abs(p_rad - p_acc) / p_acc if p_acc > 0.0 else float("nan"))
+        )
+        gain = gain_dbi(f_theta, f_phi, p_acc)
+        if valid.any():
+            g_max, g_idx = canonical_peak_index(gain, valid, zenith_deg, azimuth_deg)
+            fb = fb_ratio_db(gain, valid, rh, rear_sector_deg=sector, forward_index=g_idx)
+            g_dir_zen = float(zenith_deg[g_idx])
+            g_dir_az = float(azimuth_deg[g_idx])
+            pol_peak = polarization_summary_at(f_theta, f_phi, p_acc, g_idx)
+        else:
+            g_max, fb, g_dir_zen, g_dir_az, pol_peak = float("nan"), None, None, None, {}
+        if progress_cb is not None:
+            progress_cb(1.0)
+        return FieldDataset(
+            kind="farfield",
+            frame=FRAME_SPHERICAL,
+            freq_hz=float(freq_hz),
+            time_convention=TIME_CONVENTION,
+            amplitude_convention=AMPLITUDE_CONVENTION,
+            normalization=FARFIELD_NORMALIZATION,
+            units=dict(FARFIELD_UNITS),
+            coords=rh,
+            valid=valid,
+            provenance=farfield_provenance_from(provenance, float(freq_hz)),
+            zenith_deg=zenith_deg,
+            azimuth_deg=azimuth_deg,
+            e_theta=f_theta,
+            e_phi=f_phi,
+            extras={
+                "ground_mode": "perfect",
+                "substrate_25d_mode": True,
+                "substrate_eps_r": float(slab.top_layer.eps_r),
+                "substrate_tan_delta": float(slab.top_layer.tan_delta),
+                "p_rad_w": p_rad,
+                "p_rad_combined_w": p_rad_combined,
+                "p_sw_w": p_sw,
+                "p_acc_w": p_acc,
+                "radiation_efficiency": (p_rad / p_acc) if p_acc > 0.0 else None,
+                "power_balance_rel": balance,
+                "max_gain_dbi": g_max if math.isfinite(g_max) else None,
+                "max_gain_direction_zenith_deg": g_dir_zen,
+                "max_gain_direction_azimuth_deg": g_dir_az,
+                "gain_valid_samples": int(valid.sum()),
+                "fb_db": fb,
+                "peak_ar_db": pol_peak.get("ar_db"),
+                "peak_pol_sense": pol_peak.get("sense"),
+                "peak_g_v_dbi": pol_peak.get("g_v_dbi"),
+                "peak_g_h_dbi": pol_peak.get("g_h_dbi"),
+                "peak_g_rhcp_dbic": pol_peak.get("g_rhcp_dbic"),
+                "peak_g_lhcp_dbic": pol_peak.get("g_lhcp_dbic"),
+            },
+        )
+
     if surface_mesh is not None:
         verts, tris, edges = surface_mesh[0], surface_mesh[1], surface_mesh[2]
     else:

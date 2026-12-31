@@ -1017,22 +1017,23 @@ def ground_plane_scene(
     cx = 0.5 * (x0 + x1)
     cy = 0.5 * (y0 + y1)
     span_xy = max(x1 - x0, y1 - y0)
-    span_3d = max(span_xy, z1 - z0, 0.25)
+    span_3d = max(span_xy, z1 - z0, 1e-4)
     h_clear = z0 - gz
     # Keep true 1:1 physical height up to 25× antenna span (e.g. 0..15 m on a
-    # 62 cm UHF antenna, 0..250 m on a 10 m HF dipole); only switch to a broken
+    # 62 cm UHF antenna, 0..250 m on a 10 m HF dipole, and proportional mm-scale
+    # ground sheets for 2.45–5.8 GHz patches/DRAs); only switch to a broken
     # reference sheet for truly extreme far-field heights (e.g. h = 1000 m on
     # a 24 cm UHF dish).
-    is_broken = h_clear > 25.0 * max(span_3d, 0.5)
+    is_broken = h_clear > 25.0 * span_3d
     if is_broken:
         z_vis = z0 - 1.35 * span_3d
-        half = max(0.95 * span_3d, 0.25)
+        half = max(0.95 * span_3d, 1e-4)
     else:
         z_vis = gz
         alt_span = max(abs(z0 - gz), abs(z1 - gz))
         half = min(
-            max(0.75 * span_xy, 0.35 * alt_span, 0.25),
-            max(3.5 * span_3d, 6.0),
+            max(0.75 * span_xy, 0.35 * alt_span, 0.5 * span_3d),
+            6.0 * span_3d,
         )
 
     plane = pv.Plane(
@@ -1059,7 +1060,7 @@ def ground_plane_scene(
     # Orthographic wire shadow projected onto the ground plane + drop lines
     shadow_segs: list[np.ndarray] = []
     drop_segs: list[np.ndarray] = []
-    z_sh = z_vis + max(1e-4 * half, 1e-5)
+    z_sh = z_vis + max(1e-4 * half, 1e-6)
     lo_pt = None
     hi_pt = None
     if wire_segments:
@@ -1068,7 +1069,7 @@ def ground_plane_scene(
             p2 = np.asarray(ws["p2"], dtype=float)
             q1 = np.array([p1[0], p1[1], z_sh], dtype=float)
             q2 = np.array([p2[0], p2[1], z_sh], dtype=float)
-            if float(np.linalg.norm(q2 - q1)) > 1e-6 * max(half, 1.0):
+            if float(np.linalg.norm(q2 - q1)) > 1e-6 * max(half, 1e-4):
                 shadow_segs.append(np.vstack([q1, q2]))
             for pt in (p1, p2):
                 if lo_pt is None or pt[2] < lo_pt[2]:
@@ -1078,7 +1079,7 @@ def ground_plane_scene(
         # If every wire is vertical (shadow collapsed to a point), draw a
         # small ground crosshair directly under the antenna footprint!
         if not shadow_segs:
-            cr = max(0.08 * half, 0.02)
+            cr = max(0.08 * half, 1e-4)
             shadow_segs.append(np.array([
                 [cx - cr, cy, z_sh], [cx + cr, cy, z_sh],
             ]))
@@ -1092,7 +1093,7 @@ def ground_plane_scene(
     sy = float(lo_pt[1]) if lo_pt is not None else cy
     if (
         hi_pt is not None
-        and (hi_pt[2] - z_vis) > max(0.02 * half, 1e-3)
+        and (hi_pt[2] - z_vis) > max(0.02 * half, 1e-4)
         and math.hypot(hi_pt[0] - sx, hi_pt[1] - sy) > 0.04 * half
     ):
         drop_segs.append(np.array([
@@ -1103,7 +1104,7 @@ def ground_plane_scene(
     stem = None
     stem_label = None
     vis_clear = z0 - z_vis
-    if h_clear > max(0.02 * span_3d, 1e-3) and vis_clear > 1e-4:
+    if h_clear > max(0.02 * span_3d, 1e-4) and vis_clear > 1e-4:
         cap_len = max(0.05 * half, 0.015 * span_3d)
         stem = _dashed_dimension_lines(
             np.array([sx, sy, z_vis], dtype=float),

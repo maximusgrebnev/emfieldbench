@@ -9,10 +9,12 @@ from dataclasses import dataclass
 
 from .guides import (
     design_subarray,
+    design_substrate_patch,
     make_cp,
     scale_band,
     sweep_bw,
     tune_match,
+    verify_and_audit,
     wideband_patch,
 )
 
@@ -175,6 +177,24 @@ SLASH_COMMANDS: tuple[SlashCommandSpec, ...] = (
         arg_hint_ru="[шаблон / частота]",
         sends_to_llm=True,
     ),
+    SlashCommandSpec(
+        name="substrate",
+        category="workflow",
+        desc_en="Design a 2.5D dielectric substrate microstrip patch (Rogers / FR-4)",
+        desc_ru="Спроектировать патч на диэлектрической подложке 2.5D MoM (Rogers / FR-4)",
+        arg_hint_en="[material / freq]",
+        arg_hint_ru="[материал / частота]",
+        sends_to_llm=True,
+    ),
+    SlashCommandSpec(
+        name="verify",
+        category="workflow",
+        desc_en="Run AFB-14/15 validation gates (validity audit, ~1.4x mesh convergence, limits)",
+        desc_ru="Запустить проверки доверия (аудит физики, сходимость сетки ~1.4×, лимиты)",
+        arg_hint_en="[factor | benchmarks]",
+        arg_hint_ru="[фактор | эталоны]",
+        sends_to_llm=True,
+    ),
 )
 
 _COMMAND_MAP: dict[str, SlashCommandSpec] = {c.name: c for c in SLASH_COMMANDS}
@@ -184,6 +204,9 @@ _COMMAND_ALIASES: dict[str, str] = {
     "make-lhcp": "make-cp",
     "make-uplink": "scale-band",
     "array-2x2": "subarray",
+    "audit": "verify",
+    "trust": "verify",
+    "patch-25d": "substrate",
     "connect": "settings",
     "mcp": "settings",
     "reset": "clear",
@@ -272,4 +295,21 @@ def expand_workflow_command(
             template="sotm_phased_array", freq_hz=freq, spacing_lambda=0.58
         )
         return base + extra
+    if spec.name == "substrate":
+        mat = "fr4" if "fr4" in args.lower() or "fr-4" in args.lower() else "rogers_rt5880"
+        h_mm = 0.8 if mat == "fr4" else 1.575
+        return (
+            design_substrate_patch(
+                freq_hz=freq, material=mat, thickness_mm=h_mm, target_swr=1.3
+            )
+            + extra
+        )
+    if spec.name == "verify":
+        run_hw = "bench" in args.lower() or "эталон" in args.lower()
+        return (
+            verify_and_audit(
+                proj, refinement_factor=1.4, run_hardware_benchmarks=run_hw
+            )
+            + extra
+        )
     return f"/{spec.name} {args}".strip()

@@ -16,10 +16,12 @@ from emfieldbench.ai.guides import (
     MCP_WORKFLOW_PROMPTS,
     design_optimal_antenna,
     design_subarray,
+    design_substrate_patch,
     make_cp,
     scale_band,
     sweep_bw,
     tune_match,
+    verify_and_audit,
     wideband_patch,
 )
 
@@ -33,12 +35,14 @@ __all__ = [
     "create_mcp_server",
     "design_optimal_antenna",
     "design_subarray",
+    "design_substrate_patch",
     "main",
     "make_cp",
     "run_mcp_server",
     "scale_band",
     "sweep_bw",
     "tune_match",
+    "verify_and_audit",
     "wideband_patch",
 ]
 
@@ -128,10 +132,11 @@ def _register_resource(
 def create_mcp_server(*, include_extended: bool = True) -> Any:
     """Create an MCP server exposing EMFieldBench tools, guide resources, and workflow prompts.
 
-    Registers the 11 required tools from ``emfieldbench.ai.tools`` and,
-    when ``include_extended`` is true (default), all 8 extended tools, plus
-    the universal RF engineering guide resources (``emfieldbench://guides/*``)
-    and parameterized workflow prompts.
+    Registers the 11 core tools from ``emfieldbench.ai.tools`` and, when
+    ``include_extended`` is true (default), all extended tools (including
+    2.5D substrate / 3D PMCHWT dielectrics and AFB-14 validation gates), plus
+    the RF engineering guide resources (``emfieldbench://guides/*``) and
+    parameterized workflow prompts.
     """
     from emfieldbench import __version__
     from emfieldbench.ai.client import ANTENNA_COPILOT_SYSTEM_PROMPT
@@ -318,11 +323,16 @@ def _run_harness_cli_action(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from emfieldbench.ai.tools import ALL_TOOL_FUNCTIONS, REQUIRED_TOOL_NAMES
+
     parser = argparse.ArgumentParser(prog="emfieldbench-mcp")
     parser.add_argument(
         "--core-only",
         action="store_true",
-        help="expose only the 11 core AFB-10 tools (default: all 20)",
+        help=(
+            f"expose only the {len(REQUIRED_TOOL_NAMES)} core AFB-10 tools "
+            f"(default: all {len(ALL_TOOL_FUNCTIONS)})"
+        ),
     )
     parser.add_argument(
         "--transport",

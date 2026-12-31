@@ -79,26 +79,28 @@ def format_compare_subtitle(
         if include_experimental:
             return (
                 f"Сравнение основных PWS Exact-Kernel (AFB-EFIE-PWS-3.0), {gpu_part}"
-                "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), H-Matrix ACA "
-                "(PWS и 3D RWG), Galerkin v2, внешнего NEC-2 (nec2c) и "
-                "экспериментального Matrix-Free GMRES на текущей антенне."
+                "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), 2.5D Substrate & "
+                "3D PMCHWT Dielectric MoM, H-Matrix ACA (PWS и 3D RWG), Galerkin v2, "
+                "внешнего NEC-2 (nec2c) и экспериментального Matrix-Free GMRES на текущей антенне."
             )
         return (
             f"Сравнение основных PWS Exact-Kernel (AFB-EFIE-PWS-3.0), {gpu_part}"
-            "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), H-Matrix ACA "
-            "(PWS и 3D RWG), Galerkin v2 и внешнего NEC-2 (nec2c) на текущей антенне."
+            "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), 2.5D Substrate & "
+            "3D PMCHWT Dielectric MoM, H-Matrix ACA (PWS и 3D RWG), Galerkin v2 "
+            "и внешнего NEC-2 (nec2c) на текущей антенне."
         )
     if include_experimental:
         return (
             f"Compare built-in PWS Exact-Kernel (AFB-EFIE-PWS-3.0), {gpu_part}"
-            "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), H-Matrix ACA "
-            "(PWS & 3D RWG), Galerkin v2, External NEC-2 (nec2c), and "
-            "experimental Matrix-Free GMRES on the active antenna."
+            "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), 2.5D Substrate & "
+            "3D PMCHWT Dielectric MoM, H-Matrix ACA (PWS & 3D RWG), Galerkin v2, "
+            "External NEC-2 (nec2c), and experimental Matrix-Free GMRES on the active antenna."
         )
     return (
         f"Compare built-in PWS Exact-Kernel (AFB-EFIE-PWS-3.0), {gpu_part}"
-        "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), H-Matrix ACA "
-        "(PWS & 3D RWG), Galerkin v2, and External NEC-2 (nec2c) on the active antenna."
+        "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), 2.5D Substrate & "
+        "3D PMCHWT Dielectric MoM, H-Matrix ACA (PWS & 3D RWG), Galerkin v2, "
+        "and External NEC-2 (nec2c) on the active antenna."
     )
 
 
@@ -154,17 +156,37 @@ def run_solver_comparison(
 
     is_surface = bool(doc.has_surface and not any(a.wires for a in doc.antennas))
     meshes: list[tuple[str, AntennaDocument]] = [("1x", doc)]
-    if include_refined and not is_surface:
-        with contextlib.suppress(Exception):
-            meshes.append(("2x", refine_document_mesh(doc, factor=2)))
+    if include_refined:
+        if is_surface:
+            with contextlib.suppress(Exception):
+                from ..analysis.convergence import refine_document_for_convergence
+
+                ref_doc, ref_meta = refine_document_for_convergence(
+                    doc, factor=1.4, freq_hz=freq_hz
+                )
+                if ref_meta.get("direction") != "coarsen":
+                    meshes.append(("1.4x", ref_doc))
+        else:
+            with contextlib.suppress(Exception):
+                meshes.append(("2x", refine_document_mesh(doc, factor=2)))
 
     if is_surface:
-        s_base: list[str] = ["rwg_surface", "hmat"]
-        if metal_ok:
-            s_base.append("gpu_metal")
-        if cuda_ok:
-            s_base.append("gpu_dense")
-        backends: tuple[str, ...] = tuple(s_base)
+        surf_spec = doc.primary_surface
+        surf_sub = surf_spec.substrate if surf_spec is not None else None
+        if surf_spec is not None and (
+            surf_spec.template == "dielectric_dra"
+            or (surf_sub is not None and surf_sub.model == "pmchwt_3d")
+        ):
+            backends = ("pmchwt_rwg",)
+        elif surf_sub is not None and surf_sub.model == "multilayer_25d":
+            backends = ("multilayer_25d_mom",)
+        else:
+            s_base: list[str] = ["rwg_surface", "hmat"]
+            if metal_ok:
+                s_base.append("gpu_metal")
+            if cuda_ok:
+                s_base.append("gpu_dense")
+            backends = tuple(s_base)
     else:
         base: list[str] = ["galerkin_pws"]
         if metal_ok:
@@ -262,12 +284,22 @@ def run_solver_comparison(
                     )
                 row["n_segments"] = int(len(sol.currents))
                 if (
-                    bcode in ("rwg_surface", "gpu_metal", "gpu_dense", "hmat")
+                    bcode
+                    in (
+                        "rwg_surface",
+                        "gpu_metal",
+                        "gpu_dense",
+                        "hmat",
+                        "multilayer_25d_mom",
+                        "pmchwt_rwg",
+                    )
                     and "n_triangles" in sol.diagnostics
                 ):
+                    n_e = sol.diagnostics.get(
+                        "n_edges", sol.diagnostics.get("n_rwg_edges", len(sol.currents))
+                    )
                     row["mesh_extra"] = (
-                        f"{sol.diagnostics['n_triangles']} tri / "
-                        f"{sol.diagnostics['n_edges']} RWG"
+                        f"{sol.diagnostics['n_triangles']} tri / {n_e} RWG"
                     )
                 form_str = str(sol.provenance.formulation)
                 if bcode == "hmat" and is_surface:
@@ -303,15 +335,17 @@ def run_solver_comparison(
                 row["error"] = str(exc).splitlines()[0]
             rows.append(row)
 
-    # Pick reference row: prefer finest-mesh nec2c, else finest-mesh galerkin_pws
+    # Pick reference row: prefer finest-mesh nec2c, else finest-mesh primary solver
     ref_row = None
-    for pref_mesh in ("2x", "1x"):
+    for pref_mesh in ("2x", "1.4x", "1x"):
         for pref_b in (
             "nec2c",
             "galerkin_pws",
             "gpu_metal",
             "gpu_dense",
             "rwg_surface",
+            "multilayer_25d_mom",
+            "pmchwt_rwg",
             "galerkin_dense",
             "reference_dense",
             "hmat",
@@ -566,14 +600,23 @@ class CompareSolversDialog(QDialog):
         if bool(getattr(self._win, "_project_dirty", False)):
             header += f"  {self._tr('cmp_ref_card_modified')}"
         self.lbl_ref_title.setText(header)
-        self.lbl_ref_metrics.setText(
-            self._tr("cmp_ref_metrics_fmt").format(
-                zin=spec["zin"],
-                swr=spec["swr"],
-                gain=spec["gain_dbi"],
-                fb=spec["fb_db"],
-            )
+        metrics_txt = self._tr("cmp_ref_metrics_fmt").format(
+            zin=spec["zin"],
+            swr=spec["swr"],
+            gain=spec["gain_dbi"],
+            fb=spec["fb_db"],
         )
+        fb_val = str(spec["fb_db"]).strip()
+        if fb_val.startswith(("∞", "N/A", "—")) or "dB" in fb_val or "дБ" in fb_val:
+            metrics_txt = metrics_txt.replace(f"{fb_val} dB", fb_val).replace(
+                f"{fb_val} дБ", fb_val
+            )
+        gain_val = str(spec["gain_dbi"]).strip()
+        if "dB" in gain_val or "дБ" in gain_val:
+            metrics_txt = metrics_txt.replace(f"{gain_val} dBi", gain_val).replace(
+                f"{gain_val} дБи", gain_val
+            )
+        self.lbl_ref_metrics.setText(metrics_txt)
         note = str(spec.get("note") or "")
         self.ref_card.setToolTip(note)
         self.lbl_ref_title.setToolTip(note)
@@ -691,8 +734,8 @@ class CompareSolversDialog(QDialog):
                 ok_cnt += 1
             if r.get("is_ref"):
                 ref_lbl = self._tr(f"backend_{r['backend']}")
-                if r["mesh"] == "2x":
-                    ref_lbl += " (2×)"
+                if r["mesh"] in ("2x", "1.4x"):
+                    ref_lbl += f" ({r['mesh'].replace('x', '×')})"
         self.lbl_status.setText(
             self._tr("cmp_status_done").format(ref=ref_lbl, count=ok_cnt)
         )
@@ -706,7 +749,9 @@ class CompareSolversDialog(QDialog):
             pct = max(4, min(95, int(round(100.0 * step / (total + 1)))))
             self.progress_bar.setValue(pct)
             self.progress_bar.show()
-            mesh_lbl = "2×" if mesh_tag == "2x" else "1×"
+            mesh_lbl = (
+                mesh_tag.replace("x", "×") if mesh_tag in ("2x", "1.4x") else "1×"
+            )
             self.lbl_status.setText(
                 self._tr("cmp_status_progress").format(
                     step=step,
@@ -899,7 +944,13 @@ class CompareSolversDialog(QDialog):
         return code if code else None
 
     def _sync_use_button(self) -> None:
-        self.btn_use.setEnabled(self._selected_backend() is not None)
+        code = self._selected_backend()
+        can_select = bool(code)
+        if can_select and hasattr(self._win, "backend_combo"):
+            bc = self._win.backend_combo
+            if hasattr(bc, "is_backend_enabled"):
+                can_select = bool(bc.is_backend_enabled(code))
+        self.btn_use.setEnabled(can_select)
 
     def _on_use_selected(self) -> None:
         code = self._selected_backend()

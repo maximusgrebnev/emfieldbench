@@ -77,9 +77,9 @@ def _rhcp_lhcp_ar_db(ff) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def test_all_8_driven_and_patch_presets_registered_and_guard_clean():
-    assert len(P.BUILTIN_PRESETS) == 99
+    assert len(P.BUILTIN_PRESETS) == 113
     assert SURFACE_TEMPLATES == DOC_SURFACE_TEMPLATES
-    assert len(SURFACE_TEMPLATES) == 22
+    assert len(SURFACE_TEMPLATES) == 25
 
     by_key = {e["key"]: e for e in P.BUILTIN_PRESETS}
     driven = [e for e in P.BUILTIN_PRESETS if e["group"] == "Driven Arrays"]

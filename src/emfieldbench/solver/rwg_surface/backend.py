@@ -212,6 +212,19 @@ class RwgSurfaceBackend:
         if spec is None:  # pragma: no cover
             raise ModelGuardError("surface solve called without a SurfaceSpec")
 
+        # Delegate dielectric / planar-substrate surfaces to AFB-15 full-wave dielectric engines
+        # while preserving true backend & formulation provenance.
+        if spec.template == "dielectric_dra" or (
+            spec.substrate is not None and spec.substrate.model == "pmchwt_3d"
+        ):
+            from ..pmchwt_rwg import PmchwtRwgBackend
+
+            return PmchwtRwgBackend().solve(problem, options)
+        if spec.substrate is not None and spec.substrate.model == "multilayer_25d":
+            from ..multilayer_25d_mom import Multilayer25dMomBackend
+
+            return Multilayer25dMomBackend().solve(problem, options)
+
         gmode = doc.ground.mode
         if gmode == "real" and doc.setup.ground_impedance_mode == "sommerfeld":
             raise NotImplementedError(

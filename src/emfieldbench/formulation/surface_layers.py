@@ -361,11 +361,22 @@ def analyze_surface_topology(
                     for local_i in z_clusters[0]:
                         raw_keys[int(horiz_idx[local_i])] = "radiating"
                 elif len(z_clusters) == 2:
-                    # Bottom tier = ground plane, top tier = radiating patches
-                    for local_i in z_clusters[0]:
-                        raw_keys[int(horiz_idx[local_i])] = "ground_plane"
-                    for local_i in z_clusters[1]:
-                        raw_keys[int(horiz_idx[local_i])] = "radiating"
+                    # If the lower sheet sits elevated above z_min (e.g., 2.5D dual-PCB stacked
+                    # patch whose infinite PEC ground is analytical at z = 0), classify the
+                    # lower sheet as radiating (driven PCB) and upper sheet as parasitic PCB.
+                    z_min_v = float(v[:, 2].min())
+                    z0_mean = float(np.mean(centroids[horiz_idx[z_clusters[0]], 2]))
+                    if z0_mean > z_min_v + max(0.05 * z_span, 1e-5):
+                        for local_i in z_clusters[0]:
+                            raw_keys[int(horiz_idx[local_i])] = "radiating"
+                        for local_i in z_clusters[1]:
+                            raw_keys[int(horiz_idx[local_i])] = "parasitic"
+                    else:
+                        # Bottom tier = ground plane, top tier = radiating patches
+                        for local_i in z_clusters[0]:
+                            raw_keys[int(horiz_idx[local_i])] = "ground_plane"
+                        for local_i in z_clusters[1]:
+                            raw_keys[int(horiz_idx[local_i])] = "radiating"
                 else:
                     # >=3 tiers (e.g. stacked patch: ground + driven + upper parasitic)
                     for local_i in z_clusters[0]:

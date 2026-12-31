@@ -30,6 +30,7 @@ PRESET_GROUPS: tuple[str, ...] = (
     "Yagi-Uda & Parasitic",
     "Reflector & Aperture",
     "Microstrip & Patch",
+    "Dielectric & PCB Substrates",
     "Helical & Spiral",
     "Broadband & Traveling-Wave",
     "Driven Arrays",
@@ -132,6 +133,24 @@ def _cli_for(tpl: str, freq: float, kw: dict[str, Any]) -> str:
             parts.append(f"--surface-param {pk}={pv!r}")
     if "wire_conductivity_s_per_m" in kw and tpl == "surface":
         parts.append(f"--conductivity {kw['wire_conductivity_s_per_m']!r}")
+    if "substrate" in kw and tpl == "surface" and kw["substrate"]:
+        sub_d = kw["substrate"]
+        parts.append(f"--substrate-model {sub_d['model']}")
+        if sub_d.get("material"):
+            parts.append(f"--substrate-material {sub_d['material']}")
+        layers_d = sub_d.get("layers") or []
+        if len(layers_d) > 1:
+            for ld in layers_d:
+                h_mm_s = repr(round(float(ld["thickness_m"]) * 1000.0, 6))
+                spec_s = f"{h_mm_s}:{ld['eps_r']!r}:{ld.get('tan_delta', 0.0)!r}"
+                if ld.get("name"):
+                    spec_s += f":{ld['name']}"
+                parts.append(f"--substrate-layer {spec_s}")
+        elif layers_d:
+            l0 = layers_d[0]
+            parts.append(f"--eps-r {l0['eps_r']!r}")
+            parts.append(f"--tan-delta {l0.get('tan_delta', 0.0)!r}")
+            parts.append(f"--substrate-h-mm {float(l0['thickness_m']) * 1000.0!r}")
     if "n_meridians" in kw:
         parts.append(f"--meridians {kw['n_meridians']}")
     if "leg_lambda" in kw:
@@ -1669,6 +1688,588 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
                         "qwt_w_m": 0.00280,
                         "height_m": 0.00100,
                         "ground_pad_m": 0.01137,
+                    }}}),
+    # ---- Native Dielectric & Planar Substrate MoM (AFB-15) ---------------
+    _builtin(
+        "rogers5880_patch_2450", "Dielectric & PCB Substrates",
+        "Rogers RT/duroid 5880 Patch · 2.45 GHz (2.5D MoM)",
+        "2.45 GHz Inset-Fed Microstrip Patch on Rogers RT/duroid 5880 (εr = 2.2)",
+        "2.5D Substrate MoM · εr=2.2 · SWR 1.10 · 7.1 dBi",
+        "Canonical Balanis §14.2 / Carver & Mink inset-fed microstrip patch on "
+        "1.575 mm Rogers RT/duroid 5880 laminate (εr = 2.20, tan δ = 0.0009), "
+        "solved natively with full-wave 2.5D multilayer grounded-slab MPIE "
+        "including TM₀ surface-wave and dielectric loss accounting (~7.1 dBi, SWR 1.10).",
+        {"template": "surface", "freq_hz": 2450.0e6,
+         "kwargs": {"kind": "patch_inset_substrate", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "patch_l_m": 0.04062,
+                        "patch_w_m": 0.04840,
+                        "height_m": 0.001575,
+                        "inset_depth_m": 0.01180,
+                        "inset_gap_m": 0.00120,
+                        "feed_line_w_m": 0.00480,
+                        "feed_line_l_m": 0.00500,
+                        "nx_patch": 18.0,
+                        "ny_patch": 10.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "rogers_rt5880",
+                        "layers": [
+                            {
+                                "thickness_m": 0.001575,
+                                "eps_r": 2.2,
+                                "tan_delta": 0.0009,
+                                "mu_r": 1.0,
+                            }
+                        ],
+                    }}}),
+    _builtin(
+        "fr4_patch_5800", "Dielectric & PCB Substrates",
+        "FR-4 PCB Microstrip Patch · 5.8 GHz (2.5D MoM)",
+        "5.8 GHz Inset-Fed Microstrip Patch on Lossy FR-4 High-Freq (εr = 4.2, tan δ = 0.025)",
+        "2.5D Substrate MoM · FR-4 HF εr=4.2 · SWR 1.02",
+        "5.8 GHz ISM inset-fed PCB patch on 0.80 mm FR-4 High-Freq laminate "
+        "(εr = 4.20, tan δ = 0.025) solved via full-wave 2.5D multilayer MPIE — "
+        "demonstrates realistic high-frequency FR-4 dielectric loss efficiency (~35%) "
+        "and gain drop (~1.9 dBi) compared to low-loss PTFE/Rogers laminates.",
+        {"template": "surface", "freq_hz": 5800.0e6,
+         "kwargs": {"kind": "patch_inset_substrate", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "patch_l_m": 0.01251,
+                        "patch_w_m": 0.01570,
+                        "height_m": 0.00080,
+                        "inset_depth_m": 0.00285,
+                        "inset_gap_m": 0.00050,
+                        "feed_line_w_m": 0.00150,
+                        "feed_line_l_m": 0.00250,
+                        "nx_patch": 18.0,
+                        "ny_patch": 10.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "fr4_high_freq",
+                        "layers": [
+                            {
+                                "thickness_m": 0.00080,
+                                "eps_r": 4.2,
+                                "tan_delta": 0.025,
+                                "mu_r": 1.0,
+                            }
+                        ],
+                    }}}),
+    _builtin(
+        "ro3003_mmwave_patch_28ghz", "Dielectric & PCB Substrates",
+        "Rogers RO3003 5G mmWave Patch · 28 GHz (2.5D MoM)",
+        "28 GHz 5G FR2 mmWave Microstrip Patch on Rogers RO3003 (0.254 mm, εr = 3.0)",
+        "2.5D MoM · RO3003 εr=3.0 · SWR 1.02 · 5.5 dBi",
+        "28.0 GHz 5G n257/n261 mmWave inset-fed microstrip patch on 10-mil (0.254 mm) "
+        "Rogers RO3003 ceramic-filled PTFE laminate (εr = 3.00, tan δ = 0.0010, rated "
+        "to 77 GHz). Full-wave 2.5D grounded-slab MPIE yields SWR 1.02, 5.5 dBi broadside "
+        "gain, and ~68% efficiency including TM₀ surface-wave loss.",
+        {"template": "surface", "freq_hz": 28000.0e6,
+         "kwargs": {"kind": "patch_inset_substrate", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "patch_l_m": 0.003013,
+                        "patch_w_m": 0.00379,
+                        "height_m": 0.000254,
+                        "inset_depth_m": 0.000736,
+                        "inset_gap_m": 0.00015,
+                        "feed_line_w_m": 0.00064,
+                        "feed_line_l_m": 0.00128,
+                        "nx_patch": 18.0,
+                        "ny_patch": 10.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "rogers_ro3003",
+                        "layers": [
+                            {
+                                "thickness_m": 0.000254,
+                                "eps_r": 3.0,
+                                "tan_delta": 0.001,
+                                "mu_r": 1.0,
+                            }
+                        ],
+                    }}}),
+    _builtin(
+        "ro3010_gps_patch_1575", "Dielectric & PCB Substrates",
+        "Rogers RO3010 Compact GPS L1 Patch · 1.575 GHz (2.5D MoM)",
+        "1.575 GHz Miniaturized GPS L1 Patch on High-Dk Rogers RO3010 (εr = 10.2)",
+        "2.5D MoM · High-Dk εr=10.2 · SWR 1.12 · 3.4 dBi",
+        "Compact 1575.42 MHz GPS L1 inset-fed patch miniaturized to 29.6 mm length "
+        "(~3× smaller than an air patch) on 50-mil (1.27 mm) high-permittivity Rogers "
+        "RO3010 ceramic-PTFE laminate (εr = 10.20, tan δ = 0.0022). Demonstrates classic "
+        "high-Dk size reduction vs gain/efficiency trade-off (~3.4 dBi, η ≈ 60%, SWR 1.12).",
+        {"template": "surface", "freq_hz": 1575.42e6,
+         "kwargs": {"kind": "patch_inset_substrate", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "patch_l_m": 0.029642,
+                        "patch_w_m": 0.04021,
+                        "height_m": 0.00127,
+                        "inset_depth_m": 0.012061,
+                        "inset_gap_m": 0.00064,
+                        "feed_line_w_m": 0.00161,
+                        "feed_line_l_m": 0.00417,
+                        "nx_patch": 18.0,
+                        "ny_patch": 10.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "rogers_ro3010",
+                        "layers": [
+                            {
+                                "thickness_m": 0.00127,
+                                "eps_r": 10.2,
+                                "tan_delta": 0.0022,
+                                "mu_r": 1.0,
+                            }
+                        ],
+                    }}}),
+    _builtin(
+        "faf4d_xband_patch_10ghz", "Dielectric & PCB Substrates",
+        "GOST FAF-4D X-Band Patch · 10 GHz (2.5D MoM)",
+        "10 GHz X-Band Inset-Fed Microstrip Patch on GOST PTFE FAF-4D (εr = 2.5)",
+        "2.5D MoM · FAF-4D εr=2.5 · SWR 1.01 · 6.5 dBi",
+        "10.0 GHz X-Band radar/comms inset-fed microstrip patch on 0.50 mm GOST "
+        "FAF-4D reinforced PTFE laminate (εr = 2.50, tan δ = 0.0010, rated to 30 GHz). "
+        "Low dielectric loss and thin slab yield high radiation efficiency (~80%), "
+        "6.5 dBi broadside gain, and SWR 1.01.",
+        {"template": "surface", "freq_hz": 10000.0e6,
+         "kwargs": {"kind": "patch_inset_substrate", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "patch_l_m": 0.009311,
+                        "patch_w_m": 0.01133,
+                        "height_m": 0.0005,
+                        "inset_depth_m": 0.002512,
+                        "inset_gap_m": 0.00034,
+                        "feed_line_w_m": 0.00142,
+                        "feed_line_l_m": 0.00284,
+                        "nx_patch": 18.0,
+                        "ny_patch": 10.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "faf_4d",
+                        "layers": [
+                            {
+                                "thickness_m": 0.0005,
+                                "eps_r": 2.5,
+                                "tan_delta": 0.001,
+                                "mu_r": 1.0,
+                            }
+                        ],
+                    }}}),
+    _builtin(
+        "multilayer_radome_patch_2450", "Dielectric & PCB Substrates",
+        "2-Layer Embedded PCB Patch + ABS Radome · 2.45 GHz (2.5D MoM)",
+        "2.45 GHz 2-Layer Embedded RO4003C Patch with 1.5 mm ABS Radome Superstrate",
+        "2-Layer 2.5D MoM · RO4003C + ABS · SWR 1.04 · 5.1 dBi",
+        "True multi-layer embedded PCB patch antenna: copper radiator at z = 1.524 mm "
+        "on Rogers RO4003C (L1: εr = 3.55, tan δ = 0.0027) buried beneath a 1.50 mm "
+        "weatherproof ABS radome superstrate (L2: εr = 2.75, tan δ = 0.0080). Solved via "
+        "exact embedded-elevation 2.5D multilayer MPIE (SWR 1.04, 5.1 dBi, η ≈ 66%).",
+        {"template": "surface", "freq_hz": 2450.0e6,
+         "kwargs": {"kind": "patch_inset_substrate", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "patch_l_m": 0.03128,
+                        "patch_w_m": 0.03909,
+                        "height_m": 0.001524,
+                        "inset_depth_m": 0.00855,
+                        "inset_gap_m": 0.00117,
+                        "feed_line_w_m": 0.00319,
+                        "feed_line_l_m": 0.00637,
+                        "nx_patch": 18.0,
+                        "ny_patch": 10.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "rogers_ro4003c",
+                        "layers": [
+                            {
+                                "name": "rogers_ro4003c",
+                                "thickness_m": 0.001524,
+                                "eps_r": 3.55,
+                                "tan_delta": 0.0027,
+                                "mu_r": 1.0,
+                            },
+                            {
+                                "name": "abs_radome",
+                                "thickness_m": 0.0015,
+                                "eps_r": 2.75,
+                                "tan_delta": 0.008,
+                                "mu_r": 1.0,
+                            },
+                        ],
+                    }}}),
+    _builtin(
+        "stacked_dual_pcb_patch_5800", "Dielectric & PCB Substrates",
+        "Dual-PCB Stacked Parasitic Patch · 5.8 GHz (3-Layer 2.5D MoM)",
+        "5.8 GHz Dual-PCB Wideband Stacked Patch (RO4350B + Air Spacer + RT5880)",
+        "3-Layer Dual-PCB 2.5D MoM · SWR 1.06 · 8.0 dBi · η 88%",
+        "Multi-PCB wideband stacked parasitic patch antenna across a 3-layer stackup: "
+        "bottom driven inset-fed patch on 0.508 mm Rogers RO4350B (L1, εr = 3.66, z = 0.508 mm), "
+        "2.40 mm air/standoff cavity spacer (L2, εr = 1.0), and upper EM-coupled parasitic "
+        "patch etched face-down on 0.508 mm Rogers RT/duroid 5880 radome PCB (L3, z = 2.908 mm). "
+        "Boosts gain to 8.0 dBi, efficiency to 88%, and 2:1 SWR bandwidth ~4× over single PCB.",
+        {"template": "surface", "freq_hz": 5800.0e6,
+         "kwargs": {"kind": "patch_stacked_substrate", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "patch_l_m": 0.01285,
+                        "patch_w_m": 0.01750,
+                        "height_m": 0.000508,
+                        "par_l_m": 0.01664,
+                        "par_w_m": 0.02150,
+                        "spacer_h_m": 0.00240,
+                        "inset_depth_m": 0.00125,
+                        "inset_gap_m": 0.00045,
+                        "feed_line_w_m": 0.00110,
+                        "feed_line_l_m": 0.00250,
+                        "nx_patch": 12.0,
+                        "ny_patch": 8.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "rogers_ro4350b",
+                        "layers": [
+                            {
+                                "name": "rogers_ro4350b",
+                                "thickness_m": 0.000508,
+                                "eps_r": 3.66,
+                                "tan_delta": 0.0037,
+                                "mu_r": 1.0,
+                            },
+                            {
+                                "name": "air",
+                                "thickness_m": 0.0024,
+                                "eps_r": 1.0,
+                                "tan_delta": 0.0,
+                                "mu_r": 1.0,
+                            },
+                            {
+                                "name": "rogers_rt5880",
+                                "thickness_m": 0.000508,
+                                "eps_r": 2.2,
+                                "tan_delta": 0.0009,
+                                "mu_r": 1.0,
+                            },
+                        ],
+                    }}}),
+    _builtin(
+        "satcom_ku_dual_pcb_array_12ghz", "Dielectric & PCB Substrates",
+        "Ku-Band Satcom 2×2 Dual-PCB RHCP Array · 12.25 GHz (3-Layer)",
+        "12.25 GHz Ku-Band Satcom Terminal 2×2 Dual-PCB Stacked RHCP Array",
+        "3-Layer Dual-PCB · 12.9 dBic RHCP · AR 0.02 dB · SWR 1.03",
+        "Compact 12.25 GHz Ku-Band LEO/GEO satcom terminal 2×2 dual-PCB stacked "
+        "RHCP subarray: bottom dual-probe driven PCB on 0.381 mm Rogers RO4350B "
+        "(L1, εr = 3.66), 1.50 mm air cavity spacer (L2), and upper parasitic "
+        "radiators beneath a 0.254 mm Rogers RT/duroid 5880 radome PCB (L3, εr = 2.2). "
+        "Delivers 12.9 dBic RHCP, AR = 0.02 dB, 93% efficiency, and SWR 1.03.",
+        {"template": "surface", "freq_hz": 12250.0e6,
+         "kwargs": {"kind": "stacked_patch_array", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "nx": 2.0,
+                        "ny": 2.0,
+                        "pitch_m": 0.0145,
+                        "lower_patch_m": 0.006138,
+                        "upper_patch_m": 0.008295,
+                        "h_lower_m": 0.000381,
+                        "h_upper_m": 0.001881,
+                        "feed_offset_frac": 0.3817,
+                        "pol_sense": 1.0,
+                        "mesh_subdiv": 3.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "rogers_ro4350b",
+                        "layers": [
+                            {
+                                "name": "rogers_ro4350b",
+                                "thickness_m": 0.000381,
+                                "eps_r": 3.66,
+                                "tan_delta": 0.0037,
+                                "mu_r": 1.0,
+                            },
+                            {
+                                "name": "air",
+                                "thickness_m": 0.0015,
+                                "eps_r": 1.0,
+                                "tan_delta": 0.0,
+                                "mu_r": 1.0,
+                            },
+                            {
+                                "name": "rogers_rt5880",
+                                "thickness_m": 0.000254,
+                                "eps_r": 2.2,
+                                "tan_delta": 0.0009,
+                                "mu_r": 1.0,
+                            },
+                        ],
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "satcom_ka_sotm_pcb_array_20ghz", "Dielectric & PCB Substrates",
+        "Ka-Band SOTM Satcom 2×2 PCB Array + PTFE Radome · 20 GHz (2-Layer)",
+        "20 GHz Ka-Band SOTM Flat-Panel Satcom 2×2 RHCP Array (TLY-5 + PTFE Radome)",
+        "2-Layer 2.5D MoM · 12.5 dBic RHCP · AR 0.00 dB · SWR 1.21",
+        "20.0 GHz Ka-Band Satcom-on-the-Move (SOTM) flat-panel 2×2 RHCP subarray "
+        "printed on 10-mil (0.254 mm) Taconic TLY-5 PTFE laminate (L1, εr = 2.20, "
+        "tan δ = 0.0009) protected by a 0.20 mm PTFE radome skin (L2, εr = 2.10). "
+        "Achieves 12.5 dBic RHCP, AR = 0.00 dB, 95% radiation efficiency, and SWR 1.21.",
+        {"template": "surface", "freq_hz": 20000.0e6,
+         "kwargs": {"kind": "sotm_phased_array", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "nx": 2.0,
+                        "ny": 2.0,
+                        "pitch_m": 0.0085,
+                        "patch_size_m": 0.004826,
+                        "height_m": 0.000254,
+                        "feed_offset_frac": 0.18,
+                        "taylor_sll_db": 20.0,
+                        "steer_theta_deg": 0.0,
+                        "steer_phi_deg": 0.0,
+                        "pol_sense": 1.0,
+                        "mesh_subdiv": 3.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "taconic_tly5",
+                        "layers": [
+                            {
+                                "name": "taconic_tly5",
+                                "thickness_m": 0.000254,
+                                "eps_r": 2.2,
+                                "tan_delta": 0.0009,
+                                "mu_r": 1.0,
+                            },
+                            {
+                                "name": "ptfe",
+                                "thickness_m": 0.0002,
+                                "eps_r": 2.1,
+                                "tan_delta": 0.0002,
+                                "mu_r": 1.0,
+                            },
+                        ],
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "satcom_lband_iridium_dual_pcb_1620", "Dielectric & PCB Substrates",
+        "L-Band Iridium / Satcom Dual-PCB RHCP Patch · 1.62 GHz (3-Layer)",
+        "1.62 GHz L-Band Satellite / Iridium Dual-PCB Stacked RHCP Patch (RO3006 + Air + RT5880)",
+        "3-Layer Dual-PCB · 7.6 dBic RHCP · AR 1.2 dB · SWR 1.01",
+        "Compact 1.62 GHz L-Band Iridium / Inmarsat / GNSS satcom terminal element "
+        "combining a miniaturized 34.7 mm driven patch on 2.54 mm Rogers RO3006 "
+        "(L1, εr = 6.15), a 7.0 mm air spacer cavity (L2), and a 62.4 mm parasitic "
+        "patch beneath 1.575 mm Rogers RT/duroid 5880 (L3, εr = 2.2). Yields 7.6 dBic "
+        "RHCP, AR = 1.22 dB, 89% efficiency, and SWR 1.01.",
+        {"template": "surface", "freq_hz": 1620.0e6,
+         "kwargs": {"kind": "stacked_patch_array", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "nx": 1.0,
+                        "ny": 1.0,
+                        "pitch_m": 0.09,
+                        "lower_patch_m": 0.03468,
+                        "upper_patch_m": 0.062352,
+                        "h_lower_m": 0.00254,
+                        "h_upper_m": 0.00954,
+                        "feed_offset_frac": 0.3183,
+                        "pol_sense": 1.0,
+                        "mesh_subdiv": 3.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "rogers_ro3006",
+                        "layers": [
+                            {
+                                "name": "rogers_ro3006",
+                                "thickness_m": 0.00254,
+                                "eps_r": 6.15,
+                                "tan_delta": 0.002,
+                                "mu_r": 1.0,
+                            },
+                            {
+                                "name": "air",
+                                "thickness_m": 0.007,
+                                "eps_r": 1.0,
+                                "tan_delta": 0.0,
+                                "mu_r": 1.0,
+                            },
+                            {
+                                "name": "rogers_rt5880",
+                                "thickness_m": 0.001575,
+                                "eps_r": 2.2,
+                                "tan_delta": 0.0009,
+                                "mu_r": 1.0,
+                            },
+                        ],
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "fpv_58ghz_dual_pcb_cp_array", "Dielectric & PCB Substrates",
+        "5.8 GHz FPV Goggles 2×2 RHCP Array + ABS Radome (2-Layer)",
+        "5.8 GHz FPV Goggles 2×2 Sequential-Rotation RHCP Array (RO4003C + ABS Radome)",
+        "2-Layer 2.5D MoM · 10.6 dBic RHCP · AR 0.00 dB · SWR 1.01",
+        "High-gain 5.8 GHz FPV goggles / ground-station 2×2 sequential-rotation RHCP "
+        "truncated-corner patch array on 0.813 mm Rogers RO4003C (L1, εr = 3.55) "
+        "sealed beneath a 0.50 mm molded ABS protective radome (L2, εr = 2.75). "
+        "Delivers 10.6 dBic RHCP, AR = 0.00 dB, 72% efficiency, and SWR 1.01.",
+        {"template": "surface", "freq_hz": 5800.0e6,
+         "kwargs": {"kind": "patch_seq_rot_array", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "pitch_m": 0.032,
+                        "patch_size_m": 0.013046,
+                        "chamfer_m": 0.001793,
+                        "height_m": 0.000813,
+                        "ground_size_m": 0.08,
+                        "feed_offset_frac": 0.2523,
+                        "pol_sense": 1.0,
+                        "mesh_subdiv": 3.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "rogers_ro4003c",
+                        "layers": [
+                            {
+                                "name": "rogers_ro4003c",
+                                "thickness_m": 0.000813,
+                                "eps_r": 3.55,
+                                "tan_delta": 0.0027,
+                                "mu_r": 1.0,
+                            },
+                            {
+                                "name": "abs_radome",
+                                "thickness_m": 0.0005,
+                                "eps_r": 2.75,
+                                "tan_delta": 0.008,
+                                "mu_r": 1.0,
+                            },
+                        ],
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "fpv_58ghz_cp_radome_patch", "Dielectric & PCB Substrates",
+        "5.8 GHz FPV Compact RHCP Patch + ABS Radome (2-Layer)",
+        "5.8 GHz FPV Single-Element Truncated-Corner RHCP Patch (RT5880 + ABS Radome)",
+        "2-Layer 2.5D MoM · 6.8 dBic RHCP · AR 0.01 dB · SWR 1.23",
+        "Ultra-compact 5.8 GHz FPV goggles / receiver single-feed truncated-corner "
+        "RHCP patch (16.3 mm square) on 0.787 mm Rogers RT/duroid 5880 (L1, εr = 2.20) "
+        "under a 0.75 mm ABS radome cover (L2, εr = 2.75). Simultaneously matched for "
+        "circular polarization purity (AR = 0.01 dB, 6.8 dBic RHCP, η = 83%) and SWR 1.23.",
+        {"template": "surface", "freq_hz": 5800.0e6,
+         "kwargs": {"kind": "patch_truncated_cp", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "patch_size_m": 0.016299,
+                        "chamfer_m": 0.001739,
+                        "height_m": 0.000787,
+                        "ground_size_m": 0.036,
+                        "feed_offset_frac": 0.2194,
+                        "pol_sense": 1.0,
+                        "n_patch": 5.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "rogers_rt5880",
+                        "layers": [
+                            {
+                                "name": "rogers_rt5880",
+                                "thickness_m": 0.000787,
+                                "eps_r": 2.2,
+                                "tan_delta": 0.0009,
+                                "mu_r": 1.0,
+                            },
+                            {
+                                "name": "abs_radome",
+                                "thickness_m": 0.00075,
+                                "eps_r": 2.75,
+                                "tan_delta": 0.008,
+                                "mu_r": 1.0,
+                            },
+                        ],
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "uav_915mhz_elrs_dual_pcb_cp", "Dielectric & PCB Substrates",
+        "915 MHz UAV / ELRS Dual-PCB Stacked RHCP Patch (3-Layer)",
+        "915 MHz Long-Range UAV / ELRS Ground-Station Dual-PCB RHCP Patch (FR-4 + Air + FR-4)",
+        "3-Layer Dual-PCB · 6.2 dBic RHCP · 902–928 MHz SWR<1.62",
+        "Low-cost 915 MHz UAV telemetry / ExpressLRS / Crossfire ground-station "
+        "dual-PCB stacked RHCP patch: bottom driven PCB on 4.8 mm FR-4 (L1, εr = 4.4), "
+        "16.0 mm standoff air cavity (L2) lifting the radiating mode out of lossy FR-4, "
+        "and upper parasitic patch on 0.80 mm FR-4 radome PCB (L3). Covers the entire "
+        "902–928 MHz ISM band under SWR < 1.62 (6.2 dBic RHCP, AR = 1.34 dB, η = 67%).",
+        {"template": "surface", "freq_hz": 915.0e6,
+         "kwargs": {"kind": "stacked_patch_array", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "nx": 1.0,
+                        "ny": 1.0,
+                        "pitch_m": 0.16,
+                        "lower_patch_m": 0.07455,
+                        "upper_patch_m": 0.11456,
+                        "h_lower_m": 0.0048,
+                        "h_upper_m": 0.0208,
+                        "feed_offset_frac": 0.3185,
+                        "pol_sense": 1.0,
+                        "mesh_subdiv": 3.0,
+                    },
+                    "substrate": {
+                        "model": "multilayer_25d",
+                        "material": "fr4_standard",
+                        "layers": [
+                            {
+                                "name": "fr4_standard",
+                                "thickness_m": 0.0048,
+                                "eps_r": 4.4,
+                                "tan_delta": 0.02,
+                                "mu_r": 1.0,
+                            },
+                            {
+                                "name": "air",
+                                "thickness_m": 0.016,
+                                "eps_r": 1.0,
+                                "tan_delta": 0.0,
+                                "mu_r": 1.0,
+                            },
+                            {
+                                "name": "fr4_standard",
+                                "thickness_m": 0.0008,
+                                "eps_r": 4.4,
+                                "tan_delta": 0.02,
+                                "mu_r": 1.0,
+                            },
+                        ],
+                    }}},
+        default_pol="rhcp"),
+    _builtin(
+        "alumina_dra_3500", "Dielectric & PCB Substrates",
+        "Alumina Ceramic DRA · 3.5 GHz 5G (PMCHWT 3D)",
+        "3.5 GHz 5G Alumina Cylindrical Dielectric Resonator Antenna (εr = 9.8)",
+        "PMCHWT 3D MoM · Al₂O₃ εr=9.8 · SWR 1.11 · 5.8 dBi",
+        "Compact 3.5 GHz 5G n78 cylindrical Alumina (Al₂O₃, εr = 9.8, tan δ = 0.0001) "
+        "Dielectric Resonator Antenna excited by a sidewall coaxial probe over a PEC "
+        "ground plane, solved via coupled PEC + PMCHWT (J_s, M_s) 3D dielectric MoM "
+        "(broadside HEM₁₁δ peak ~5.8 dBi, SWR 1.11).",
+        {"template": "surface", "freq_hz": 3500.0e6,
+         "kwargs": {"kind": "dielectric_dra", "ground_mode": "perfect", "zref_ohm": 50.0,
+                    "params": {
+                        "dra_radius_m": 0.01135,
+                        "dra_height_m": 0.02150,
+                        "probe_height_m": 0.02060,
+                        "probe_gap_m": 0.00040,
+                        "probe_width_m": 0.00100,
+                        "n_az": 16.0,
+                        "n_z": 5.0,
+                    },
+                    "substrate": {
+                        "model": "pmchwt_3d",
+                        "material": "alumina_996",
+                        "layers": [
+                            {
+                                "thickness_m": 0.02150,
+                                "eps_r": 9.8,
+                                "tan_delta": 0.0001,
+                                "mu_r": 1.0,
+                            }
+                        ],
                     }}}),
 ]
 

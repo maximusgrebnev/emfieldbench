@@ -89,12 +89,12 @@ def test_ai_and_mcp_modules_are_headless():
 
 def test_tool_registry_and_openai_schemas():
     assert len(REQUIRED_TOOL_NAMES) == 11
-    assert len(EXTENDED_TOOL_NAMES) == 11
-    assert len(ALL_TOOL_FUNCTIONS) == 22
+    assert len(EXTENDED_TOOL_NAMES) == 15
+    assert len(ALL_TOOL_FUNCTIONS) == 26
     assert set(REQUIRED_TOOL_NAMES) | set(EXTENDED_TOOL_NAMES) == set(ALL_TOOL_FUNCTIONS)
     assert set(MUTATING_TOOL_NAMES) <= set(ALL_TOOL_FUNCTIONS)
     schema_names = [s["function"]["name"] for s in OPENAI_TOOL_SCHEMAS]
-    assert len(schema_names) == 22
+    assert len(schema_names) == 26
     assert set(schema_names) == set(ALL_TOOL_FUNCTIONS)
 
 
@@ -1779,7 +1779,13 @@ def test_mcp_layer1_guides_resources_prompts_and_metrics(tmp_path: Path) -> None
 
     cat_guides = dispatch_tool("em_list_catalog", {"kind": "guides"})
     assert cat_guides["ok"] is True
-    assert set(cat_guides["guides"]) == {"methodology", "optimization", "templates", "workflows"}
+    assert set(cat_guides["guides"]) == {
+        "methodology",
+        "optimization",
+        "templates",
+        "workflows",
+        "dielectrics_and_trust",
+    }
     assert "Coarse -> Fine" in cat_guides["guides"]["methodology"]
     assert "Secant interpolation" in cat_guides["guides"]["optimization"]
 
@@ -4631,6 +4637,203 @@ def test_copilot_finish_reason_length_triggers_mid_turn_compaction_retry() -> No
         m.get("role") == "assistant" and m.get("content") == "I am making one final"
         for m in res.new_messages
     )
+
+
+def test_mcp_25d_mom_pmchwt_and_validation_gates_roundtrip(tmp_path: Path):
+    """End-to-end MCP verification of AFB-14 Validation Gates & AFB-15 Dielectric MoM:
+    - Live MCP server exposes new tools, resource (`emfieldbench://guides/dielectrics_and_trust`),
+      and prompts (`design_substrate_patch`, `verify_and_audit`);
+    - `em_list_materials` + `em_build_template(..., substrate_material=...)` +
+      `em_solve` / `em_sweep` / `em_edit_antenna('set_substrate', ...)` auto-route
+      to `multilayer_25d_mom` and `pmchwt_rwg`;
+    - `em_validity_audit`, `em_verify_mesh(..., apply_out_path=...)`,
+      `em_hardware_benchmarks`, and `em_mie_rcs(..., compare_pmchwt=True)` all work
+      and return strict JSON-safe payloads.
+    """
+    anyio = pytest.importorskip("anyio")
+    pytest.importorskip("mcp")
+
+    from emfieldbench.ai.commands import expand_workflow_command, parse_slash_command
+
+    # 1. MCP server exposes new tools, guide resource, and prompts
+    srv = create_mcp_server(include_extended=True)
+    instructions = getattr(srv, "instructions", "") or ""
+    assert "multilayer_25d_mom" in instructions
+    assert "em_validity_audit" in instructions
+    assert "em_verify_mesh" in instructions
+    assert "em_hardware_benchmarks" in instructions
+    assert "emfieldbench://guides/dielectrics_and_trust" in instructions
+
+    async def _check_mcp_surface():
+        tools = await srv.list_tools()
+        resources = await srv.list_resources()
+        prompts = await srv.list_prompts()
+        raw_guide = await srv.read_resource("emfieldbench://guides/dielectrics_and_trust")
+        if isinstance(raw_guide, list):
+            guide_txt = "\n".join(
+                str(getattr(c, "content", getattr(c, "text", c))) for c in raw_guide
+            )
+        else:
+            guide_txt = str(raw_guide)
+        p_sub = await srv.get_prompt(
+            "design_substrate_patch",
+            {"freq_hz": "2450000000", "material": "rogers_rt5880", "thickness_mm": "1.575"},
+        )
+        p_ver = await srv.get_prompt(
+            "verify_and_audit",
+            {"project_path": "demo.emfb.json", "refinement_factor": "1.4"},
+        )
+        return tools, resources, prompts, guide_txt, p_sub, p_ver
+
+    tools, resources, prompts, guide_txt, p_sub, p_ver = anyio.run(_check_mcp_surface)
+    tool_names = {t.name for t in tools}
+    for req_t in (
+        "em_list_materials",
+        "em_verify_mesh",
+        "em_validity_audit",
+        "em_hardware_benchmarks",
+        "em_mie_rcs",
+    ):
+        assert req_t in tool_names
+    assert "emfieldbench://guides/dielectrics_and_trust" in {str(r.uri) for r in resources}
+    assert {"design_substrate_patch", "verify_and_audit"} <= {p.name for p in prompts}
+    assert "multilayer_25d_mom" in guide_txt and "em_hardware_benchmarks" in guide_txt
+    assert "rogers_rt5880" in str(p_sub)
+    assert "em_validity_audit" in str(p_ver)
+
+    # Slash commands /substrate and /verify expand cleanly
+    spec_sub, _, _ = parse_slash_command("/substrate fr4")
+    assert spec_sub is not None and spec_sub.name == "substrate"
+    assert "fr4" in expand_workflow_command(spec_sub, "fr4", active_freq_hz=5.8e9)
+    spec_ver, _, _ = parse_slash_command("/verify benchmarks")
+    assert spec_ver is not None and spec_ver.name == "verify"
+    assert "em_hardware_benchmarks" in expand_workflow_command(
+        spec_ver, "benchmarks", active_project_path="demo.emfb.json"
+    )
+
+    # 2. Material library & catalog discovery
+    mats_all = dispatch_tool("em_list_materials", {})
+    assert mats_all["ok"] is True and mats_all["count"] >= 8
+    mats_rog = dispatch_tool("em_list_materials", {"query": "rogers"})
+    assert mats_rog["ok"] is True and any(
+        m["key"] == "rogers_rt5880" for m in mats_rog["materials"]
+    )
+    cat_mat = dispatch_tool("em_list_catalog", {"kind": "materials", "query": "fr4"})
+    assert cat_mat["ok"] is True and any(
+        m["key"] == "fr4_standard" for m in cat_mat["materials"]
+    )
+    assert any(m["key"] == "fr4_high_freq" for m in cat_mat["materials"])
+    assert "dielectric_tools" in cat_mat
+
+    # 3. 2.5D MoM substrate patch: build -> solve -> sweep -> set_substrate -> audit -> verify_mesh
+    p_rog = tmp_path / "rogers_mcp.emfb.json"
+    b_rog = dispatch_tool(
+        "em_build_template",
+        {
+            "template": "patch_inset_substrate",
+            "out_path": str(p_rog),
+            "freq_hz": 2.45e9,
+            "options": {
+                "substrate_material": "rogers_rt5880",
+                "substrate_h_mm": 1.575,
+                "patch_l_m": 0.04062,
+                "patch_w_m": 0.0484,
+                "inset_depth_m": 0.0118,
+                "nx_patch": 10,
+                "ny_patch": 6,
+            },
+        },
+    )
+    assert b_rog["ok"] is True, b_rog
+    s_rog = dispatch_tool("em_solve", {"project_path": str(p_rog), "include_farfield": True})
+    assert s_rog["ok"] is True, s_rog
+    assert s_rog["provenance"]["backend"] == "multilayer_25d_mom"
+    assert s_rog["substrate"]["material"] == "rogers_rt5880"
+    assert s_rog["substrate"]["eps_r"] == pytest.approx(2.20)
+    assert s_rog["validity_status"] in ("trusted", "caution")
+    json.dumps(s_rog, allow_nan=False)
+
+    sw_rog = dispatch_tool(
+        "em_sweep",
+        {"project_path": str(p_rog), "f_start_hz": 2.40e9, "f_stop_hz": 2.50e9, "n_points": 3},
+    )
+    assert sw_rog["ok"] is True, sw_rog
+    assert sw_rog["backend"] == "multilayer_25d_mom"
+
+    # Switch substrate via em_edit_antenna('set_substrate') -> syncs thickness & material
+    p_fr4 = tmp_path / "fr4_mcp.emfb.json"
+    ed_sub = dispatch_tool(
+        "em_edit_antenna",
+        {
+            "project_path": str(p_rog),
+            "action": "set_substrate",
+            "params": {"material": "fr4_high_freq"},
+            "out_path": str(p_fr4),
+        },
+    )
+    assert ed_sub["ok"] is True, ed_sub
+    d_fr4 = load_project(p_fr4)
+    assert d_fr4.primary_surface is not None and d_fr4.primary_surface.substrate is not None
+    assert d_fr4.primary_surface.substrate.material == "fr4_high_freq"
+    # Auto-filled default thickness 0.800 mm for fr4_high_freq
+    assert d_fr4.primary_surface.params["height_m"] == pytest.approx(0.0008, abs=1e-7)
+
+    # Validation gate 1: fast em_validity_audit
+    va_res = dispatch_tool("em_validity_audit", {"project_path": str(p_rog), "run_solve": True})
+    assert va_res["ok"] is True, va_res
+    assert va_res["status"] in ("trusted", "caution")
+    assert va_res["solve"]["backend"] == "multilayer_25d_mom"
+    json.dumps(va_res, allow_nan=False)
+
+    # Validation gate 2: em_verify_mesh with apply_out_path
+    p_ref = tmp_path / "rogers_refined.emfb.json"
+    vm_res = dispatch_tool(
+        "em_verify_mesh",
+        {"project_path": str(p_rog), "factor": 1.4, "apply_out_path": str(p_ref)},
+    )
+    assert vm_res["ok"] is True, vm_res
+    assert vm_res["verdict"] in ("converged", "marginal", "not_converged")
+    assert p_ref.exists()
+    assert vm_res["applied_path"] == str(p_ref)
+    assert vm_res["refined_model_hash"] == document_model_hash(load_project(p_ref))
+
+    # 4. 3D PMCHWT DRA auto-routing + Mie RCS cross-check
+    p_dra = tmp_path / "dra_mcp.emfb.json"
+    lp_dra = dispatch_tool(
+        "em_load_preset", {"preset_key": "alumina_dra_3500", "out_path": str(p_dra)}
+    )
+    assert lp_dra["ok"]
+    s_dra = dispatch_tool("em_solve", {"project_path": str(p_dra), "include_farfield": True})
+    assert s_dra["ok"] is True, s_dra
+    assert s_dra["provenance"]["backend"] == "pmchwt_rwg"
+    assert s_dra["swr"] < 1.35
+
+    mie_res = dispatch_tool(
+        "em_mie_rcs",
+        {"radius_m": 0.015, "freq_hz": 3.0e9, "eps_r": 4.0, "compare_pmchwt": True, "subdiv": 1},
+    )
+    assert mie_res["ok"] is True, mie_res
+    assert abs(mie_res["delta_monostatic_db"]) < 1.0
+    assert abs(mie_res["delta_forward_db"]) < 1.0
+    json.dumps(mie_res, allow_nan=False)
+
+    # 5. Validation gate 3: em_hardware_benchmarks (AFB-15 dielectric cards + AFB-16 refusal)
+    hw_res = dispatch_tool(
+        "em_hardware_benchmarks",
+        {
+            "card_ids": ["hw-007", "hw-008", "hw-009"],
+            "include_cross_solver": True,
+        },
+    )
+    assert hw_res["ok"] is True, hw_res
+    assert hw_res["n_cards"] == 3
+    assert hw_res["n_pass"] == 2
+    assert hw_res["n_fail"] == 0
+    assert hw_res["n_refused"] == 1
+    assert hw_res["all_passed"] is True
+    assert "hw-008-rogers-patch-substrate-ref" in hw_res["markdown_table"]
+    json.dumps(hw_res, allow_nan=False)
+
 
 
 

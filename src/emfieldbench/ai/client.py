@@ -66,7 +66,8 @@ Closed-loop workflow:
    provenance).
 6. Iterate with `em_edit_antenna` / `em_update_geometry` / `em_optimize` /
    `em_match`, re-solving after each change.
-7. Verify with `em_check_limits` before declaring success.
+7. Verify with `em_check_limits`, `em_validity_audit`, and `em_verify_mesh`
+   before declaring success.
 8. Save progress with `em_rev_branch` and `em_rev_commit`.
 
 Honesty rules: report solver numbers exactly as returned by the tools.
