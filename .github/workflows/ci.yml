@@ -28,6 +28,8 @@ jobs:
         run: pip install uv
       - name: Sync (core + dev, CPU-only)
         run: uv sync --group dev
+      - name: Build native Rust kernels (emfieldbench_native)
+        run: uv run python scripts/build_native_rust.py --verify
       - name: Lint (ruff)
         run: uv run ruff check src tests
       - name: Test (headless, CPU-only)
@@ -56,6 +58,8 @@ jobs:
             libxcb-shape0 libxcb-cursor0
       - name: Sync (with gui extra)
         run: uv sync --group dev --extra gui
+      - name: Build native Rust kernels (emfieldbench_native)
+        run: uv run python scripts/build_native_rust.py --verify
       - name: Workbench smoke (M8d/M8f/M8g/M8i/M9c–M9s)
         env:
           QT_QPA_PLATFORM: "offscreen"
