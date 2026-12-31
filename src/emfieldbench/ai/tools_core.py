@@ -474,6 +474,23 @@ def _solve_single_point(
     }
     if ext_info is not None:
         out_sol["extent_mm"] = ext_info["extent_mm"]
+    try:
+        from ..analysis.trust import audit_validity_envelope
+
+        va = audit_validity_envelope(
+            doc,
+            freq,
+            solution=sol,
+            farfield_extras={"power_balance_rel": p_bal} if p_bal is not None else None,
+        )
+        out_sol["validity_status"] = va.status
+        out_sol["validity_warnings"] = [
+            f"[{fitem.severity}] {fitem.title_en}"
+            for fitem in va.findings
+            if fitem.severity in ("warn", "fail")
+        ][:5]
+    except Exception:  # noqa: BLE001
+        pass
     return out_sol
 
 

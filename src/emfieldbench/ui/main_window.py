@@ -503,6 +503,8 @@ def _make_workbench_class():
             self._pinned_rev_id: str | None = None
             self._compare_overlay_cache: dict[str, dict[str, Any]] = {}
             self._last_limit_report = None
+            self._last_validity_audit = None
+            self._last_convergence_report = None
             self._last_s_params = None
             self._last_mimo = None
             self._last_s_sweep: list = []
@@ -634,6 +636,8 @@ def _make_workbench_class():
                 self.history_tab.set_language(code)
             if hasattr(self, "limit_pill_lbl"):
                 self._refresh_limits_ui()
+            if hasattr(self, "trust_pill_lbl"):
+                self._refresh_trust_ui()
             if hasattr(self, "feedline_bar"):
                 self.feedline_bar.retranslate_ui(code)
             self._sync_plane_chips()
@@ -723,6 +727,8 @@ def _make_workbench_class():
                 self.history_tab.set_palette(pal)
             if hasattr(self, "limit_pill_lbl"):
                 self._refresh_limits_ui()
+            if hasattr(self, "trust_pill_lbl"):
+                self._refresh_trust_ui()
             if hasattr(self, "feedline_bar"):
                 self.feedline_bar.apply_palette(pal)
             if hasattr(self, "multiport_tab"):
@@ -1461,6 +1467,10 @@ def _make_workbench_class():
                 ("m_alignment", self.open_alignment_dialog),
                 ("m_limits", self.open_limits_dialog),
                 ("m_compare", lambda: self._present_dialog(self.open_compare_dialog())),
+                (
+                    "m_verify_mesh",
+                    lambda: self._present_dialog(self.open_verify_mesh_dialog()),
+                ),
             ):
                 act = m_tools.addAction("")
                 self._reg(lambda k=key, a=act: a.setText(self.T(k)))
@@ -1750,6 +1760,17 @@ def _make_workbench_class():
             self.limit_pill_lbl.setObjectName("LimitPill")
             self.limit_pill_lbl.setVisible(False)
             blay.addWidget(self.limit_pill_lbl)
+            self.trust_pill_lbl = QPushButton("", self.pending_banner)
+            self.trust_pill_lbl.setObjectName("TrustPill")
+            self.trust_pill_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.trust_pill_lbl.setFixedHeight(20)
+            self.trust_pill_lbl.setVisible(False)
+            self.trust_pill_lbl.clicked.connect(
+                lambda _=False: self._present_dialog(
+                    self.open_verify_mesh_dialog(initial_tab=1)
+                )
+            )
+            blay.addWidget(self.trust_pill_lbl)
             self.banner_stop_btn = QPushButton("", self.pending_banner)
             self.banner_stop_btn.setObjectName("BannerStopButton")
             self.banner_stop_btn.setFixedHeight(20)
@@ -5336,11 +5357,33 @@ def _make_workbench_class():
             self.auto_lbl.setObjectName("MutedLabel")
             self.auto_lbl.setSizePolicy(
                 QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            self.trust_lbl = QLabel("—")
+            self.trust_lbl.setWordWrap(True)
+            self.trust_lbl.setObjectName("MutedLabel")
+            self.trust_lbl.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            self.btn_verify_mesh = self._btn(
+                "btn_verify_mesh",
+                lambda: self._present_dialog(
+                    self.open_verify_mesh_dialog(initial_tab=0, auto_run=True)
+                ),
+            )
+            self.btn_verify_mesh.setObjectName("ToolButton")
+            self.btn_verify_mesh.setFixedHeight(24)
+            self._reg(lambda: self.btn_verify_mesh.setToolTip(
+                self.T("btn_verify_mesh_tip")))
+            trust_row = QWidget()
+            trust_lay = QHBoxLayout(trust_row)
+            trust_lay.setContentsMargins(0, 0, 0, 0)
+            trust_lay.setSpacing(6)
+            trust_lay.addWidget(self.trust_lbl, 1)
+            trust_lay.addWidget(self.btn_verify_mesh, 0, Qt.AlignmentFlag.AlignTop)
             form.addRow(self._lbl("lbl_zin"), self.zin_lbl)
             form.addRow(self._lbl("lbl_swr"), self.swr_lbl)
             form.addRow(self._lbl("lbl_gain_fb"), self.gain_lbl)
             form.addRow(self._lbl("lbl_eff"), self.eff_lbl)
             form.addRow(self._lbl("lbl_auto"), self.auto_lbl)
+            form.addRow(self._lbl("lbl_trust_mesh"), trust_row)
             group = QGroupBox()
             self._reg(lambda g=group: g.setTitle(self.T("grp_results")))
             group.setLayout(form)
@@ -9441,6 +9484,83 @@ def _make_workbench_class():
                 )
             self.limit_pill_lbl.setVisible(True)
 
+        def _refresh_trust_ui(self, *, clear_result: bool = False) -> None:
+            from ..analysis.trust import audit_validity_envelope
+            from ..model.hashing import document_model_hash
+
+            if clear_result:
+                self._last_validity_audit = None
+                self._last_convergence_report = None
+            if self.doc is None:
+                if hasattr(self, "trust_pill_lbl"):
+                    self.trust_pill_lbl.setVisible(False)
+                    self.trust_pill_lbl.setText("")
+                if hasattr(self, "trust_lbl"):
+                    self.trust_lbl.setText("—")
+                return
+
+            cur_hash = document_model_hash(self.doc)
+            if (
+                self._last_convergence_report is not None
+                and self._last_convergence_report.active_model_hash != cur_hash
+            ):
+                self._last_convergence_report = None
+
+            audit = self._last_validity_audit
+            if audit is None or audit.model_hash != cur_hash:
+                try:
+                    audit = audit_validity_envelope(self.doc, self._active_freq_hz())
+                    self._last_validity_audit = audit
+                except Exception:  # noqa: BLE001
+                    audit = None
+
+            if audit is None:
+                if hasattr(self, "trust_pill_lbl"):
+                    self.trust_pill_lbl.setVisible(False)
+                if hasattr(self, "trust_lbl"):
+                    self.trust_lbl.setText("—")
+                return
+
+            if audit.status == "trusted":
+                pill_txt = self.T("trust_pill_trusted")
+                fg, bg = self._pal["sync_fg"], self._pal["sync_bg"]
+            elif audit.status == "caution":
+                pill_txt = self.T("trust_pill_caution").format(n=audit.n_warn)
+                fg, bg = self._pal["warn_fg"], self._pal["warn_bg"]
+            else:
+                pill_txt = self.T("trust_pill_warning").format(
+                    n=audit.n_fail + audit.n_warn
+                )
+                fg, bg = self._pal["err_color"], self._pal["warn_bg"]
+
+            tip_lines = [audit.headline(self.lang)]
+            for fitem in audit.findings[:6]:
+                tip_lines.append(f"[{fitem.severity.upper()}] {fitem.title(self.lang)}")
+            if self._last_convergence_report is not None:
+                tip_lines.append("")
+                tip_lines.append(self._last_convergence_report.compact_stamp(self.lang))
+
+            if hasattr(self, "trust_pill_lbl"):
+                self.trust_pill_lbl.setText(pill_txt)
+                self.trust_pill_lbl.setToolTip("\n".join(tip_lines))
+                self.trust_pill_lbl.setStyleSheet(
+                    f"QPushButton {{ padding: 1px 8px; border-radius: 9px; "
+                    f"border: none; font-weight: 600; "
+                    f"color: {fg}; background: {bg}; }}"
+                    f"QPushButton:hover {{ opacity: 0.9; }}"
+                )
+                self.trust_pill_lbl.setVisible(True)
+
+            if hasattr(self, "trust_lbl"):
+                if self._last_convergence_report is not None:
+                    self.trust_lbl.setText(
+                        self._last_convergence_report.compact_stamp(self.lang)
+                    )
+                else:
+                    self.trust_lbl.setText(
+                        self.T("trust_mesh_unverified").format(status=pill_txt)
+                    )
+
         def _refresh_embedded_smith(self, *, display_ds=None) -> None:
             tr = CATALOG[self.lang]
             is_surf = self._is_surface_doc()
@@ -9803,6 +9923,12 @@ def _make_workbench_class():
             self.swr_lbl.setText("—")
             self.gain_lbl.setText("—")
             self.auto_lbl.setText("")
+            self._last_validity_audit = None
+            self._last_convergence_report = None
+            if hasattr(self, "trust_lbl"):
+                self.trust_lbl.setText("—")
+            if hasattr(self, "trust_pill_lbl"):
+                self.trust_pill_lbl.setVisible(False)
             self.sweep_table.setRowCount(0)
             self.pattern_plot.clear()
             self._refresh_embedded_smith()
@@ -9882,6 +10008,7 @@ def _make_workbench_class():
             self._clear_compare_overlay()
             self._refresh_history_tab()
             self._refresh_limits_ui(clear_result=True)
+            self._refresh_trust_ui(clear_result=True)
             self._last_s_params = None
             self._last_mimo = None
             self._last_s_sweep = []
@@ -11629,6 +11756,7 @@ def _make_workbench_class():
             self._refresh_ground_bar()
             self._refresh_history_tab()
             self._refresh_limits_ui(clear_result=True)
+            self._refresh_trust_ui(clear_result=True)
             self._last_s_params = None
             self._last_mimo = None
             self._last_s_sweep = []
@@ -13337,6 +13465,18 @@ def _make_workbench_class():
                         if doc.primary_surface is not None else "",
                     }
 
+                from ..analysis.trust import audit_validity_envelope
+
+                try:
+                    solve_payload["validity_audit"] = audit_validity_envelope(
+                        doc,
+                        freq_hz,
+                        solution=sol,
+                        farfield_extras=dict(ds3.extras),
+                    )
+                except Exception:  # noqa: BLE001
+                    solve_payload["validity_audit"] = None
+
                 return {
                     "doc_hash": doc_hash,
                     "freq_hz": freq_hz,
@@ -13531,7 +13671,9 @@ def _make_workbench_class():
                        if sw is not None else ""))
 
                 self._set_banner("synced_all")
+                self._last_validity_audit = sp.get("validity_audit")
                 self._refresh_limits_ui()
+                self._refresh_trust_ui()
                 if self._is_waterfall_visible() and hasattr(self, "waterfall_view"):
                     self._pending_waterfall_req = self.waterfall_view.current_request()
                 self._refresh_history_tab()
@@ -13562,6 +13704,12 @@ def _make_workbench_class():
                     SolveProblem(document=doc, freq_hz=freq_hz),
                     SolverOptions(backend=backend, precision="fp64"))
                 prov = sol.provenance
+                from ..analysis.trust import audit_validity_envelope
+
+                try:
+                    va = audit_validity_envelope(doc, freq_hz, solution=sol)
+                except Exception:  # noqa: BLE001
+                    va = None
                 return {
                     "zin": complex(sol.zin),
                     "swr": swr_from_zin(sol.zin, zref),
@@ -13573,6 +13721,7 @@ def _make_workbench_class():
                     "model_hash": prov.model_hash if prov else "?",
                     "auto_selection": dict(
                         sol.diagnostics.get("auto_selection", {})),
+                    "validity_audit": va,
                 }
 
             if self._start(run, self._show_solve_result):
@@ -13591,10 +13740,12 @@ def _make_workbench_class():
                      f"SWR {payload['swr']:.4f} via {payload['backend_used']}")
             self._log_blank_line()
             self._last_solve_ok = True
+            self._last_validity_audit = payload.get("validity_audit")
             self._set_banner("synced")
             if self._is_surface_doc():
                 self._refresh_elements_tables()
             self._refresh_limits_ui()
+            self._refresh_trust_ui()
             self._refresh_history_tab()
             self._sync_activity_pill()
 
@@ -15437,6 +15588,71 @@ def _make_workbench_class():
                 dlg.table.setRowCount(0)
             return dlg
 
+        def open_verify_mesh_dialog(
+            self, *, initial_tab: int = 0, auto_run: bool = False
+        ):
+            from ..model.hashing import document_model_hash
+            from .verify_mesh_dialog import VerifyMeshDialog
+
+            if self.doc is None:
+                self.log("error: no project loaded")
+                return None
+            cur_hash = document_model_hash(self.doc)
+            init_rep = (
+                self._last_convergence_report
+                if (
+                    self._last_convergence_report is not None
+                    and self._last_convergence_report.active_model_hash == cur_hash
+                )
+                else None
+            )
+            init_audit = (
+                self._last_validity_audit
+                if (
+                    self._last_validity_audit is not None
+                    and self._last_validity_audit.model_hash == cur_hash
+                )
+                else None
+            )
+            freq = self._active_freq_hz()
+            backend = self.backend_combo.current_backend()
+            self._log_action(
+                f"emfieldbench verify-mesh {self.project_path or '<project>'} "
+                f"--freq {freq:g} --backend {backend}"
+            )
+            dlg = VerifyMeshDialog(
+                self.doc,
+                freq,
+                backend=backend,
+                initial_audit=init_audit,
+                initial_report=init_rep,
+                initial_tab=initial_tab,
+                auto_run=auto_run,
+                lang=self.lang,
+                pal=self._pal,
+                parent=self,
+            )
+            dlg.verification_completed.connect(self._on_verify_mesh_completed)
+            dlg.apply_refined_requested.connect(self._on_apply_refined_mesh)
+            self._verify_mesh_dlg = dlg
+            return dlg
+
+        def _on_apply_refined_mesh(self, refined_doc) -> None:
+            if refined_doc is None or self.doc is None:
+                return
+            self._push_history()
+            self._commit_doc(refined_doc, "verify-mesh apply refined")
+            self.analyze_all()
+
+        def _on_verify_mesh_completed(self, report) -> None:
+            self._last_convergence_report = report
+            is_coarsen = report.refinement_details.get("direction") == "coarsen"
+            self._last_validity_audit = (
+                report.refined_audit if is_coarsen else report.baseline_audit
+            )
+            self._refresh_trust_ui()
+            self.log(f"verify-mesh: {report.compact_stamp('en')}")
+
         def _on_compare_backend_chosen(self, code: str) -> None:
             if not self.backend_combo.is_backend_enabled(code):
                 return
@@ -15752,11 +15968,27 @@ def _make_workbench_class():
                 f"--out {path} --freq {freq:g} --backend {backend} "
                 f"--lang {lang}")
 
+            from ..model.hashing import document_model_hash
+
+            cur_hash = document_model_hash(doc)
+            pre_conv = (
+                self._last_convergence_report.to_dict()
+                if (
+                    self._last_convergence_report is not None
+                    and self._last_convergence_report.active_model_hash == cur_hash
+                )
+                else None
+            )
+
             def run():
                 from ..io.report import collect_report_data, write_pdf_report
 
                 payload = collect_report_data(
-                    doc, freq_hz=freq, backend=backend)
+                    doc,
+                    freq_hz=freq,
+                    backend=backend,
+                    precomputed_convergence=pre_conv,
+                )
                 return write_pdf_report(payload, path, lang=lang)
 
             def ok(out_p) -> None:

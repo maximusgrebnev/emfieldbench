@@ -79,4 +79,5 @@ jobs:
           tests/test_gpu_metal_and_ui_stage1.py
           tests/test_ground_presets_and_popup_hover.py
           tests/test_context_help_and_docs.py
+          tests/test_afb14_trust_convergence_benchmarks.py
           tests/test_runtime_portable.py -q

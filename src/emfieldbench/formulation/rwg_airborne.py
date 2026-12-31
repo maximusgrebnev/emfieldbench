@@ -163,7 +163,7 @@ def build_conformal_cyl_patch(
     max_arc = 0.80 * r_pat * dphi
     p_arc = min(float(patch_arc_m) if patch_arc_m is not None else 0.445 * lam, max_arc)
     p_w = float(patch_w_m) if patch_w_m is not None else 0.52 * lam
-    m = max(2, min(3, int(round(mesh_subdiv))))
+    m = max(2, min(4, int(round(mesh_subdiv))))
     use_comp = int(round(phase_comp)) != 0
     th_steer = math.radians(float(steer_theta_deg))
 
@@ -545,7 +545,7 @@ def build_adaptive_null_array(
     pl = min(float(patch_l_m) if patch_l_m is not None else 0.450 * lam, 0.86 * pitch)
     pw = float(patch_w_m) if patch_w_m is not None else 0.523 * lam
     h = float(height_m) if height_m is not None else 0.041 * lam
-    m = max(2, min(3, int(round(mesh_subdiv))))
+    m = max(2, min(4, int(round(mesh_subdiv))))
     en_null = int(round(null_enable)) != 0
 
     x_centers = [(k - 0.5 * (n_el - 1)) * pitch for k in range(n_el)]

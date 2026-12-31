@@ -1,0 +1,90 @@
+{
+  "card_schema": "emfieldbench/hardware-benchmark@0.1",
+  "id": "hw-003-monopole-quarterwave-pec",
+  "title": "Quarter-Wave Cylindrical Monopole over Ground Plane (Brown & Woodward)",
+  "category": "wire_canonical",
+  "created": "2026-12-31",
+  "requires_capability": "wire_mom_pws",
+  "recommended_backend": "galerkin_pws",
+  "planned_cross_solvers": [
+    "nec2c",
+    "palace_fem",
+    "openems_fdtd"
+  ],
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": {
+      "mode": "perfect"
+    },
+    "antennas": [
+      {
+        "name": "quarterwave_monopole",
+        "wires": [
+          {
+            "id": 1,
+            "p1": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            },
+            "p2": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 5.334385
+            },
+            "radius_mm": 1.0,
+            "seg": 21
+          }
+        ],
+        "sources": [
+          {
+            "wire": 1,
+            "pulse": "B0",
+            "voltage_v": 1.0,
+            "phase_deg": 0.0
+          }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "zin_ohm_re",
+      "measured": 38.0,
+      "uncertainty": 2.5,
+      "unit": "Ω",
+      "reference": "Brown & Woodward (1945 Proc. IRE) / Balanis §4.7 image-theory λ/4 monopole (36.5–39.5 Ω)"
+    },
+    {
+      "observable": "zin_ohm_im",
+      "measured": 21.8,
+      "uncertainty": 2.0,
+      "unit": "Ω",
+      "reference": "Brown & Woodward (1945) / Balanis §4.7 reactive part (21.2–22.8 Ω)"
+    },
+    {
+      "observable": "max_gain_dbi",
+      "measured": 5.15,
+      "uncertainty": 0.1,
+      "unit": "dBi",
+      "reference": "Balanis §4.7 image-theory half-space directivity (5.15 dBi ± 0.10 dB)"
+    }
+  ],
+  "provenance": {
+    "citation": "G. H. Brown & O. M. Woodward Jr., 'Experimentally Determined Impedance Characteristics of Cylindrical and Conical Antennas', Proc. IRE, 1945; Balanis §4.7.",
+    "measurement_method": "Slotted-line / VNA ground-plane impedance measurement + image-theory benchmark",
+    "tolerance_rationale": "Accounts for finite wire radius and base-gap capacitance relative to idealized zero-radius image limit."
+  },
+  "tags": [
+    "hardware",
+    "canonical",
+    "monopole",
+    "pec-ground",
+    "nec2c-cross-checked"
+  ],
+  "size": {
+    "model_hash": "sha256:018a320ecc0676d4c4f2b378c99f53609108e527f27c432703dd449060843436"
+  }
+}

@@ -655,6 +655,12 @@ emfieldbench mcp --core-only
 emfieldbench import-mesh bus.stl out.emfb.json --unit mm --feed-xyz 0 0 0.01 --freq 11.7e9 --force
 emfieldbench build aesa-custom aesa61.emfb.json --freq 14.25e9 --lattice hex --rings 4 \
   --pitch-mm 12.5 --taper taylor --sll -28 --nbar 4 --scan-theta 30 --pol rhcp --force
+
+# AFB-14: Engineering trust audit, 1-click mesh convergence & hardware benchmarks
+emfieldbench verify-mesh ant.emfb.json --factor 1.4 --backend auto --json
+emfieldbench trust-audit ant.emfb.json --backend auto --json
+emfieldbench hw-bench --plot hardware_overlay.png --markdown
+emfieldbench report ant.emfb.json --verify-mesh --out dossier.pdf --lang en
 </pre>
         <p><b>Wavelet / Ringing note (AFB-08):</b> In the TDR view, switching to
         <i>Wavelet / Waterfall</i> applies a pure-NumPy Morlet CWT
@@ -1224,6 +1230,12 @@ emfieldbench mcp --core-only
 emfieldbench import-mesh bus.stl out.emfb.json --unit mm --feed-xyz 0 0 0.01 --freq 11.7e9 --force
 emfieldbench build aesa-custom aesa61.emfb.json --freq 14.25e9 --lattice hex --rings 4 \
   --pitch-mm 12.5 --taper taylor --sll -28 --nbar 4 --scan-theta 30 --pol rhcp --force
+
+# Аудит достоверности, сходимость сетки и эталоны измерений (AFB-14)
+emfieldbench verify-mesh ant.emfb.json --factor 1.4 --backend auto --json
+emfieldbench trust-audit ant.emfb.json --backend auto --json
+emfieldbench hw-bench --plot hardware_overlay.png --markdown
+emfieldbench report ant.emfb.json --verify-mesh --out dossier.pdf --lang ru
 </pre>
         <p><b>Вейвлет-спектрограмма (AFB-08):</b> В режиме TDR вкладка
         <i>Вейвлет-спектрограмма</i> строит непрерывное вейвлет-преобразование

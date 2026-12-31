@@ -1,0 +1,90 @@
+{
+  "card_schema": "emfieldbench/hardware-benchmark@0.1",
+  "id": "hw-002-balanis-halfwave-dipole",
+  "title": "Thin Half-Wave Dipole in Free Space (Balanis / King-Middleton)",
+  "category": "wire_canonical",
+  "created": "2026-12-31",
+  "requires_capability": "wire_mom_pws",
+  "recommended_backend": "galerkin_pws",
+  "planned_cross_solvers": [
+    "nec2c",
+    "palace_fem",
+    "openems_fdtd"
+  ],
+  "problem": {
+    "freq_hz": 14050000.0,
+    "unit_mode": "m",
+    "ground": {
+      "mode": "free"
+    },
+    "antennas": [
+      {
+        "name": "halfwave_dipole",
+        "wires": [
+          {
+            "id": 1,
+            "p1": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": -5.334385
+            },
+            "p2": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 5.334385
+            },
+            "radius_mm": 1.0,
+            "seg": 41
+          }
+        ],
+        "sources": [
+          {
+            "wire": 1,
+            "pulse": "C0",
+            "voltage_v": 1.0,
+            "phase_deg": 0.0
+          }
+        ],
+        "loads": []
+      }
+    ]
+  },
+  "expected": [
+    {
+      "observable": "zin_ohm_re",
+      "measured": 76.0,
+      "uncertainty": 4.0,
+      "unit": "Ω",
+      "reference": "Balanis §4.6 (73.1 Ω ideal) / King-Middleton finite-radius a/λ≈4.7e-5 (~76–79 Ω measured & NEC-2)"
+    },
+    {
+      "observable": "zin_ohm_im",
+      "measured": 43.5,
+      "uncertainty": 3.5,
+      "unit": "Ω",
+      "reference": "Balanis §4.6 (42.5 Ω ideal) / King-Middleton finite-radius reactance (~42–46 Ω)"
+    },
+    {
+      "observable": "max_gain_dbi",
+      "measured": 2.15,
+      "uncertainty": 0.1,
+      "unit": "dBi",
+      "reference": "Balanis §4.6 analytical & standard-dipole gain (2.15 dBi ± 0.10 dB)"
+    }
+  ],
+  "provenance": {
+    "citation": "C. A. Balanis, 'Antenna Theory: Analysis and Design', §4.6; R. W. P. King, 'Tables of Antenna Characteristics'.",
+    "measurement_method": "Analytical / King-Middleton cylindrical-dipole benchmark + NEC-2 cross-check",
+    "tolerance_rationale": "Finite radius a/λ and finite delta-gap width shift exact λ/2 Zin by ~+3–6 Ω vs zero-radius induced-EMF limit."
+  },
+  "tags": [
+    "hardware",
+    "canonical",
+    "dipole",
+    "wire",
+    "nec2c-cross-checked"
+  ],
+  "size": {
+    "model_hash": "sha256:907d1d6f30ff5a6661fcea76e70980149004c3d43fbd3cb5ad1b7f13b859deb9"
+  }
+}

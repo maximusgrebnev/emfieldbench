@@ -4,7 +4,7 @@ Headless entry point: `emfieldbench` (console script → `emfieldbench.cli:main`
 The GUI shows the exact reproducible CLI command for every action from M8
  onward (CLI ↔ GUI parity, AGENTS.md §1).
 
-Coverage (30 subcommands across M0–M9+, `v0.2.0` `AFB-01`…`AFB-10`, and `v0.3.0` `AFB-11` headless core): `new`, `build`, `presets`, `import-mesh`, `check`, `info`, `solve`, `bench`, `bakeoff`, `farfield`, `sweep`, `nearfield`, `match`, `optimize`, `convert`, `export`, `nec-export`, `report`, `rev`, `check-limits`, `feedline`, `s-params`, `tdr`, `param-sweep`, `tolerance`, `pattern-waterfall`, `vna-import`, `align`, `mcp`, and `gui`. No command is an honest stub (rc 3) right now — the mechanism stays for future milestones.
+Coverage (33 subcommands across M0–M9+, `v0.2.0` `AFB-01`…`AFB-10`, and `v0.3.0` `AFB-11`…`AFB-14` headless core): `new`, `build`, `presets`, `import-mesh`, `check`, `info`, `solve`, `bench`, `hw-bench`, `bakeoff`, `farfield`, `sweep`, `nearfield`, `match`, `optimize`, `convert`, `export`, `nec-export`, `report`, `rev`, `check-limits`, `feedline`, `s-params`, `tdr`, `param-sweep`, `tolerance`, `pattern-waterfall`, `vna-import`, `align`, `verify-mesh`, `trust-audit`, `mcp`, and `gui`. No command is an honest stub (rc 3) right now — the mechanism stays for future milestones.
 
 ## Exit codes — FROZEN
 
@@ -499,6 +499,18 @@ Imports an ASCII/binary `.stl` or `.obj` triangle surface mesh via `io/cad_mesh.
 ## `emfieldbench build aesa-custom <out> [--freq HZ] [--lattice hex|rect|circular_rings] [--rings N] [--pitch-mm MM] [--element-type dual_feed_patch|truncated_patch|stacked_patch] [--taper uniform|cosine|taylor|chebyshev|cosine_pedestal] [--sll DB] [--nbar N] [--scan-theta DEG] [--scan-phi DEG] [--pol rhcp|lhcp|lp] [--port-mode superposed_single|multiport_per_element] [--subdiv 1..4] [--force]` 🆕 (AFB-11)
 
 Builds a parametric arbitrary-ring custom AESA 3D RWG surface project (`rings` 1–12 across hexagonal, rectangular, or circular-ring lattices with unified Taylor/Chebyshev/cosine-on-pedestal amplitude tapers from `analysis/array_taper.py`).
+
+## `emfieldbench verify-mesh <path> [--freq HZ] [--backend B] [--factor 1.4] [--s11-tol 0.5] [--zin-rel-tol 0.05] [--gain-tol 0.25] [--strict] [--json]` 🆕 (AFB-14)
+
+Refines the active antenna discretization by `--factor` (default `1.4×` — wire segment scaling, 3D RWG template subdivision, or conformal 1-to-4 triangle midpoint subdivision for imported CAD meshes), solves baseline vs refined meshes, and reports `Δ|S11|`, `|ΔΓ|`, `ΔZin`, `ΔSWR`, `ΔGain`, `ΔF/B`, `ΔAR`, power balance, `CONVERGED / MARGINAL / NOT CONVERGED` verdict, and validity envelope audit. With `--strict`, exits with rc 2 if `not_converged`. Also integrated into `emfieldbench report --verify-mesh`.
+
+## `emfieldbench trust-audit <path> [--freq HZ] [--backend B] [--pre-solve-only] [--json]` 🆕 (AFB-14)
+
+Runs the explicit validity envelope & physics-regime audit (`analysis/trust.py`): thin-wire `Δ/λ`, `a/Δ`, `a/λ`, wire proximity, low-height Fresnel real-ground warning, 3D RWG edge lengths, triangle angles, PEC-in-air substrate disclosure, lossless power balance, linear residual, and single-port passivity.
+
+## `emfieldbench hw-bench [cards...] [--dir DIR] [--no-cross-solver] [--plot FILE] [--markdown] [--json]` 🆕 (AFB-14)
+
+Runs the versioned, SHA-256 hash-verified measured-hardware & cross-solver benchmark suite (`benchmarks/hardware/hw-*.json`) against published IEEE/NBS/Kraus/Balanis measurements with explicit ± error bars and live `nec2c` cross-checks (honestly refusing dielectric cards pending `AFB-15`/`AFB-16`). `--plot` writes a Matplotlib normalized error-bar overlay figure (`png`/`svg`/`pdf`); `--markdown` emits a Markdown table.
 
 
 ## Planned (honest stubs — rc 3 until delivered)

@@ -45,6 +45,9 @@ _LANGS: dict[str, dict[str, str]] = {
         "unit_hz": "Hz", "unit_ohm": "ohm", "unit_v": "V", "unit_deg": "deg",
         "ax_freq": "f [MHz]", "ax_z": "Z [ohm]", "ax_swr": "SWR",
         "ax_gain": "gain [dBi]",
+        "trust_hdr": "Engineering trust & validity envelope",
+        "trust_badge": "Validity status",
+        "conv_hdr": "Mesh convergence verification",
         "deferred": "3D pattern views: interactive in desktop GUI (docs/FEATURE_PARITY.md)",
     },
     "ru": {
@@ -66,6 +69,9 @@ _LANGS: dict[str, dict[str, str]] = {
         "unit_hz": "Гц", "unit_ohm": "Ом", "unit_v": "В", "unit_deg": "град",
         "ax_freq": "f [МГц]", "ax_z": "Z [Ом]", "ax_swr": "КСВ",
         "ax_gain": "усиление [dBi]",
+        "trust_hdr": "Достоверность расчёта и область применимости",
+        "trust_badge": "Статус проверки",
+        "conv_hdr": "Проверка сходимости сетки",
         "deferred": "3D-просмотры ДН: интерактивно в GUI (docs/FEATURE_PARITY.md)",
     },
 }
@@ -87,10 +93,15 @@ def collect_report_data(
     backend: str = "reference_dense",
     sweep_band: tuple[float, float] | None = None,
     sweep_points: int = 7,
+    include_convergence: bool = False,
+    convergence_factor: float = 1.4,
+    precomputed_convergence: dict | None = None,
 ) -> dict:
     """Compute every number the dossier shows — one gated pass."""
+    from ..analysis.convergence import verify_mesh_convergence
     from ..analysis.derived import gain_dbi, swr_from_zin
     from ..analysis.sweep import sweep_frequencies
+    from ..analysis.trust import audit_validity_envelope
     from ..constants import ETA0
     from ..discretization.segment import discretize_document
     from ..fields.farfield import (
@@ -198,7 +209,22 @@ def collect_report_data(
         el_gains = np.where(el_valid, gain_dbi(el_ft, el_fp, p_acc), np.nan)
 
     mg = full_ff.extras["max_gain_dbi"]
-    return {
+    validity = audit_validity_envelope(
+        doc, freq, solution=sol, farfield_extras=dict(full_ff.extras)
+    )
+    conv_dict: dict | None = None
+    if precomputed_convergence is not None:
+        conv_dict = dict(precomputed_convergence)
+    elif include_convergence:
+        conv_rep = verify_mesh_convergence(
+            doc,
+            freq,
+            backend=backend,
+            factor=float(convergence_factor),
+        )
+        conv_dict = conv_rep.to_dict()
+
+    out_payload = {
         "kind": "report",
         "generated_utc": datetime.datetime.now(
             datetime.UTC).isoformat(timespec="seconds"),
@@ -234,6 +260,8 @@ def collect_report_data(
         "p_rad_w": full_ff.extras["p_rad_w"],
         "p_acc_w": full_ff.extras["p_acc_w"],
         "power_balance_rel": full_ff.extras["power_balance_rel"],
+        "validity_audit": validity.to_dict(),
+        "mesh_convergence": conv_dict,
         "sweep": {"freq_hz": [p.freq_hz for p in ds_sw.points],
                   "r_ohm": [p.zin_ohm.real for p in ds_sw.points],
                   "x_ohm": [p.zin_ohm.imag for p in ds_sw.points],
@@ -249,6 +277,7 @@ def collect_report_data(
                        "model_hash": prov.model_hash,
                        "emfieldbench_version": prov.emfieldbench_version},
     }
+    return out_payload
 
 
 def _fig_sweep(payload: dict, lang: str):
@@ -330,7 +359,50 @@ def write_pdf_report(payload: dict, path: str | Path, *,
          f"{t['fb']}: {fb if fb is None else f'{fb:.2f}'}", step=0.014)
     line(f"{t['pwr']}: {payload['p_rad_w']:.6e} / "
          f"{payload['p_acc_w']:.6e}   "
-         f"{t['balance']}: {payload['power_balance_rel']:.3e}", step=0.022)
+         f"{t['balance']}: {payload['power_balance_rel']:.3e}", step=0.020)
+
+    va = payload.get("validity_audit")
+    if isinstance(va, dict):
+        line(t["trust_hdr"], 11, True, step=0.015)
+        badge = va.get("badge_label", "TRUSTED")
+        line(
+            f"  {t['trust_badge']}: {badge}  "
+            f"(fail={va.get('n_fail', 0)}, warn={va.get('n_warn', 0)}, "
+            f"info={va.get('n_info', 0)})",
+            9,
+            step=0.012,
+        )
+        tkey = "title_ru" if lang == "ru" else "title_en"
+        for fitem in (va.get("findings") or [])[:4]:
+            if state["y"] < 0.08:
+                break
+            sev = str(fitem.get("severity", "info")).upper()
+            line(f"  [{sev}] {fitem.get(tkey, fitem.get('code', ''))}", 8.5, step=0.011)
+        state["y"] -= 0.006
+
+    mc = payload.get("mesh_convergence")
+    if isinstance(mc, dict) and state["y"] >= 0.10:
+        line(t["conv_hdr"], 11, True, step=0.015)
+        deltas = mc.get("deltas") or {}
+        base_m = mc.get("baseline") or {}
+        ref_m = mc.get("refined") or {}
+        verdict = str(mc.get("verdict", "")).upper()
+        dg = deltas.get("delta_gain_db")
+        dar = deltas.get("delta_ar_db")
+        pb_r = ref_m.get("power_balance_rel")
+        bits = [
+            f"{verdict}",
+            f"{base_m.get('unknowns', '?')}->{ref_m.get('unknowns', '?')}",
+            f"d|S11|={float(deltas.get('delta_s11_db', 0.0)):.2f} dB",
+            f"dZin={float(deltas.get('delta_zin_rel', 0.0)) * 100:.1f}%",
+        ]
+        if dg is not None:
+            bits.append(f"dGain={float(dg):.2f} dB")
+        if dar is not None:
+            bits.append(f"dAR={float(dar):.2f} dB")
+        if pb_r is not None:
+            bits.append(f"PB={float(pb_r) * 100:.2f}%")
+        line("  " + "  |  ".join(bits), 8.5, step=0.016)
 
     line(t["wires"], 12, True, step=0.014)
     for w in payload["wires"]:

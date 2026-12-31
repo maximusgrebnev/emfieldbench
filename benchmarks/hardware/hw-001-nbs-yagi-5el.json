@@ -1,0 +1,55 @@
+{
+  "card_schema": "emfieldbench/hardware-benchmark@0.1",
+  "id": "hw-001-nbs-yagi-5el",
+  "title": "NBS TN-688 5-Element Yagi-Uda Beam (Open-Range Measured)",
+  "category": "wire_array",
+  "created": "2026-12-31",
+  "requires_capability": "wire_mom_pws",
+  "recommended_backend": "galerkin_pws",
+  "planned_cross_solvers": [
+    "nec2c",
+    "palace_fem",
+    "openems_fdtd"
+  ],
+  "problem": {
+    "preset_key": "yagi_5el_20m"
+  },
+  "expected": [
+    {
+      "observable": "max_gain_dbi",
+      "measured": 9.5,
+      "uncertainty": 0.6,
+      "unit": "dBi",
+      "reference": "Viezbicke (1976) NBS Technical Note 688, Fig. 6–8 (0.6λ–0.8λ boom 5-el Yagi open-range gain ±0.6 dB)"
+    },
+    {
+      "observable": "fb_db",
+      "measured": 17.0,
+      "uncertainty": 3.0,
+      "unit": "dB",
+      "reference": "NBS TN-688 / ARRL Antenna Book 5-element HF Yagi F/B envelope"
+    },
+    {
+      "observable": "swr",
+      "measured": 1.85,
+      "uncertainty": 0.35,
+      "unit": ":1",
+      "reference": "ARRL Antenna Book 5-el Yagi direct 50 Ω feed VSWR (unmatched driven element)"
+    }
+  ],
+  "provenance": {
+    "citation": "P. P. Viezbicke, 'Yagi Antenna Design', NBS Technical Note 688, Dec. 1976; ARRL Antenna Book.",
+    "measurement_method": "Open-range standard-gain substitution + VNA feed impedance",
+    "tolerance_rationale": "Open-range Yagi gain uncertainty is ±0.5–0.6 dB; boom/clamp tolerances shift F/B ±3 dB."
+  },
+  "tags": [
+    "hardware",
+    "yagi",
+    "nbs-tn688",
+    "wire",
+    "nec2c-cross-checked"
+  ],
+  "size": {
+    "model_hash": "sha256:3c1be63bc1706d92611ed1ea68c8eab0c52447964f9b112a834e42c8b675d225"
+  }
+}

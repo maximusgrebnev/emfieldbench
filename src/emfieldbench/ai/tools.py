@@ -28,6 +28,7 @@ from .tools_extended import (
     em_set_limits,
     em_tdr,
     em_tolerance,
+    em_verify_mesh,
     em_vna_import,
 )
 
@@ -56,6 +57,7 @@ EXTENDED_TOOL_NAMES: tuple[str, ...] = (
     "em_vna_import",
     "em_align",
     "em_corporate_feed",
+    "em_verify_mesh",
 )
 
 ALL_TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
@@ -80,6 +82,7 @@ ALL_TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "em_vna_import": em_vna_import,
     "em_align": em_align,
     "em_corporate_feed": em_corporate_feed,
+    "em_verify_mesh": em_verify_mesh,
 }
 
 MUTATING_TOOL_NAMES: frozenset[str] = frozenset(

@@ -89,12 +89,12 @@ def test_ai_and_mcp_modules_are_headless():
 
 def test_tool_registry_and_openai_schemas():
     assert len(REQUIRED_TOOL_NAMES) == 11
-    assert len(EXTENDED_TOOL_NAMES) == 10
-    assert len(ALL_TOOL_FUNCTIONS) == 21
+    assert len(EXTENDED_TOOL_NAMES) == 11
+    assert len(ALL_TOOL_FUNCTIONS) == 22
     assert set(REQUIRED_TOOL_NAMES) | set(EXTENDED_TOOL_NAMES) == set(ALL_TOOL_FUNCTIONS)
     assert set(MUTATING_TOOL_NAMES) <= set(ALL_TOOL_FUNCTIONS)
     schema_names = [s["function"]["name"] for s in OPENAI_TOOL_SCHEMAS]
-    assert len(schema_names) == 21
+    assert len(schema_names) == 22
     assert set(schema_names) == set(ALL_TOOL_FUNCTIONS)
 
 

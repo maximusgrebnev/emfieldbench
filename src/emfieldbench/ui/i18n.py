@@ -94,12 +94,68 @@ CATALOG: dict[str, dict[str, str]] = {
         "m_pad": "Lossy pad (match to zref)…",
         "m_optimizer": "Optimize SWR…",
         "m_compare": "Compare Solvers…",
+        "m_verify_mesh": "Verify Mesh && Trust…",
         "btn_compare": "Compare…",
         "btn_compare_tip": (
             "Compare PWS Exact-Kernel, GPU (Metal / CUDA), 3D Surface RWG, "
             "Galerkin v2, and External NEC-2 side by side "
             "(with optional 2× mesh check)"
         ),
+        "btn_verify_mesh": "Verify Mesh",
+        "btn_verify_mesh_tip": (
+            "Re-solve on a ~1.4× denser mesh to verify Δ|S11|, ΔZin, ΔGain, ΔAR, "
+            "power balance, validity envelope, and measured-hardware benchmarks"
+        ),
+        "lbl_trust_mesh": "Trust / Mesh:",
+        "trust_pill_trusted": "Trusted",
+        "trust_pill_caution": "Caution ({n})",
+        "trust_pill_warning": "Warning ({n})",
+        "trust_mesh_unverified": "{status} · click Verify Mesh (~1.4×)",
+        "vm_title": "Engineering Trust, Mesh Convergence & Hardware Benchmarks",
+        "vm_subtitle": (
+            "Verify discretization convergence (~1.4× refinement), inspect "
+            "physics-regime validity findings, and run IEEE/NBS measured-hardware benchmarks."
+        ),
+        "vm_tab_conv": "Mesh Convergence (~1.4×)",
+        "vm_tab_audit": "Validity Audit",
+        "vm_tab_hw": "Hardware Benchmarks",
+        "vm_factor_lbl": "Refinement factor:",
+        "vm_run_conv": "Run Verification",
+        "vm_running_conv": "Running baseline & refined mesh solves…",
+        "vm_conv_idle": (
+            "Click Run Verification to re-solve on a ~1.4× denser mesh and "
+            "compute Δ|S11|, ΔZin, ΔGain, ΔAR, and power balance."
+        ),
+        "vm_col_metric": "Metric",
+        "vm_col_base": "Baseline (1×)",
+        "vm_col_ref": "Refined (~1.4×)",
+        "vm_col_coarse": "Coarse (step−1)",
+        "vm_col_current": "Current (finest)",
+        "vm_apply_refined": "Apply Refined Mesh",
+        "vm_col_delta": "Delta",
+        "vm_col_gate": "Gate",
+        "vm_col_sev": "Severity",
+        "vm_col_cat": "Category",
+        "vm_col_finding": "Finding",
+        "vm_col_detail": "Details",
+        "vm_audit_clean": (
+            "All thin-wire / 3D RWG discretization, geometry, and power-balance checks passed."
+        ),
+        "vm_run_hw": "Run Hardware Benchmarks",
+        "vm_running_hw": "Running IEEE / NBS hardware benchmarks…",
+        "vm_save_plot": "Save Overlay Plot…",
+        "vm_hw_idle": (
+            "Run 6 published IEEE/NBS/Kraus/Balanis benchmarks (+ 2 dielectric cards "
+            "awaiting AFB-15/16) with ± error bars and live nec2c cross-check."
+        ),
+        "vm_hw_card": "Benchmark Card",
+        "vm_hw_status": "Status",
+        "vm_hw_obs": "Observable",
+        "vm_hw_meas": "Measured (± tol)",
+        "vm_hw_sim": "EMFieldBench",
+        "vm_hw_cross": "Cross-Solver",
+        "vm_done_in": "Verified in",
+        "vm_btn_close": "Close",
         "cmp_title": "Solver Accuracy Comparison",
         "cmp_subtitle": (
             "Compare built-in PWS Exact-Kernel (AFB-EFIE-PWS-3.0), Metal GPU "
@@ -1183,7 +1239,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "tdr_win_kaiser": "Kaiser",
         "tdr_win_rect": "Rectangular",
         "m_param_scrub": "Dynamic Parameter Scrub…",
-        "m_tolerance": "Tolerance & Monte Carlo…",
+        "m_tolerance": "Tolerance && Monte Carlo…",
         "m_vna_import": "Import VNA .s1p…",
         "m_alignment": "Vector Phasing / Beam Alignment…",
         "cap_alignment_wire_multi_tip": (
@@ -1300,11 +1356,67 @@ CATALOG: dict[str, dict[str, str]] = {
         "m_pad": "Резистивный делитель (согласование к zref)…",
         "m_optimizer": "Оптимизировать КСВ…",
         "m_compare": "Сравнить решатели…",
+        "m_verify_mesh": "Проверить сетку и достоверность…",
         "btn_compare": "Сравнить…",
         "btn_compare_tip": (
             "Сравнить PWS Exact-Kernel, GPU (Metal / CUDA), 3D Surface RWG, "
             "Galerkin v2 и внешний NEC-2 (с проверкой сетки 2×)"
         ),
+        "btn_verify_mesh": "Проверить сетку",
+        "btn_verify_mesh_tip": (
+            "Повторный расчёт на сетке ~1.4× для проверки Δ|S11|, ΔZin, ΔGain, ΔAR, "
+            "баланса мощности, области применимости и эталонов измерений"
+        ),
+        "lbl_trust_mesh": "Сетка / Доверие:",
+        "trust_pill_trusted": "Надёжно",
+        "trust_pill_caution": "Внимание ({n})",
+        "trust_pill_warning": "Риск ({n})",
+        "trust_mesh_unverified": "{status} · нажмите «Проверить сетку» (~1.4×)",
+        "vm_title": "Достоверность расчёта, сходимость сетки и эталоны измерений",
+        "vm_subtitle": (
+            "Проверка сходимости дискретизации (~1.4×), аудит области применимости "
+            "и запуск эталонов IEEE/NBS с доверительными интервалами."
+        ),
+        "vm_tab_conv": "Сходимость сетки (~1.4×)",
+        "vm_tab_audit": "Аудит модели",
+        "vm_tab_hw": "Эталоны измерений",
+        "vm_factor_lbl": "Коэффициент сгущения:",
+        "vm_run_conv": "Проверить сходимость",
+        "vm_running_conv": "Выполняется расчёт базовой и сгущённой сеток…",
+        "vm_conv_idle": (
+            "Нажмите «Проверить сходимость» для пересчёта на ~1.4× более плотной сетке "
+            "и оценки Δ|S11|, ΔZin, ΔGain, ΔAR и баланса мощности."
+        ),
+        "vm_col_metric": "Параметр",
+        "vm_col_base": "Базовая (1×)",
+        "vm_col_ref": "Сгущённая (~1.4×)",
+        "vm_col_coarse": "Грубее (шаг−1)",
+        "vm_col_current": "Текущая (макс.)",
+        "vm_apply_refined": "Применить сетку",
+        "vm_col_delta": "Разница",
+        "vm_col_gate": "Статус",
+        "vm_col_sev": "Уровень",
+        "vm_col_cat": "Категория",
+        "vm_col_finding": "Замечание",
+        "vm_col_detail": "Подробности",
+        "vm_audit_clean": (
+            "Все проверки дискретизации, геометрии и баланса мощности пройдены."
+        ),
+        "vm_run_hw": "Запустить эталоны",
+        "vm_running_hw": "Выполняются эталонные тесты IEEE / NBS…",
+        "vm_save_plot": "Сохранить график…",
+        "vm_hw_idle": (
+            "Запуск 6 опубликованных эталонов IEEE/NBS/Kraus/Balanis (+ 2 диэлектрические "
+            "карты для AFB-15/16) с допусками измерений и сверкой nec2c."
+        ),
+        "vm_hw_card": "Эталонная карта",
+        "vm_hw_status": "Статус",
+        "vm_hw_obs": "Величина",
+        "vm_hw_meas": "Измерение (± допуск)",
+        "vm_hw_sim": "EMFieldBench",
+        "vm_hw_cross": "Кросс-решатель",
+        "vm_done_in": "Проверено за",
+        "vm_btn_close": "Закрыть",
         "cmp_title": "Сравнение точности решателей",
         "cmp_subtitle": (
             "Сравнение встроенных PWS (AFB-EFIE-PWS-3.0), Metal GPU "

@@ -700,7 +700,7 @@ SURFACE_PARAM_SPECS: dict[
         ("height_m", "s3d_p_height", "mm", 0.2, 200.0, 2, 0.2, lambda lam: 0.048 * lam),
         ("phase_comp", "s3d_p_phase_comp", "int", 0, 1, 0, 1, lambda _lam: 1),
         ("steer_theta_deg", "s3d_p_steer_th", "deg", -45.0, 45.0, 1, 5.0, lambda _lam: 0.0),
-        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 2, 3, 0, 1, lambda _lam: 3),
+        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 2, 4, 0, 1, lambda _lam: 3),
     ],
     "vivaldi_eggcrate": [
         ("nx", "s3d_p_nx_el", "int", 2, 4, 0, 1, lambda _lam: 3),
@@ -726,7 +726,7 @@ SURFACE_PARAM_SPECS: dict[
         ("null_theta_deg", "s3d_p_null_th", "deg", -75.0, 75.0, 1, 1.0, lambda _lam: 28.0),
         ("null_enable", "s3d_p_null_en", "int", 0, 1, 0, 1, lambda _lam: 1),
         ("taper_db", "s3d_p_taper_db", "frac", 0.0, 30.0, 1, 2.0, lambda _lam: 0.0),
-        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 2, 3, 0, 1, lambda _lam: 3),
+        ("mesh_subdiv", "s3d_p_mesh_sub", "int", 2, 4, 0, 1, lambda _lam: 3),
     ],
     "patch_corp_array": [
         ("layout", "s3d_p_corp_layout", "int", 0, 2, 0, 1, lambda _lam: 1),
@@ -792,6 +792,9 @@ _OPTIONAL_SURFACE_PARAM_SPECS: dict[str, dict[str, tuple[str, float, float]]] = 
         "taper_mode": ("int", 0.0, 3.0),
         "element_mode": ("int", 0.0, 2.0),
         "port_mode": ("int", 0.0, 1.0),
+    },
+    "radar_series_patch": {
+        "mesh_subdiv": ("int", 1.0, 3.0),
     },
 }
 
@@ -1180,6 +1183,7 @@ def build_surface_mesh_from_spec(
             height_m=p["height_m"],
             ground_w_m=p["ground_w_m"],
             taper_sll_db=p["taper_sll_db"],
+            mesh_subdiv=int(round(p.get("mesh_subdiv", 1))),
         )
     elif tpl == "conformal_cyl_patch":
         verts, tris, edges, feeds, meta = build_conformal_cyl_patch(

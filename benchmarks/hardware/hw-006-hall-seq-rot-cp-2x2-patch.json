@@ -1,0 +1,54 @@
+{
+  "card_schema": "emfieldbench/hardware-benchmark@0.1",
+  "id": "hw-006-hall-seq-rot-cp-2x2-patch",
+  "title": "2×2 Sequentially-Rotated CP Patch Subarray (Hall, Dahele & James, 1989)",
+  "category": "surface_3d_rwg",
+  "created": "2026-12-31",
+  "requires_capability": "surface_mom_rwg_pec",
+  "recommended_backend": "rwg_surface",
+  "planned_cross_solvers": [
+    "palace_fem",
+    "openems_fdtd"
+  ],
+  "problem": {
+    "preset_key": "patch_seq_rot_2x2_5800"
+  },
+  "expected": [
+    {
+      "observable": "max_gain_dbi",
+      "measured": 13.6,
+      "uncertainty": 0.8,
+      "unit": "dBi",
+      "reference": "Hall, Dahele & James (1989 IEE Proc. H) 2×2 sequential-rotation air/low-εr CP subarray gain (12.8–14.4 dBi)"
+    },
+    {
+      "observable": "peak_ar_db",
+      "measured": 0.3,
+      "uncertainty": 0.5,
+      "unit": "dB",
+      "reference": "Hall et al. (1989) boresight CP cancellation yields measured AR < 0.8 dB"
+    },
+    {
+      "observable": "swr",
+      "measured": 1.3,
+      "uncertainty": 0.3,
+      "unit": ":1",
+      "reference": "Hall et al. (1989) sequential 0°/90°/180°/270° match improvement (VSWR 1.0–1.6)"
+    }
+  ],
+  "provenance": {
+    "citation": "P. S. Hall, J. S. Dahele & J. R. James, 'Design Principles of Sequentially Fed, Wide Bandwidth, Circularly Polarised Microstrip Antennas', IEE Proc. H, Vol. 136, No. 5, pp. 381–389, Oct. 1989.",
+    "measurement_method": "VNA + anechoic chamber boresight axial ratio and RHCP gain",
+    "tolerance_rationale": "Exact 0°/90°/180°/270° symmetry cancels boresight cross-pol; ±0.8 dB accounts for finite ground diffraction and phase-network imbalance."
+  },
+  "tags": [
+    "hardware",
+    "iee-proc",
+    "sequential-rotation",
+    "rhcp",
+    "3d-rwg"
+  ],
+  "size": {
+    "model_hash": "sha256:66c4f2aa8e92c781881859e9c0437ef5e64481dc92476f46c6c28d81d81ed519"
+  }
+}

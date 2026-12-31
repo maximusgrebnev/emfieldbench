@@ -1,0 +1,55 @@
+{
+  "card_schema": "emfieldbench/hardware-benchmark@0.1",
+  "id": "hw-004-kraus-axial-helix-6turn",
+  "title": "6-Turn RHCP Axial-Mode Helix over Ground Screen (Kraus / King & Wong)",
+  "category": "wire_cp",
+  "created": "2026-12-31",
+  "requires_capability": "wire_mom_pws",
+  "recommended_backend": "galerkin_pws",
+  "planned_cross_solvers": [
+    "nec2c",
+    "palace_fem",
+    "openems_fdtd"
+  ],
+  "problem": {
+    "preset_key": "helix_6turn_2450"
+  },
+  "expected": [
+    {
+      "observable": "max_gain_dbi",
+      "measured": 8.8,
+      "uncertainty": 1.0,
+      "unit": "dBi",
+      "reference": "Kraus Ch. 7 / King & Wong (1980 IEEE TAP) measured 6-turn axial helix gain (8–10 dBi over finite screen)"
+    },
+    {
+      "observable": "peak_ar_db",
+      "measured": 1.2,
+      "uncertainty": 1.0,
+      "unit": "dB",
+      "reference": "Kraus Ch. 7 axial-mode CP purity AR ≈ (2N+1)/(2N) ≈ 0.7–2.2 dB"
+    },
+    {
+      "observable": "fb_db",
+      "measured": 7.5,
+      "uncertainty": 2.5,
+      "unit": "dB",
+      "reference": "Finite 0.96λ wire-grid ground-screen F/B envelope (5–10 dB)"
+    }
+  ],
+  "provenance": {
+    "citation": "H. E. King & J. L. Wong, 'Characteristics of 1 to 8 Wavelength Uniform Helical Antennas', IEEE Trans. Antennas Propag., 1980; J. D. Kraus, 'Antennas', Ch. 7.",
+    "measurement_method": "Anechoic chamber rotating-linear CP axial-ratio & gain measurement",
+    "tolerance_rationale": "Wire-grid screen diffraction and turn pitch introduce ±1 dB gain/AR spread in measured hardware."
+  },
+  "tags": [
+    "hardware",
+    "helix",
+    "rhcp",
+    "wire",
+    "nec2c-cross-checked"
+  ],
+  "size": {
+    "model_hash": "sha256:45f4465292b6d3b0ae82e6383efc51dd8efae4ec1c93d7fdd88f17f90953379e"
+  }
+}

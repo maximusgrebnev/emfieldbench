@@ -1252,7 +1252,10 @@ def cmd_report(args: argparse.Namespace) -> int:
     try:
         payload = collect_report_data(
             doc, freq_hz=args.freq, backend=args.backend,
-            sweep_band=band, sweep_points=args.points)
+            sweep_band=band, sweep_points=args.points,
+            include_convergence=bool(getattr(args, "verify_mesh", False)),
+            convergence_factor=float(getattr(args, "convergence_factor", 1.4)),
+        )
         written: list[str] = []
         if args.out:
             written.append(str(write_pdf_report(payload, args.out,
@@ -2274,6 +2277,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--fig-format", default="png", choices=("png", "svg"),
         help="figure format: png or svg (default: png)",
     )
+    p_rp.add_argument(
+        "--verify-mesh",
+        action="store_true",
+        help="run ~1.4x mesh convergence check and stamp deltas into the dossier (AFB-14)",
+    )
+    p_rp.add_argument(
+        "--convergence-factor",
+        type=float,
+        default=1.4,
+        help="refinement factor for --verify-mesh (default: 1.4)",
+    )
     p_rp.add_argument("--json", action="store_true",
                       help="print the exact payload the dossier renders")
     p_rp.set_defaults(func=cmd_report)
@@ -2866,6 +2880,71 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", help="machine-readable JSON summary"
     )
     p_imp.set_defaults(func=cmd_import_mesh)
+
+    p_vm = sub.add_parser(
+        "verify-mesh",
+        help="1-click mesh convergence verification (~1.4x refinement) + trust audit (AFB-14)",
+    )
+    p_vm.add_argument("path", help="project .emfb.json path")
+    p_vm.add_argument("--freq", type=float, default=None, help="frequency [Hz]")
+    p_vm.add_argument("--backend", default="auto", help="solver backend (default: auto)")
+    p_vm.add_argument(
+        "--factor",
+        type=float,
+        default=1.4,
+        help="linear refinement factor in (1.05, 3.0] (default: 1.4)",
+    )
+    p_vm.add_argument("--s11-tol", type=float, default=0.50, help="Δ|S11| pass threshold [dB]")
+    p_vm.add_argument(
+        "--zin-rel-tol", type=float, default=0.05, help="relative |ΔZin| pass threshold (0.05 = 5%)"
+    )
+    p_vm.add_argument("--gain-tol", type=float, default=0.25, help="ΔGain pass threshold [dB]")
+    p_vm.add_argument(
+        "--strict",
+        action="store_true",
+        help="exit with code 2 when verdict is not_converged",
+    )
+    p_vm.add_argument("--json", action="store_true", help="machine-readable JSON report")
+    p_vm.set_defaults(func=cmd_verify_mesh)
+
+    p_ta = sub.add_parser(
+        "trust-audit",
+        help="explicit validity envelope & physics-regime audit (AFB-14)",
+    )
+    p_ta.add_argument("path", help="project .emfb.json path")
+    p_ta.add_argument("--freq", type=float, default=None, help="frequency [Hz]")
+    p_ta.add_argument(
+        "--backend",
+        default="auto",
+        help="solver backend for post-solve invariants (default: auto)",
+    )
+    p_ta.add_argument(
+        "--pre-solve-only",
+        action="store_true",
+        help="audit geometry & discretization only without solving",
+    )
+    p_ta.add_argument("--json", action="store_true", help="machine-readable JSON report")
+    p_ta.set_defaults(func=cmd_trust_audit)
+
+    p_hw = sub.add_parser(
+        "hw-bench",
+        help="run measured-hardware & cross-solver benchmark suite (AFB-14)",
+    )
+    p_hw.add_argument("cards", nargs="*", help="optional explicit hw-*.json card paths")
+    p_hw.add_argument("--dir", default=None, help="cards directory (default: benchmarks/hardware)")
+    p_hw.add_argument(
+        "--no-cross-solver",
+        action="store_true",
+        help="skip live external nec2c cross-solver check",
+    )
+    p_hw.add_argument(
+        "--plot",
+        default=None,
+        help="write Matplotlib error-bar overlay figure (png/svg/pdf)",
+    )
+    p_hw.add_argument("--markdown", action="store_true", help="print Markdown benchmark table")
+    p_hw.add_argument("--json", action="store_true", help="machine-readable JSON report")
+    p_hw.set_defaults(func=cmd_hw_bench)
 
     for command in _PLANNED:
         p = sub.add_parser(command, help=f"not implemented yet — planned: {_PLANNED[command]}")
@@ -3876,6 +3955,175 @@ def cmd_import_mesh(args: argparse.Namespace) -> int:
     for w in report.warnings:
         print(f"  warning: {w}")
     print(f"  model_hash: {mhash}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# AFB-14 commands: verify-mesh, trust-audit, hw-bench
+# ---------------------------------------------------------------------------
+
+
+def cmd_verify_mesh(args: argparse.Namespace) -> int:
+    """1-click mesh convergence verification (1× vs ~1.4×) + validity audit."""
+    from .analysis.convergence import ConvergenceTolerances, verify_mesh_convergence
+    from .io.exports import json_safe
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    tol = ConvergenceTolerances(
+        s11_db=float(args.s11_tol),
+        zin_rel=float(args.zin_rel_tol),
+        gain_db=float(args.gain_tol),
+    )
+    try:
+        report = verify_mesh_convergence(
+            doc,
+            freq_hz=args.freq,
+            backend=str(args.backend),
+            factor=float(args.factor),
+            tolerances=tol,
+        )
+    except (ValueError, ModelGuardError) as exc:
+        _err(str(exc))
+        return 2
+
+    if args.json:
+        print(json.dumps(json_safe(report.to_dict()), indent=2))
+    else:
+        b = report.baseline
+        r = report.refined
+        print(
+            f"verify-mesh: {doc.meta.name} @ {report.freq_hz / 1e6:.4g} MHz "
+            f"({report.refinement_strategy}, {report.total_elapsed_s:.2f}s)"
+        )
+        print(f"  verdict : {report.compact_stamp('en')}")
+        print(
+            f"  base 1× : {b.unknowns} {b.unknowns_label} [{b.backend}]  "
+            f"Zin={b.zin_ohm.real:+.2f}{b.zin_ohm.imag:+.2f}j Ω  "
+            f"SWR={b.swr:.3f}  |S11|={b.s11_db:.2f} dB  "
+            f"Gain={b.max_gain_dbi if b.max_gain_dbi is None else f'{b.max_gain_dbi:.2f}'} dBi"
+        )
+        print(
+            f"  refined : {r.unknowns} {r.unknowns_label} [{r.backend}]  "
+            f"Zin={r.zin_ohm.real:+.2f}{r.zin_ohm.imag:+.2f}j Ω  "
+            f"SWR={r.swr:.3f}  |S11|={r.s11_db:.2f} dB  "
+            f"Gain={r.max_gain_dbi if r.max_gain_dbi is None else f'{r.max_gain_dbi:.2f}'} dBi"
+        )
+        print(
+            f"  trust   : base={report.baseline_audit.badge_label} "
+            f"(warn={report.baseline_audit.n_warn}, fail={report.baseline_audit.n_fail})  "
+            f"refined={report.refined_audit.badge_label} "
+            f"(warn={report.refined_audit.n_warn}, fail={report.refined_audit.n_fail})"
+        )
+    if args.strict and report.verdict == "not_converged":
+        return 2
+    return 0
+
+
+def cmd_trust_audit(args: argparse.Namespace) -> int:
+    """Explicit validity envelope & physics-regime audit."""
+    from .analysis.trust import audit_validity_envelope
+    from .discretization.segment import discretize_document
+    from .fields.farfield import compute_far_field, compute_surface_far_field
+    from .io.exports import json_safe
+    from .solver import get_backend
+    from .solver.protocol import SolveProblem, SolverOptions
+
+    doc = _load(args)
+    if doc is None:
+        return 2
+    freq = float(doc.meta.freq_hz if args.freq is None else args.freq)
+    sol = None
+    ff_extras = None
+    if not args.pre_solve_only:
+        sol = get_backend(str(args.backend)).solve(
+            SolveProblem(document=doc, freq_hz=freq),
+            SolverOptions(backend=str(args.backend), precision="fp64"),
+        )
+        eff_cur = sol.effective_currents()
+        if doc.has_surface and not any(a.wires for a in doc.antennas):
+            ff = compute_surface_far_field(
+                doc,
+                eff_cur,
+                sol.provenance,
+                freq_hz=freq,
+                p_acc_w=float(sol.diagnostics.get("p_acc_w", 0.0)),
+            )
+        else:
+            model = discretize_document(doc, freq)
+            fseg = int((sol.diagnostics.get("feed_segments") or [int(model.feeds[0].segment)])[0])
+            ff = compute_far_field(
+                model, eff_cur, sol.provenance, zin=sol.zin, feed_segment=fseg
+            )
+        ff_extras = dict(ff.extras)
+
+    audit = audit_validity_envelope(doc, freq, solution=sol, farfield_extras=ff_extras)
+    if args.json:
+        print(json.dumps(json_safe(audit.to_dict()), indent=2))
+        return 0
+    print(
+        f"trust-audit: {doc.meta.name} @ {freq / 1e6:.4g} MHz -> "
+        f"{audit.badge_label} ({audit.headline('en')})"
+    )
+    for fitem in audit.findings:
+        print(f"  [{fitem.severity.upper():4s}] {fitem.title_en}: {fitem.detail_en}")
+    if not audit.findings:
+        print("  [OK  ] All discretization, geometry, and physics-regime checks passed.")
+    return 0
+
+
+def cmd_hw_bench(args: argparse.Namespace) -> int:
+    """Run public measured-hardware & cross-solver benchmark suite."""
+    from .benchmarks.hardware import (
+        format_hardware_benchmark_markdown,
+        run_hardware_benchmarks,
+        write_hardware_benchmark_plot,
+    )
+    from .io.exports import json_safe
+
+    paths = [Path(p) for p in args.cards] if args.cards else None
+    results = run_hardware_benchmarks(
+        paths,
+        directory=args.dir,
+        run_cross_solver=not bool(args.no_cross_solver),
+    )
+    if args.plot:
+        out_plot = write_hardware_benchmark_plot(results, args.plot)
+        if not args.json:
+            print(f"wrote overlay plot -> {out_plot}")
+    if args.json:
+        payload = {
+            "kind": "hardware_benchmarks",
+            "n_total": len(results),
+            "n_passed": sum(1 for r in results if r.status == "passed"),
+            "n_failed": sum(1 for r in results if r.status == "failed"),
+            "n_refused": sum(1 for r in results if r.status == "refused"),
+            "n_error": sum(1 for r in results if r.status == "error"),
+            "results": [r.to_dict() for r in results],
+        }
+        print(json.dumps(json_safe(payload), indent=2))
+    elif args.markdown:
+        print(format_hardware_benchmark_markdown(results), end="")
+    else:
+        for r in results:
+            print(f"{r.card_id:34s}  {r.status.upper():7s}  ({r.elapsed_s:.2f}s)  {r.title}")
+            for o in r.observables:
+                cs = (
+                    f"  cross={o.cross_solver_value:.2f} ({o.cross_solver_name})"
+                    if o.cross_solver_value is not None
+                    else ""
+                )
+                mark = "OK" if o.within_error_bar else "FAIL"
+                print(
+                    f"    [{mark:4s}] {o.observable:15s}: sim={o.simulated:.3g} "
+                    f"vs meas={o.measured:.3g}±{o.uncertainty:.3g} {o.unit}{cs}"
+                )
+            if r.message:
+                print(f"    note: {r.message}")
+
+    if any(r.status in ("failed", "error") for r in results) or not results:
+        return 2
     return 0
 
 

@@ -812,6 +812,7 @@ def build_radar_series_patch(
     height_m: float | None = None,
     ground_w_m: float | None = None,
     taper_sll_db: float = 32.0,
+    mesh_subdiv: int = 1,
 ) -> tuple[
     np.ndarray,
     np.ndarray,
@@ -836,6 +837,7 @@ def build_radar_series_patch(
     h = float(height_m) if height_m is not None else 0.0334 * lam
     gw = float(ground_w_m) if ground_w_m is not None else max(1.67 * lam, 2.2 * w_max)
     sll = max(13.5, min(40.0, float(taper_sll_db)))
+    nsub = max(1, min(3, int(round(mesh_subdiv))))
 
     weights = _taylor_weights(n_el, sll_db=sll, n_bar=4)
     # Map amplitude weights to physical patch widths (radiating conductance G ∝ W)
@@ -859,16 +861,24 @@ def build_radar_series_patch(
 
     for m, (xc, pw) in enumerate(zip(x_centers, patch_ws, strict=True)):
         hpw = 0.5 * pw
-        xp = np.linspace(xc - 0.5 * pl, xc + 0.5 * pl, 4)
-        yp = np.array([-hpw, -hlw, hlw, hpw], dtype=np.float64)
+        xp = np.linspace(xc - 0.5 * pl, xc + 0.5 * pl, 3 * nsub + 1)
+        if nsub == 1:
+            yp = np.array([-hpw, -hlw, hlw, hpw], dtype=np.float64)
+            i_lo, i_hi = 1, 2
+        else:
+            side_n = nsub + 1
+            y_neg = np.linspace(-hpw, -hlw, side_n)[:-1]
+            y_pos = np.linspace(hlw, hpw, side_n)[1:]
+            yp = np.concatenate([y_neg, np.array([-hlw, hlw]), y_pos])
+            i_lo, i_hi = len(y_neg), len(y_neg) + 1
         pg = mb.add_grid(xp, yp, h)
         if m == 0:
-            p_lo = pg[1][0]
-            p_hi = pg[2][0]
+            p_lo = pg[i_lo][0]
+            p_hi = pg[i_hi][0]
         if m < n_el - 1:
             x_a = xc + 0.5 * pl
             x_b = x_centers[m + 1] - 0.5 * pl
-            xl = np.linspace(x_a, x_b, 4)
+            xl = np.linspace(x_a, x_b, 3 * nsub + 1)
             mb.add_grid(xl, ys_line, h)
 
     # 2. Continuous finite metallic ground plane at z = 0 (shares exact feed XY)
@@ -876,8 +886,13 @@ def build_radar_series_patch(
     for xc in x_centers:
         xg_breaks.extend([xc - 0.5 * pl, xc + 0.5 * pl])
     xg_breaks.append(x_g_hi)
-    xg = _refine_breaks(xg_breaks, max(0.32 * lam, 0.7 * pl))
-    yg = np.array([-0.5 * gw, -0.25 * gw, -hlw, hlw, 0.25 * gw, 0.5 * gw], dtype=np.float64)
+    xg = _refine_breaks(xg_breaks, max(0.32 * lam, 0.7 * pl) / nsub)
+    if nsub == 1:
+        yg = np.array([-0.5 * gw, -0.25 * gw, -hlw, hlw, 0.25 * gw, 0.5 * gw], dtype=np.float64)
+    else:
+        y_g_neg = np.linspace(-0.5 * gw, -hlw, 2 * nsub + 1)[:-1]
+        y_g_pos = np.linspace(hlw, 0.5 * gw, 2 * nsub + 1)[1:]
+        yg = np.concatenate([y_g_neg, np.array([-hlw, hlw]), y_g_pos])
     g_grid = mb.add_grid(xg, yg, 0.0)
 
     gx_f = int(np.argmin(np.abs(xg - x_feed)))

@@ -1,0 +1,54 @@
+{
+  "card_schema": "emfieldbench/hardware-benchmark@0.1",
+  "id": "hw-005-yang-eshaped-air-patch",
+  "title": "Wideband Air-Substrate E-Shaped Microstrip Patch (Yang et al., IEEE TAP 2001)",
+  "category": "surface_3d_rwg",
+  "created": "2026-12-31",
+  "requires_capability": "surface_mom_rwg_pec",
+  "recommended_backend": "rwg_surface",
+  "planned_cross_solvers": [
+    "palace_fem",
+    "openems_fdtd"
+  ],
+  "problem": {
+    "preset_key": "patch_eshaped_5800"
+  },
+  "expected": [
+    {
+      "observable": "swr",
+      "measured": 1.25,
+      "uncertainty": 0.35,
+      "unit": ":1",
+      "reference": "Yang, Zhang, Ye & Rahmat-Samii (2001 IEEE TAP, Fig. 4) measured center-band VSWR < 1.6 on air foam substrate"
+    },
+    {
+      "observable": "max_gain_dbi",
+      "measured": 9.5,
+      "uncertainty": 0.8,
+      "unit": "dBi",
+      "reference": "Yang et al. (2001 IEEE TAP) measured broadside gain 8.7–10.3 dBi on finite ground plane"
+    },
+    {
+      "observable": "fb_db",
+      "measured": 16.0,
+      "uncertainty": 3.0,
+      "unit": "dB",
+      "reference": "Yang et al. (2001 IEEE TAP) measured finite ground-plane F/B (13–19 dB)"
+    }
+  ],
+  "provenance": {
+    "citation": "F. Yang, X.-X. Zhang, X. Ye & Y. Rahmat-Samii, 'Wide-Band E-Shaped Patch Antennas for Wireless Communications', IEEE Trans. Antennas Propag., Vol. 49, No. 7, pp. 1094–1100, July 2001.",
+    "measurement_method": "VNA return-loss + anechoic chamber broadside radiation pattern (air-foam spacer, εr ≈ 1.0)",
+    "tolerance_rationale": "Genuine air-substrate IEEE TAP prototype directly valid for PEC 3D RWG MoM; ±0.8 dB reflects finite ground-edge diffraction and chamber uncertainty."
+  },
+  "tags": [
+    "hardware",
+    "ieee-tap",
+    "e-shaped-patch",
+    "3d-rwg",
+    "air-substrate"
+  ],
+  "size": {
+    "model_hash": "sha256:687d13a66a08a2b9ab8c08ea46ed4317b7a5727b91b905c24bb887772e7c5d36"
+  }
+}

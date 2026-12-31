@@ -1,0 +1,46 @@
+{
+  "card_schema": "emfieldbench/hardware-benchmark@0.1",
+  "id": "hw-007-mie-dielectric-sphere-ref",
+  "title": "Canonical Homogeneous Dielectric Mie Sphere (εr = 4.0, ka = 1.5)",
+  "category": "dielectric_canonical",
+  "created": "2026-12-31",
+  "requires_capability": "dielectric_mom_or_fem",
+  "recommended_backend": "pmchwt_rwg",
+  "refusal_reason": "Requires homogeneous dielectric PMCHWT MoM (AFB-15) or volumetric FEM/FDTD (AFB-16); PEC-only MoM cannot model εr = 4.0 bodies.",
+  "planned_cross_solvers": [
+    "pmchwt_rwg",
+    "palace_fem",
+    "openems_fdtd"
+  ],
+  "problem": {
+    "kind": "dielectric_sphere",
+    "freq_hz": 3000000000.0,
+    "radius_m": 0.023873,
+    "eps_r": 4.0,
+    "tan_delta": 0.0
+  },
+  "expected": [
+    {
+      "observable": "max_gain_dbi",
+      "measured": 0.0,
+      "uncertainty": 0.1,
+      "unit": "dBsm",
+      "reference": "Mie (1908) / Harrington Ch. 6 analytical bistatic & monostatic RCS series"
+    }
+  ],
+  "provenance": {
+    "citation": "G. Mie (1908); R. F. Harrington, 'Time-Harmonic Electromagnetic Fields', Ch. 6.",
+    "measurement_method": "Closed-form analytical Mie series oracle",
+    "tolerance_rationale": "Frozen placeholder awaiting AFB-15 PMCHWT & AFB-16 Palace FEM; refused honestly by PEC MoM."
+  },
+  "tags": [
+    "hardware",
+    "dielectric",
+    "mie-sphere",
+    "afb-15",
+    "afb-16"
+  ],
+  "size": {
+    "model_hash": "sha256:efabd88d2585c104a9bd9dfc55c39075698df2d4e79a6320ff3ac9367abd4a0d"
+  }
+}

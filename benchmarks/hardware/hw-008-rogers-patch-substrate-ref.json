@@ -1,0 +1,59 @@
+{
+  "card_schema": "emfieldbench/hardware-benchmark@0.1",
+  "id": "hw-008-rogers-patch-substrate-ref",
+  "title": "Microstrip Patch on Rogers RT/duroid 5880 (εr = 2.2, h = 1.575 mm)",
+  "category": "dielectric_pcb",
+  "created": "2026-12-31",
+  "requires_capability": "dielectric_mom_or_fem",
+  "recommended_backend": "multilayer_25d_mom",
+  "refusal_reason": "Requires finite-εr dielectric substrate MoM (AFB-15) or Palace FEM / openEMS FDTD (AFB-16); PEC-in-air MoM refuses rather than approximating εr = 2.2.",
+  "planned_cross_solvers": [
+    "multilayer_25d_mom",
+    "palace_fem",
+    "openems_fdtd"
+  ],
+  "problem": {
+    "kind": "microstrip_patch_substrate",
+    "freq_hz": 2450000000.0,
+    "substrate": {
+      "name": "Rogers RT/duroid 5880",
+      "eps_r": 2.2,
+      "tan_delta": 0.0009,
+      "h_mm": 1.575
+    },
+    "patch_l_mm": 40.2,
+    "patch_w_mm": 48.4
+  },
+  "expected": [
+    {
+      "observable": "swr",
+      "measured": 1.15,
+      "uncertainty": 0.25,
+      "unit": ":1",
+      "reference": "Balanis §14.2 / Carver & Mink (1981 IEEE TAP) inset-fed patch on RT/duroid 5880"
+    },
+    {
+      "observable": "max_gain_dbi",
+      "measured": 7.2,
+      "uncertainty": 0.6,
+      "unit": "dBi",
+      "reference": "Balanis §14.2 / measured VNA + anechoic patch on εr = 2.2 substrate"
+    }
+  ],
+  "provenance": {
+    "citation": "K. R. Carver & J. W. Mink, 'Microstrip Antenna Technology', IEEE Trans. Antennas Propag., Vol. 29, No. 1, pp. 2–24, Jan. 1981; Balanis §14.2.",
+    "measurement_method": "VNA + anechoic chamber on Rogers RT/duroid 5880 laminate",
+    "tolerance_rationale": "Frozen dielectric-substrate target awaiting AFB-15/AFB-16; refused honestly by PEC-in-air MoM."
+  },
+  "tags": [
+    "hardware",
+    "dielectric",
+    "rogers-5880",
+    "patch",
+    "afb-15",
+    "afb-16"
+  ],
+  "size": {
+    "model_hash": "sha256:69db2953d8913a914e32d7246d3dace15751137a08de3f6999816c5a2e65c333"
+  }
+}

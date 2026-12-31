@@ -1200,3 +1200,36 @@ def em_corporate_feed(
         return report
     except Exception as exc:  # noqa: BLE001
         return _err(exc)
+
+
+def em_verify_mesh(
+    project_path: str,
+    freq_hz: float | None = None,
+    backend: str = "auto",
+    factor: float = 1.4,
+) -> dict[str, Any]:
+    """Run 1-click mesh convergence verification (~1.4× denser discretization)
+    and explicit physics-regime validity audit (AFB-14) on a project file.
+
+    Refines thin-wire segments, 3D parametric RWG templates, or imported CAD
+    meshes (conformal 1-to-4 midpoint subdivision preserving feed slits),
+    re-solves baseline vs refined meshes, and returns ``Δ|S11|``, ``|ΔΓ|``,
+    ``ΔZin``, ``ΔGain``, ``ΔAR``, power-balance residual, convergence verdict
+    (``converged`` / ``marginal`` / ``not_converged``), and validity findings.
+    """
+    try:
+        from ..analysis.convergence import verify_mesh_convergence
+        from ..io.exports import json_safe
+
+        doc = load_project(project_path)
+        rep = verify_mesh_convergence(
+            doc,
+            freq_hz=freq_hz,
+            backend=backend,
+            factor=float(factor),
+        )
+        out = json_safe(rep.to_dict())
+        out["ok"] = True
+        return out
+    except Exception as exc:  # noqa: BLE001
+        return _err(exc)
