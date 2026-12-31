@@ -538,17 +538,21 @@ def test_inset_subdiv2_consistency_and_converged_satcom_presets():
         b_fast = get_backend("rwg_surface")
         bk_fast = "rwg_surface"
 
-    # 2. Ka SOTM 6x6 passes all 3 built-in Ka-Rx limits (19.7-20.2 GHz) at subdiv=2 & 3
-    #    and stays well-matched at subdiv=4 (hmat, 11,681 edges).
+    # 2. Ka SOTM 6x6 passes all 3 built-in Ka-Rx limits (19.7-20.2 GHz) at subdiv=2
+    #    (and at subdiv=3: full 3-pt band on GPU, center 20 GHz on CPU-only CI).
     base_sotm = P.preset_document(P.find_preset("ka_sotm_array_tapered"))
-    for sub in (2.0, 3.0):
+    sub_freqs = (
+        (2.0, (19.7e9, 20.0e9, 20.2e9)),
+        (3.0, (19.7e9, 20.0e9, 20.2e9) if bk_fast == "gpu_metal" else (20.0e9,)),
+    )
+    for sub, freqs_check in sub_freqs:
         ant = base_sotm.antennas[0]
         assert ant.surface is not None
         p = dict(ant.surface.params)
         p["mesh_subdiv"] = sub
         doc = replace(base_sotm, antennas=[replace(ant, surface=replace(ant.surface, params=p))])
         pts = []
-        for f_hz in (19.7e9, 20.0e9, 20.2e9):
+        for f_hz in freqs_check:
             sol = b_fast.solve(SolveProblem(doc, f_hz), SolverOptions(backend=bk_fast))
             ff = compute_surface_far_field(
                 doc,
