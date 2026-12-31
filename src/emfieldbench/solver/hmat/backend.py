@@ -174,7 +174,12 @@ class HmatBackend(ReferenceDenseBackend):
                 f"hmat (RWG 3D): unknown precond mode {precond_req!r} — "
                 "use 'ilu', 'auto', 'sgs', 'jacobi', or 'none'"
             )
-        ilu_k = int(options.extra.get("ilu_k", _DEFAULT_RWG_ILU_K))
+        ilu_pinned = "ilu_k" in options.extra
+        ilu_k = int(
+            options.extra["ilu_k"]
+            if ilu_pinned
+            else options.extra.get("ilu_k_hint", _DEFAULT_RWG_ILU_K)
+        )
         ilu_drop_tol = float(options.extra.get("ilu_drop_tol", _DEFAULT_RWG_ILU_DROP_TOL))
         ilu_fill = int(options.extra.get("ilu_fill", _DEFAULT_RWG_ILU_FILL))
 
@@ -220,23 +225,69 @@ class HmatBackend(ReferenceDenseBackend):
             t_pre0 = time.perf_counter()
             precond_mode = precond_req
             ilu_nnz = 0
+            ilu_k_used = ilu_k
             ilu_meta: dict[str, object] = {}
+            probe_rng = np.random.default_rng(0x5257474F)
+            op_probe = probe_rng.standard_normal(m) + 1j * probe_rng.standard_normal(m)
+            op_probe /= max(float(np.linalg.norm(op_probe)), 1.0e-30)
+
+            def _try_build_ilu(k_try: int, dt_try: float, ff_try: int):
+                obj = op.build_near_ilu(
+                    k_keep=k_try,
+                    drop_tol=dt_try,
+                    fill_factor=ff_try,
+                )
+                y_p = obj.solve(op_probe)
+                op_err = float(np.linalg.norm(op.matvec(y_p) - op_probe))
+                return obj, op_err
+
             if precond_req in ("ilu", "auto"):
                 try:
-                    ilu_obj = op.build_near_ilu(
-                        k_keep=ilu_k,
-                        drop_tol=ilu_drop_tol,
-                        fill_factor=ilu_fill,
-                    )
-                    ilu_nnz = int(ilu_obj.nnz)
+                    best_ilu, best_op_err = _try_build_ilu(ilu_k, ilu_drop_tol, ilu_fill)
+                    ilu_k_used = int(min(ilu_k, m))
+                    # Fine meshes (e.g. subdiv >= 4 over thin gaps) can have >48 strong
+                    # neighbors per edge: if 1-matvec operator residual is elevated,
+                    # escalate near-sparsity k_keep before spending GMRES cycles.
+                    if (
+                        not ilu_pinned
+                        and m > ilu_k_used
+                        and (not math.isfinite(best_op_err) or best_op_err > 2.5)
+                    ):
+                        for k_next, dt_next, ff_next in (
+                            (min(m, max(ilu_k * 2, 96)), ilu_drop_tol, ilu_fill),
+                            (
+                                min(m, max(ilu_k * 3, 144)),
+                                min(ilu_drop_tol, 5.0e-3),
+                                max(ilu_fill, 12),
+                            ),
+                        ):
+                            if k_next <= ilu_k_used:
+                                continue
+                            try:
+                                cand_ilu, cand_err = _try_build_ilu(
+                                    k_next, dt_next, ff_next
+                                )
+                            except Exception:
+                                continue
+                            if math.isfinite(cand_err) and (
+                                not math.isfinite(best_op_err) or cand_err < best_op_err
+                            ):
+                                best_ilu = cand_ilu
+                                best_op_err = cand_err
+                                ilu_k_used = int(k_next)
+                            if math.isfinite(best_op_err) and best_op_err <= 2.5:
+                                break
+                    ilu_nnz = int(best_ilu.nnz)
                     ilu_meta = {
-                        "ilu_drop_tol_used": float(ilu_obj.drop_tol),
-                        "ilu_fill_used": int(ilu_obj.fill_factor),
-                        "ilu_diag_shift": float(ilu_obj.diag_shift),
-                        "ilu_stability_err": float(ilu_obj.stability_err),
-                        "ilu_attempt": int(ilu_obj.attempt),
+                        "ilu_k_used": int(ilu_k_used),
+                        "ilu_drop_tol_used": float(best_ilu.drop_tol),
+                        "ilu_fill_used": int(best_ilu.fill_factor),
+                        "ilu_diag_shift": float(best_ilu.diag_shift),
+                        "ilu_stability_err": float(best_ilu.stability_err),
+                        "ilu_op_err": float(best_op_err),
+                        "ilu_attempt": int(best_ilu.attempt),
                     }
-                    apply_pre = ilu_obj.solve
+                    apply_pre = best_ilu.solve
                     precond_mode = "near_ilu"
                 except Exception as exc:
                     # Honest fallback to Block-SGS if ILU hits an unrecoverable pivot
@@ -254,6 +305,7 @@ class HmatBackend(ReferenceDenseBackend):
             per_rhs: list[dict] = []
 
             def _solve_rhs(rhs_vec: np.ndarray, col_label: str) -> np.ndarray:
+                nonlocal apply_pre, ilu_nnz, ilu_k_used, precond_mode, t_precond
                 res = gmres(
                     op.matvec,
                     rhs_vec,
@@ -262,12 +314,64 @@ class HmatBackend(ReferenceDenseBackend):
                     rtol=gmres_rtol,
                     apply_precond=apply_pre,
                 )
+                total_iters = res.iterations
+                total_restarts = res.restarts
+                # If GMRES stalled on a default near-ILU budget, escalate k_keep / fill
+                # once and warm-start from res.x before refusing.
+                if (
+                    not res.converged
+                    and options.max_iterations is None
+                    and not ilu_pinned
+                    and precond_req in ("ilu", "auto")
+                    and ilu_k_used < min(m, 160)
+                ):
+                    k_esc = min(m, max(ilu_k_used * 2, 160))
+                    dt_esc = min(ilu_drop_tol, 3.0e-3)
+                    ff_esc = max(ilu_fill, 16)
+                    t_e0 = time.perf_counter()
+                    try:
+                        esc_ilu, esc_err = _try_build_ilu(k_esc, dt_esc, ff_esc)
+                        t_precond += time.perf_counter() - t_e0
+                        apply_pre = esc_ilu.solve
+                        ilu_nnz = int(esc_ilu.nnz)
+                        ilu_k_used = int(k_esc)
+                        precond_mode = "near_ilu"
+                        ilu_meta.update(
+                            {
+                                "ilu_k_used": int(k_esc),
+                                "ilu_drop_tol_used": float(esc_ilu.drop_tol),
+                                "ilu_fill_used": int(esc_ilu.fill_factor),
+                                "ilu_diag_shift": float(esc_ilu.diag_shift),
+                                "ilu_stability_err": float(esc_ilu.stability_err),
+                                "ilu_op_err": float(esc_err),
+                                "ilu_attempt": int(esc_ilu.attempt),
+                                "ilu_escalated_on_stall": True,
+                            }
+                        )
+                        x_warm = (
+                            res.x
+                            if np.all(np.isfinite(res.x.view(np.float64)))
+                            else None
+                        )
+                        res = gmres(
+                            op.matvec,
+                            rhs_vec,
+                            m=m_cycle,
+                            max_restarts=max_restarts,
+                            rtol=gmres_rtol,
+                            apply_precond=apply_pre,
+                            x0=x_warm,
+                        )
+                        total_iters += res.iterations
+                        total_restarts += res.restarts
+                    except Exception:
+                        t_precond += time.perf_counter() - t_e0
                 if not res.converged:
                     raise ModelGuardError(
                         f"hmat (RWG 3D) GMRES stalled on {col_label} at relative "
                         f"residual {res.residual_rel:.3e} ({m_cycle} x {max_restarts + 1} "
-                        f"cycles, precond={precond_mode}) — refusing; increase "
-                        "max_iterations, tighten tol/eta, or use dense 'rwg_surface'"
+                        f"cycles, precond={precond_mode}, k={ilu_k_used}) — refusing; "
+                        "increase max_iterations, tighten tol/eta, or use dense 'rwg_surface'"
                     )
                 if not np.all(np.isfinite(res.x.view(np.float64))):
                     raise ModelGuardError(
@@ -288,8 +392,8 @@ class HmatBackend(ReferenceDenseBackend):
                 per_rhs.append(
                     {
                         "label": col_label,
-                        "iterations": res.iterations,
-                        "restarts": res.restarts,
+                        "iterations": total_iters,
+                        "restarts": total_restarts,
                         "residual_rel": true_res,
                     }
                 )

@@ -7,6 +7,7 @@ loads it automatically.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -42,7 +43,11 @@ def build_native(*, verbose: bool = True) -> Path:
         raise FileNotFoundError(f"Expected built library not found: {built}")
     DEST_DIR.mkdir(parents=True, exist_ok=True)
     dest = DEST_DIR / lib_name
-    shutil.copy2(built, dest)
+    # Atomic replace (new inode) so macOS arm64 code-signature cache never
+    # SIGKILLs processes after rebuilding over a previously loaded .dylib.
+    tmp = dest.with_suffix(dest.suffix + ".tmp")
+    shutil.copy2(built, tmp)
+    os.replace(tmp, dest)
     if verbose:
         size_kb = dest.stat().st_size / 1024.0
         print(f"[emfieldbench_native] installed {dest} ({size_kb:.1f} KiB)")

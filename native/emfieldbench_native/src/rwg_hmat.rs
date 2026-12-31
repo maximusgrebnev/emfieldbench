@@ -1917,9 +1917,22 @@ impl RwgHmatHandle {
         }
         let n_leaves = self.diag_lu.len();
         let mut diag_block_for_leaf: Vec<Option<usize>> = vec![None; n_leaves];
+        let mut diag_inv_abs: Vec<f64> = vec![1.0_f64; m];
         for (bi, nb) in self.near.iter().enumerate() {
             if nb.row_leaf == nb.col_leaf {
                 diag_block_for_leaf[nb.row_leaf] = Some(bi);
+                let nc = nb.col_idx.len();
+                for (i_loc, &gi) in nb.row_idx.iter().enumerate() {
+                    if i_loc < nc && nb.col_idx[i_loc] == gi {
+                        let off = (i_loc * nc + i_loc) * 2;
+                        let vr = nb.data[off];
+                        let vi = nb.data[off + 1];
+                        let mag = (vr * vr + vi * vi).sqrt();
+                        if mag > 1.0e-30 {
+                            diag_inv_abs[gi] = 1.0 / mag;
+                        }
+                    }
+                }
             }
         }
 
@@ -1949,7 +1962,7 @@ impl RwgHmatHandle {
                     let mut diag_val = (0.0_f64, 0.0_f64);
                     let mut has_diag = false;
 
-                    // Diagonal block entries
+                    // Diagonal block entries (ranked by equilibrated |Z_ij|^2 / |Z_jj|)
                     if let Some(bi) = diag_bi {
                         let nb = &self.near[bi];
                         let nc = nb.col_idx.len();
@@ -1962,7 +1975,8 @@ impl RwgHmatHandle {
                                 diag_val = (vr, vi);
                                 has_diag = true;
                             } else {
-                                row_cands.push((gj, vr, vi, vr * vr + vi * vi));
+                                let score = (vr * vr + vi * vi) * diag_inv_abs[gj];
+                                row_cands.push((gj, vr, vi, score));
                             }
                         }
                     }
@@ -1977,7 +1991,8 @@ impl RwgHmatHandle {
                                 let gj = nb.col_idx[j_loc];
                                 let vr = row[2 * j_loc];
                                 let vi = row[2 * j_loc + 1];
-                                row_cands.push((gj, vr, vi, vr * vr + vi * vi));
+                                let score = (vr * vr + vi * vi) * diag_inv_abs[gj];
+                                row_cands.push((gj, vr, vi, score));
                             }
                         } else {
                             // nb is (other_leaf, li) of shape (nj, nr); column `i_loc`
@@ -1988,7 +2003,8 @@ impl RwgHmatHandle {
                                 let off = j_loc * stride + 2 * i_loc;
                                 let vr = nb.data[off];
                                 let vi = nb.data[off + 1];
-                                row_cands.push((gj, vr, vi, vr * vr + vi * vi));
+                                let score = (vr * vr + vi * vi) * diag_inv_abs[gj];
+                                row_cands.push((gj, vr, vi, score));
                             }
                         }
                     }

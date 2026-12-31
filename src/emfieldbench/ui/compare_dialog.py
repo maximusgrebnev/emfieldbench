@@ -314,6 +314,7 @@ def run_solver_comparison(
             "rwg_surface",
             "galerkin_dense",
             "reference_dense",
+            "hmat",
         ):
             for r in rows:
                 if r["mesh"] == pref_mesh and r["backend"] == pref_b and r["status"] == "ok":

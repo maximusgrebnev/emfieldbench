@@ -422,3 +422,28 @@ def test_rwg_hmat_pattern_waterfall_support_and_mesh_cache(monkeypatch) -> None:
     assert max_dg < 0.05, f"waterfall hmat vs rwg_surface max |ΔG|={max_dg:.4f} dB"
 
 
+def test_rwg_hmat_fine_subdiv_operator_verified_k_escalation() -> None:
+    """Fine patch mesh (subdiv=4) auto-escalates near-ILU k_keep via op_err and matches dense."""
+    base = preset_document(find_preset("ka_sotm_array_tapered"))
+    ant = base.antennas[0]
+    assert ant.surface is not None
+    p = dict(ant.surface.params)
+    p["nx"] = 2.0
+    p["ny"] = 2.0
+    p["mesh_subdiv"] = 4.0
+    doc = replace(base, antennas=[replace(ant, surface=replace(ant.surface, params=p))])
+
+    prob = SolveProblem(doc, doc.meta.freq_hz)
+    s_ref = get_backend("rwg_surface").solve(prob, SolverOptions(backend="rwg_surface"))
+    s_hmat = get_backend("hmat").solve(prob, SolverOptions(backend="hmat"))
+
+    ex = s_hmat.diagnostics["solver_extra"]
+    assert ex["precond"] == "near_ilu"
+    assert ex["ilu_k_used"] >= 48
+    assert np.isfinite(ex["ilu_op_err"]) and ex["ilu_op_err"] < 10.0
+    assert s_hmat.diagnostics["solve_residual_rel"] <= 1e-4
+    rel_z = abs(s_hmat.zin - s_ref.zin) / max(abs(s_ref.zin), 1e-12)
+    assert rel_z < 1e-3, f"ka_sotm 2x2 subdiv=4 rel_z={rel_z:.3e}"
+
+
+

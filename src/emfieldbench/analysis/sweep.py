@@ -185,11 +185,16 @@ def sweep_frequencies(
 
     cached_f: float | None = None
     cached_sol: Any = None
+    last_ilu_k: int = 0
     if precomputed_solution is not None:
         cached_f = float(precomputed_solution[0])
         cached_sol = precomputed_solution[1]
+        k_hint = (cached_sol.diagnostics.get("solver_extra") or {}).get("ilu_k_used")
+        if isinstance(k_hint, (int, float)) and int(k_hint) > 0:
+            last_ilu_k = min(int(k_hint), 144)
 
     def _solve_one(_idx: int, f: float) -> SweepPoint:
+        nonlocal last_ilu_k
         t0 = time.perf_counter()
         if (
             cached_sol is not None
@@ -202,16 +207,19 @@ def sweep_frequencies(
                 sum(v for v in timings.values() if isinstance(v, (int, float)))
             )
         else:
-            extra = (
-                {"prebuilt_surface_mesh": prebuilt_mesh}
-                if prebuilt_mesh is not None
-                else {}
-            )
+            extra: dict[str, Any] = {}
+            if prebuilt_mesh is not None:
+                extra["prebuilt_surface_mesh"] = prebuilt_mesh
+            if last_ilu_k > 0 and backend_name in ("hmat", "auto") and is_native_surface:
+                extra["ilu_k_hint"] = last_ilu_k
             solution = backend.solve(
                 SolveProblem(document=doc, freq_hz=f),
                 SolverOptions(backend=backend_name, precision=precision, extra=extra),
             )
             solve_s = time.perf_counter() - t0
+            k_used = (solution.diagnostics.get("solver_extra") or {}).get("ilu_k_used")
+            if isinstance(k_used, (int, float)) and int(k_used) > 0:
+                last_ilu_k = min(int(k_used), 144)
         prov = solution.provenance
         if prov is None:  # pragma: no cover — backends must attach provenance
             raise ModelGuardError("solver returned no provenance — refusing a sweep point")

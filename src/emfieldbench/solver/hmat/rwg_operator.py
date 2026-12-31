@@ -541,6 +541,14 @@ class RwgHierarchicalOperator:
                         col_vals = blk[:, j_loc]
                         for i_loc, gi in enumerate(pa):
                             rb.append((int(gi), complex(col_vals[i_loc])))
+            diag_inv_abs = np.ones(m, dtype=np.float64)
+            for gi, items in enumerate(row_buckets):
+                for gj, v in items:
+                    if gj == gi:
+                        mag = abs(v)
+                        if mag > 1.0e-30:
+                            diag_inv_abs[gi] = 1.0 / mag
+                        break
             r_list: list[int] = []
             c_list: list[int] = []
             v_list: list[complex] = []
@@ -559,7 +567,10 @@ class RwgHierarchicalOperator:
                 rem = k_eff - (1 if diag_v is not None else 0)
                 if rem > 0 and offs:
                     if len(offs) > rem:
-                        offs.sort(key=lambda pair: abs(pair[1]), reverse=True)
+                        offs.sort(
+                            key=lambda pair: (abs(pair[1]) ** 2) * diag_inv_abs[pair[0]],
+                            reverse=True,
+                        )
                         offs = offs[:rem]
                     for gj, v in offs:
                         r_list.append(gi)

@@ -173,18 +173,24 @@ def compute_pattern_waterfall(
         except ValueError as exc:
             raise ModelGuardError(str(exc)) from exc
 
+    last_ilu_k: int = 0
+
     def _eval_one(_idx: int, f_hz: float):
+        nonlocal last_ilu_k
         if cancel_event is not None and cancel_event.is_set():
             raise ComputeCancelled("pattern waterfall cancelled")
-        extra = (
-            {"prebuilt_surface_mesh": prebuilt_mesh}
-            if prebuilt_mesh is not None
-            else {}
-        )
+        extra: dict[str, Any] = {}
+        if prebuilt_mesh is not None:
+            extra["prebuilt_surface_mesh"] = prebuilt_mesh
+        if last_ilu_k > 0 and resolved in ("hmat", "auto") and is_surface:
+            extra["ilu_k_hint"] = last_ilu_k
         sol = backend.solve(
             SolveProblem(document=doc, freq_hz=f_hz),
             SolverOptions(backend=resolved, precision=precision, extra=extra),
         )
+        k_used = (sol.diagnostics.get("solver_extra") or {}).get("ilu_k_used")
+        if isinstance(k_used, (int, float)) and int(k_used) > 0:
+            last_ilu_k = min(int(k_used), 144)
         prov = sol.provenance
         if is_surface:
             ff = compute_surface_far_field(
