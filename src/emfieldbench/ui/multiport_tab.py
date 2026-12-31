@@ -1288,11 +1288,10 @@ class MultiPortTabWidget(QWidget):
 
     def _configure_active_table_columns(self) -> None:
         hdr = self.active_table.horizontalHeader()
-        hdr.setStretchLastSection(False)
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-        self.active_table.setColumnWidth(0, 56)
-        for ci in (1, 2, 3):
-            hdr.setSectionResizeMode(ci, QHeaderView.ResizeMode.Stretch)
+        hdr.setStretchLastSection(True)
+        for ci, width in ((0, 56), (1, 118), (2, 136), (3, 96)):
+            hdr.setSectionResizeMode(ci, QHeaderView.ResizeMode.Interactive)
+            self.active_table.setColumnWidth(ci, width)
 
     def _sync_weights_layout_orientation(self) -> None:
         """Place Excitation Weights beside Active Z/SWR on wide viewports (>= 920 px)

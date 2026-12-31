@@ -2931,10 +2931,9 @@ def _make_workbench_class():
             box = QWidget()
             box.setObjectName("TabPage")
             lay = QVBoxLayout(box)
-            lay.setContentsMargins(8, 8, 8, 8)
-            lay.setSpacing(8)
-
             # Live Ground & Position summary card
+            lay.setContentsMargins(5, 8, 5, 8)
+            lay.setSpacing(8)
             self.gnd_summary_lbl = QLabel("")
             self.gnd_summary_lbl.setObjectName("HudValue")
             self.gnd_summary_lbl.setWordWrap(True)
@@ -2953,7 +2952,7 @@ def _make_workbench_class():
             env_card = QFrame()
             env_card.setObjectName("SettingsCard")
             elay = QVBoxLayout(env_card)
-            elay.setContentsMargins(12, 10, 12, 10)
+            elay.setContentsMargins(6, 10, 6, 10)
             elay.setSpacing(8)
             env_title = self._lbl("gnd_sec_env")
             env_title.setObjectName("HudValue")
@@ -2962,7 +2961,7 @@ def _make_workbench_class():
             # Row 1: Ground mode, Height h (widened so 0.2502 fits), Orient.
             # Compact spacing keeps the Russian labels separated at the minimum layout width.
             grow = QHBoxLayout()
-            grow.setSpacing(3)
+            grow.setSpacing(2)
             self.gnd_lbl = self._lbl("lbl_ground")
             self.gnd_lbl.setSizePolicy(
                 QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
@@ -2987,14 +2986,14 @@ def _make_workbench_class():
             self.gnd_z_lbl.setSizePolicy(
                 QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
             self.gnd_z_edit = QLineEdit("0")
-            self.gnd_z_edit.setFixedWidth(64)
+            self.gnd_z_edit.setFixedWidth(60)
             self.gnd_z_edit.returnPressed.connect(
                 self._on_geom_ground_fields_committed)
             self.gnd_z_edit.editingFinished.connect(
                 self._on_geom_ground_fields_committed)
             self.gnd_alt_unit_combo = CleanComboBox()
             self.gnd_alt_unit_combo.setObjectName("CompactCombo")
-            self.gnd_alt_unit_combo.setFixedWidth(48)
+            self.gnd_alt_unit_combo.setFixedWidth(42)
             self._reg_alt_unit_items(self.gnd_alt_unit_combo)
             self.gnd_alt_unit_combo.currentIndexChanged.connect(
                 lambda _i: self.set_altitude_unit(

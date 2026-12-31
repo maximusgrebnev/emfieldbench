@@ -9,25 +9,31 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSize
-from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QApplication
+pytest.importorskip("PySide6")
+pytest.importorskip("pyvista")
 
-from emfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec
-from emfieldbench.ui.circuit_widget import AntennaCircuitWidget
-from emfieldbench.ui.controls import ToastNotification, make_cmap_swatch_icon
-from emfieldbench.ui.element_preview import ElementPreviewWidget
-from emfieldbench.ui.main_window import build_main_window
-from emfieldbench.ui.surface_viewport import SurfaceEditorViewport
-from emfieldbench.ui.theme import (
+from PySide6.QtCore import QSize  # noqa: E402
+from PySide6.QtGui import QImage  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from emfieldbench.formulation.rwg_meshes import build_surface_mesh_from_spec  # noqa: E402
+from emfieldbench.ui.circuit_widget import AntennaCircuitWidget  # noqa: E402
+from emfieldbench.ui.controls import (  # noqa: E402
+    ToastNotification,
+    make_cmap_swatch_icon,
+)
+from emfieldbench.ui.element_preview import ElementPreviewWidget  # noqa: E402
+from emfieldbench.ui.main_window import build_main_window  # noqa: E402
+from emfieldbench.ui.surface_viewport import SurfaceEditorViewport  # noqa: E402
+from emfieldbench.ui.theme import (  # noqa: E402
     SODIUM_AMBER_PALETTE,
     SODIUM_LAYER_COLORS,
     build_qss,
     ensure_sodium_bipolar_colormap,
     ensure_sodium_colormap,
 )
-from emfieldbench.ui.view3d import surface_scene
-from emfieldbench.ui.viewport_qt import (
+from emfieldbench.ui.view3d import surface_scene  # noqa: E402
+from emfieldbench.ui.viewport_qt import (  # noqa: E402
     VALID_CMAPS,
     VALID_SIGNED_CMAPS,
     render_scene_into_plotter,

@@ -368,13 +368,13 @@ def test_all_presets_orientation_and_real_ground_placement():
 
 def test_experimental_solver_never_becomes_default_when_hidden():
     """Verify:
-    1. Starting with default_backend='hmat' & show_experimental_solvers=False
-       resolves to 'galerkin_pws' (never pins 'hmat').
-    2. Toggling show_experimental_solvers ON -> choosing 'hmat' -> toggling OFF
+    1. Starting with default_backend='matrix_free' & show_experimental_solvers=False
+       resolves to 'galerkin_pws' (never pins an experimental solver).
+    2. Toggling show_experimental_solvers ON -> choosing 'matrix_free' -> toggling OFF
        resets both Settings and MainWindow back to 'galerkin_pws'.
     3. Changing unrelated settings (theme/language) preserves the user's
        active solver choice in the Solve tab.
-    4. On macOS, gpu_metal is treated as primary internal, never experimental.
+    4. On macOS, gpu_metal and hmat are primary internal, never experimental.
     """
     import sys
 
@@ -389,10 +389,12 @@ def test_experimental_solver_never_becomes_default_when_hidden():
 
     assert is_primary_internal_backend("gpu_metal", platform_name="darwin") is True
     assert is_experimental_backend("gpu_metal", platform_name="darwin") is False
-    assert is_experimental_backend("hmat", platform_name="darwin") is True
+    assert is_primary_internal_backend("hmat", platform_name="darwin") is True
+    assert is_experimental_backend("hmat", platform_name="darwin") is False
+    assert is_experimental_backend("matrix_free", platform_name="darwin") is True
     assert (
         effective_default_backend(
-            AppSettings(default_backend="hmat", show_experimental_solvers=False),
+            AppSettings(default_backend="matrix_free", show_experimental_solvers=False),
             platform_name="darwin",
         )
         == BEST_DEFAULT_BACKEND
@@ -401,7 +403,7 @@ def test_experimental_solver_never_becomes_default_when_hidden():
     app = _ensure_qapp()
     win = build_main_window(
         settings=AppSettings(
-            default_backend="hmat",
+            default_backend="matrix_free",
             show_experimental_solvers=False,
         ),
         auto_compute=False,
@@ -409,27 +411,27 @@ def test_experimental_solver_never_becomes_default_when_hidden():
     try:
         app.processEvents()
         assert win.backend_combo.current_backend() == "galerkin_pws"
-        assert "hmat" not in win.backend_combo.backend_codes()
+        assert "matrix_free" not in win.backend_combo.backend_codes()
         assert win._effective_pinned_backend() is None
 
         sdlg = win.open_settings()
         app.processEvents()
         assert sdlg.cb_backend.current_backend() == "galerkin_pws"
 
-        # Toggle experimental ON, pick hmat, then toggle experimental OFF
+        # Toggle experimental ON, pick matrix_free, then toggle experimental OFF
         sdlg.sw_show_experimental.setChecked(True)
         app.processEvents()
-        sdlg.cb_backend.set_backend("hmat")
+        sdlg.cb_backend.set_backend("matrix_free")
         app.processEvents()
-        assert sdlg.cb_backend.current_backend() == "hmat"
-        assert win.backend_combo.current_backend() == "hmat"
+        assert sdlg.cb_backend.current_backend() == "matrix_free"
+        assert win.backend_combo.current_backend() == "matrix_free"
 
         sdlg.sw_show_experimental.setChecked(False)
         app.processEvents()
         assert sdlg.cb_backend.current_backend() == "galerkin_pws"
         assert win.backend_combo.current_backend() == "galerkin_pws"
         assert win._settings.default_backend == "galerkin_pws"
-        assert "hmat" not in win.backend_combo.backend_codes()
+        assert "matrix_free" not in win.backend_combo.backend_codes()
 
         # Unrelated setting change keeps user's active solver selection
         if sys.platform == "darwin" and win.backend_combo.is_backend_enabled(
