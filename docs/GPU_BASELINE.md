@@ -211,3 +211,28 @@ VRAM crossover table.
   AFB code — run it on the `reference_dense` solution.
 - No CuPy/CUDA: `NotImplementedError` rc 3 naming the `[gpu]` extra —
   never a hidden CPU fallback.
+
+## 5. `AFB-13` GPU Mixed-Precision IR, Sweep Mesh Caching & Hybrid Wire Path (2026-12-31)
+
+- **CUDA Mixed-Precision Iterative Refinement (`solve_device_mixed_ir` in `solver/gpu_dense/backend.py`):**
+  For $M \ge 2{,}048$ (configurable via `options.extra["solve_precision"]` in
+  `{"auto", "mixed_ir", "fp64"}`), `gpu_dense` factors an on-device `complex64`
+  copy (`cupyx.scipy.linalg.lu_factor` / cuSOLVER `cgetrf`) and executes up to
+  5 scaled `FP64` residual refinement steps against the on-device `FP64` matrix,
+  automatically falling back to pure `FP64` LU if VRAM is tight (`< 12 M^2`
+  bytes free) or if the `FP64` residual exceeds `1e-11`. Hermetic parity on
+  `leo_ku_hex_aesa_19el` (`M = 1,600`): **`2` IR steps, `rel_err = 2.89e-14`**
+  vs pure FP64 (`< 1e-12` gate).
+- **Sweep Mesh/Basis Caching (`analysis/sweep.py`, `analysis/multiport.py`, `fields/farfield.py`):**
+  Multi-frequency 3D RWG sweeps (`sweep_frequencies` and `sweep_s_params`) now
+  build `(verts, tris, edges, feeds, meta)` **once** per sweep and thread it via
+  `prebuilt_surface_mesh` / `surface_mesh` across `rwg_surface`, `gpu_metal`,
+  `gpu_dense`, `hmat`, and `compute_surface_far_field`, verified at **`0.000e+00`**
+  delta against uncached point-by-point solves.
+- **Hybrid GPU + Rust Thin-Wire Near-Pairs (`emfb_pws_near_pairs_overwrite`, ABI v3):**
+  When `gpu_metal` or `gpu_dense` evaluates far-field PWS blocks on GPU, the
+  8×8 exact cylindrical-surface near pairs in `formulation/pws.py` are now
+  overwritten in-place by multi-threaded FP64 Rust instead of the Python loop.
+  Live Apple M5 measurement on `reflectarray_5x5` (`N = 272`): `gpu_metal`
+  dropped from **`36.2 ms` → `16.9 ms` (`2.14×` faster**, matching 10-core Rust
+  CPU `16.2 ms`, with `3.63e-15` FP64 near-pair parity).

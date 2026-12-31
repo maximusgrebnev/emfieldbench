@@ -63,7 +63,7 @@ def test_native_rust_status_and_toggle() -> None:
     assert isinstance(st_on["enabled"], bool)
     assert isinstance(st_on["available"], bool)
     if st_on["available"]:
-        assert st_on["abi_version"] == 2
+        assert st_on["abi_version"] == 3
         assert st_on["library_path"] is not None
         assert st_on["error"] is None
 
@@ -495,6 +495,7 @@ def test_native_rust_rwg_hmat_compression_on_aesa() -> None:
     y_dense = z_dense @ v
     rel_mv = float(np.linalg.norm(y_hmat - y_dense) / max(np.linalg.norm(y_dense), 1e-15))
     assert rel_mv < 1e-2, f"19-el AESA RwgHierarchicalOperator matvec error={rel_mv}"
+    op.close()
 
 
 def test_packaging_specs_include_optional_native_rust_binaries() -> None:

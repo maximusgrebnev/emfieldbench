@@ -5016,7 +5016,7 @@ def _make_workbench_class():
             if self._is_surface_doc():
                 return {
                     code: (
-                        code == "rwg_surface"
+                        code in ("rwg_surface", "hmat", "auto")
                         or (code == "gpu_metal" and metal_ok)
                         or (code == "gpu_dense" and cuda_ok)
                     )
@@ -5057,7 +5057,7 @@ def _make_workbench_class():
                 wo_suf = self.T("backend_wire_only")
                 wo_tip = self.T("backend_wire_only_tip")
                 for code in VALID_BACKENDS:
-                    if code == "rwg_surface":
+                    if code in ("rwg_surface", "hmat", "auto"):
                         continue
                     if code == "gpu_metal" and is_metal_available():
                         continue
@@ -5081,11 +5081,16 @@ def _make_workbench_class():
                 return
             if self._is_surface_doc():
                 cur = self.backend_combo.current_backend()
-                if cur and cur not in ("rwg_surface", "gpu_metal", "gpu_dense"):
+                if cur and cur not in (
+                    "rwg_surface",
+                    "gpu_metal",
+                    "gpu_dense",
+                    "hmat",
+                ):
                     self._last_wire_backend = cur
                 self._refresh_backend_availability()
                 if (
-                    cur not in ("gpu_metal", "gpu_dense")
+                    cur not in ("gpu_metal", "gpu_dense", "hmat")
                     or not self.backend_combo.is_backend_enabled(cur)
                 ):
                     self.backend_combo.blockSignals(True)
@@ -7875,7 +7880,7 @@ def _make_workbench_class():
             )
             eff_b = (
                 raw_b
-                if (is_surf and raw_b in ("gpu_metal", "gpu_dense"))
+                if (is_surf and raw_b in ("gpu_metal", "gpu_dense", "hmat", "auto"))
                 else ("rwg_surface" if is_surf else raw_b)
             )
             return f1, f2, n_pts, eff_b
@@ -8516,7 +8521,7 @@ def _make_workbench_class():
                 else "galerkin_pws"
             )
             if is_surf:
-                if backend not in ("rwg_surface", "gpu_metal", "gpu_dense"):
+                if backend not in ("rwg_surface", "gpu_metal", "gpu_dense", "hmat"):
                     backend = "rwg_surface"
             elif not backend or backend == "auto":
                 backend = "galerkin_pws"
@@ -13032,7 +13037,7 @@ def _make_workbench_class():
                 )
                 eff_backend = (
                     backend
-                    if (is_surf and backend in ("gpu_metal", "gpu_dense"))
+                    if (is_surf and backend in ("gpu_metal", "gpu_dense", "hmat", "auto"))
                     else ("rwg_surface" if is_surf else backend)
                 )
                 if is_surf:
@@ -13765,7 +13770,7 @@ def _make_workbench_class():
                 )
                 eff_b = (
                     backend
-                    if (is_surf and backend in ("gpu_metal", "gpu_dense"))
+                    if (is_surf and backend in ("gpu_metal", "gpu_dense", "hmat", "auto"))
                     else ("rwg_surface" if is_surf else backend)
                 )
                 sol = get_backend(eff_b).solve(
@@ -14031,7 +14036,7 @@ def _make_workbench_class():
                 )
                 eff_b = (
                     backend
-                    if (is_surf and backend in ("gpu_metal", "gpu_dense"))
+                    if (is_surf and backend in ("gpu_metal", "gpu_dense", "hmat", "auto"))
                     else ("rwg_surface" if is_surf else backend)
                 )
                 report_progress(5, lbl_sol)
@@ -14140,7 +14145,7 @@ def _make_workbench_class():
                 )
                 eff_b = (
                     backend
-                    if (is_surf and backend in ("gpu_metal", "gpu_dense"))
+                    if (is_surf and backend in ("gpu_metal", "gpu_dense", "hmat", "auto"))
                     else ("rwg_surface" if is_surf else backend)
                 )
                 report_progress(10, lbl_cur)

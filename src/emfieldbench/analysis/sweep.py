@@ -158,19 +158,39 @@ def sweep_frequencies(
         )
 
     backend = get_backend(backend_name)
+    is_native_surface = bool(
+        doc.has_surface and not any(a.wires for a in doc.antennas)
+    )
+    # AFB-13 Stage 3: cache invariant 3D RWG mesh/basis ONCE across the sweep
+    prebuilt_mesh = None
+    if is_native_surface and doc.primary_surface is not None:
+        from ..formulation.rwg_meshes import build_surface_mesh_from_spec
+
+        try:
+            prebuilt_mesh = build_surface_mesh_from_spec(
+                doc.primary_surface, doc.meta.freq_hz
+            )
+        except ValueError as exc:
+            raise ModelGuardError(str(exc)) from exc
+
     # GPU backends serialize on device; heavy 3D RWG surfaces already saturate
     # all CPU cores inside each point's assembly/far-field with lower peak RAM
     # and smooth per-point progress.
     use_outer_seq = (
-        backend_name in ("gpu_dense", "gpu_metal", "rwg_surface")
+        backend_name in ("gpu_dense", "gpu_metal", "rwg_surface", "hmat")
         or doc.has_surface
     )
 
     def _solve_one(_idx: int, f: float) -> SweepPoint:
         t0 = time.perf_counter()
+        extra = (
+            {"prebuilt_surface_mesh": prebuilt_mesh}
+            if prebuilt_mesh is not None
+            else {}
+        )
         solution = backend.solve(
             SolveProblem(document=doc, freq_hz=f),
-            SolverOptions(backend=backend_name, precision=precision),
+            SolverOptions(backend=backend_name, precision=precision, extra=extra),
         )
         solve_s = time.perf_counter() - t0
         prov = solution.provenance
@@ -179,7 +199,7 @@ def sweep_frequencies(
 
         gain = zenith = azimuth = fb = balance = None
         if far_field:
-            if doc.has_surface and not any(a.wires for a in doc.antennas):
+            if is_native_surface:
                 ff = compute_surface_far_field(
                     doc,
                     solution.effective_currents(),
@@ -189,6 +209,7 @@ def sweep_frequencies(
                     zenith_step_deg=zenith_step_deg,
                     azimuth_step_deg=azimuth_step_deg,
                     rear_sector_deg=sector,
+                    surface_mesh=prebuilt_mesh,
                 )
             else:
                 model = discretize_document(doc, f)

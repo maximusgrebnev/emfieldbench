@@ -213,6 +213,111 @@ pub fn assemble_pws_rect_blocks_impl(
     n_threads: usize,
     z2_out: &mut [f64],
 ) {
+    assemble_pws_rect_blocks_core(
+        los_m,
+        his_m,
+        mids_m,
+        tans_m,
+        lengths_m,
+        radii_m,
+        nm,
+        los_s,
+        his_s,
+        mids_s,
+        cur_tans_s,
+        lengths_s,
+        radii_s,
+        ns,
+        k,
+        omega,
+        scalar_sign,
+        exact_cylinder,
+        mu0,
+        eps0,
+        n_threads,
+        false,
+        z2_out,
+    );
+}
+
+/// Overwrite only near pairs (`d_mid < NEAR_FACTOR * max(len_i, len_j)`) in an
+/// already-populated `(2N, 2N)` PWS half-segment matrix (used by hybrid GPU
+/// backends `gpu_metal` and `gpu_dense` to eliminate Python near-pair overhead).
+#[allow(clippy::too_many_arguments)]
+pub fn overwrite_pws_near_pairs_impl(
+    los: &[f64],
+    his: &[f64],
+    mids: &[f64],
+    tans: &[f64],
+    los_s: &[f64],
+    his_s: &[f64],
+    mids_s: &[f64],
+    cur_tans_s: &[f64],
+    lengths: &[f64],
+    radii: &[f64],
+    n: usize,
+    k: f64,
+    omega: f64,
+    scalar_sign: f64,
+    exact_cylinder: bool,
+    mu0: f64,
+    eps0: f64,
+    n_threads: usize,
+    z2_inout: &mut [f64],
+) {
+    assemble_pws_rect_blocks_core(
+        los,
+        his,
+        mids,
+        tans,
+        lengths,
+        radii,
+        n,
+        los_s,
+        his_s,
+        mids_s,
+        cur_tans_s,
+        lengths,
+        radii,
+        n,
+        k,
+        omega,
+        scalar_sign,
+        exact_cylinder,
+        mu0,
+        eps0,
+        n_threads,
+        true,
+        z2_inout,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn assemble_pws_rect_blocks_core(
+    los_m: &[f64],
+    his_m: &[f64],
+    mids_m: &[f64],
+    tans_m: &[f64],
+    lengths_m: &[f64],
+    radii_m: &[f64],
+    nm: usize,
+    los_s: &[f64],
+    his_s: &[f64],
+    mids_s: &[f64],
+    cur_tans_s: &[f64],
+    lengths_s: &[f64],
+    radii_s: &[f64],
+    ns: usize,
+    k: f64,
+    omega: f64,
+    scalar_sign: f64,
+    exact_cylinder: bool,
+    mu0: f64,
+    eps0: f64,
+    n_threads: usize,
+    near_only: bool,
+    z2_out: &mut [f64],
+) {
     if nm == 0 || ns == 0 {
         return;
     }
@@ -254,6 +359,9 @@ pub fn assemble_pws_rect_blocks_impl(
                 let dzm = mid_i[2] - mids_s[3 * j + 2];
                 let d_mid2 = dxm * dxm + dym * dym + dzm * dzm;
                 let thresh = NEAR_FACTOR * len_i.max(len_j);
+                if near_only && d_mid2 >= thresh * thresh {
+                    continue;
+                }
 
                 let tan_j = [cur_tans_s[3 * j], cur_tans_s[3 * j + 1], cur_tans_s[3 * j + 2]];
                 let tan_dot = tan_i[0] * tan_j[0] + tan_i[1] * tan_j[1] + tan_i[2] * tan_j[2];

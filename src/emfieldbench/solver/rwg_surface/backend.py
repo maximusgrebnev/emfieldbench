@@ -230,12 +230,16 @@ class RwgSurfaceBackend:
             )
 
         t0 = time.perf_counter()
-        try:
-            verts, tris, edges, feeds, surf_meta = build_surface_mesh_from_spec(
-                spec, doc.meta.freq_hz
-            )
-        except ValueError as exc:
-            raise ModelGuardError(str(exc)) from exc
+        prebuilt = options.extra.get("prebuilt_surface_mesh")
+        if prebuilt is not None:
+            verts, tris, edges, feeds, surf_meta = prebuilt
+        else:
+            try:
+                verts, tris, edges, feeds, surf_meta = build_surface_mesh_from_spec(
+                    spec, doc.meta.freq_hz
+                )
+            except ValueError as exc:
+                raise ModelGuardError(str(exc)) from exc
         t_discretize = time.perf_counter() - t0
 
         m = len(edges)

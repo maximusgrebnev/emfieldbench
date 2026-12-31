@@ -1,6 +1,6 @@
 # AFB-13 — Large-Scale 3D RWG H-Matrix Solver & GPU Mixed-Precision Acceleration
 
-> **Track:** `v0.3.0` · **Status:** Planned (depends on completed `AFB-12` Rust ABI v2 kernels)
+> **Track:** `v0.3.0` · **Status:** ✅ Shipped / Verified (`2026-12-31`, Rust ABI v3 + `tests/test_rwg_hmat_solver.py`)
 > **Goal:** Break the dense $O(M^2)$ RAM / $O(M^3)$ LU ceiling for 3D surfaces (`20,000–60,000+` RWG edges — e.g., 12-ring 469-element Ku/Ka AESAs and fine imported CAD meshes) via `RwgHierarchicalOperator` + preconditioned GMRES, and accelerate large-`M` GPU solves & sweeps on Apple Metal and NVIDIA RTX 4090.
 
 ---

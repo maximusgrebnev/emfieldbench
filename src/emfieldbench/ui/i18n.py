@@ -29,7 +29,7 @@ TECHNICAL_TOKENS = frozenset({
     "[CPU] Dense MoM — Direct LU (Experimental)",
     "[CPU] Mixed-Precision MoM — FP32+FP64 (Experimental)",
     "[CPU] PWS Matrix-Free MoM — GMRES (Experimental)",
-    "[CPU] PWS Hierarchical MoM — H-Matrix ACA (Experimental)",
+    "[CPU] Hierarchical MoM — H-Matrix ACA (PWS & 3D RWG)",
     "[GPU] Dense MoM — Metal (MPS / Accelerate)",
     "[GPU] Dense MoM — CUDA (FP64)",
     "[CPU] NEC-2 / nec2c (External)",
@@ -109,8 +109,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "cmp_subtitle_exp": (
             "Compare built-in PWS Exact-Kernel (AFB-EFIE-PWS-3.0), Metal GPU "
             "(Apple Silicon), Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), "
-            "Galerkin v2, External NEC-2 (nec2c), and experimental PWS solvers "
-            "(Matrix-Free GMRES, H-Matrix ACA)."
+            "H-Matrix ACA (PWS & 3D RWG), Galerkin v2, External NEC-2 (nec2c), "
+            "and experimental Matrix-Free GMRES."
         ),
         "cmp_ref_card_title": "Textbook / Datasheet Target",
         "cmp_ref_card_modified": "(modified from preset)",
@@ -779,7 +779,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "backend_reference_dense": "[CPU] Dense MoM — Direct LU (Experimental)",
         "backend_mixed_dense": "[CPU] Mixed-Precision MoM — FP32+FP64 (Experimental)",
         "backend_matrix_free": "[CPU] PWS Matrix-Free MoM — GMRES (Experimental)",
-        "backend_hmat": "[CPU] PWS Hierarchical MoM — H-Matrix ACA (Experimental)",
+        "backend_hmat": "[CPU] Hierarchical MoM — H-Matrix ACA (PWS & 3D RWG)",
         "backend_gpu_metal": "[GPU] Dense MoM — Metal (MPS / Accelerate)",
         "backend_gpu_dense": "[GPU] Dense MoM — CUDA (FP64)",
         "backend_nec2c": "[CPU] NEC-2 / nec2c (External)",
@@ -1314,8 +1314,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "cmp_subtitle_exp": (
             "Сравнение встроенных PWS (AFB-EFIE-PWS-3.0), Metal GPU "
             "(Apple Silicon), 3D поверхностного RWG (AFB-EFIE-RWG-3D-1.0), "
-            "Галёркина v2, внешнего NEC-2 (nec2c) и экспериментальных PWS-решателей "
-            "(безматричный GMRES, H-матрица ACA)."
+            "H-матрицы ACA (PWS и 3D RWG), Галёркина v2, внешнего NEC-2 (nec2c) "
+            "и экспериментального безматричного GMRES."
         ),
         "cmp_ref_card_title": "Справочный ориентир (учебник / даташит)",
         "cmp_ref_card_modified": "(изменена от пресета)",
@@ -1988,7 +1988,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "backend_reference_dense": "[CPU] Dense MoM — Direct LU (Experimental)",
         "backend_mixed_dense": "[CPU] Mixed-Precision MoM — FP32+FP64 (Experimental)",
         "backend_matrix_free": "[CPU] PWS Matrix-Free MoM — GMRES (Experimental)",
-        "backend_hmat": "[CPU] PWS Hierarchical MoM — H-Matrix ACA (Experimental)",
+        "backend_hmat": "[CPU] Hierarchical MoM — H-Matrix ACA (PWS & 3D RWG)",
         "backend_gpu_metal": "[GPU] Dense MoM — Metal (MPS / Accelerate)",
         "backend_gpu_dense": "[GPU] Dense MoM — CUDA (FP64)",
         "backend_nec2c": "[CPU] NEC-2 / nec2c (External)",

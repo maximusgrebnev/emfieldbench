@@ -3358,15 +3358,15 @@ def test_typed_build_antenna_wizard_all_32_templates_and_editor_integration():
         assert bdlg.antenna_builder._tpl_row_w.isHidden() is True
         assert not hasattr(bdlg, "mode_el_btn")  # no 2 independent lists
 
-        # Single merged combo exposes all 56 unique items
-        # (4 basic + 20 solid 3D surfaces + 32 wire/array templates)
+        # Single merged combo exposes all 58 unique items
+        # (4 basic + 22 solid 3D surfaces + 32 wire/array templates)
         combo_keys = [
             bdlg.kind_combo.itemData(i)
             for i in range(bdlg.kind_combo.count())
             if bdlg.kind_combo.itemData(i) is not None
         ]
         assert combo_keys == list(ALL_UNIFIED_KEYS)
-        assert len(combo_keys) == len(set(combo_keys)) == 56
+        assert len(combo_keys) == len(set(combo_keys)) == 58
 
         raw_json_edits = [
             e for e in bdlg.findChildren(QLineEdit)
@@ -3814,9 +3814,9 @@ def test_solve_tab_method_names_and_typed_elements_dialogs():
         default_codes = win.backend_combo.backend_codes()
         assert "galerkin_pws" in default_codes
         assert "rwg_surface" in default_codes
+        assert "hmat" in default_codes
         assert "galerkin_dense" in default_codes
         assert "nec2c" in default_codes
-        assert "hmat" not in default_codes
         assert "matrix_free" not in default_codes
 
         sdlg_toggle = win.open_settings()
@@ -3854,6 +3854,7 @@ def test_solve_tab_method_names_and_typed_elements_dialogs():
             if code in (
                 "galerkin_pws",
                 "rwg_surface",
+                "hmat",
                 "nec2c",
                 "galerkin_dense",
                 "gpu_metal",
@@ -4444,10 +4445,11 @@ def test_compare_solvers_dialog_and_use_selected():
         from emfieldbench.solver.gpu_metal import is_metal_available
 
         metal_ok = bool(is_metal_available())
-        exp_codes = ("matrix_free", "hmat")
-        expected_base = 10 if metal_ok else 8
+        exp_codes = ("matrix_free",)
+        expected_base = 12 if metal_ok else 10
         assert len(rows) == expected_base
         assert dlg.table.rowCount() == expected_base
+        assert any(r["backend"] == "hmat" for r in rows)
         assert all(r["backend"] not in exp_codes for r in rows)
 
         # Toggle Show experimental solvers ON -> experimental solvers included & ok
@@ -5034,9 +5036,12 @@ def test_unified_3d_surface_presets_roundtrip_wizard_and_compare(tmp_path):
         dish_doc, float(dish_doc.meta.freq_hz), 50.0, include_refined=False
     )
     metal_ok = bool(is_metal_available())
-    assert len(cmp_rows) == (2 if metal_ok else 1)
+    assert len(cmp_rows) == (3 if metal_ok else 2)
     rwg_row = next(r for r in cmp_rows if r["backend"] == "rwg_surface")
+    hmat_row = next(r for r in cmp_rows if r["backend"] == "hmat")
     assert rwg_row["status"] == "ok"
+    assert hmat_row["status"] == "ok"
+    assert abs(hmat_row["zin"] - rwg_row["zin"]) / abs(rwg_row["zin"]) < 1e-2
     assert rwg_row["max_gain_dbi"] > 9.0
     assert rwg_row["fb_db"] is not None and rwg_row["fb_db"] > 15.0
     if metal_ok:

@@ -10,7 +10,7 @@ use std::sync::Mutex;
 
 use crate::pool::{parallel_for_chunks, SyncMutPtr};
 
-const NEAR_DIAM_FACTOR: f64 = 4.0;
+pub(crate) const NEAR_DIAM_FACTOR: f64 = 4.0;
 const INV_4PI: f64 = 1.0 / (4.0 * PI);
 
 const A1: f64 = 0.059715871789770;
@@ -28,7 +28,7 @@ const BARY7: [[f64; 3]; 7] = [
     [B2, B2, A2],
 ];
 
-const W7: [f64; 7] = [
+pub(crate) const W7: [f64; 7] = [
     0.225,
     0.132394152788506,
     0.132394152788506,
@@ -39,31 +39,31 @@ const W7: [f64; 7] = [
 ];
 
 #[derive(Clone, Copy)]
-struct TriGeom {
-    v: [[f64; 3]; 3],
-    cent: [f64; 3],
-    area: f64,
-    diam: f64,
-    n_hat: [f64; 3],
-    l_hat: [[f64; 3]; 3],
-    u_hat: [[f64; 3]; 3],
-    qpts: [[f64; 3]; 7],
+pub(crate) struct TriGeom {
+    pub(crate) v: [[f64; 3]; 3],
+    pub(crate) cent: [f64; 3],
+    pub(crate) area: f64,
+    pub(crate) diam: f64,
+    pub(crate) n_hat: [f64; 3],
+    pub(crate) l_hat: [[f64; 3]; 3],
+    pub(crate) u_hat: [[f64; 3]; 3],
+    pub(crate) qpts: [[f64; 3]; 7],
 }
 
 #[derive(Clone, Copy)]
-struct IncidentEdge {
-    edge_idx: usize,
-    scale: f64, // sign * edge_len / area
-    r_opp: [f64; 3],
+pub(crate) struct IncidentEdge {
+    pub(crate) edge_idx: usize,
+    pub(crate) scale: f64, // sign * edge_len / area
+    pub(crate) r_opp: [f64; 3],
 }
 
 #[inline(always)]
-fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub(crate) fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 #[inline(always)]
-fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+pub(crate) fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
@@ -77,7 +77,7 @@ fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 #[inline(always)]
-fn norm3(a: [f64; 3]) -> f64 {
+pub(crate) fn norm3(a: [f64; 3]) -> f64 {
     dot3(a, a).sqrt()
 }
 
@@ -146,7 +146,7 @@ fn build_one_tri_geom(verts: &[f64], tris: &[i64], t: usize, z_flip: f64) -> Tri
     }
 }
 
-fn build_tri_geom(verts: &[f64], tris: &[i64], n_tris: usize, z_flip: f64) -> Vec<TriGeom> {
+pub(crate) fn build_tri_geom(verts: &[f64], tris: &[i64], n_tris: usize, z_flip: f64) -> Vec<TriGeom> {
     let mut out = Vec::with_capacity(n_tris);
     for t in 0..n_tris {
         out.push(build_one_tri_geom(verts, tris, t, z_flip));
@@ -223,19 +223,19 @@ fn wilton_1_over_r(obs: [f64; 3], ts: &TriGeom) -> (f64, [f64; 3]) {
 }
 
 #[derive(Clone, Copy)]
-struct TriMoments {
-    s0_re: f64,
-    s0_im: f64,
-    sm_re: [f64; 3],
-    sm_im: [f64; 3],
-    sn_re: [f64; 3],
-    sn_im: [f64; 3],
-    dd_re: f64,
-    dd_im: f64,
+pub(crate) struct TriMoments {
+    pub(crate) s0_re: f64,
+    pub(crate) s0_im: f64,
+    pub(crate) sm_re: [f64; 3],
+    pub(crate) sm_im: [f64; 3],
+    pub(crate) sn_re: [f64; 3],
+    pub(crate) sn_im: [f64; 3],
+    pub(crate) dd_re: f64,
+    pub(crate) dd_im: f64,
 }
 
 #[inline(always)]
-fn eval_tri_pair(to: &TriGeom, ts: &TriGeom, k: f64) -> TriMoments {
+pub(crate) fn eval_tri_pair(to: &TriGeom, ts: &TriGeom, k: f64) -> TriMoments {
     let dc = sub3(to.cent, ts.cent);
     let r_c = norm3(dc);
     let d_max = to.diam.max(ts.diam);
@@ -364,7 +364,7 @@ fn eval_tri_pair(to: &TriGeom, ts: &TriGeom, k: f64) -> TriMoments {
 }
 
 #[inline(always)]
-fn accumulate_incident_pair(
+pub(crate) fn accumulate_incident_pair(
     contrib_row: &mut [f64],
     ea: &IncidentEdge,
     eb: &IncidentEdge,

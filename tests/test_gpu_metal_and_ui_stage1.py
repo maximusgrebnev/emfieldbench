@@ -161,6 +161,7 @@ def test_visible_backend_groups_platform_matrix():
     assert g_mac[0][1] == (
         "galerkin_pws",
         "rwg_surface",
+        "hmat",
         "galerkin_dense",
         "gpu_metal",
     )
@@ -175,21 +176,21 @@ def test_visible_backend_groups_platform_matrix():
         "backend_grp_experimental",
         "backend_grp_external",
     ]
-    assert g_mac_exp[1][1] == ("matrix_free", "hmat", "gpu_dense")
+    assert g_mac_exp[1][1] == ("matrix_free", "gpu_dense")
 
     # macOS pinned experimental project keeps only that solver visible
     g_mac_pin = visible_backend_groups(
         show_experimental=False,
         platform_name="darwin",
         metal_available=True,
-        pinned_backend="hmat",
+        pinned_backend="matrix_free",
     )
     assert [k for k, _ in g_mac_pin] == [
         "backend_grp_internal",
         "backend_grp_experimental",
         "backend_grp_external",
     ]
-    assert g_mac_pin[1][1] == ("hmat",)
+    assert g_mac_pin[1][1] == ("matrix_free",)
 
     # Linux with CUDA: gpu_dense in Internal, gpu_metal absent
     g_lin_cuda = visible_backend_groups(
@@ -205,6 +206,7 @@ def test_visible_backend_groups_platform_matrix():
     assert g_lin_cpu[0][1] == (
         "galerkin_pws",
         "rwg_surface",
+        "hmat",
         "galerkin_dense",
     )
 
@@ -246,7 +248,7 @@ def test_settings_toggle_pinned_project_and_ground_tooltips(tmp_path: Path):
         cuda_ok = bool(is_cuda_available())
         for combo in (win.backend_combo, sdlg.cb_backend, opt.backend_combo):
             codes = combo.backend_codes()
-            assert "hmat" not in codes
+            assert "hmat" in codes
             assert "matrix_free" not in codes
             assert "reference_dense" not in codes
             assert "mixed_dense" not in codes
@@ -281,24 +283,24 @@ def test_settings_toggle_pinned_project_and_ground_tooltips(tmp_path: Path):
         sdlg.sw_show_experimental.setChecked(False)
         app.processEvents()
         for combo in (win.backend_combo, sdlg.cb_backend, opt.backend_combo):
-            assert "hmat" not in combo.backend_codes()
+            assert "matrix_free" not in combo.backend_codes()
 
-        # Opening a project whose results used 'hmat' pins it temporarily
+        # Opening a project whose results used 'matrix_free' pins it temporarily
         doc = preset_document(_PRESETS_BY_KEY["dipole_20m"])
         dd = doc.to_dict()
-        dd["results"] = [{"provenance": {"backend": "hmat"}, "zin": [73.0, 0.0]}]
+        dd["results"] = [{"provenance": {"backend": "matrix_free"}, "zin": [73.0, 0.0]}]
         proj_file = tmp_path / "exp_proj.emfb.json"
         proj_file.write_text(json.dumps(dd), encoding="utf-8")
         assert win.open_project(str(proj_file)) is True
         app.processEvents()
-        assert win.backend_combo.current_backend() == "hmat"
-        assert "hmat" in win.backend_combo.backend_codes()
+        assert win.backend_combo.current_backend() == "matrix_free"
+        assert "matrix_free" in win.backend_combo.backend_codes()
         assert win._settings.show_experimental_solvers is False
 
         # Loading a preset clears the temporary experimental pin
         win._load_preset_by_key("dipole_20m", force_auto=False)
         app.processEvents()
-        assert "hmat" not in win.backend_combo.backend_codes()
+        assert "matrix_free" not in win.backend_combo.backend_codes()
         assert win.backend_combo.current_backend() == "galerkin_pws"
 
         # Ground environment per-item tooltips & active hint (EN + RU)
@@ -335,11 +337,12 @@ def test_settings_toggle_pinned_project_and_ground_tooltips(tmp_path: Path):
             model.item(idx_free).data(Qt.ItemDataRole.ToolTipRole)
         )
 
-        # Surface doc keeps both rwg_surface and gpu_metal enabled on macOS
+        # Surface doc keeps rwg_surface, hmat, and gpu_metal enabled on macOS
         win.set_lang("en")
         win._load_preset_by_key("surface_patch_2450", force_auto=False)
         app.processEvents()
         assert win.backend_combo.is_backend_enabled("rwg_surface") is True
+        assert win.backend_combo.is_backend_enabled("hmat") is True
         if sys.platform == "darwin":
             assert win.backend_combo.is_backend_enabled("gpu_metal") is True
         assert win.backend_combo.is_backend_enabled("galerkin_pws") is False
@@ -391,11 +394,12 @@ def test_preset_reference_specs_complete_and_compare_dialog(monkeypatch):
         assert m_row["status"] == "ok"
         assert abs(m_row["zin"] - p_row["zin"]) / abs(p_row["zin"]) < 1e-3
 
-    # include_experimental=False hides experimental solvers; True includes PWS matrix_free & hmat
-    exp_codes = ("matrix_free", "hmat")
+    # hmat is a primary solver; include_experimental=False hides matrix_free
+    exp_codes = ("matrix_free",)
     rows_std = cmp_mod.run_solver_comparison(
         dip_doc, dip_doc.meta.freq_hz, 50.0, include_experimental=False
     )
+    assert any(r["backend"] == "hmat" for r in rows_std)
     assert all(r["backend"] not in exp_codes for r in rows_std)
     prog_events: list[tuple[int, int, str, str]] = []
     rows_exp = cmp_mod.run_solver_comparison(
@@ -609,8 +613,8 @@ def test_compare_platform_subtitle_cuda_main_and_no_clipping(monkeypatch):
     )
     backends_wire = [r["backend"] for r in rows_wire]
     assert "gpu_dense" in backends_wire
+    assert "hmat" in backends_wire
     assert "matrix_free" not in backends_wire
-    assert "hmat" not in backends_wire
 
     # 3. SettingsDialog cb_backend width prevents clipping long solver names
     app = QApplication.instance() or QApplication([])

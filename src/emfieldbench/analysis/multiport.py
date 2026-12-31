@@ -432,13 +432,13 @@ def count_document_ports(doc: AntennaDocument) -> int:
 
 
 def _resolve_surface_backend(backend_name: str) -> str:
-    if backend_name in ("rwg_surface", "gpu_metal", "gpu_dense"):
+    if backend_name in ("rwg_surface", "gpu_metal", "gpu_dense", "hmat"):
         return backend_name
     if backend_name in ("galerkin_pws", "auto", ""):
         return "rwg_surface"
     raise ModelGuardError(
         f"backend {backend_name!r} does not support native 3D RWG surfaces — "
-        "use 'rwg_surface', 'gpu_metal', or 'gpu_dense'"
+        "use 'rwg_surface', 'hmat', 'gpu_metal', or 'gpu_dense'"
     )
 
 
@@ -448,6 +448,7 @@ def _solve_short_circuit_basis(
     backend_name: str,
     *,
     need_currents: bool = False,
+    prebuilt_surface_mesh: Any = None,
 ) -> tuple[np.ndarray, np.ndarray | None, DiscretizedModel | None, Solution]:
     """Short-circuit port admittance basis (frozen AFB-05 §2 convention).
 
@@ -455,7 +456,17 @@ def _solve_short_circuit_basis(
     surfaces. Returns ``(y_port, unit_currents, model_or_none, sol)``.
     """
     if _is_native_surface_doc(doc):
-        n_ports = count_document_ports(doc)
+        if prebuilt_surface_mesh is not None:
+            verts, tris, edges, feeds, meta = prebuilt_surface_mesh
+        else:
+            spec = doc.primary_surface
+            if spec is None:
+                raise ModelGuardError("multi-port surface solve requires a SurfaceSpec")
+            verts, tris, edges, feeds, meta = build_surface_mesh_from_spec(
+                spec, doc.meta.freq_hz
+            )
+            prebuilt_surface_mesh = (verts, tris, edges, feeds, meta)
+        n_ports = len(extract_surface_ports(verts, tris, edges, feeds, meta=meta))
         if n_ports < 2:
             raise ModelGuardError(
                 "multi-port analysis needs at least two ports "
@@ -467,7 +478,10 @@ def _solve_short_circuit_basis(
             SolveProblem(doc, freq_hz),
             SolverOptions(
                 backend=eff_backend,
-                extra={"multiport_basis": True},
+                extra={
+                    "multiport_basis": True,
+                    "prebuilt_surface_mesh": prebuilt_surface_mesh,
+                },
             ),
         )
         y_port_raw = sol.diagnostics.get("y_port")
@@ -619,10 +633,14 @@ def compute_s_params(
     *,
     backend_name: str = "galerkin_pws",
     weights: Sequence[complex] | None = None,
+    _prebuilt_surface_mesh: Any = None,
 ) -> SParamsResult:
     """Full N-port S-matrix at one frequency (frozen AFB-05 §2 convention)."""
     y_port, _unit, _model, sol = _solve_short_circuit_basis(
-        doc, freq_hz, backend_name
+        doc,
+        freq_hz,
+        backend_name,
+        prebuilt_surface_mesh=_prebuilt_surface_mesh,
     )
     eff_backend = (
         sol.provenance.backend
@@ -645,14 +663,23 @@ def sweep_s_params(
 ) -> list[SParamsResult]:
     """S-matrix sweep over ``freqs_hz`` (parallelized across CPU cores)."""
     freq_list = [float(f) for f in freqs_hz]
+    prebuilt_mesh = None
+    if _is_native_surface_doc(doc) and doc.primary_surface is not None:
+        prebuilt_mesh = build_surface_mesh_from_spec(
+            doc.primary_surface, doc.meta.freq_hz
+        )
     use_outer_seq = (
-        backend_name in ("gpu_dense", "gpu_metal", "rwg_surface")
+        backend_name in ("gpu_dense", "gpu_metal", "rwg_surface", "hmat")
         or doc.has_surface
     )
     return parallel_map(
         freq_list,
         lambda _idx, f: compute_s_params(
-            doc, f, backend_name=backend_name, weights=weights
+            doc,
+            f,
+            backend_name=backend_name,
+            weights=weights,
+            _prebuilt_surface_mesh=prebuilt_mesh,
         ),
         min_items=2,
         max_workers_cap=1 if use_outer_seq else None,

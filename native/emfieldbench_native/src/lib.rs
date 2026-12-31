@@ -7,9 +7,10 @@ mod pool;
 mod pws;
 mod radiation;
 mod rwg;
+mod rwg_hmat;
 mod sommerfeld;
 
-const ABI_VERSION: u32 = 2;
+const ABI_VERSION: u32 = 3;
 
 #[no_mangle]
 pub extern "C" fn emfb_native_abi_version() -> u32 {
@@ -569,4 +570,282 @@ pub unsafe extern "C" fn emfb_sommerfeld_assemble_q(
         n_threads,
         q_out,
     )
+}
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn emfb_pws_near_pairs_overwrite(
+    los_ptr: *const f64,
+    his_ptr: *const f64,
+    mids_ptr: *const f64,
+    tans_ptr: *const f64,
+    los_s_ptr: *const f64,
+    his_s_ptr: *const f64,
+    mids_s_ptr: *const f64,
+    cur_tans_s_ptr: *const f64,
+    lengths_ptr: *const f64,
+    radii_ptr: *const f64,
+    n: usize,
+    k: f64,
+    omega: f64,
+    scalar_sign: f64,
+    exact_cylinder: i32,
+    mu0: f64,
+    eps0: f64,
+    n_threads: usize,
+    z2_inout_ptr: *mut f64,
+) -> i32 {
+    if n == 0 {
+        return 0;
+    }
+    if los_ptr.is_null()
+        || his_ptr.is_null()
+        || mids_ptr.is_null()
+        || tans_ptr.is_null()
+        || los_s_ptr.is_null()
+        || his_s_ptr.is_null()
+        || mids_s_ptr.is_null()
+        || cur_tans_s_ptr.is_null()
+        || lengths_ptr.is_null()
+        || radii_ptr.is_null()
+        || z2_inout_ptr.is_null()
+    {
+        return -1;
+    }
+
+    let los = std::slice::from_raw_parts(los_ptr, n * 3);
+    let his = std::slice::from_raw_parts(his_ptr, n * 3);
+    let mids = std::slice::from_raw_parts(mids_ptr, n * 3);
+    let tans = std::slice::from_raw_parts(tans_ptr, n * 3);
+    let los_s = std::slice::from_raw_parts(los_s_ptr, n * 3);
+    let his_s = std::slice::from_raw_parts(his_s_ptr, n * 3);
+    let mids_s = std::slice::from_raw_parts(mids_s_ptr, n * 3);
+    let cur_tans_s = std::slice::from_raw_parts(cur_tans_s_ptr, n * 3);
+    let lengths = std::slice::from_raw_parts(lengths_ptr, n);
+    let radii = std::slice::from_raw_parts(radii_ptr, n);
+    let z2_inout = std::slice::from_raw_parts_mut(z2_inout_ptr, (2 * n) * (2 * n) * 2);
+
+    pws::overwrite_pws_near_pairs_impl(
+        los,
+        his,
+        mids,
+        tans,
+        los_s,
+        his_s,
+        mids_s,
+        cur_tans_s,
+        lengths,
+        radii,
+        n,
+        k,
+        omega,
+        scalar_sign,
+        exact_cylinder != 0,
+        mu0,
+        eps0,
+        n_threads,
+        z2_inout,
+    );
+    0
+}
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn emfb_rwg_hmat_create(
+    verts_ptr: *const f64,
+    n_verts: usize,
+    tris_ptr: *const i64,
+    n_tris: usize,
+    edge_tp_ptr: *const i64,
+    edge_tm_ptr: *const i64,
+    edge_op_ptr: *const i64,
+    edge_om_ptr: *const i64,
+    edge_len_ptr: *const f64,
+    m: usize,
+    k: f64,
+    c_v_re: f64,
+    c_v_im: f64,
+    c_s_re: f64,
+    c_s_im: f64,
+    has_image: i32,
+    zs_re: f64,
+    zs_im: f64,
+    block_size: usize,
+    eta: f64,
+    tol: f64,
+    max_rank: usize,
+    max_memory_bytes: u64,
+    n_threads: usize,
+    out_handle_ptr: *mut *mut std::ffi::c_void,
+    out_est_bytes_ptr: *mut u64,
+) -> i32 {
+    if out_handle_ptr.is_null() {
+        return -1;
+    }
+    *out_handle_ptr = std::ptr::null_mut();
+    if !out_est_bytes_ptr.is_null() {
+        *out_est_bytes_ptr = 0;
+    }
+    if m == 0 || n_tris == 0 {
+        return -1;
+    }
+    if verts_ptr.is_null()
+        || tris_ptr.is_null()
+        || edge_tp_ptr.is_null()
+        || edge_tm_ptr.is_null()
+        || edge_op_ptr.is_null()
+        || edge_om_ptr.is_null()
+        || edge_len_ptr.is_null()
+    {
+        return -1;
+    }
+
+    let verts = std::slice::from_raw_parts(verts_ptr, n_verts * 3);
+    let tris = std::slice::from_raw_parts(tris_ptr, n_tris * 3);
+    let edge_tp = std::slice::from_raw_parts(edge_tp_ptr, m);
+    let edge_tm = std::slice::from_raw_parts(edge_tm_ptr, m);
+    let edge_op = std::slice::from_raw_parts(edge_op_ptr, m);
+    let edge_om = std::slice::from_raw_parts(edge_om_ptr, m);
+    let edge_len = std::slice::from_raw_parts(edge_len_ptr, m);
+
+    match rwg_hmat::rwg_hmat_create_impl(
+        verts,
+        tris,
+        n_tris,
+        edge_tp,
+        edge_tm,
+        edge_op,
+        edge_om,
+        edge_len,
+        m,
+        k,
+        c_v_re,
+        c_v_im,
+        c_s_re,
+        c_s_im,
+        has_image != 0,
+        zs_re,
+        zs_im,
+        block_size,
+        eta,
+        tol,
+        max_rank,
+        max_memory_bytes,
+        n_threads,
+    ) {
+        Ok(boxed) => {
+            *out_handle_ptr = Box::into_raw(boxed) as *mut std::ffi::c_void;
+            0
+        }
+        Err(est_bytes) => {
+            if !out_est_bytes_ptr.is_null() {
+                *out_est_bytes_ptr = est_bytes;
+            }
+            2
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emfb_rwg_hmat_matvec(
+    handle: *const std::ffi::c_void,
+    x_ptr: *const f64,
+    y_out_ptr: *mut f64,
+    n_threads: usize,
+) -> i32 {
+    if handle.is_null() || x_ptr.is_null() || y_out_ptr.is_null() {
+        return -1;
+    }
+    let h = &*(handle as *const rwg_hmat::RwgHmatHandle);
+    let x = std::slice::from_raw_parts(x_ptr, h.m * 2);
+    let y = std::slice::from_raw_parts_mut(y_out_ptr, h.m * 2);
+    h.matvec(x, y, n_threads);
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emfb_rwg_hmat_apply_precond(
+    handle: *const std::ffi::c_void,
+    mode: i32,
+    r_ptr: *const f64,
+    z_out_ptr: *mut f64,
+    n_threads: usize,
+) -> i32 {
+    if handle.is_null() || r_ptr.is_null() || z_out_ptr.is_null() {
+        return -1;
+    }
+    let h = &*(handle as *const rwg_hmat::RwgHmatHandle);
+    let r = std::slice::from_raw_parts(r_ptr, h.m * 2);
+    let z = std::slice::from_raw_parts_mut(z_out_ptr, h.m * 2);
+    h.apply_precond(mode, r, z, n_threads);
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emfb_rwg_hmat_stats(
+    handle: *const std::ffi::c_void,
+    out_u64_ptr: *mut u64,
+    n_u64: usize,
+    out_stop_ratio_max_ptr: *mut f64,
+) -> i32 {
+    if handle.is_null() || out_u64_ptr.is_null() || n_u64 < 15 {
+        return -1;
+    }
+    let h = &*(handle as *const rwg_hmat::RwgHmatHandle);
+    let st = h.stats();
+    let buf = std::slice::from_raw_parts_mut(out_u64_ptr, n_u64);
+    buf[0] = st.n_blocks;
+    buf[1] = st.n_tree_nodes;
+    buf[2] = st.tree_depth;
+    buf[3] = st.n_near;
+    buf[4] = st.n_far;
+    buf[5] = st.rank_min;
+    buf[6] = st.rank_max;
+    buf[7] = st.rank_sum;
+    buf[8] = st.stop_by_tol;
+    buf[9] = st.stop_by_max_rank;
+    buf[10] = st.stop_by_zero;
+    buf[11] = st.mem_near_bytes;
+    buf[12] = st.mem_far_bytes;
+    buf[13] = st.mem_precond_bytes;
+    buf[14] = st.entry_evals;
+    if !out_stop_ratio_max_ptr.is_null() {
+        *out_stop_ratio_max_ptr = st.stop_ratio_max;
+    }
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emfb_rwg_hmat_extract_near_topk(
+    handle: *const std::ffi::c_void,
+    k_keep: usize,
+    rows_out_ptr: *mut i32,
+    cols_out_ptr: *mut i32,
+    vals_out_ptr: *mut f64,
+    cap: usize,
+    n_threads: usize,
+    out_nnz_ptr: *mut usize,
+) -> i32 {
+    if handle.is_null()
+        || rows_out_ptr.is_null()
+        || cols_out_ptr.is_null()
+        || vals_out_ptr.is_null()
+        || out_nnz_ptr.is_null()
+    {
+        return -1;
+    }
+    let h = &*(handle as *const rwg_hmat::RwgHmatHandle);
+    let rows_out = std::slice::from_raw_parts_mut(rows_out_ptr, cap);
+    let cols_out = std::slice::from_raw_parts_mut(cols_out_ptr, cap);
+    let vals_out = std::slice::from_raw_parts_mut(vals_out_ptr, cap * 2);
+    let nnz = h.extract_near_topk(k_keep, rows_out, cols_out, vals_out, n_threads);
+    *out_nnz_ptr = nnz;
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emfb_rwg_hmat_free(handle: *mut std::ffi::c_void) {
+    if !handle.is_null() {
+        drop(Box::from_raw(handle as *mut rwg_hmat::RwgHmatHandle));
+    }
 }

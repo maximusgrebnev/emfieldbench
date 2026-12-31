@@ -389,6 +389,7 @@ def compute_far_field(
     rear_sector_deg: float | None = None,
     precomputed_p_rad: tuple[float, float | None] | None = None,
     progress_cb: Callable[[float], None] | None = None,
+    surface_mesh: tuple | None = None,
 ) -> FieldDataset:
     """Far-field ``FieldDataset`` on a (zenith, azimuth) grid or explicit angles.
 
@@ -593,6 +594,7 @@ def compute_surface_far_field(
     rear_sector_deg: float | None = None,
     precomputed_p_rad: tuple[float, float | None] | None = None,
     progress_cb: Callable[[float], None] | None = None,
+    surface_mesh: tuple | None = None,
 ) -> FieldDataset:
     """Canonical far-field ``FieldDataset`` for a solid 3D metallic surface solve.
 
@@ -657,8 +659,11 @@ def compute_surface_far_field(
     spec = getattr(doc, "primary_surface", None)
     if spec is None:
         raise ModelGuardError("compute_surface_far_field requires a document with a surface")
-    design_freq_hz = float(doc.meta.freq_hz)  # type: ignore[attr-defined]
-    verts, tris, edges, _feeds, _meta = build_surface_mesh_from_spec(spec, design_freq_hz)
+    if surface_mesh is not None:
+        verts, tris, edges = surface_mesh[0], surface_mesh[1], surface_mesh[2]
+    else:
+        design_freq_hz = float(doc.meta.freq_hz)  # type: ignore[attr-defined]
+        verts, tris, edges, _feeds, _meta = build_surface_mesh_from_spec(spec, design_freq_hz)
     cents, areas, j_tri = rwg_triangle_currents(
         verts, tris, edges, np.asarray(currents, dtype=np.complex128)
     )

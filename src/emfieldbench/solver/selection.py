@@ -151,25 +151,52 @@ class AutoBackend(ReferenceDenseBackend):
                     f"auto: precision {options.precision!r} is not supported "
                     "on solid 3D surfaces — RWG surface MoM is CPU FP64 only"
                 )
+            from ..formulation.rwg import get_max_surface_rwg_edges
+            from ..formulation.rwg_meshes import build_surface_mesh_from_spec
             from . import get_backend
 
+            surf = problem.document.primary_surface
+            extra = dict(options.extra)
+            chosen_be = "rwg_surface"
+            reason = (
+                "solid 3D metallic surface model uses Full-Wave 3D Surface "
+                "RWG MoM (AFB-EFIE-RWG-3D-1.0)"
+            )
+            n_edges_est: int | None = None
+            if surf is not None:
+                prebuilt = extra.get("prebuilt_surface_mesh")
+                if prebuilt is None:
+                    try:
+                        prebuilt = build_surface_mesh_from_spec(
+                            surf, problem.document.meta.freq_hz
+                        )
+                        extra["prebuilt_surface_mesh"] = prebuilt
+                    except ValueError as exc:
+                        raise ModelGuardError(str(exc)) from exc
+                n_edges_est = len(prebuilt[2])
+                max_dense = get_max_surface_rwg_edges()
+                if n_edges_est > max_dense:
+                    chosen_be = "hmat"
+                    reason = (
+                        f"solid 3D surface M = {n_edges_est} edges exceeds dense "
+                        f"cap ({max_dense}); routing to compressed multi-level "
+                        "3D RWG H-Matrix solver (AFB-13)"
+                    )
+
             delegate = SolverOptions(
-                backend="rwg_surface",
+                backend=chosen_be,
                 precision="fp64",
                 rtol=options.rtol,
                 max_iterations=options.max_iterations,
-                extra=dict(options.extra),
+                extra=extra,
             )
-            sol = get_backend("rwg_surface").solve(problem, delegate)
-            surf = problem.document.primary_surface
+            sol = get_backend(chosen_be).solve(problem, delegate)
             sol.diagnostics["auto_selection"] = {
-                "chosen": "rwg_surface",
-                "reason": (
-                    "solid 3D metallic surface model uses Full-Wave 3D Surface "
-                    "RWG MoM (AFB-EFIE-RWG-3D-1.0)"
-                ),
+                "chosen": chosen_be,
+                "reason": reason,
                 "features": {
                     "surface_template": surf.template if surf is not None else "",
+                    "n_edges": n_edges_est,
                     "ground_mode": problem.document.ground.mode,
                     "precision": options.precision,
                 },

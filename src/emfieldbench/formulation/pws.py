@@ -31,7 +31,11 @@ import scipy.sparse as sp
 from scipy.special import ellipk
 
 from ..constants import EPS0, MU0
-from ..core.native_rust import rust_pws_rect_blocks, rust_pws_segment_blocks
+from ..core.native_rust import (
+    rust_pws_near_pairs_overwrite,
+    rust_pws_rect_blocks,
+    rust_pws_segment_blocks,
+)
 from ..core.parallel import parallel_for_ranges, resolved_cpu_workers
 from ..discretization.segment import DiscretizedModel
 from .conductor import wire_internal_impedance_per_m
@@ -216,6 +220,28 @@ def assemble_pws_segment_blocks(
     use_ext_far = z2_far is not None
     if use_ext_far:
         z2 = np.ascontiguousarray(z2_far, dtype=np.complex128)
+        # Hybrid GPU + Rust path (AFB-13): overwrite exact 8x8 near pairs in
+        # multi-threaded FP64 Rust instead of the Python near-pair loop.
+        if rust_pws_near_pairs_overwrite(
+            z2,
+            los,
+            his,
+            mids,
+            tans,
+            los_s,
+            his_s,
+            mids_s,
+            cur_tans_s,
+            lengths,
+            radii,
+            k,
+            omega,
+            scalar_sign,
+            exact_cylinder,
+            MU0,
+            EPS0,
+        ):
+            return z2
         v00 = v01 = v10 = v11 = s00 = s01 = s10 = s11 = None
     else:
         z2 = None

@@ -55,6 +55,123 @@ _RESIDUAL_GATE = 1e-6
 _DEFAULT_TILE_ROWS = 512
 #: outputs the GPU backend can produce
 _GPU_OUTPUTS = frozenset(("zin", "currents"))
+#: minimum DOF threshold for automatic FP32 LU + FP64 iterative refinement (AFB-13)
+_MIXED_IR_MIN_DOFS = 2048
+_MIXED_IR_MAX_STEPS = 5
+_MIXED_IR_STOP_REL = 1.0e-12
+_MIXED_IR_ACCEPT_REL = 1.0e-11
+
+
+def _get_lu_funcs(xp):
+    """Return ``(lu_factor, lu_solve)`` matching array module ``xp`` (CuPy or NumPy)."""
+    if getattr(xp, "__name__", "") == "cupy":
+        import cupyx.scipy.linalg as cxl  # type: ignore[import-not-found]
+
+        return cxl.lu_factor, cxl.lu_solve
+    from scipy.linalg import lu_factor, lu_solve
+
+    return lu_factor, lu_solve
+
+
+def solve_device_mixed_ir(
+    xp,
+    z_dev,
+    rhs_dev,
+    *,
+    solve_mode: str = "auto",
+    min_dofs: int = _MIXED_IR_MIN_DOFS,
+    max_ir_steps: int = _MIXED_IR_MAX_STEPS,
+    ir_stop_rel: float = _MIXED_IR_STOP_REL,
+    accept_rel: float = _MIXED_IR_ACCEPT_REL,
+) -> tuple[Any, dict[str, Any]]:
+    """Solve ``z_dev @ x = rhs_dev`` via FP32 LU + FP64 iterative refinement or pure FP64.
+
+    ``xp``-parameterized (runs on NVIDIA cuSOLVER via ``cupyx.scipy.linalg`` on
+    CUDA hosts, and is hermetically testable with ``xp=numpy`` on CPU hosts).
+
+    - ``solve_mode == "fp64"`` (or ``"auto"`` when ``M < min_dofs``): direct FP64
+      ``xp.linalg.solve``.
+    - ``solve_mode == "mixed_ir"`` (or ``"auto"`` when ``M >= min_dofs``): factors
+      ``complex64`` copy on device (``cgetrf``) and performs up to ``max_ir_steps``
+      FP64 residual refinement steps against the on-device FP64 ``z_dev``,
+      automatically falling back to pure FP64 LU if VRAM is tight, if a pivot is
+      singular, or if FP64 residual exceeds ``accept_rel`` (``1e-11``).
+    """
+    m = int(z_dev.shape[0])
+    mode = str(solve_mode).strip().lower()
+    if mode not in ("auto", "mixed_ir", "fp64"):
+        raise ModelGuardError(
+            f"gpu_dense: unknown solve_precision {solve_mode!r} — use 'auto', 'mixed_ir', or 'fp64'"
+        )
+
+    use_mixed = mode == "mixed_ir" or (mode == "auto" and m >= int(min_dofs))
+    if not use_mixed:
+        x = xp.linalg.solve(z_dev, rhs_dev)
+        return x, {"solve_method": "fp64_direct", "ir_steps": 0}
+
+    # Check free device VRAM on CuPy before allocating the 8*M^2 FP32 factor copy
+    if hasattr(xp, "cuda") and hasattr(xp.cuda, "Device"):
+        try:
+            free_vram, _ = xp.cuda.Device().mem_info
+            if int(free_vram) < 12 * m * m:
+                x = xp.linalg.solve(z_dev, rhs_dev)
+                return x, {"solve_method": "fp64_vram_fallback", "ir_steps": 0}
+        except Exception:
+            pass
+
+    scale = float(xp.max(xp.abs(rhs_dev))) if rhs_dev.size else 0.0
+    if scale == 0.0:
+        return xp.zeros_like(rhs_dev, dtype=xp.complex128), {
+            "solve_method": "fp32_lu_fp64_ir",
+            "ir_steps": 0,
+        }
+
+    try:
+        lu_factor_fn, lu_solve_fn = _get_lu_funcs(xp)
+        z_32 = z_dev.astype(xp.complex64, copy=True)
+        lu, piv = lu_factor_fn(z_32, overwrite_a=True, check_finite=False)
+        x = lu_solve_fn(
+            (lu, piv), rhs_dev.astype(xp.complex64), check_finite=False
+        ).astype(xp.complex128)
+
+        steps = 0
+        prev_rel = math.inf
+        for _ in range(int(max_ir_steps)):
+            res = rhs_dev - z_dev @ x
+            res_max = float(xp.max(xp.abs(res)))
+            rel = res_max / scale
+            if not math.isfinite(rel):
+                raise RuntimeError("non-finite residual in mixed-precision IR")
+            if rel <= float(ir_stop_rel):
+                break
+            if steps >= 2 and rel > 0.5 * prev_rel:
+                break
+            prev_rel = rel
+            # Scale residual before FP32 cast to prevent subnormal/underflow loss
+            res_32 = (res / res_max).astype(xp.complex64)
+            dx = (
+                lu_solve_fn((lu, piv), res_32, check_finite=False).astype(xp.complex128)
+                * res_max
+            )
+            x = x + dx
+            steps += 1
+
+        del lu, piv, z_32
+        final_rel = float(xp.max(xp.abs(z_dev @ x - rhs_dev))) / scale
+        if (
+            _all_finite_complex(xp, x)
+            and math.isfinite(final_rel)
+            and final_rel <= float(accept_rel)
+        ):
+            return x, {
+                "solve_method": "fp32_lu_fp64_ir",
+                "ir_steps": steps,
+            }
+    except Exception:
+        pass
+
+    x = xp.linalg.solve(z_dev, rhs_dev)
+    return x, {"solve_method": "fp64_fallback", "ir_steps": 0}
 
 
 def _sync_device(xp) -> None:
@@ -125,6 +242,7 @@ class GpuDenseBackend:
         block_rows = None if mode == "full" else max(1, tile_rows)
 
         doc = problem.document
+        solve_prec = str(options.extra.get("solve_precision", "auto"))
         if doc.has_surface and not any(a.wires for a in doc.antennas):
             return self._solve_native_surface(
                 problem,
@@ -133,9 +251,16 @@ class GpuDenseBackend:
                 mode=mode,
                 block_rows=block_rows,
                 multiport_basis=bool(options.extra.get("multiport_basis")),
+                solve_precision=solve_prec,
+                prebuilt_surface_mesh=options.extra.get("prebuilt_surface_mesh"),
             )
         return self._solve_wire_pws(
-            problem, xp, report, mode=mode, block_rows=block_rows
+            problem,
+            xp,
+            report,
+            mode=mode,
+            block_rows=block_rows,
+            solve_precision=solve_prec,
         )
 
     def _solve_wire_pws(
@@ -146,6 +271,7 @@ class GpuDenseBackend:
         *,
         mode: str,
         block_rows: int | None,
+        solve_precision: str = "auto",
     ) -> Solution:
         doc = problem.document
         t0 = time.perf_counter()
@@ -212,7 +338,11 @@ class GpuDenseBackend:
 
         t0 = time.perf_counter()
         try:
-            i_dof_dev = xp.linalg.solve(z_dev, rhs_dev)  # cuSOLVER getrf/getrs
+            i_dof_dev, solve_meta = solve_device_mixed_ir(
+                xp, z_dev, rhs_dev, solve_mode=solve_precision
+            )
+        except ModelGuardError:
+            raise
         except Exception as exc:
             raise ModelGuardError(
                 f"GPU dense solve failed ({type(exc).__name__}: {exc}) — check "
@@ -298,6 +428,7 @@ class GpuDenseBackend:
                 "transfer_bytes_d2h": acc.d2h_bytes,
                 "vram_free_bytes_after": int(free_after),
                 "z_matrix_bytes": 16 * m * m,
+                **solve_meta,
             },
         }
 
@@ -340,6 +471,8 @@ class GpuDenseBackend:
         mode: str,
         block_rows: int | None,
         multiport_basis: bool = False,
+        solve_precision: str = "auto",
+        prebuilt_surface_mesh: Any = None,
     ) -> Solution:
         """Solve a solid 3D metallic surface model via CUDA RWG FP64 + cuSOLVER."""
         doc = problem.document
@@ -370,12 +503,15 @@ class GpuDenseBackend:
             )
 
         t0 = time.perf_counter()
-        try:
-            verts, tris, edges, feeds, surf_meta = build_surface_mesh_from_spec(
-                spec, doc.meta.freq_hz
-            )
-        except ValueError as exc:
-            raise ModelGuardError(str(exc)) from exc
+        if prebuilt_surface_mesh is not None:
+            verts, tris, edges, feeds, surf_meta = prebuilt_surface_mesh
+        else:
+            try:
+                verts, tris, edges, feeds, surf_meta = build_surface_mesh_from_spec(
+                    spec, doc.meta.freq_hz
+                )
+            except ValueError as exc:
+                raise ModelGuardError(str(exc)) from exc
         t_discretize = time.perf_counter() - t0
 
         m = len(edges)
@@ -465,7 +601,11 @@ class GpuDenseBackend:
 
             t0 = time.perf_counter()
             try:
-                i_unit_dev = xp.linalg.solve(z_dev, rhs_dev)
+                i_unit_dev, solve_meta = solve_device_mixed_ir(
+                    xp, z_dev, rhs_dev, solve_mode=solve_precision
+                )
+            except ModelGuardError:
+                raise
             except Exception as exc:
                 raise ModelGuardError(
                     f"gpu_dense RWG matrix is singular or ill-conditioned ({exc})"
@@ -508,7 +648,11 @@ class GpuDenseBackend:
 
             t0 = time.perf_counter()
             try:
-                i_edge_dev = xp.linalg.solve(z_dev, rhs_dev)
+                i_edge_dev, solve_meta = solve_device_mixed_ir(
+                    xp, z_dev, rhs_dev, solve_mode=solve_precision
+                )
+            except ModelGuardError:
+                raise
             except Exception as exc:
                 raise ModelGuardError(
                     f"gpu_dense RWG matrix is singular or ill-conditioned ({exc})"
@@ -576,6 +720,7 @@ class GpuDenseBackend:
                     "transfer_bytes_d2h": acc.d2h_bytes,
                     "vram_free_bytes_after": int(free_after),
                     "z_matrix_bytes": 16 * m * m,
+                    **solve_meta,
                 },
                 **mp_diag,
             },

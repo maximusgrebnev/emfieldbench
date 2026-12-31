@@ -15,6 +15,7 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -22,10 +23,13 @@ import numpy as np
 
 from .parallel import in_parallel_worker, resolved_cpu_workers
 
-_EXPECTED_ABI_VERSION = 2
+_EXPECTED_ABI_VERSION = 3
 _c_double_p = ctypes.POINTER(ctypes.c_double)
+_c_int32_p = ctypes.POINTER(ctypes.c_int32)
 _c_int64_p = ctypes.POINTER(ctypes.c_int64)
+_c_uint64_p = ctypes.POINTER(ctypes.c_uint64)
 _c_size_p = ctypes.POINTER(ctypes.c_size_t)
+_c_void_pp = ctypes.POINTER(ctypes.c_void_p)
 
 
 def _rust_threads() -> int:
@@ -255,6 +259,99 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
         _c_double_p,      # q_out
     ]
     lib.emfb_sommerfeld_assemble_q.restype = ctypes.c_int32
+
+    lib.emfb_pws_near_pairs_overwrite.argtypes = [
+        _c_double_p,      # los
+        _c_double_p,      # his
+        _c_double_p,      # mids
+        _c_double_p,      # tans
+        _c_double_p,      # los_s
+        _c_double_p,      # his_s
+        _c_double_p,      # mids_s
+        _c_double_p,      # cur_tans_s
+        _c_double_p,      # lengths
+        _c_double_p,      # radii
+        ctypes.c_size_t,  # n
+        ctypes.c_double,  # k
+        ctypes.c_double,  # omega
+        ctypes.c_double,  # scalar_sign
+        ctypes.c_int32,   # exact_cylinder
+        ctypes.c_double,  # mu0
+        ctypes.c_double,  # eps0
+        ctypes.c_size_t,  # n_threads
+        _c_double_p,      # z2_inout
+    ]
+    lib.emfb_pws_near_pairs_overwrite.restype = ctypes.c_int32
+
+    lib.emfb_rwg_hmat_create.argtypes = [
+        _c_double_p,      # verts
+        ctypes.c_size_t,  # n_verts
+        _c_int64_p,       # tris
+        ctypes.c_size_t,  # n_tris
+        _c_int64_p,       # edge_tp
+        _c_int64_p,       # edge_tm
+        _c_int64_p,       # edge_op
+        _c_int64_p,       # edge_om
+        _c_double_p,      # edge_len
+        ctypes.c_size_t,  # m
+        ctypes.c_double,  # k
+        ctypes.c_double,  # c_v_re
+        ctypes.c_double,  # c_v_im
+        ctypes.c_double,  # c_s_re
+        ctypes.c_double,  # c_s_im
+        ctypes.c_int32,   # has_image
+        ctypes.c_double,  # zs_re
+        ctypes.c_double,  # zs_im
+        ctypes.c_size_t,  # block_size
+        ctypes.c_double,  # eta
+        ctypes.c_double,  # tol
+        ctypes.c_size_t,  # max_rank
+        ctypes.c_uint64,  # max_memory_bytes
+        ctypes.c_size_t,  # n_threads
+        _c_void_pp,       # out_handle
+        _c_uint64_p,      # out_est_bytes
+    ]
+    lib.emfb_rwg_hmat_create.restype = ctypes.c_int32
+
+    lib.emfb_rwg_hmat_matvec.argtypes = [
+        ctypes.c_void_p,  # handle
+        _c_double_p,      # x
+        _c_double_p,      # y_out
+        ctypes.c_size_t,  # n_threads
+    ]
+    lib.emfb_rwg_hmat_matvec.restype = ctypes.c_int32
+
+    lib.emfb_rwg_hmat_apply_precond.argtypes = [
+        ctypes.c_void_p,  # handle
+        ctypes.c_int32,   # mode (0=jacobi, 1=sgs)
+        _c_double_p,      # r
+        _c_double_p,      # z_out
+        ctypes.c_size_t,  # n_threads
+    ]
+    lib.emfb_rwg_hmat_apply_precond.restype = ctypes.c_int32
+
+    lib.emfb_rwg_hmat_stats.argtypes = [
+        ctypes.c_void_p,  # handle
+        _c_uint64_p,      # out_u64
+        ctypes.c_size_t,  # n_u64
+        _c_double_p,      # out_stop_ratio_max
+    ]
+    lib.emfb_rwg_hmat_stats.restype = ctypes.c_int32
+
+    lib.emfb_rwg_hmat_extract_near_topk.argtypes = [
+        ctypes.c_void_p,  # handle
+        ctypes.c_size_t,  # k_keep
+        _c_int32_p,       # rows_out
+        _c_int32_p,       # cols_out
+        _c_double_p,      # vals_out
+        ctypes.c_size_t,  # cap
+        ctypes.c_size_t,  # n_threads
+        _c_size_p,        # out_nnz
+    ]
+    lib.emfb_rwg_hmat_extract_near_topk.restype = ctypes.c_int32
+
+    lib.emfb_rwg_hmat_free.argtypes = [ctypes.c_void_p]
+    lib.emfb_rwg_hmat_free.restype = None
 
 
 def _env_enabled() -> bool:
@@ -807,3 +904,305 @@ def rust_sommerfeld_assemble_q(
         )
     )
     return q_out if rc == 0 else None
+
+
+def rust_pws_near_pairs_overwrite(
+    z2_inout: np.ndarray,
+    los: np.ndarray,
+    his: np.ndarray,
+    mids: np.ndarray,
+    tans: np.ndarray,
+    los_s: np.ndarray,
+    his_s: np.ndarray,
+    mids_s: np.ndarray,
+    cur_tans_s: np.ndarray,
+    lengths: np.ndarray,
+    radii: np.ndarray,
+    k: float,
+    omega: float,
+    scalar_sign: float,
+    exact_cylinder: bool,
+    mu0: float,
+    eps0: float,
+) -> bool:
+    """Overwrite PWS near pairs in-place inside ``z2_inout`` via Rust FP64.
+
+    Returns ``True`` when the Rust overwrite succeeded, or ``False`` if Rust is
+    disabled/unavailable (letting the caller use the Python near-pair loop).
+    """
+    lib = _load_library()
+    if lib is None:
+        return False
+    n = int(lengths.shape[0])
+    if n == 0:
+        return True
+    if (
+        z2_inout.dtype != np.complex128
+        or not z2_inout.flags["C_CONTIGUOUS"]
+        or z2_inout.shape != (2 * n, 2 * n)
+    ):
+        return False
+
+    los_c = np.ascontiguousarray(los, dtype=np.float64)
+    his_c = np.ascontiguousarray(his, dtype=np.float64)
+    mids_c = np.ascontiguousarray(mids, dtype=np.float64)
+    tans_c = np.ascontiguousarray(tans, dtype=np.float64)
+    los_sc = np.ascontiguousarray(los_s, dtype=np.float64)
+    his_sc = np.ascontiguousarray(his_s, dtype=np.float64)
+    mids_sc = np.ascontiguousarray(mids_s, dtype=np.float64)
+    tans_sc = np.ascontiguousarray(cur_tans_s, dtype=np.float64)
+    len_c = np.ascontiguousarray(lengths, dtype=np.float64)
+    rad_c = np.ascontiguousarray(radii, dtype=np.float64)
+
+    rc = int(
+        lib.emfb_pws_near_pairs_overwrite(
+            _f64_ptr(los_c),
+            _f64_ptr(his_c),
+            _f64_ptr(mids_c),
+            _f64_ptr(tans_c),
+            _f64_ptr(los_sc),
+            _f64_ptr(his_sc),
+            _f64_ptr(mids_sc),
+            _f64_ptr(tans_sc),
+            _f64_ptr(len_c),
+            _f64_ptr(rad_c),
+            n,
+            float(k),
+            float(omega),
+            float(scalar_sign),
+            1 if exact_cylinder else 0,
+            float(mu0),
+            float(eps0),
+            _rust_threads(),
+            _f64_ptr(z2_inout.view(np.float64)),
+        )
+    )
+    return rc == 0
+
+
+class RustHmatMemoryCapError(MemoryError):
+    """Raised when upfront Rust H-Matrix estimate exceeds ``max_memory_bytes``."""
+
+    def __init__(self, estimated_bytes: int, cap_bytes: int) -> None:
+        self.estimated_bytes = int(estimated_bytes)
+        self.cap_bytes = int(cap_bytes)
+        super().__init__(
+            f"estimated H-Matrix memory {estimated_bytes / 1024**3:.2f} GiB "
+            f"exceeds cap {cap_bytes / 1024**3:.2f} GiB"
+        )
+
+
+def _free_rwg_hmat_handle(lib: ctypes.CDLL, ptr_val: int) -> None:
+    if ptr_val:
+        lib.emfb_rwg_hmat_free(ctypes.c_void_p(ptr_val))
+
+
+class RustRwgHmat:
+    """Managed wrapper around an opaque Rust ABI v3 ``RwgHmatHandle``."""
+
+    def __init__(self, lib: ctypes.CDLL, ptr_val: int, m: int) -> None:
+        self._lib = lib
+        self._ptr_val = int(ptr_val)
+        self.m = int(m)
+        self._finalizer = weakref.finalize(
+            self, _free_rwg_hmat_handle, lib, self._ptr_val
+        )
+
+    @property
+    def closed(self) -> bool:
+        return not self._finalizer.alive
+
+    def close(self) -> None:
+        """Deterministically free the underlying Rust H-Matrix memory."""
+        if self._finalizer.alive:
+            self._finalizer()
+        self._ptr_val = 0
+
+    def matvec(self, x: np.ndarray) -> np.ndarray:
+        if self.closed or not self._ptr_val:
+            raise RuntimeError("RustRwgHmat handle is closed")
+        x_c = np.ascontiguousarray(x, dtype=np.complex128).ravel()
+        if x_c.shape != (self.m,):
+            raise ValueError(f"expected vector of shape ({self.m},), got {x_c.shape}")
+        y_out = np.empty(self.m, dtype=np.complex128)
+        rc = int(
+            self._lib.emfb_rwg_hmat_matvec(
+                ctypes.c_void_p(self._ptr_val),
+                _f64_ptr(x_c.view(np.float64)),
+                _f64_ptr(y_out.view(np.float64)),
+                _rust_threads(),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"emfb_rwg_hmat_matvec failed with rc={rc}")
+        return y_out
+
+    def apply_precond(self, r: np.ndarray, *, mode: str = "sgs") -> np.ndarray:
+        if self.closed or not self._ptr_val:
+            raise RuntimeError("RustRwgHmat handle is closed")
+        mode_id = 0 if mode == "jacobi" else 1
+        r_c = np.ascontiguousarray(r, dtype=np.complex128).ravel()
+        if r_c.shape != (self.m,):
+            raise ValueError(f"expected vector of shape ({self.m},), got {r_c.shape}")
+        z_out = np.empty(self.m, dtype=np.complex128)
+        rc = int(
+            self._lib.emfb_rwg_hmat_apply_precond(
+                ctypes.c_void_p(self._ptr_val),
+                mode_id,
+                _f64_ptr(r_c.view(np.float64)),
+                _f64_ptr(z_out.view(np.float64)),
+                _rust_threads(),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"emfb_rwg_hmat_apply_precond failed with rc={rc}")
+        return z_out
+
+    def extract_near_topk(
+        self, k_keep: int = 48
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Extract up to ``k_keep`` largest near-block entries per row (zero extra evals)."""
+        if self.closed or not self._ptr_val:
+            raise RuntimeError("RustRwgHmat handle is closed")
+        cap = max(1, self.m * int(k_keep))
+        rows = np.empty(cap, dtype=np.int32)
+        cols = np.empty(cap, dtype=np.int32)
+        vals = np.empty(cap, dtype=np.complex128)
+        out_nnz = ctypes.c_size_t(0)
+        rc = int(
+            self._lib.emfb_rwg_hmat_extract_near_topk(
+                ctypes.c_void_p(self._ptr_val),
+                int(k_keep),
+                rows.ctypes.data_as(_c_int32_p),
+                cols.ctypes.data_as(_c_int32_p),
+                _f64_ptr(vals.view(np.float64)),
+                cap,
+                _rust_threads(),
+                ctypes.byref(out_nnz),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"emfb_rwg_hmat_extract_near_topk failed with rc={rc}")
+        nnz = int(out_nnz.value)
+        return rows[:nnz], cols[:nnz], vals[:nnz]
+
+    def stats(self) -> dict[str, Any]:
+        if self.closed or not self._ptr_val:
+            raise RuntimeError("RustRwgHmat handle is closed")
+        buf = np.zeros(15, dtype=np.uint64)
+        stop_ratio_max = ctypes.c_double(0.0)
+        rc = int(
+            self._lib.emfb_rwg_hmat_stats(
+                ctypes.c_void_p(self._ptr_val),
+                buf.ctypes.data_as(_c_uint64_p),
+                15,
+                ctypes.byref(stop_ratio_max),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"emfb_rwg_hmat_stats failed with rc={rc}")
+        n_far = int(buf[4])
+        rank_sum = int(buf[7])
+        mem_near = int(buf[11])
+        mem_far = int(buf[12])
+        mem_precond = int(buf[13])
+        return {
+            "n_blocks": int(buf[0]),
+            "n_tree_nodes": int(buf[1]),
+            "tree_depth": int(buf[2]),
+            "n_near": int(buf[3]),
+            "n_far": n_far,
+            "rank_min": int(buf[5]),
+            "rank_max": int(buf[6]),
+            "rank_mean": (rank_sum / n_far) if n_far > 0 else 0.0,
+            "stop_by_tol": int(buf[8]),
+            "stop_by_max_rank": int(buf[9]),
+            "stop_by_zero": int(buf[10]),
+            "stop_ratio_max": float(stop_ratio_max.value),
+            "mem_near_bytes": mem_near,
+            "mem_far_bytes": mem_far,
+            "mem_precond_bytes": mem_precond,
+            "memory_bytes": mem_near + mem_far,
+            "entry_evals": int(buf[14]),
+            "native_rust": True,
+        }
+
+
+def rust_rwg_hmat_create(
+    verts: np.ndarray,
+    tris: np.ndarray,
+    edge_tp: np.ndarray,
+    edge_tm: np.ndarray,
+    edge_op: np.ndarray,
+    edge_om: np.ndarray,
+    edge_len: np.ndarray,
+    k: float,
+    c_v: complex,
+    c_s: complex,
+    *,
+    has_image: bool = False,
+    z_s: complex = 0.0j,
+    block_size: int = 128,
+    eta: float = 2.0,
+    tol: float = 1.0e-4,
+    max_rank: int = 64,
+    max_memory_bytes: int = 0,
+) -> RustRwgHmat | None:
+    """Build a multi-level 3D RWG H-Matrix handle in Rust ABI v3, or ``None``.
+
+    Raises :class:`RustHmatMemoryCapError` if ``max_memory_bytes > 0`` and the
+    upfront tree memory estimate exceeds the cap.
+    """
+    lib = _load_library()
+    if lib is None:
+        return None
+    m = int(edge_len.shape[0])
+    n_tris = int(tris.shape[0])
+    if m == 0 or n_tris == 0:
+        return None
+
+    v_c = np.ascontiguousarray(verts, dtype=np.float64)
+    t_c = np.ascontiguousarray(tris, dtype=np.int64)
+    tp_c = np.ascontiguousarray(edge_tp, dtype=np.int64)
+    tm_c = np.ascontiguousarray(edge_tm, dtype=np.int64)
+    op_c = np.ascontiguousarray(edge_op, dtype=np.int64)
+    om_c = np.ascontiguousarray(edge_om, dtype=np.int64)
+    el_c = np.ascontiguousarray(edge_len, dtype=np.float64)
+
+    out_handle = ctypes.c_void_p(0)
+    out_est = ctypes.c_uint64(0)
+    rc = int(
+        lib.emfb_rwg_hmat_create(
+            _f64_ptr(v_c),
+            int(v_c.shape[0]),
+            _i64_ptr(t_c),
+            n_tris,
+            _i64_ptr(tp_c),
+            _i64_ptr(tm_c),
+            _i64_ptr(op_c),
+            _i64_ptr(om_c),
+            _f64_ptr(el_c),
+            m,
+            float(k),
+            float(c_v.real),
+            float(c_v.imag),
+            float(c_s.real),
+            float(c_s.imag),
+            1 if has_image else 0,
+            float(z_s.real),
+            float(z_s.imag),
+            int(block_size),
+            float(eta),
+            float(tol),
+            int(max_rank),
+            int(max(0, max_memory_bytes)),
+            _rust_threads(),
+            ctypes.byref(out_handle),
+            ctypes.byref(out_est),
+        )
+    )
+    if rc == 2:
+        raise RustHmatMemoryCapError(int(out_est.value), int(max_memory_bytes))
+    if rc != 0 or not out_handle.value:
+        return None
+    return RustRwgHmat(lib, int(out_handle.value), m)

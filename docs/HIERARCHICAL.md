@@ -161,3 +161,47 @@ Backend two-stage solves at small decks (block 16, eta 2): free_u41
 4. Band-LU preconditioner remained the iteration anchor (κ(M⁻¹A)=5.5,
    M5) — hmat does NOT replace the preconditioner; it replaces the
    matvec operator.
+
+---
+
+## 7. Multi-Level 3D Surface RWG H-Matrix (`AFB-13`, Verified 2026-12-31)
+
+`AFB-13` extends `HmatBackend` (`--backend hmat`) to native solid 3D metallic
+surfaces (`AFB-EFIE-RWG-3D-1.0`) via a **multi-level balanced spatial binary
+cluster tree**, **complex-reciprocity symmetry** ($Z = Z^T$, cutting build
+time and RAM in half), **native Rust ABI v3 ACA + lock-free multi-threaded
+matvec** (`native/emfieldbench_native/src/rwg_hmat.rs`), and a **zero-extra-eval
+sparse near-block ILU preconditioner** (`emfb_rwg_hmat_extract_near_topk` +
+`spilu(MMD_AT_PLUS_A)`, with Block-SGS / Block-Jacobi options).
+
+- **Honest memory cap & dense guard lifting:** `hmat` lifts the dense
+  `max_surface_rwg_edges` cap and instead checks upfront compressed H-Matrix
+  memory against host RAM (`0.80 × system RAM`, or `memory_cap_bytes` in
+  `options.extra`), refusing honestly via `ModelGuardError` before allocation
+  if compressed storage would exceed the cap. `AutoBackend` (`--backend auto`)
+  automatically routes 3D surfaces exceeding `max_surface_rwg_edges` to `hmat`.
+- **Overlapping Dense vs. H-Matrix Parity (`tests/test_rwg_hmat_solver.py`):**
+  - `leo_ku_hex_aesa_19el` (`M = 1,600`): `rel |ΔZin| = 1.37e-4` (`< 1e-3`),
+    `|ΔGmax| = 0.0004 dB` (`< 0.02 dB`), `26` GMRES iters (`0.309 s`), `2.00×`
+    compression (`20.5 MB` vs `41.0 MB` dense).
+  - `ka_sotm_array_tapered` (`M = 2,657`): `rel |ΔZin| = 1.46e-4` (`< 1e-3`),
+    `|ΔGmax| = 0.0012 dB` (`< 0.02 dB`), `40` GMRES iters (`0.783 s`), `2.42×`
+    compression (`46.7 MB` vs `113.0 MB` dense).
+  - `spacecraft_leo_dra_37el` (`M = 3,250`): `rel |ΔZin| = 7.54e-5`,
+    `|ΔGmax| = 0.0002 dB`, `33` GMRES iters (`0.887 s`), `2.33×` compression.
+
+### Measured Large-`M` 3D RWG Scaling Ladder (Apple M5 10-Core, Rust ABI v3)
+
+Hexagonal Ku-band AESA (`hex_patch_aesa`, `n_rings = 3 .. 12`, `tol = 1e-5`,
+`eta = 1.5`, `max_rank = 64`, near-ILU `k = 48`, GMRES `rtol = 1e-5`):
+
+| `n_rings` (Elements) | `M` (RWG Edges) | Total Wall Time | Build / Precond / Solve | GMRES Iters | H-Mat RAM | Dense RAM | Compression | Relative Residual |
+|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| 3 (37-el) | 3,124 | **0.81 s** | `0.48 s / 0.21 s / 0.11 s` | 31 | **65.1 MB** | 156.2 MB | **2.40×** | `9.51e-6` |
+| 5 (91-el) | 7,702 | **2.82 s** | `1.24 s / 1.05 s / 0.50 s` | 42 | **264.9 MB** | 949.1 MB | **3.58×** | `7.87e-6` |
+| 7 (169-el) | 14,320 | **6.53 s** | `2.21 s / 3.12 s / 1.15 s` | 51 | **666.4 MB** | 3,281.0 MB | **4.92×** | `8.34e-6` |
+| 9 (271-el) | 22,978 | **13.99 s** | `4.04 s / 7.13 s / 2.75 s` | 61 | **1,270.1 MB** | 8,447.8 MB | **6.65×** | `9.10e-6` |
+| 12 (469-el) | **39,790** | **35.57 s** | `8.01 s / 20.22 s / 7.20 s` | **76** | **2,709.1 MB** | **25,331.9 MB** | **9.35×** | `8.94e-6` |
+
+*(Windows 11 + RTX 4090 cross-host timings will be appended on the next
+Windows verification run; Apple M5 numbers above are live-measured 2026-12-31.)*

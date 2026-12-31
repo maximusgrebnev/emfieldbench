@@ -79,26 +79,26 @@ def format_compare_subtitle(
         if include_experimental:
             return (
                 f"Сравнение основных PWS Exact-Kernel (AFB-EFIE-PWS-3.0), {gpu_part}"
-                "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), Galerkin v2, "
-                "внешнего NEC-2 (nec2c) и экспериментальных PWS-решателей "
-                "(Matrix-Free GMRES, H-Matrix ACA) на текущей антенне."
+                "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), H-Matrix ACA "
+                "(PWS и 3D RWG), Galerkin v2, внешнего NEC-2 (nec2c) и "
+                "экспериментального Matrix-Free GMRES на текущей антенне."
             )
         return (
             f"Сравнение основных PWS Exact-Kernel (AFB-EFIE-PWS-3.0), {gpu_part}"
-            "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), Galerkin v2 "
-            "и внешнего NEC-2 (nec2c) на текущей антенне."
+            "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), H-Matrix ACA "
+            "(PWS и 3D RWG), Galerkin v2 и внешнего NEC-2 (nec2c) на текущей антенне."
         )
     if include_experimental:
         return (
             f"Compare built-in PWS Exact-Kernel (AFB-EFIE-PWS-3.0), {gpu_part}"
-            "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), Galerkin v2, "
-            "External NEC-2 (nec2c), and experimental PWS solvers "
-            "(Matrix-Free GMRES, H-Matrix ACA) on the active antenna."
+            "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), H-Matrix ACA "
+            "(PWS & 3D RWG), Galerkin v2, External NEC-2 (nec2c), and "
+            "experimental Matrix-Free GMRES on the active antenna."
         )
     return (
         f"Compare built-in PWS Exact-Kernel (AFB-EFIE-PWS-3.0), {gpu_part}"
-        "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), Galerkin v2, "
-        "and External NEC-2 (nec2c) on the active antenna."
+        "Full-Wave 3D Surface RWG (AFB-EFIE-RWG-3D-1.0), H-Matrix ACA "
+        "(PWS & 3D RWG), Galerkin v2, and External NEC-2 (nec2c) on the active antenna."
     )
 
 
@@ -159,7 +159,7 @@ def run_solver_comparison(
             meshes.append(("2x", refine_document_mesh(doc, factor=2)))
 
     if is_surface:
-        s_base: list[str] = ["rwg_surface"]
+        s_base: list[str] = ["rwg_surface", "hmat"]
         if metal_ok:
             s_base.append("gpu_metal")
         if cuda_ok:
@@ -171,9 +171,9 @@ def run_solver_comparison(
             base.append("gpu_metal")
         if cuda_ok:
             base.append("gpu_dense")
-        base.extend(("rwg_surface", "nec2c", "galerkin_dense"))
+        base.extend(("rwg_surface", "hmat", "nec2c", "galerkin_dense"))
         if include_experimental:
-            base.extend(("matrix_free", "hmat"))
+            base.append("matrix_free")
         backends = tuple(base)
     rows: list[dict[str, Any]] = []
     total_runs = len(meshes) * len(backends)
@@ -262,7 +262,7 @@ def run_solver_comparison(
                     )
                 row["n_segments"] = int(len(sol.currents))
                 if (
-                    bcode in ("rwg_surface", "gpu_metal", "gpu_dense")
+                    bcode in ("rwg_surface", "gpu_metal", "gpu_dense", "hmat")
                     and "n_triangles" in sol.diagnostics
                 ):
                     row["mesh_extra"] = (
@@ -270,7 +270,13 @@ def run_solver_comparison(
                         f"{sol.diagnostics['n_edges']} RWG"
                     )
                 form_str = str(sol.provenance.formulation)
-                if bcode == "gpu_metal":
+                if bcode == "hmat" and is_surface:
+                    st_h = (sol.diagnostics.get("solver_extra") or {}).get("approx_stats")
+                    if isinstance(st_h, dict) and st_h.get("compression_ratio"):
+                        form_str = (
+                            f"{form_str} (H-Mat {st_h['compression_ratio']:.2f}×)"
+                        )
+                elif bcode == "gpu_metal":
                     m_meta = sol.diagnostics.get("metal")
                     if isinstance(m_meta, dict):
                         dev_tag = str(m_meta.get("device") or "Metal")

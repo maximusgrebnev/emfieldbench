@@ -484,13 +484,13 @@ _CONTENT: dict[str, dict[str, Any]] = {
                 RCM banded preconditioner (depends on iteration count <code>k</code>).</td>
           </tr>
           <tr>
-            <td><code>hmat</code> <i>(Experimental)</i></td>
-            <td>[CPU] PWS Hierarchical MoM — H-Matrix ACA (Experimental)</td>
-            <td>Build/Solve: <code>~O(k·N log N)</code><br/>
-                RAM: <code>~O(N log N)</code></td>
-            <td><b>Very large sparse-in-space wire arrays (<code>N &gt; 2000</code>):</b>
-                <code>AFB-EFIE-PWS-3.0</code> single-level H-matrix with ACA
-                far-block compression + exact PWS GMRES polish (<code>≤ 1e-6</code> gate).</td>
+            <td><code>hmat</code></td>
+            <td>[CPU] Hierarchical MoM — H-Matrix ACA (PWS &amp; 3D RWG)</td>
+            <td>Build/Solve: <code>~O(k·M log M)</code><br/>
+                RAM: <code>~O(M log M)</code></td>
+            <td><b>Large 3D RWG surfaces (<code>20k–40k+</code> edges) &amp; sparse wire arrays:</b>
+                multi-level symmetric Rust ABI v3 H-matrix with ACA far-block compression
+                and near-block ILU / Block-SGS preconditioned GMRES (lifts dense RAM cap).</td>
           </tr>
         </table>
         <div class="callout"><b>Multi-core CPU &amp; Windows portable CUDA:</b>
@@ -1055,14 +1055,15 @@ emfieldbench build aesa-custom aesa61.emfb.json --freq 14.25e9 --lattice hex --r
                 <code>k</code>).</td>
           </tr>
           <tr>
-            <td><code>hmat</code> <i>(экспериментальный)</i></td>
-            <td>[CPU] PWS Hierarchical MoM — H-Matrix ACA (Experimental)</td>
-            <td>Сборка/СЛАУ: <code>~O(k·N log N)</code><br/>
-                Память: <code>~O(N log N)</code></td>
-            <td><b>Очень крупные разреженные в пространстве решётки
-                (<code>N &gt; 2000</code>):</b> одноуровневая H-матрица ACA для
-                <code>AFB-EFIE-PWS-3.0</code> + точная доводка GMRES
-                (невязка <code>≤ 1e-6</code>).</td>
+            <td><code>hmat</code></td>
+            <td>[CPU] Hierarchical MoM — H-Matrix ACA (PWS &amp; 3D RWG)</td>
+            <td>Сборка/СЛАУ: <code>~O(k·M log M)</code><br/>
+                Память: <code>~O(M log M)</code></td>
+            <td><b>Крупные 3D RWG поверхности (<code>20k–40k+</code> рёбер) и
+                большие проводные решётки:</b>
+                многоуровневая симметричная H-матрица ACA на Rust ABI v3 с ближним
+                ILU / Block-SGS предобуславливателем и GMRES (снимает ограничение
+                плотной RAM).</td>
           </tr>
         </table>
         <div class="callout"><b>Многоядерный CPU и портативная CUDA (Windows):</b>

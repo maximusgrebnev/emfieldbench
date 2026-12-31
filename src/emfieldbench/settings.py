@@ -119,11 +119,11 @@ VALID_RIGHT_PANELS = VALID_SIDE_PANELS
 PRIMARY_INTERNAL_BACKENDS = (
     "galerkin_pws",
     "rwg_surface",
+    "hmat",
     "galerkin_dense",
 )
 EXPERIMENTAL_BACKENDS = (
     "matrix_free",
-    "hmat",
 )
 INTERNAL_BACKENDS = (
     "galerkin_pws",
