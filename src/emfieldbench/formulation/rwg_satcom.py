@@ -228,7 +228,12 @@ def _grid_perimeter_ccw(grid: list[list[int]]) -> list[int]:
 
 
 def _symmetric_patch_stations(
-    center: float, size: float, n_cells: int, feed_frac: float = 0.28
+    center: float,
+    size: float,
+    n_cells: int,
+    feed_frac: float = 0.28,
+    *,
+    side: int = 0,
 ) -> tuple[np.ndarray, int, int, int]:
     """Build 1D patch grid coordinates with a narrow centered probe strip
     strictly separated from the orthogonal axis probe (zero corner shorting).
@@ -236,19 +241,57 @@ def _symmetric_patch_stations(
     Returns ``(coords, feed_idx, mid_lo, mid_hi)`` where ``coords[mid_lo:mid_hi+1]``
     is strictly symmetric around ``center`` (width ``~0.10*size``) and
     ``coords[feed_idx]`` lies strictly outside ``[mid_lo, mid_hi]``.
+
+    When ``side < 0`` (``side > 0``), ``n_cells == 2`` builds a compact 5-station
+    true-inset grid placing the probe at the exact physical ``-feed_frac*size``
+    (``+feed_frac*size``) so refining ``subdiv = 2 -> 3 -> 4`` refines the mesh
+    smoothly without jumping from an edge-fed tab to an inset probe. Passing
+    ``n_cells <= 1`` selects the ultra-compact 4-station edge-fed grid.
     """
-    n_sub = max(2, int(n_cells))
+    n_sub = max(1, int(n_cells))
     half = 0.5 * size
     wp = 0.10 * size
-    if n_sub <= 2:
-        # Compact 3-cell symmetric grid: edge-fed narrow microstrip tab at -0.5*L
-        # (probes at (-0.5L, 0) and (0, -0.5L) are separated by 0.71*L!)
+    off = max(0.18, min(0.42, float(feed_frac))) * size
+    if n_sub <= 1:
+        # Ultra-compact 3-cell symmetric grid (4 stations, edge-fed tab)
+        coords = np.array(
+            [center - half, center - 0.5 * wp, center + 0.5 * wp, center + half],
+            dtype=np.float64,
+        )
+        return coords, (3 if side > 0 else 0), 1, 2
+    if n_sub == 2:
+        if side < 0:
+            # Compact 4-cell true-inset grid (5 stations): exact probe at -off
+            coords = np.array(
+                [
+                    center - half,
+                    center - off,
+                    center - 0.5 * wp,
+                    center + 0.5 * wp,
+                    center + half,
+                ],
+                dtype=np.float64,
+            )
+            return coords, 1, 2, 3
+        if side > 0:
+            # Mirrored 4-cell true-inset grid (5 stations): exact probe at +off
+            coords = np.array(
+                [
+                    center - half,
+                    center - 0.5 * wp,
+                    center + 0.5 * wp,
+                    center + off,
+                    center + half,
+                ],
+                dtype=np.float64,
+            )
+            return coords, 3, 1, 2
+        # Legacy symmetric 4-station call (side == 0)
         coords = np.array(
             [center - half, center - 0.5 * wp, center + 0.5 * wp, center + half],
             dtype=np.float64,
         )
         return coords, 0, 1, 2
-    off = max(0.18, min(0.40, float(feed_frac))) * size
     if n_sub == 3:
         # 5-cell symmetric grid with explicit inset probe station at +-off
         coords = np.array(
@@ -262,7 +305,7 @@ def _symmetric_patch_stations(
             ],
             dtype=np.float64,
         )
-        return coords, 1, 2, 3
+        return coords, (4 if side > 0 else 1), 2, 3
     # Finer meshes (n_sub >= 4): pin +-off as an exact grid station and
     # subdivide [0.5*wp, off] and [off, half] proportionally so mesh refinement
     # never shifts the physical probe inset (preventing spurious R_in collapse).
@@ -277,7 +320,7 @@ def _symmetric_patch_stations(
     coords = np.concatenate([center - pos[::-1], center + pos])
     mid_lo = n_side
     mid_hi = n_side + 1
-    f_idx = n_out
+    f_idx = (len(coords) - 1 - n_out) if side > 0 else n_out
     return coords, f_idx, mid_lo, mid_hi
 
 
@@ -305,6 +348,7 @@ def build_hex_patch_aesa(
     pitch_m: float | None = None,
     patch_size_m: float | None = None,
     height_m: float | None = None,
+    feed_offset_frac: float = 0.38,
     steer_theta_deg: float = 0.0,
     steer_phi_deg: float = 0.0,
     beam_sep_deg: float = 0.0,
@@ -341,6 +385,7 @@ def build_hex_patch_aesa(
     psize = float(patch_size_m) if patch_size_m is not None else 0.453 * lam
     psize = min(psize, 0.86 * pitch)
     h = float(height_m) if height_m is not None else 0.062 * lam
+    f_off = max(0.18, min(0.42, float(feed_offset_frac)))
     m_raw = max(1, min(4, int(round(mesh_subdiv))))
     m = max(2, m_raw)
     sense = int(round(pol_sense))
@@ -356,8 +401,9 @@ def build_hex_patch_aesa(
     if r_max <= 1e-12:
         r_max = 1.0
 
-    # Keep large arrays (>=3 rings or subdiv==1) compact enough for fast RWG solves
-    use_compact = m_raw <= 1 or (nr >= 3 and m <= 2)
+    # Keep ultra-compact 4-station edge-fed grid only when subdiv == 1; for
+    # subdiv >= 2 every ring count uses the exact physical inset feed_offset_frac.
+    use_compact = m_raw <= 1
 
     mb = _MeshBuilder(tol=max(1e-9, pitch * 1e-5))
     r_hex = pitch / math.sqrt(3.0)
@@ -397,16 +443,15 @@ def build_hex_patch_aesa(
     outer_edge_counts: dict[tuple[int, int], tuple[int, int, int]] = {}
 
     for el_idx, (cx, cy) in enumerate(centers):
-        if use_compact:
-            xs, f_ix, mid_lo, mid_hi = _symmetric_patch_stations(cx, psize, 2, feed_frac=0.22)
-            ys, f_iy, _, _ = _symmetric_patch_stations(cy, psize, 2, feed_frac=0.22)
-            p_grid = mb.add_grid(xs, ys, h)
-            g_grid = mb.add_grid(xs, ys, 0.0)
-        else:
-            xs, f_ix, mid_lo, mid_hi = _symmetric_patch_stations(cx, psize, m, feed_frac=0.25)
-            ys, f_iy, _, _ = _symmetric_patch_stations(cy, psize, m, feed_frac=0.25)
-            p_grid = mb.add_grid(xs, ys, h)
-            g_grid = mb.add_grid(xs, ys, 0.0)
+        n_st = 1 if use_compact else m
+        xs, f_ix, mid_lo, mid_hi = _symmetric_patch_stations(
+            cx, psize, n_st, feed_frac=f_off, side=-1
+        )
+        ys, f_iy, _, _ = _symmetric_patch_stations(
+            cy, psize, n_st, feed_frac=f_off, side=-1
+        )
+        p_grid = mb.add_grid(xs, ys, h)
+        g_grid = mb.add_grid(xs, ys, 0.0)
 
         if elem_name == "stacked_patch":
             # Electromagnetically coupled parasitic upper director patch
@@ -528,6 +573,7 @@ def build_hex_patch_aesa(
         "pitch_m": pitch,
         "patch_size_m": psize,
         "height_m": h,
+        "feed_offset_frac": f_off,
         "pol_sense": sense,
         "wavelength_m": lam,
         "grating_lobe_limit_m": d_gl,
@@ -551,6 +597,7 @@ def build_stacked_patch_array(
     upper_patch_m: float | None = None,
     h_lower_m: float | None = None,
     h_upper_m: float | None = None,
+    feed_offset_frac: float = 0.34,
     pol_sense: int = 1,
     mesh_subdiv: int = 2,
 ) -> tuple[np.ndarray, np.ndarray, list[RwgEdge], list[tuple[int, complex]], dict[str, Any]]:
@@ -572,6 +619,7 @@ def build_stacked_patch_array(
         h1 + 0.015 * lam,
         float(h_upper_m) if h_upper_m is not None else 0.095 * lam,
     )
+    f_off = max(0.18, min(0.42, float(feed_offset_frac)))
     m = max(2, min(4, int(round(mesh_subdiv))))
     sense = int(round(pol_sense))
 
@@ -579,13 +627,15 @@ def build_stacked_patch_array(
     cys = [(iy - 0.5 * (ny_i - 1)) * pitch for iy in range(ny_i)]
 
     x_gnd_list: list[float] = [cxs[0] - 0.62 * pitch]
-    for cx in cxs:
-        xs_c, _, _, _ = _symmetric_patch_stations(cx, l1, m, feed_frac=0.25)
+    for ix, cx in enumerate(cxs):
+        side_x = 1 if (ix % 2 == 1) else -1
+        xs_c, _, _, _ = _symmetric_patch_stations(cx, l1, m, feed_frac=f_off, side=side_x)
         x_gnd_list.extend(xs_c.tolist())
     x_gnd_list.append(cxs[-1] + 0.62 * pitch)
     y_gnd_list: list[float] = [cys[0] - 0.62 * pitch]
-    for cy in cys:
-        ys_c, _, _, _ = _symmetric_patch_stations(cy, l1, m, feed_frac=0.25)
+    for iy, cy in enumerate(cys):
+        side_y = 1 if (iy % 2 == 1) else -1
+        ys_c, _, _, _ = _symmetric_patch_stations(cy, l1, m, feed_frac=f_off, side=side_y)
         y_gnd_list.extend(ys_c.tolist())
     y_gnd_list.append(cys[-1] + 0.62 * pitch)
     x_gnd = np.array(sorted(set(round(v, 9) for v in x_gnd_list)), dtype=np.float64)
@@ -603,8 +653,14 @@ def build_stacked_patch_array(
         key=lambda t: (t[2] * t[2] + t[3] * t[3], t[0], t[1]),
     )
     for ix, iy, cx, cy in el_list:
-        xs1, f_ix, mid_lo, mid_hi = _symmetric_patch_stations(cx, l1, m, feed_frac=0.25)
-        ys1, f_iy, _, _ = _symmetric_patch_stations(cy, l1, m, feed_frac=0.25)
+        side_x = 1 if (ix % 2 == 1) else -1
+        side_y = 1 if (iy % 2 == 1) else -1
+        xs1, fx, x_mid_lo, x_mid_hi = _symmetric_patch_stations(
+            cx, l1, m, feed_frac=f_off, side=side_x
+        )
+        ys1, fy, y_mid_lo, y_mid_hi = _symmetric_patch_stations(
+            cy, l1, m, feed_frac=f_off, side=side_y
+        )
         p1_grid = mb.add_grid(xs1, ys1, h1)
         xs2 = np.linspace(cx - 0.5 * l2, cx + 0.5 * l2, m + 1)
         ys2 = np.linspace(cy - 0.5 * l2, cy + 0.5 * l2, m + 1)
@@ -612,30 +668,28 @@ def build_stacked_patch_array(
 
         # 2x2 sequential mirrored feed placement cancels X/Y probe mutual
         # coupling across subarrays for pure broadside CP (AR < 0.5 dB).
-        fx = (len(xs1) - 1 - f_ix) if (ix % 2 == 1) else f_ix
-        fy = (len(ys1) - 1 - f_iy) if (iy % 2 == 1) else f_iy
         sx = -1.0 if (ix % 2 == 1) else 1.0
         sy = -1.0 if (iy % 2 == 1) else 1.0
 
         gx_i = _find_idx(x_gnd, float(xs1[fx]))
-        gy_lo = _find_idx(y_gnd, float(ys1[mid_lo]))
-        gy_hi = _find_idx(y_gnd, float(ys1[mid_hi]))
+        gy_lo = _find_idx(y_gnd, float(ys1[y_mid_lo]))
+        gy_hi = _find_idx(y_gnd, float(ys1[y_mid_hi]))
         e_x = mb.add_vertical_probe(
             g_grid[gy_lo][gx_i],
             g_grid[gy_hi][gx_i],
-            p1_grid[mid_lo][fx],
-            p1_grid[mid_hi][fx],
+            p1_grid[y_mid_lo][fx],
+            p1_grid[y_mid_hi][fx],
         )
         raw_ports.append((e_x, complex(sx, 0.0)))
         if sense != 0:
             gy_j = _find_idx(y_gnd, float(ys1[fy]))
-            gx_lo = _find_idx(x_gnd, float(xs1[mid_lo]))
-            gx_hi = _find_idx(x_gnd, float(xs1[mid_hi]))
+            gx_lo = _find_idx(x_gnd, float(xs1[x_mid_lo]))
+            gx_hi = _find_idx(x_gnd, float(xs1[x_mid_hi]))
             e_y = mb.add_vertical_probe(
                 g_grid[gy_j][gx_lo],
                 g_grid[gy_j][gx_hi],
-                p1_grid[fy][mid_lo],
-                p1_grid[fy][mid_hi],
+                p1_grid[fy][x_mid_lo],
+                p1_grid[fy][x_mid_hi],
             )
             raw_ports.append((e_y, complex(sy * (-1j if sense > 0 else 1j))))
 
@@ -660,6 +714,7 @@ def build_stacked_patch_array(
         "upper_patch_m": l2,
         "h_lower_m": h1,
         "h_upper_m": h2,
+        "feed_offset_frac": f_off,
         "wavelength_m": lam,
         "port_edge_groups": port_groups,
     }
@@ -678,7 +733,7 @@ def build_sotm_phased_array(
     pitch_m: float | None = None,
     patch_size_m: float | None = None,
     height_m: float | None = None,
-    feed_offset_frac: float = 0.25,
+    feed_offset_frac: float = 0.38,
     taylor_sll_db: float = 28.0,
     steer_theta_deg: float = 0.0,
     steer_phi_deg: float = 0.0,
@@ -696,7 +751,7 @@ def build_sotm_phased_array(
         0.88 * pitch,
     )
     h = float(height_m) if height_m is not None else 0.055 * lam
-    f_off = max(0.18, min(0.40, float(feed_offset_frac)))
+    f_off = max(0.18, min(0.42, float(feed_offset_frac)))
     m = max(2, min(4, int(round(mesh_subdiv))))
     sense = int(round(pol_sense))
 
@@ -706,12 +761,14 @@ def build_sotm_phased_array(
     cys = [(iy - 0.5 * (ny_i - 1)) * pitch for iy in range(ny_i)]
 
     x_gnd_list: list[float] = []
-    for cx in cxs:
-        xs_c, _, _, _ = _symmetric_patch_stations(cx, psize, m, feed_frac=f_off)
+    for ix, cx in enumerate(cxs):
+        side_x = 1 if (ix % 2 == 1) else -1
+        xs_c, _, _, _ = _symmetric_patch_stations(cx, psize, m, feed_frac=f_off, side=side_x)
         x_gnd_list.extend(xs_c.tolist())
     y_gnd_list: list[float] = []
-    for cy in cys:
-        ys_c, _, _, _ = _symmetric_patch_stations(cy, psize, m, feed_frac=f_off)
+    for iy, cy in enumerate(cys):
+        side_y = 1 if (iy % 2 == 1) else -1
+        ys_c, _, _, _ = _symmetric_patch_stations(cy, psize, m, feed_frac=f_off, side=side_y)
         y_gnd_list.extend(ys_c.tolist())
     x_gnd = np.array(sorted(set(round(v, 9) for v in x_gnd_list)), dtype=np.float64)
     y_gnd = np.array(sorted(set(round(v, 9) for v in y_gnd_list)), dtype=np.float64)
@@ -736,37 +793,41 @@ def build_sotm_phased_array(
 
     raw_ports: list[tuple[tuple[int, int], complex]] = []
     for ix, iy, cx, cy, amp in el_items:
-        xs, f_ix, mid_lo, mid_hi = _symmetric_patch_stations(cx, psize, m, feed_frac=f_off)
-        ys, f_iy, _, _ = _symmetric_patch_stations(cy, psize, m, feed_frac=f_off)
+        side_x = 1 if (ix % 2 == 1) else -1
+        side_y = 1 if (iy % 2 == 1) else -1
+        xs, fx, x_mid_lo, x_mid_hi = _symmetric_patch_stations(
+            cx, psize, m, feed_frac=f_off, side=side_x
+        )
+        ys, fy, y_mid_lo, y_mid_hi = _symmetric_patch_stations(
+            cy, psize, m, feed_frac=f_off, side=side_y
+        )
         p_grid = mb.add_grid(xs, ys, h)
         v_el = amp * np.exp(-1j * k0 * (cx * ux + cy * uy))
 
         # 2x2 sequential mirrored feed placement cancels X/Y probe mutual
         # coupling across subarrays for pure broadside RHCP/LHCP (AR < 0.2 dB).
-        fx = (len(xs) - 1 - f_ix) if (ix % 2 == 1) else f_ix
-        fy = (len(ys) - 1 - f_iy) if (iy % 2 == 1) else f_iy
         sx = -1.0 if (ix % 2 == 1) else 1.0
         sy = -1.0 if (iy % 2 == 1) else 1.0
 
         gx_i = _find_idx(x_gnd, float(xs[fx]))
-        gy_lo = _find_idx(y_gnd, float(ys[mid_lo]))
-        gy_hi = _find_idx(y_gnd, float(ys[mid_hi]))
+        gy_lo = _find_idx(y_gnd, float(ys[y_mid_lo]))
+        gy_hi = _find_idx(y_gnd, float(ys[y_mid_hi]))
         e_x = mb.add_vertical_probe(
             g_grid[gy_lo][gx_i],
             g_grid[gy_hi][gx_i],
-            p_grid[mid_lo][fx],
-            p_grid[mid_hi][fx],
+            p_grid[y_mid_lo][fx],
+            p_grid[y_mid_hi][fx],
         )
         raw_ports.append((e_x, complex(v_el * sx)))
         if sense != 0:
             gy_j = _find_idx(y_gnd, float(ys[fy]))
-            gx_lo = _find_idx(x_gnd, float(xs[mid_lo]))
-            gx_hi = _find_idx(x_gnd, float(xs[mid_hi]))
+            gx_lo = _find_idx(x_gnd, float(xs[x_mid_lo]))
+            gx_hi = _find_idx(x_gnd, float(xs[x_mid_hi]))
             e_y = mb.add_vertical_probe(
                 g_grid[gy_j][gx_lo],
                 g_grid[gy_j][gx_hi],
-                p_grid[fy][mid_lo],
-                p_grid[fy][mid_hi],
+                p_grid[fy][x_mid_lo],
+                p_grid[fy][x_mid_hi],
             )
             quad_fac = -1j if sense > 0 else 1j
             raw_ports.append((e_y, complex(v_el * sy * quad_fac)))
@@ -1250,8 +1311,12 @@ def build_gnss_choke_patch(
 
     mb = _MeshBuilder(tol=max(1e-9, lam * 1e-6))
 
-    xs, f_ix, mid_lo, mid_hi = _symmetric_patch_stations(0.0, psize, np_sub, feed_frac=0.25)
-    ys, f_iy, _, _ = _symmetric_patch_stations(0.0, psize, np_sub, feed_frac=0.25)
+    xs, f_ix, mid_lo, mid_hi = _symmetric_patch_stations(
+        0.0, psize, np_sub, feed_frac=0.25, side=-1
+    )
+    ys, f_iy, _, _ = _symmetric_patch_stations(
+        0.0, psize, np_sub, feed_frac=0.25, side=-1
+    )
     p_grid = mb.add_grid(xs, ys, ph)
     g_grid = mb.add_grid(xs, ys, 0.0)
 

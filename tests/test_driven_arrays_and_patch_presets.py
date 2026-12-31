@@ -423,3 +423,52 @@ def test_cp_patches_and_77ghz_radar_series_patch_rwg_physics():
     ]
     assert sl_peaks, "expected E-plane sidelobe local maxima on 1x8 radar array"
     assert max(sl_peaks) <= -18.0, f"Radar first sidelobe {max(sl_peaks):.1f} dB > -18 dB"
+
+
+def test_patch_mesh_refinement_probe_conformity_regression():
+    """Regression guard: refining patch_truncated_cp (n_patch=5 -> 7) must never
+    split the vertical probe foot into a non-conforming T-junction or stair-step
+    corner chamfers, and refining surface_patch_2450 keeps probe X_L stable."""
+    from dataclasses import replace
+
+    b_rwg = get_backend("rwg_surface")
+
+    # 1. patch_truncated_cp_915 stays matched & RHCP at both n_patch=5 and n_patch=7
+    base_cp = P.preset_document(P.find_preset("patch_truncated_cp_915"))
+    for n_p in (5.0, 7.0):
+        ant = base_cp.antennas[0]
+        assert ant.surface is not None
+        p = dict(ant.surface.params)
+        p["n_patch"] = n_p
+        doc = replace(base_cp, antennas=[replace(ant, surface=replace(ant.surface, params=p))])
+        sol = b_rwg.solve(SolveProblem(doc, doc.meta.freq_hz), SolverOptions(backend="rwg_surface"))
+        swr = swr_from_zin(sol.zin, doc.setup.zref_ohm)
+        assert swr < 1.8, f"patch_truncated_cp n_patch={n_p}: Zin={sol.zin}, SWR={swr:.2f}"
+        ff = compute_surface_far_field(
+            doc,
+            sol.currents,
+            sol.provenance,
+            p_acc_w=sol.diagnostics["p_acc_w"],
+            freq_hz=doc.meta.freq_hz,
+            zenith_step_deg=15.0,
+            azimuth_step_deg=45.0,
+        )
+        gr, gl, ar = _rhcp_lhcp_ar_db(ff)
+        z0 = np.isclose(ff.zenith_deg, 0.0)
+        assert float(np.mean(gr[z0])) > 8.5
+        assert float(np.mean(ar[z0])) < 2.0
+        assert float(np.mean(gr[z0] - gl[z0])) > 18.0
+
+    # 2. surface_patch_2450 stays matched across nx=ny=8 and nx=ny=12
+    base_pg = P.preset_document(P.find_preset("surface_patch_2450"))
+    for n_xy in (8.0, 12.0):
+        ant = base_pg.antennas[0]
+        assert ant.surface is not None
+        p = dict(ant.surface.params)
+        p["nx_patch"] = n_xy
+        p["ny_patch"] = n_xy
+        doc = replace(base_pg, antennas=[replace(ant, surface=replace(ant.surface, params=p))])
+        sol = b_rwg.solve(SolveProblem(doc, doc.meta.freq_hz), SolverOptions(backend="rwg_surface"))
+        swr = swr_from_zin(sol.zin, doc.setup.zref_ohm)
+        assert swr < 1.4, f"surface_patch_2450 n={n_xy}: Zin={sol.zin}, SWR={swr:.2f}"
+

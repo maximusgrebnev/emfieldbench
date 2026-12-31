@@ -316,20 +316,19 @@ full-wave MoM solvers (`galerkin_pws` for wires, `rwg_surface` for 3D surfaces).
   templates, and verify `polarization.ar_db`, `g_rhcp_dbic`, `g_lhcp_dbic`, and
   `xpd_cp_db` in `em_solve(include_farfield=true)`.
 - **Dense RWG edge budget (active cap = {active_cap} edges; configurable in Settings):**
-  - `sotm_phased_array` exact counts: 5x5 (`subdiv=2/3/4` = 1,820 / 4,340 / 8,060
-    edges), 6x6 (`subdiv=2/3/4` = 2,657 / 6,305 / 11,681 edges), and 8x8
-    (`subdiv=2/3/4` = 4,805 / 11,333 / 20,933 edges). Up to 5x5 `subdiv=4`,
-    6x6 `subdiv=3`, and 8x8 `subdiv=2` solve cleanly at the default
-    {DEFAULT_MAX_SURFACE_RWG_EDGES} cap; raising Settings to 12,000+ unlocks
-    6x6 `subdiv=4` and 8x8 `subdiv=3`. For `mesh_subdiv >= 3`, `feed_offset_frac`
-    (`0.18..0.40`, default `0.25`) pins the exact probe inset to tune active-port
-    $R_{{in}}$ consistently across `subdiv=3` and `subdiv=4` (`subdiv=2` uses the
-    compact edge-fed 3-cell mesh).
-  - `hex_patch_aesa`: `mesh_subdiv=1` and `2` both use the minimal 3-cell
-    dual-probe patch (~85 edges/element); 1..4 rings (7..61 elements, up to
-    ~5,158 edges) fit within the dense cap. Larger rings (e.g., 12 rings = 469
-    elements, ~39,790 edges) exceed dense RAM (~25 GB) and are intentionally
-    guarded.
+  - `sotm_phased_array` exact counts: 5x5 (`subdiv=2/3/4` = 2,940 / 4,340 / 8,060
+    edges), 6x6 (`subdiv=2/3/4` = 4,265 / 6,305 / 11,681 edges), and 8x8
+    (`subdiv=2/3/4` = 7,685 / 11,333 / 20,933 edges). Up to 5x5 `subdiv=4`,
+    6x6 `subdiv=3`, and 8x8 `subdiv=2` solve cleanly on dense CPU/GPU at the
+    default {DEFAULT_MAX_SURFACE_RWG_EDGES} cap; `hmat` solves larger meshes
+    (e.g., 6x6 `subdiv=4`, 8x8 `subdiv=3/4`) without the dense edge cap. Across
+    `mesh_subdiv = 2, 3, 4`, `feed_offset_frac` (`0.18..0.42`, default `0.38`)
+    pins the exact physical inset probe consistently without mesh-jump drift.
+  - `hex_patch_aesa`: `mesh_subdiv=1` uses the ultra-compact edge-fed 3-cell
+    patch (~84 edges/element); `mesh_subdiv=2/3/4` use the true inset
+    `feed_offset_frac` (`0.18..0.42`, default `0.38`, ~130 / 188 / 340
+    edges/element). 1..3 rings at `subdiv=2/3` fit within the dense cap; larger
+    rings (up to 12 rings = 469 elements) solve via `hmat`.
 - **Mutual coupling:** use `em_s_params` on multi-port models to extract the
   full $S$-matrix ($S_{{11}}, S_{{21}}, S_{{31}}$), active SWR, and MIMO ECC/TARC.
 

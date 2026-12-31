@@ -190,19 +190,19 @@ def build_solid_patch_over_ground(
     height_m: float | None = None,
     ground_l_m: float | None = None,
     ground_w_m: float | None = None,
-    feed_offset_frac: float = 0.28,
+    feed_offset_frac: float = 0.34,
     nx_patch: int = 8,
     ny_patch: int = 8,
 ) -> tuple[np.ndarray, np.ndarray, list[RwgEdge], list[tuple[int, complex]], dict[str, Any]]:
     """True 3D Air-Dielectric Microstrip Patch over a Finite 3D Metal Ground Plane.
 
     The patch sits at ``z = height_m`` centered at ``(0, 0)``, resonant along X
-    (length ``patch_l_m ≈ 0.455 λ``). A vertical metallic feed strip joins the
+    (length ``patch_l_m ≈ 0.450 λ``). A vertical metallic feed strip joins the
     finite ground plate (``z = 0``) to the patch at ``x = -feed_offset_frac * L``,
     with the delta-gap feed applied across the probe base edge.
     """
     lam = C0 / float(freq_hz)
-    pl = float(patch_l_m) if patch_l_m is not None else 0.455 * lam
+    pl = float(patch_l_m) if patch_l_m is not None else 0.450 * lam
     pw = float(patch_w_m) if patch_w_m is not None else 0.56 * lam
     h = float(height_m) if height_m is not None else 0.045 * lam
     gl = float(ground_l_m) if ground_l_m is not None else max(1.6 * pl, 0.80 * lam)
@@ -227,8 +227,9 @@ def build_solid_patch_over_ground(
     x_right = np.linspace(x_target, 0.5 * pl, nxp - fx_i + 1)[1:]
     x_patch = np.concatenate([x_left, x_right])
     y_patch = np.linspace(-0.5 * pw, 0.5 * pw, nyp + 1)
-    # Narrow probe strip centered at y = 0: replace central y band with explicit probe width
-    probe_w = min(0.04 * lam, 0.25 * pw / max(nyp // 2, 1))
+    # Narrow probe strip centered at y = 0: fixed physical width (independent of
+    # ny_patch) so mesh refinement does not shrink the pin and inflate probe X_L.
+    probe_w = min(0.04 * lam, 0.065 * pw)
     y_half = np.linspace(0.5 * probe_w, 0.5 * pw, nyp // 2)
     y_patch = np.concatenate([-y_half[::-1], y_half])  # odd cells, central = probe_w
     fy_lo = (len(y_patch) // 2) - 1
@@ -518,12 +519,12 @@ SURFACE_PARAM_SPECS: dict[
     str, list[tuple[str, str, str, float, float, int, float, Any]]
 ] = {
     "patch_ground": [
-        ("patch_l_m", "s3d_p_patch_l", "mm", 2.0, 5000.0, 2, 1.0, lambda lam: 0.455 * lam),
+        ("patch_l_m", "s3d_p_patch_l", "mm", 2.0, 5000.0, 2, 1.0, lambda lam: 0.450 * lam),
         ("patch_w_m", "s3d_p_patch_w", "mm", 2.0, 5000.0, 2, 1.0, lambda lam: 0.560 * lam),
         ("height_m", "s3d_p_height", "mm", 0.5, 1000.0, 2, 0.5, lambda lam: 0.045 * lam),
         ("ground_l_m", "s3d_p_ground_l", "mm", 5.0, 10000.0, 2, 2.0, lambda lam: 0.800 * lam),
         ("ground_w_m", "s3d_p_ground_w", "mm", 5.0, 10000.0, 2, 2.0, lambda lam: 0.850 * lam),
-        ("feed_offset_frac", "s3d_p_feed_off", "frac", 0.05, 0.45, 2, 0.02, lambda _lam: 0.28),
+        ("feed_offset_frac", "s3d_p_feed_off", "frac", 0.05, 0.45, 2, 0.02, lambda _lam: 0.34),
         ("nx_patch", "s3d_p_nx_patch", "int", 4, 24, 0, 2, lambda _lam: 8),
         ("ny_patch", "s3d_p_ny_patch", "int", 4, 24, 0, 2, lambda _lam: 8),
     ],
@@ -558,8 +559,9 @@ SURFACE_PARAM_SPECS: dict[
     "hex_patch_aesa": [
         ("n_rings", "s3d_p_hex_rings", "int", 1, 12, 0, 1, lambda _lam: 2),
         ("pitch_m", "s3d_p_pitch", "mm", 2.0, 5000.0, 2, 0.5, lambda lam: 0.566 * lam),
-        ("patch_size_m", "s3d_p_patch_size", "mm", 1.5, 4500.0, 2, 0.5, lambda lam: 0.445 * lam),
+        ("patch_size_m", "s3d_p_patch_size", "mm", 1.5, 4500.0, 2, 0.5, lambda lam: 0.437 * lam),
         ("height_m", "s3d_p_height", "mm", 0.2, 1000.0, 2, 0.2, lambda lam: 0.037 * lam),
+        ("feed_offset_frac", "s3d_p_feed_off", "frac", 0.18, 0.42, 2, 0.02, lambda _lam: 0.38),
         ("steer_theta_deg", "s3d_p_steer_th", "deg", -75.0, 75.0, 1, 5.0, lambda _lam: 0.0),
         ("steer_phi_deg", "s3d_p_steer_ph", "deg", -180.0, 180.0, 1, 15.0, lambda _lam: 0.0),
         ("beam_sep_deg", "s3d_p_beam_sep", "deg", 0.0, 45.0, 1, 5.0, lambda _lam: 0.0),
@@ -575,10 +577,11 @@ SURFACE_PARAM_SPECS: dict[
         ("nx", "s3d_p_nx_el", "int", 1, 6, 0, 1, lambda _lam: 4),
         ("ny", "s3d_p_ny_el", "int", 1, 6, 0, 1, lambda _lam: 4),
         ("pitch_m", "s3d_p_pitch", "mm", 2.0, 5000.0, 2, 0.5, lambda lam: 0.625 * lam),
-        ("lower_patch_m", "s3d_p_lower_l", "mm", 1.5, 4500.0, 2, 0.2, lambda lam: 0.488 * lam),
-        ("upper_patch_m", "s3d_p_upper_l", "mm", 1.5, 4500.0, 2, 0.2, lambda lam: 0.425 * lam),
-        ("h_lower_m", "s3d_p_h_lower", "mm", 0.1, 500.0, 2, 0.1, lambda lam: 0.067 * lam),
-        ("h_upper_m", "s3d_p_h_upper", "mm", 0.2, 1000.0, 2, 0.2, lambda lam: 0.175 * lam),
+        ("lower_patch_m", "s3d_p_lower_l", "mm", 1.5, 4500.0, 2, 0.2, lambda lam: 0.484 * lam),
+        ("upper_patch_m", "s3d_p_upper_l", "mm", 1.5, 4500.0, 2, 0.2, lambda lam: 0.384 * lam),
+        ("h_lower_m", "s3d_p_h_lower", "mm", 0.1, 500.0, 2, 0.1, lambda lam: 0.058 * lam),
+        ("h_upper_m", "s3d_p_h_upper", "mm", 0.2, 1000.0, 2, 0.2, lambda lam: 0.158 * lam),
+        ("feed_offset_frac", "s3d_p_feed_off", "frac", 0.18, 0.42, 2, 0.02, lambda _lam: 0.34),
         ("pol_sense", "s3d_p_pol_sense", "int", -1, 1, 0, 1, lambda _lam: 1),
         ("mesh_subdiv", "s3d_p_mesh_sub", "int", 2, 4, 0, 1, lambda _lam: 2),
     ],
@@ -586,9 +589,9 @@ SURFACE_PARAM_SPECS: dict[
         ("nx", "s3d_p_nx_el", "int", 2, 8, 0, 1, lambda _lam: 6),
         ("ny", "s3d_p_ny_el", "int", 2, 8, 0, 1, lambda _lam: 6),
         ("pitch_m", "s3d_p_pitch", "mm", 1.5, 5000.0, 2, 0.2, lambda lam: 0.547 * lam),
-        ("patch_size_m", "s3d_p_patch_size", "mm", 1.0, 4500.0, 2, 0.2, lambda lam: 0.464 * lam),
+        ("patch_size_m", "s3d_p_patch_size", "mm", 1.0, 4500.0, 2, 0.2, lambda lam: 0.444 * lam),
         ("height_m", "s3d_p_height", "mm", 0.1, 1000.0, 2, 0.1, lambda lam: 0.050 * lam),
-        ("feed_offset_frac", "s3d_p_feed_off", "frac", 0.18, 0.40, 2, 0.02, lambda _lam: 0.25),
+        ("feed_offset_frac", "s3d_p_feed_off", "frac", 0.18, 0.42, 2, 0.02, lambda _lam: 0.38),
         ("taylor_sll_db", "s3d_p_taylor_sll", "frac", 13.5, 40.0, 1, 2.0, lambda _lam: 28.0),
         ("steer_theta_deg", "s3d_p_steer_th", "deg", -45.0, 45.0, 1, 5.0, lambda _lam: 0.0),
         ("steer_phi_deg", "s3d_p_steer_ph", "deg", -180.0, 180.0, 1, 15.0, lambda _lam: 0.0),
@@ -1022,6 +1025,7 @@ def build_surface_mesh_from_spec(
             pitch_m=p["pitch_m"],
             patch_size_m=p["patch_size_m"],
             height_m=p["height_m"],
+            feed_offset_frac=p["feed_offset_frac"],
             steer_theta_deg=p["steer_theta_deg"],
             steer_phi_deg=p["steer_phi_deg"],
             beam_sep_deg=p["beam_sep_deg"],
@@ -1047,6 +1051,7 @@ def build_surface_mesh_from_spec(
             upper_patch_m=p["upper_patch_m"],
             h_lower_m=p["h_lower_m"],
             h_upper_m=p["h_upper_m"],
+            feed_offset_frac=p["feed_offset_frac"],
             pol_sense=int(round(p["pol_sense"])),
             mesh_subdiv=int(round(p["mesh_subdiv"])),
         )

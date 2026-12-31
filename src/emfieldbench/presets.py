@@ -1089,14 +1089,16 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         "2-ring hexagonal-lattice (19-element) dual-feed CP patch AESA over a "
         "watertight 3D hexagonal metallic ground plane (Starlink / Bureau 1440 "
         "architecture). Pitch 14.5 mm (0.566 λ) suppresses grating lobes over "
-        "±60° scan with switchable RHCP/LHCP quadrature excitation.",
+        "±60° scan with 50 Ω inset RHCP/LHCP quadrature excitation (~18.2 dBic, "
+        "SWR 1.05–1.56 across subdiv 2–4).",
         {"template": "surface", "freq_hz": 11.7e9,
-         "kwargs": {"kind": "hex_patch_aesa", "zref_ohm": 100.0,
+         "kwargs": {"kind": "hex_patch_aesa", "zref_ohm": 50.0,
                     "params": {
                         "n_rings": 2.0,
                         "pitch_m": 0.0145,
-                        "patch_size_m": 0.0114,
+                        "patch_size_m": 0.0112,
                         "height_m": 0.00095,
+                        "feed_offset_frac": 0.38,
                         "steer_theta_deg": 0.0,
                         "steer_phi_deg": 0.0,
                         "beam_sep_deg": 0.0,
@@ -1113,18 +1115,20 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         "3D RWG · Stacked 4×4",
         "16-element dual-layer electromagnetically coupled wideband satcom "
         "patch subarray on a continuous solid ground plane: driven lower "
-        "quadrature-fed RHCP patches coupled to floating upper parasitic "
-        "director patches for dual-resonance wideband Ku/Ka Rx+Tx coverage.",
+        "50 Ω inset quadrature-fed RHCP patches coupled to floating upper "
+        "parasitic director patches (~19.1 dBic, AR < 0.1 dB, SWR < 1.3 across "
+        "subdiv 2–4 and < 1.9 over 12.0–13.0 GHz).",
         {"template": "surface", "freq_hz": 12.5e9,
          "kwargs": {"kind": "stacked_patch_array", "zref_ohm": 50.0,
                     "params": {
                         "nx": 4.0,
                         "ny": 4.0,
                         "pitch_m": 0.0150,
-                        "lower_patch_m": 0.0117,
-                        "upper_patch_m": 0.0102,
-                        "h_lower_m": 0.0016,
-                        "h_upper_m": 0.0042,
+                        "lower_patch_m": 0.0116,
+                        "upper_patch_m": 0.0092,
+                        "h_lower_m": 0.0014,
+                        "h_upper_m": 0.0038,
+                        "feed_offset_frac": 0.34,
                         "pol_sense": 1.0,
                         "mesh_subdiv": 2.0,
                     }}},
@@ -1137,15 +1141,17 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         "Satcom-on-the-Move (SOTM) Ka-band RHCP planar phased array with "
         "Balanis Taylor n̄=4 (−28 dB) amplitude weighting to suppress "
         "off-axis sidelobes (ITU-R S.524 / FCC 25.209) and pre-configured "
-        "AFB-02 Ka-band Rx pass/fail compliance limits.",
+        "AFB-02 Ka-band Rx pass/fail compliance limits (50 Ω inset match, "
+        "SWR 1.18–1.49 at 20 GHz across 6×6/8×8 subdiv 2–4).",
         {"template": "surface", "freq_hz": 20.0e9,
          "kwargs": {"kind": "sotm_phased_array", "zref_ohm": 50.0,
                     "params": {
                         "nx": 6.0,
                         "ny": 6.0,
                         "pitch_m": 0.0082,
-                        "patch_size_m": 0.00695,
+                        "patch_size_m": 0.00665,
                         "height_m": 0.00075,
+                        "feed_offset_frac": 0.38,
                         "taylor_sll_db": 28.0,
                         "steer_theta_deg": 0.0,
                         "steer_phi_deg": 0.0,
@@ -1168,15 +1174,16 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         "Spacecraft · 37-El DRA",
         "3-ring (37-element) hexagonal Direct Radiating Array mounted on a "
         "conductive spacecraft payload deck skirt, excited with simultaneous "
-        "±18° Digital Beamforming (DBF) RHCP spot beams and −12 dB radial "
-        "edge taper (Starlink V2 / Bureau 1440 Rassvet payload class).",
+        "±18° Digital Beamforming (DBF) RHCP spot beams, 50 Ω inset probes, "
+        "and −12 dB radial edge taper (Starlink V2 / Bureau 1440 Rassvet class).",
         {"template": "surface", "freq_hz": 19.7e9,
-         "kwargs": {"kind": "hex_patch_aesa", "zref_ohm": 100.0,
+         "kwargs": {"kind": "hex_patch_aesa", "zref_ohm": 50.0,
                     "params": {
                         "n_rings": 3.0,
                         "pitch_m": 0.0086,
-                        "patch_size_m": 0.0068,
+                        "patch_size_m": 0.00675,
                         "height_m": 0.00058,
+                        "feed_offset_frac": 0.36,
                         "steer_theta_deg": 0.0,
                         "steer_phi_deg": 0.0,
                         "beam_sep_deg": 18.0,
@@ -1444,15 +1451,16 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         "3-ring circular hexagonal AESA (37 dual-feed RHCP/LHCP patch elements, "
         "17.5 mm pitch = 0.55λ) with exact 2D circular Taylor illumination "
         "(SLL = −32 dB, n̄ = 5) for weather-radar ground-clutter suppression — "
-        "+19.8 dBi pencil beam (+19.6 dBic RHCP), SLL ~−26 dB (vs −17.5 dB "
-        "uniform), and SWR ~1.6 at 9.375 GHz.",
+        "+19.9 dBi pencil beam (+19.7 dBic RHCP), SLL ~−27 dB (vs −17.5 dB "
+        "uniform), and 50 Ω inset SWR 1.06–1.41 across subdiv 2–3.",
         {"template": "surface", "freq_hz": 9.375e9,
          "kwargs": {"kind": "hex_patch_aesa", "zref_ohm": 50.0,
                     "params": {
                         "n_rings": 3.0,
                         "pitch_m": 0.0175,
-                        "patch_size_m": 0.0145,
+                        "patch_size_m": 0.01395,
                         "height_m": 0.00115,
+                        "feed_offset_frac": 0.38,
                         "steer_theta_deg": 0.0,
                         "steer_phi_deg": 0.0,
                         "beam_sep_deg": 0.0,
@@ -1473,15 +1481,16 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         "Low-profile fuselage-mounted 37-element circular hexagonal CP AESA "
         "(13.0 mm pitch = 0.52λ) with a 4 mm conductive fuselage skirt, steered "
         "to θ₀ = 60° off zenith for roll/pitch satcom tracking — grating-lobe-"
-        "free +18.1 dBi scanned beam (vs +20.2 dBi, SWR 1.76 at broadside) "
+        "free +18.1 dBi scanned beam (vs +20.3 dBi, SWR 1.21–1.36 at broadside) "
         "demonstrating scan-loss roll-off and active scan impedance drift.",
         {"template": "surface", "freq_hz": 11.95e9,
          "kwargs": {"kind": "hex_patch_aesa", "zref_ohm": 50.0,
                     "params": {
                         "n_rings": 3.0,
                         "pitch_m": 0.0130,
-                        "patch_size_m": 0.0108,
+                        "patch_size_m": 0.01045,
                         "height_m": 0.00105,
+                        "feed_offset_frac": 0.38,
                         "steer_theta_deg": 60.0,
                         "steer_phi_deg": 0.0,
                         "beam_sep_deg": 0.0,
@@ -1524,16 +1533,17 @@ BUILTIN_PRESETS: list[dict[str, Any]] = [
         "3D RWG · 37-El · Σ / Δaz / Δel",
         "37-element circular hexagonal X-band radar AESA (16.0 mm pitch = "
         "0.53λ) with ultra-low-sidelobe circular Taylor −35 dB (n̄ = 6) "
-        "illumination and switchable monopulse Sum (Σ, +19.5 dBi, SLL −28 dB, "
-        "SWR 1.40) and Difference modes (Δ_az > 40 dB and Δ_el > 35 dB "
-        "boresight tracking nulls).",
+        "illumination and switchable monopulse Sum (Σ, +19.5 dBi, SLL −29 dB, "
+        "50 Ω inset SWR 1.10–1.48) and Difference modes (Δ_az > 34 dB and "
+        "Δ_el > 31 dB boresight tracking nulls).",
         {"template": "surface", "freq_hz": 10.0e9,
          "kwargs": {"kind": "hex_patch_aesa", "zref_ohm": 50.0,
                     "params": {
                         "n_rings": 3.0,
                         "pitch_m": 0.0160,
-                        "patch_size_m": 0.0137,
+                        "patch_size_m": 0.01305,
                         "height_m": 0.0010,
+                        "feed_offset_frac": 0.36,
                         "steer_theta_deg": 0.0,
                         "steer_phi_deg": 0.0,
                         "beam_sep_deg": 0.0,

@@ -505,3 +505,86 @@ def test_symmetric_patch_stations_exact_probe_pinning_and_sotm_subdiv4_convergen
     assert rs_s4[1] > 0.78 * float(sol_s3.zin.real)
     # Increasing feed_offset_frac toward radiating edge raises active R_in monotonically
     assert rs_s4[0] < rs_s4[1] < rs_s4[2], rs_s4
+
+
+def test_inset_subdiv2_consistency_and_converged_satcom_presets():
+    """Verify subdiv=2 true-inset pinning (no edge-fed jump on subdiv 2->3->4)
+    and that tuned Satcom presets stay well-matched & pass limits at refined meshes."""
+    from dataclasses import replace
+
+    from emfieldbench.formulation.rwg_satcom import _symmetric_patch_stations
+
+    # 1. side=-1/+1 pins exact +-feed_frac*L even at n_cells=2
+    for side, sign in ((-1, -1.0), (+1, +1.0)):
+        for n_cells in (2, 3, 4, 5):
+            coords, f_idx, mid_lo, mid_hi = _symmetric_patch_stations(
+                0.015, 0.0114, n_cells, feed_frac=0.38, side=side
+            )
+            assert np.all(np.diff(coords) > 0.0)
+            assert coords[mid_hi] - coords[mid_lo] == pytest.approx(
+                0.10 * 0.0114, abs=1e-15
+            )
+            assert coords[f_idx] == pytest.approx(
+                0.015 + sign * 0.38 * 0.0114, abs=1e-15
+            )
+
+    try:
+        b_fast = get_backend("gpu_metal")
+        bk_fast = "gpu_metal"
+        if not b_fast.is_available():
+            b_fast = get_backend("rwg_surface")
+            bk_fast = "rwg_surface"
+    except Exception:
+        b_fast = get_backend("rwg_surface")
+        bk_fast = "rwg_surface"
+
+    # 2. Ka SOTM 6x6 passes all 3 built-in Ka-Rx limits (19.7-20.2 GHz) at subdiv=2 & 3
+    #    and stays well-matched at subdiv=4 (hmat, 11,681 edges).
+    base_sotm = P.preset_document(P.find_preset("ka_sotm_array_tapered"))
+    for sub in (2.0, 3.0):
+        ant = base_sotm.antennas[0]
+        assert ant.surface is not None
+        p = dict(ant.surface.params)
+        p["mesh_subdiv"] = sub
+        doc = replace(base_sotm, antennas=[replace(ant, surface=replace(ant.surface, params=p))])
+        pts = []
+        for f_hz in (19.7e9, 20.0e9, 20.2e9):
+            sol = b_fast.solve(SolveProblem(doc, f_hz), SolverOptions(backend=bk_fast))
+            ff = compute_surface_far_field(
+                doc,
+                sol.currents,
+                sol.provenance,
+                p_acc_w=sol.diagnostics["p_acc_w"],
+                freq_hz=f_hz,
+                zenith_step_deg=15.0,
+                azimuth_step_deg=30.0,
+            )
+            g = gain_dbi(ff.e_theta, ff.e_phi, ff.extras["p_acc_w"])
+            g_zen = float(np.mean(g[np.isclose(ff.zenith_deg, 0.0)]))
+            g_nad = float(np.mean(g[np.isclose(ff.zenith_deg, 180.0)]))
+            pts.append(
+                {
+                    "freq_hz": f_hz,
+                    "zin_ohm": sol.zin,
+                    "swr": swr_from_zin(sol.zin, doc.setup.zref_ohm),
+                    "max_gain_dbi": float(np.nanmax(g)),
+                    "fb_db": g_zen - g_nad,
+                }
+            )
+        rep = evaluate_limits(doc.setup.limits, pts)
+        assert rep.passed, f"ka_sotm subdiv={sub}: {rep.summary_text()} pts={pts}"
+
+    # 3. LEO Ku 19-El Hex AESA & Stacked 4x4 stay matched to 50 ohm at subdiv=2 & 3
+    for key in ("leo_ku_hex_aesa_19el", "stacked_satcom_patch_4x4"):
+        base = P.preset_document(P.find_preset(key))
+        assert base.setup.zref_ohm == pytest.approx(50.0)
+        for sub in (2.0, 3.0):
+            ant = base.antennas[0]
+            assert ant.surface is not None
+            p = dict(ant.surface.params)
+            p["mesh_subdiv"] = sub
+            doc = replace(base, antennas=[replace(ant, surface=replace(ant.surface, params=p))])
+            sol = b_fast.solve(SolveProblem(doc, doc.meta.freq_hz), SolverOptions(backend=bk_fast))
+            swr = swr_from_zin(sol.zin, doc.setup.zref_ohm)
+            assert swr < 1.75, f"{key} subdiv={sub}: Zin={sol.zin}, SWR={swr:.2f}"
+

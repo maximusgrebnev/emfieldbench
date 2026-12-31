@@ -40,11 +40,23 @@ def _unique_sorted(vals: list[float], tol: float = 1e-7) -> np.ndarray:
     return np.array(out, dtype=np.float64)
 
 
-def _refine_breaks(breaks: list[float], max_step: float) -> np.ndarray:
+def _refine_breaks(
+    breaks: list[float],
+    max_step: float,
+    *,
+    keep_unsplit: tuple[tuple[float, float], ...] = (),
+) -> np.ndarray:
     pts = _unique_sorted(breaks)
     out: list[float] = []
     for a, b in zip(pts[:-1], pts[1:], strict=True):
-        n = max(1, int(math.ceil((b - a) / max(max_step, 1e-6))))
+        # Never subdivide inside a protected probe-foot span [lo, hi]: inserting
+        # an intermediate vertex along the patch or ground edge while the vertical
+        # probe strip spans (lo, hi) as a single edge creates a non-conforming
+        # T-junction (severing current flow into the probe on finer meshes).
+        if any(a >= lo - 1e-9 and b <= hi + 1e-9 for lo, hi in keep_unsplit):
+            n = 1
+        else:
+            n = max(1, int(math.ceil((b - a) / max(max_step, 1e-6))))
         seg = np.linspace(a, b, n + 1)
         if not out:
             out.extend(float(v) for v in seg)
@@ -352,6 +364,7 @@ def build_patch_eshaped(
             0.5 * pw,
         ],
         max_dy,
+        keep_unsplit=((-0.5 * probe_w, 0.5 * probe_w),),
     )
 
     # Extend ground plate by 2 smooth rings around patch
@@ -464,6 +477,7 @@ def _add_truncated_patch_on_builder(
     ys_loc = _refine_breaks(
         [-half, -half + ch, -0.5 * probe_w, 0.5 * probe_w, half - ch, half],
         max_step,
+        keep_unsplit=((-0.5 * probe_w, 0.5 * probe_w),),
     )
 
     step = int(rot_90_steps) % 4
@@ -508,23 +522,37 @@ def _add_truncated_patch_on_builder(
             in_br = (xc > half - ch) and (yc < -half + ch)
 
             if rhcp_diag and in_tl:
-                # Truncate top-left corner (-half, +half): keep triangle below diagonal
-                # Diagonal connects (-half, half-ch) [v00] to (-half+ch, half) [v11]
-                # Keep v00, v10, v11!
-                mb.add_tri(_v(i, j), _v(i + 1, j), _v(i + 1, j + 1))
-                continue
+                # Truncate top-left corner (-half, +half) along y - x = 2*half - ch
+                s = (yc - xc) - (2.0 * half - ch)
+                if s > 1e-9:
+                    continue
+                if abs(s) <= 1e-9:
+                    mb.add_tri(_v(i, j), _v(i + 1, j), _v(i + 1, j + 1))
+                    continue
             if rhcp_diag and in_br:
-                # Truncate bottom-right corner (+half, -half): keep v00, v11, v01
-                mb.add_tri(_v(i, j), _v(i + 1, j + 1), _v(i, j + 1))
-                continue
+                # Truncate bottom-right corner (+half, -half) along x - y = 2*half - ch
+                s = (xc - yc) - (2.0 * half - ch)
+                if s > 1e-9:
+                    continue
+                if abs(s) <= 1e-9:
+                    mb.add_tri(_v(i, j), _v(i + 1, j + 1), _v(i, j + 1))
+                    continue
             if (not rhcp_diag) and in_bl:
-                # Truncate bottom-left (-half, -half): keep v10, v11, v01
-                mb.add_tri(_v(i + 1, j), _v(i + 1, j + 1), _v(i, j + 1))
-                continue
+                # Truncate bottom-left corner (-half, -half) along -x - y = 2*half - ch
+                s = (-xc - yc) - (2.0 * half - ch)
+                if s > 1e-9:
+                    continue
+                if abs(s) <= 1e-9:
+                    mb.add_tri(_v(i + 1, j), _v(i + 1, j + 1), _v(i, j + 1))
+                    continue
             if (not rhcp_diag) and in_tr:
-                # Truncate top-right (+half, +half): keep v00, v10, v01
-                mb.add_tri(_v(i, j), _v(i + 1, j), _v(i, j + 1))
-                continue
+                # Truncate top-right corner (+half, +half) along x + y = 2*half - ch
+                s = (xc + yc) - (2.0 * half - ch)
+                if s > 1e-9:
+                    continue
+                if abs(s) <= 1e-9:
+                    mb.add_tri(_v(i, j), _v(i + 1, j), _v(i, j + 1))
+                    continue
 
             # Regular square cell: keep symmetric diagonal split
             if (xc < 0.0) == (yc < 0.0):
@@ -589,8 +617,18 @@ def build_patch_truncated_cp(
     # Watertight finite ground plane sharing exact probe-foot coordinates
     half_g = 0.5 * gs
     g_step = max(gs / 8.0, 0.10 * lam)
-    xg = _refine_breaks([-half_g, -0.5 * ps, x_lo, x_hi, 0.5 * ps, half_g], g_step)
-    yg = _refine_breaks([-half_g, -0.5 * ps, y_lo, y_hi, 0.5 * ps, half_g], g_step)
+    xg_keep = ((min(x_lo, x_hi), max(x_lo, x_hi)),) if abs(x_hi - x_lo) > 1e-9 else ()
+    yg_keep = ((min(y_lo, y_hi), max(y_lo, y_hi)),) if abs(y_hi - y_lo) > 1e-9 else ()
+    xg = _refine_breaks(
+        [-half_g, -0.5 * ps, x_lo, x_hi, 0.5 * ps, half_g],
+        g_step,
+        keep_unsplit=xg_keep,
+    )
+    yg = _refine_breaks(
+        [-half_g, -0.5 * ps, y_lo, y_hi, 0.5 * ps, half_g],
+        g_step,
+        keep_unsplit=yg_keep,
+    )
     g_grid = mb.add_grid(xg, yg, 0.0)
 
     gx_lo = int(np.argmin(np.abs(xg - x_lo)))
@@ -683,6 +721,8 @@ def build_patch_seq_rot_array(
     patch_probes: list[tuple[tuple[int, int], tuple[float, float, float, float], complex]] = []
     xg_breaks: list[float] = [-0.5 * gs, 0.5 * gs]
     yg_breaks: list[float] = [-0.5 * gs, 0.5 * gs]
+    xg_keep_list: list[tuple[float, float]] = []
+    yg_keep_list: list[tuple[float, float]] = []
 
     for cx, cy, rot_step in elem_layout:
         p_pair, (x_lo, y_lo, x_hi, y_hi) = _add_truncated_patch_on_builder(
@@ -707,10 +747,14 @@ def build_patch_seq_rot_array(
         patch_probes.append((p_pair, (x_lo, y_lo, x_hi, y_hi), volt))
         xg_breaks.extend([cx - 0.5 * ps, x_lo, x_hi, cx + 0.5 * ps])
         yg_breaks.extend([cy - 0.5 * ps, y_lo, y_hi, cy + 0.5 * ps])
+        if abs(x_hi - x_lo) > 1e-9:
+            xg_keep_list.append((min(x_lo, x_hi), max(x_lo, x_hi)))
+        if abs(y_hi - y_lo) > 1e-9:
+            yg_keep_list.append((min(y_lo, y_hi), max(y_lo, y_hi)))
 
     g_step = max(gs / 10.0, 0.16 * lam)
-    xg = _refine_breaks(xg_breaks, g_step)
-    yg = _refine_breaks(yg_breaks, g_step)
+    xg = _refine_breaks(xg_breaks, g_step, keep_unsplit=tuple(xg_keep_list))
+    yg = _refine_breaks(yg_breaks, g_step, keep_unsplit=tuple(yg_keep_list))
     g_grid = mb.add_grid(xg, yg, 0.0)
 
     feed_specs_raw: list[tuple[tuple[int, int], complex]] = []

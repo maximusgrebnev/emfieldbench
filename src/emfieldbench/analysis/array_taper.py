@@ -401,20 +401,20 @@ def estimate_aesa_footprint(
     sub = max(1, min(4, int(round(mesh_subdiv))))
     et = str(element_type or "dual_feed_patch").strip().lower()
     if et == "stacked_patch":
-        tris_per_el = 62 if sub <= 2 else 112
-        edges_per_el = 92 if sub <= 2 else 166
+        tris_per_el = 96 if sub <= 2 else 136
+        edges_per_el = 142 if sub <= 2 else 200
     elif sub <= 1:
-        tris_per_el = 38
-        edges_per_el = 54
+        tris_per_el = 56
+        edges_per_el = 84
     elif sub == 2:
-        tris_per_el = 64 if nr >= 3 else 56
-        edges_per_el = 88 if nr >= 3 else 78
+        tris_per_el = 88
+        edges_per_el = 130
     elif sub == 3:
-        tris_per_el = 110
-        edges_per_el = 158
+        tris_per_el = 128
+        edges_per_el = 188
     else:
-        tris_per_el = 160
-        edges_per_el = 232
+        tris_per_el = 228
+        edges_per_el = 340
     est_tris = n_el * tris_per_el
     est_edges = n_el * edges_per_el
     ram_bytes = 16 * est_edges * est_edges

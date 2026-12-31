@@ -176,7 +176,7 @@ def build_conformal_cyl_patch(
     elem_phi_info: list[tuple[np.ndarray, int, int, int]] = []
     for pc in phi_centers:
         p_coords, f_ip, m_lo, m_hi = _symmetric_patch_stations(
-            pc, dphi_patch, m, feed_frac=0.25
+            pc, dphi_patch, m, feed_frac=0.25, side=-1
         )
         elem_phi_info.append((p_coords, f_ip, m_lo, m_hi))
         phi_breaks.extend(float(v) for v in p_coords)
@@ -566,7 +566,9 @@ def build_adaptive_null_array(
     x_breaks: list[float] = []
     elem_x_info: list[tuple[np.ndarray, int, int, int]] = []
     for xc in x_centers:
-        xs_p, f_ix, m_lo, m_hi = _symmetric_patch_stations(xc, pl, m, feed_frac=0.25)
+        xs_p, f_ix, m_lo, m_hi = _symmetric_patch_stations(
+            xc, pl, m, feed_frac=0.25, side=-1
+        )
         elem_x_info.append((xs_p, f_ix, m_lo, m_hi))
         x_breaks.extend(float(v) for v in xs_p)
 
