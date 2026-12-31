@@ -1868,6 +1868,8 @@ def test_configurable_rwg_edge_limit_settings_ram_bounds_and_ui(tmp_path: Path) 
     try:
         assert dlg.sl_max_rwg_edges.minimum() == MIN_SURFACE_RWG_EDGES
         assert dlg.sp_max_rwg_edges.value() == 8500
+        assert "Applies only to dense" in dlg.lbl_rwg_limit_desc.text()
+        assert "hmat" in dlg.lbl_rwg_limit_desc.text()
         assert "Default safe range" in dlg.lbl_rwg_limit_desc.text()
 
         dlg.sl_max_rwg_edges.setValue(10000)
@@ -1881,6 +1883,7 @@ def test_configurable_rwg_edge_limit_settings_ram_bounds_and_ui(tmp_path: Path) 
             assert "High memory" in dlg.lbl_rwg_limit_desc.text()
 
         dlg.retranslate_ui("ru")
+        assert "Применяется только к плотным" in dlg.lbl_rwg_limit_desc.text()
         assert "ОЗУ" in dlg.lbl_rwg_limit_desc.text()
     finally:
         dlg.close()

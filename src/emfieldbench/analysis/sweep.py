@@ -134,6 +134,8 @@ def sweep_frequencies(
     zenith_step_deg: float = DEFAULT_ZENITH_STEP_DEG,
     azimuth_step_deg: float = DEFAULT_AZIMUTH_STEP_DEG,
     progress_cb: Callable[[float], None] | None = None,
+    prebuilt_surface_mesh: Any = None,
+    precomputed_solution: tuple[float, Any] | None = None,
 ) -> SweepDataset:
     """Solve ``doc`` at each frequency; optionally compute the far field.
 
@@ -162,8 +164,8 @@ def sweep_frequencies(
         doc.has_surface and not any(a.wires for a in doc.antennas)
     )
     # AFB-13 Stage 3: cache invariant 3D RWG mesh/basis ONCE across the sweep
-    prebuilt_mesh = None
-    if is_native_surface and doc.primary_surface is not None:
+    prebuilt_mesh = prebuilt_surface_mesh
+    if prebuilt_mesh is None and is_native_surface and doc.primary_surface is not None:
         from ..formulation.rwg_meshes import build_surface_mesh_from_spec
 
         try:
@@ -181,18 +183,35 @@ def sweep_frequencies(
         or doc.has_surface
     )
 
+    cached_f: float | None = None
+    cached_sol: Any = None
+    if precomputed_solution is not None:
+        cached_f = float(precomputed_solution[0])
+        cached_sol = precomputed_solution[1]
+
     def _solve_one(_idx: int, f: float) -> SweepPoint:
         t0 = time.perf_counter()
-        extra = (
-            {"prebuilt_surface_mesh": prebuilt_mesh}
-            if prebuilt_mesh is not None
-            else {}
-        )
-        solution = backend.solve(
-            SolveProblem(document=doc, freq_hz=f),
-            SolverOptions(backend=backend_name, precision=precision, extra=extra),
-        )
-        solve_s = time.perf_counter() - t0
+        if (
+            cached_sol is not None
+            and cached_f is not None
+            and abs(f - cached_f) <= 1.0e-6 * max(abs(cached_f), 1.0)
+        ):
+            solution = cached_sol
+            timings = solution.diagnostics.get("timings_s") or {}
+            solve_s = float(
+                sum(v for v in timings.values() if isinstance(v, (int, float)))
+            )
+        else:
+            extra = (
+                {"prebuilt_surface_mesh": prebuilt_mesh}
+                if prebuilt_mesh is not None
+                else {}
+            )
+            solution = backend.solve(
+                SolveProblem(document=doc, freq_hz=f),
+                SolverOptions(backend=backend_name, precision=precision, extra=extra),
+            )
+            solve_s = time.perf_counter() - t0
         prov = solution.provenance
         if prov is None:  # pragma: no cover — backends must attach provenance
             raise ModelGuardError("solver returned no provenance — refusing a sweep point")

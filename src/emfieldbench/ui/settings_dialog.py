@@ -307,7 +307,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "cpu_threads_auto": "Auto ({n} cores)",
         "cpu_threads_single": "1 (Single-threaded)",
         "cpu_threads_n": "{n} threads",
-        "lbl_max_rwg_edges": "Max 3D Surface RWG Edges",
+        "lbl_max_rwg_edges": "Max 3D Surface RWG Edges (Dense Solvers)",
+        "rwg_scope_note": (
+            "Applies only to dense O(N²) solvers (RWG CPU, Metal GPU, CUDA GPU). "
+            "H-Matrix ACA (hmat) bypasses this cap (guarded at 80% host RAM)."
+        ),
         "rwg_ram_meta": (
             "Dense FP64 matrix ≈ {mat:.2f} GB (~{peak:.2f} GB peak) · "
             "Machine limit: {cap:,} edges ({ram})"
@@ -626,7 +630,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "cpu_threads_auto": "Авто ({n} ядер)",
         "cpu_threads_single": "1 (однопоточный)",
         "cpu_threads_n": "{n} потоков",
-        "lbl_max_rwg_edges": "Макс. рёбер RWG (3D-поверхности)",
+        "lbl_max_rwg_edges": "Макс. рёбер RWG (плотные решатели)",
+        "rwg_scope_note": (
+            "Применяется только к плотным O(N²) решателям (RWG CPU, Metal GPU, "
+            "CUDA GPU). H-Matrix ACA (hmat) обходит этот лимит (контроль до 80% ОЗУ)."
+        ),
         "rwg_ram_meta": (
             "Плотная матрица FP64 ≈ {mat:.2f} ГБ (~{peak:.2f} ГБ пик) · "
             "Лимит ПК: {cap:,} рёбер ({ram})"
@@ -1378,6 +1386,7 @@ class SettingsDialog(QDialog):
             ram_txt = self._tr("rwg_ram_gb", active).format(gb=self._sys_ram_gb)
         else:
             ram_txt = self._tr("rwg_ram_unknown", active)
+        scope = self._tr("rwg_scope_note", active)
         meta = self._tr("rwg_ram_meta", active).format(
             mat=mat_gb, peak=peak_gb, cap=cap, ram=ram_txt
         )
@@ -1395,6 +1404,7 @@ class SettingsDialog(QDialog):
             note_color = muted
             weight = "400"
         self.lbl_rwg_limit_desc.setText(
+            f"<span style='color:{muted};'>{scope}</span><br/>"
             f"<span style='color:{muted};'>{meta}</span><br/>"
             f"<span style='color:{note_color}; font-weight:{weight};'>{note}</span>"
         )

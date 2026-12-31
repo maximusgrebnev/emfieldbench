@@ -24,6 +24,7 @@ import datetime
 import math
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -113,6 +114,28 @@ def _ensure_windows_fullscreen_border(widget) -> bool:
     except Exception:  # noqa: BLE001 — native handles may vanish mid-transition
         # This is an optional platform workaround; never break window handling.
         return False
+
+
+def _fmt_calc_duration(seconds: float, *, live: bool = False) -> str:
+    """Format elapsed calculation duration concisely for the status banner."""
+    if not math.isfinite(seconds):
+        return "0.0 s"
+    secs = max(0.0, float(seconds))
+    if live:
+        if secs < 60.0:
+            return f"{secs:.1f} s"
+        mins, rem = divmod(int(secs), 60)
+        return f"{mins}m {rem:02d}s"
+    if secs < 0.0005:
+        return "<1 ms"
+    if secs < 1.0:
+        return f"{secs * 1000.0:.0f} ms"
+    if secs < 10.0:
+        return f"{secs:.2f} s"
+    if secs < 60.0:
+        return f"{secs:.1f} s"
+    mins, rem = divmod(secs, 60.0)
+    return f"{int(mins)}m {rem:04.1f}s"
 
 
 def default_documents_dir() -> Path:
@@ -445,6 +468,11 @@ def _make_workbench_class():
             self._stop_btn_timer = QTimer(self)
             self._stop_btn_timer.setSingleShot(True)
             self._stop_btn_timer.timeout.connect(self._on_long_calc_timeout)
+            self._calc_t0: float | None = None
+            self._last_calc_elapsed_s: float | None = None
+            self._calc_elapsed_timer = QTimer(self)
+            self._calc_elapsed_timer.setInterval(250)
+            self._calc_elapsed_timer.timeout.connect(self._on_calc_elapsed_tick)
             self._wire_click_edit_delay_ms: int = 240
             self._pending_wire_edit_cell: tuple[int, int] | None = None
             self._wire_click_edit_timer = QTimer(self)
@@ -2169,6 +2197,7 @@ def _make_workbench_class():
             self._cancel_auto_save()
             self._pending_analyze_kw = None
             self._stop_btn_timer.stop()
+            self._calc_elapsed_timer.stop()
             if self._chart_window is not None:
                 self._chart_window.close()
             if self._worker is not None and self._worker.isRunning():
@@ -2338,15 +2367,36 @@ def _make_workbench_class():
             w.request_cancel()
             self._sync_stop_button_ui()
             if hasattr(self, "pending_lbl"):
-                self.pending_lbl.setText(self.T("banner_stopping"))
+                self._update_solving_banner_label()
             return True
+
+        def _update_solving_banner_label(self) -> None:
+            if not hasattr(self, "pending_lbl"):
+                return
+            live_tag = ""
+            if self._calc_t0 is not None:
+                live_tag = (
+                    f" · {_fmt_calc_duration(time.perf_counter() - self._calc_t0, live=True)}"
+                )
+            if self._stop_requested:
+                self.pending_lbl.setText(f"{self.T('banner_stopping')}{live_tag}")
+            elif self._progress_pct > 0:
+                msg = self._progress_stage or self.T("banner_solving")
+                self.pending_lbl.setText(f"{msg}  {self._progress_pct}%{live_tag}")
+            else:
+                self.pending_lbl.setText(f"{self.T('banner_solving')}{live_tag}")
+
+        def _on_calc_elapsed_tick(self) -> None:
+            if self._banner_state != "solving" or self._calc_t0 is None:
+                self._calc_elapsed_timer.stop()
+                return
+            self._update_solving_banner_label()
 
         def _on_worker_progress(self, pct: int, stage: str) -> None:
             if self._banner_state != "solving" or self._stop_requested:
                 return
             self._set_progress_ui(True, pct, stage)
-            msg = stage or self.T("banner_solving")
-            self.pending_lbl.setText(f"{msg}  {self._progress_pct}%")
+            self._update_solving_banner_label()
 
         def _set_banner(self, state: str, detail: str = "") -> None:
             self._banner_state = state
@@ -2356,8 +2406,22 @@ def _make_workbench_class():
             else:
                 self._banner_error_detail = ""
             if state == "solving":
+                if self._calc_t0 is None:
+                    self._calc_t0 = time.perf_counter()
+                self._last_calc_elapsed_s = None
+                self._calc_elapsed_timer.start()
                 self._set_progress_ui(True, 0, self.T("banner_solving"))
             else:
+                self._calc_elapsed_timer.stop()
+                if state in ("synced", "synced_all", "stopped", "error"):
+                    if self._calc_t0 is not None:
+                        self._last_calc_elapsed_s = max(
+                            0.0, time.perf_counter() - self._calc_t0
+                        )
+                        self._calc_t0 = None
+                elif state in ("pending", "ready"):
+                    self._calc_t0 = None
+                    self._last_calc_elapsed_s = None
                 self._set_progress_ui(False, 0, "")
                 self._hide_stop_button()
             self._sync_banner()
@@ -2379,19 +2443,23 @@ def _make_workbench_class():
                 "error": "banner_error",
             }
             base_msg = self.T(key_map.get(state, "banner_ready"))
+            dur_tag = (
+                f" · {_fmt_calc_duration(self._last_calc_elapsed_s)}"
+                if (
+                    self._last_calc_elapsed_s is not None
+                    and state in ("synced", "synced_all", "stopped", "error")
+                )
+                else ""
+            )
             if state == "error" and self._banner_error_detail:
                 short = self._banner_error_detail.strip().splitlines()[0]
                 if len(short) > 84:
                     short = short[:81] + "…"
-                self.pending_lbl.setText(f"{base_msg} ({short})")
-            elif state == "solving" and self._stop_requested:
-                self.pending_lbl.setText(self.T("banner_stopping"))
-            elif state == "solving" and self._progress_pct > 0:
-                st_msg = self._progress_stage or base_msg
-                self.pending_lbl.setText(
-                    f"{st_msg}  {self._progress_pct}%")
+                self.pending_lbl.setText(f"{base_msg}{dur_tag} ({short})")
+            elif state == "solving":
+                self._update_solving_banner_label()
             else:
-                self.pending_lbl.setText(base_msg)
+                self.pending_lbl.setText(f"{base_msg}{dur_tag}")
             if hasattr(self, "banner_meta_lbl"):
                 if self.doc is None:
                     self.banner_meta_lbl.setText("")
@@ -12818,6 +12886,8 @@ def _make_workbench_class():
                 self.log("note: a computation is already running")
                 return False
             self._hide_stop_button()
+            self._calc_t0 = time.perf_counter()
+            self._last_calc_elapsed_s = None
             self._set_banner("solving")
             worker = ComputeWorker(
                 fn, parent=self, pass_progress=pass_progress)
@@ -12842,6 +12912,7 @@ def _make_workbench_class():
             if self._worker is w:
                 self._worker = None
                 self._hide_stop_button()
+                self._calc_elapsed_timer.stop()
             if w is not None:
                 w.deleteLater()
             if self._banner_state != "solving":
@@ -13043,19 +13114,29 @@ def _make_workbench_class():
                 if is_surf:
                     spec = doc.primary_surface
                     assert spec is not None
-                    s_verts, s_tris, s_edges, s_feeds, _s_meta = (
-                        build_surface_mesh_from_spec(spec, doc.meta.freq_hz)
+                    s_prebuilt = build_surface_mesh_from_spec(
+                        spec, doc.meta.freq_hz
                     )
+                    s_verts, s_tris, s_edges, s_feeds, _s_meta = s_prebuilt
                     model = None
                     n_seg = len(s_edges)
                 else:
+                    s_prebuilt = None
                     s_verts = s_tris = s_edges = s_feeds = None
                     model = discretize_document(doc, freq_hz)
                     n_seg = int(model.n_segments)
 
+                sol_extra = (
+                    {"prebuilt_surface_mesh": s_prebuilt}
+                    if s_prebuilt is not None
+                    else {}
+                )
                 sol = get_backend(eff_backend).solve(
                     SolveProblem(document=doc, freq_hz=freq_hz),
-                    SolverOptions(backend=eff_backend, precision="fp64"))
+                    SolverOptions(
+                        backend=eff_backend, precision="fp64", extra=sol_extra
+                    ),
+                )
                 report_progress(14, lbl_p2)
                 prov = sol.provenance
                 solve_payload = {
@@ -13099,6 +13180,7 @@ def _make_workbench_class():
                         rear_sector_deg=float(doc.setup.fb_rear_sector_deg),
                         progress_cb=lambda f: report_progress(
                             14 + int(34 * f), lbl_p2),
+                        surface_mesh=s_prebuilt,
                     )
                 else:
                     s_cents = s_j_tri = s_j_mag = s_rho_tri = s_hotspots = None
@@ -13145,6 +13227,7 @@ def _make_workbench_class():
                         precomputed_p_rad=pre_prad,
                         progress_cb=lambda f: report_progress(
                             48 + int(p3_span * f), lbl_p3),
+                        surface_mesh=s_prebuilt,
                     )
                 else:
                     ds3 = compute_far_field(
@@ -13184,6 +13267,7 @@ def _make_workbench_class():
                                 zenith_deg=zen_el, azimuth_deg=az_el,
                                 rear_sector_deg=float(doc.setup.fb_rear_sector_deg),
                                 precomputed_p_rad=pre_prad,
+                                surface_mesh=s_prebuilt,
                             )
                         else:
                             ds2_el = compute_far_field(
@@ -13224,6 +13308,8 @@ def _make_workbench_class():
                         azimuth_step_deg=15.0,
                         progress_cb=lambda f: report_progress(
                             78 + int(20 * f), lbl_sw),
+                        prebuilt_surface_mesh=s_prebuilt,
+                        precomputed_solution=(freq_hz, sol),
                     )
                 report_progress(100, lbl_p3)
 
@@ -13547,8 +13633,16 @@ def _make_workbench_class():
                     str(r.get("metric", "")) in ("gain_dbi", "fb_db")
                     for r in (doc.setup.limits or ())
                 )
+                is_surf = bool(
+                    doc.has_surface and not any(a.wires for a in doc.antennas)
+                )
+                eff_backend = (
+                    backend
+                    if (is_surf and backend in ("gpu_metal", "gpu_dense", "hmat", "auto"))
+                    else ("rwg_surface" if is_surf else backend)
+                )
                 ds = sweep_frequencies(
-                    doc, freqs, backend_name=backend,
+                    doc, freqs, backend_name=eff_backend,
                     far_field=need_ff,
                     zenith_step_deg=10.0,
                     azimuth_step_deg=15.0,

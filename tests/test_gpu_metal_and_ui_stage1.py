@@ -753,3 +753,55 @@ def test_single_default_solver_from_settings_applied_initially(tmp_path):
         assert win.backend_combo.current_backend() == "galerkin_dense"
     finally:
         win.close()
+
+
+def test_banner_shows_live_and_final_calculation_time() -> None:
+    """Status banner shows live elapsed time while solving and final duration when done."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from emfieldbench.ui.main_window import _fmt_calc_duration, build_main_window
+
+    assert _fmt_calc_duration(0.0001) == "<1 ms"
+    assert _fmt_calc_duration(0.142) == "142 ms"
+    assert _fmt_calc_duration(6.84) == "6.84 s"
+    assert _fmt_calc_duration(18.4) == "18.4 s"
+    assert _fmt_calc_duration(77.0) == "1m 17.0s"
+    assert _fmt_calc_duration(12.34, live=True) == "12.3 s"
+    assert _fmt_calc_duration(65.9, live=True) == "1m 05s"
+
+    app = QApplication.instance() or QApplication([])
+    win = build_main_window(
+        settings=AppSettings(default_backend="galerkin_pws"),
+        auto_compute=False,
+    )
+    try:
+        win._load_preset_by_key("dipole_20m", force_auto=False)
+        app.processEvents()
+        # Real solve populates final elapsed time on the green banner
+        assert win.analyze_all(include_sweep=False) is True
+        assert "·" in win.pending_lbl.text()  # live solving timer visible
+        assert win.wait_for_work(timeout_ms=30_000) is True
+        app.processEvents()
+        assert win._last_calc_elapsed_s is not None
+        assert win._last_calc_elapsed_s >= 0.0
+        dur_txt = _fmt_calc_duration(win._last_calc_elapsed_s)
+        assert dur_txt in win.pending_lbl.text()
+        assert "Synced" in win.pending_lbl.text()
+
+        # Preserved across language switch
+        win.set_lang("ru")
+        app.processEvents()
+        assert dur_txt in win.pending_lbl.text()
+        assert "Синхронизировано" in win.pending_lbl.text()
+
+        # Cleared when model becomes pending (edited)
+        win.set_lang("en")
+        win._set_banner("pending")
+        app.processEvents()
+        assert win._last_calc_elapsed_s is None
+        assert "Not synced" in win.pending_lbl.text()
+        assert dur_txt not in win.pending_lbl.text()
+    finally:
+        win.close()
+

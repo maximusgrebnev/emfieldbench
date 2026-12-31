@@ -505,7 +505,7 @@ def test_gui_offscreen_legend_band_ribbon_tdr_waterfall_and_load_cards():
         app.processEvents()
         assert win.load_cards_strip.isVisible() is False
         _f1, _f2, _n, surf_b = win._resolve_waterfall_context()
-        assert surf_b in ("rwg_surface", "gpu_metal", "gpu_dense")
+        assert surf_b in ("rwg_surface", "gpu_metal", "gpu_dense", "hmat")
     finally:
         win.close()
         app.processEvents()

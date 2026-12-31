@@ -320,3 +320,105 @@ def test_hybrid_rust_pws_near_pairs_overwrite_fp64_parity() -> None:
 
     rel = float(np.linalg.norm(z_rs - z_py) / max(np.linalg.norm(z_py), 1e-15))
     assert rel < 1e-13, f"hybrid Rust near-pair overwrite rel err={rel:.3e}"
+
+
+def test_rwg_hmat_equilibrated_ilu_sweep_stability_and_retry(monkeypatch) -> None:
+    """Equilibrated near-ILU stays stable across sweeps and retries unstable factors."""
+    doc = preset_document(find_preset("leo_ku_hex_aesa_19el"))
+    freqs = [10.5e9, 11.5128e9, 11.7e9, 12.3e9, 12.9e9]
+
+    # Pre-solve center frequency and verify sweep_frequencies reuses it + prebuilt mesh
+    prebuilt = build_surface_mesh_from_spec(doc.primary_surface, doc.meta.freq_hz)
+    hmat = get_backend("hmat")
+    sol_center = hmat.solve(
+        SolveProblem(doc, 11.7e9),
+        SolverOptions(backend="hmat", extra={"prebuilt_surface_mesh": prebuilt}),
+    )
+    ex = sol_center.diagnostics["solver_extra"]
+    assert ex["precond"] == "near_ilu"
+    assert ex["ilu_stability_err"] < 50.0
+    assert ex["ilu_attempt"] == 1
+    assert ex["ilu_diag_shift"] == 0.0
+
+    # Verify adaptive retry path when stage-1 spilu throws or returns a blown-up factor
+    import scipy.sparse.linalg as spla
+
+    orig_spilu = spla.spilu
+    spilu_calls = 0
+
+    def _flaky_spilu(*args, **kwargs):
+        nonlocal spilu_calls
+        spilu_calls += 1
+        if spilu_calls == 1:
+            raise RuntimeError("Factor is exactly singular")
+        return orig_spilu(*args, **kwargs)
+
+    monkeypatch.setattr(spla, "spilu", _flaky_spilu)
+    sol_retry = hmat.solve(
+        SolveProblem(doc, 12.9e9),
+        SolverOptions(backend="hmat", extra={"prebuilt_surface_mesh": prebuilt}),
+    )
+    monkeypatch.setattr(spla, "spilu", orig_spilu)
+    assert spilu_calls >= 2
+    assert sol_retry.diagnostics["solver_extra"]["precond"] == "near_ilu"
+    assert sol_retry.diagnostics["solver_extra"]["ilu_attempt"] >= 2
+    assert sol_retry.diagnostics["solve_residual_rel"] <= 1e-4
+
+    # Full multi-frequency sweep (reusing prebuilt mesh + cached center solution)
+    solve_calls = 0
+    orig_solve = hmat.solve
+
+    def _counting_solve(problem, options):
+        nonlocal solve_calls
+        solve_calls += 1
+        return orig_solve(problem, options)
+
+    monkeypatch.setattr(hmat, "solve", _counting_solve)
+    ds = sweep_frequencies(
+        doc,
+        freqs,
+        backend_name="hmat",
+        prebuilt_surface_mesh=prebuilt,
+        precomputed_solution=(11.7e9, sol_center),
+    )
+    assert len(ds.points) == len(freqs)
+    assert solve_calls == len(freqs) - 1, (
+        f"expected center frequency to be reused (4 solves), got {solve_calls}"
+    )
+    assert abs(ds.points[2].zin_ohm - sol_center.zin) == 0.0
+    for pt in ds.points:
+        assert np.isfinite(pt.zin_ohm.real) and np.isfinite(pt.zin_ohm.imag)
+        assert pt.zin_ohm.real > 0.0
+
+
+def test_rwg_hmat_pattern_waterfall_support_and_mesh_cache(monkeypatch) -> None:
+    """Pattern Waterfall supports backend='hmat' on 3D surfaces and caches mesh once."""
+    from emfieldbench.analysis.waterfall import compute_pattern_waterfall
+
+    doc = preset_document(find_preset("surface_bowtie_2450"))
+    freqs = [doc.meta.freq_hz * 0.98, doc.meta.freq_hz * 1.02]
+
+    orig_build = rwg_meshes_mod.build_surface_mesh_from_spec
+    calls = 0
+
+    def _counting_build(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return orig_build(*args, **kwargs)
+
+    monkeypatch.setattr(rwg_meshes_mod, "build_surface_mesh_from_spec", _counting_build)
+    wf_hmat = compute_pattern_waterfall(
+        doc, freqs, cut="E", step_deg=30.0, backend_name="hmat"
+    )
+    assert calls == 1, f"expected 1 mesh build across 2-pt waterfall, got {calls}"
+    assert wf_hmat.backend == "hmat"
+    assert wf_hmat.gain_dbi.shape == (2, 12)
+    assert np.all(np.isfinite(wf_hmat.gain_dbi))
+
+    wf_ref = compute_pattern_waterfall(
+        doc, freqs, cut="E", step_deg=30.0, backend_name="rwg_surface"
+    )
+    max_dg = float(np.max(np.abs(wf_hmat.gain_dbi - wf_ref.gain_dbi)))
+    assert max_dg < 0.05, f"waterfall hmat vs rwg_surface max |ΔG|={max_dg:.4f} dB"
+
+

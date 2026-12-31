@@ -40,10 +40,48 @@ from .partition import Block, admissible
 
 __all__ = [
     "ClusterNode",
+    "NearIluPreconditioner",
     "RwgHierarchicalOperator",
     "build_rwg_cluster_tree",
     "spatial_rwg_edge_blocks",
 ]
+
+
+@dataclass
+class NearIluPreconditioner:
+    """Symmetrically equilibrated sparse near-block ILU preconditioner.
+
+    Applies ``M^-1 v = D^{-1/2} (U^-1 L^-1 (D^{-1/2} v))`` where
+    ``D = diag(|Z_ii|)``. Symmetric diagonal equilibration eliminates the
+    10x-100x self-impedance scale disparity between fine feed/probe triangles
+    and coarse ground/patch triangles in 3D RWG EFIE, preventing SuperLU
+    threshold-dropping pivot blowup (``||U^-1|| ~ 10^12``) while also cutting
+    ILU fill-in and factorization time.
+    """
+
+    ilu: Any
+    inv_sqrt_diag: np.ndarray
+    drop_tol: float
+    fill_factor: int
+    diag_shift: float = 0.0
+    stability_err: float = 0.0
+    attempt: int = 1
+
+    @property
+    def L(self):  # noqa: N802 — SuperLU compatibility
+        return self.ilu.L
+
+    @property
+    def U(self):  # noqa: N802 — SuperLU compatibility
+        return self.ilu.U
+
+    @property
+    def nnz(self) -> int:
+        return int(self.ilu.L.nnz + self.ilu.U.nnz)
+
+    def solve(self, v: np.ndarray) -> np.ndarray:
+        s = self.inv_sqrt_diag
+        return s * self.ilu.solve(s * np.asarray(v, dtype=np.complex128))
 
 _IMAGE_FLIP = np.array([1.0, 1.0, -1.0], dtype=np.float64)
 _MAX_CLUSTER_KR = 6.0 * math.pi
@@ -560,21 +598,98 @@ class RwgHierarchicalOperator:
         k_keep: int = 48,
         drop_tol: float = 1.0e-2,
         fill_factor: int = 10,
-    ):
-        """Factor a sparse near-block ILU preconditioner (cached on this operator)."""
+        max_stability_err: float = 50.0,
+    ) -> NearIluPreconditioner:
+        """Factor a symmetrically equilibrated near-block ILU preconditioner.
+
+        Uses symmetric diagonal equilibration ``D^{-1/2} Z_near D^{-1/2}``
+        (preserving ``Z = Z^T``) followed by a fast deterministic sparse
+        residual stability check ``||Z_near M^-1 u - u|| / ||u||``. If an
+        indefinite near-resonant EFIE frequency triggers an unstable ILU
+        triangular factor or singular pivot, automatically retries along a
+        tighter-fill / passive-damping stabilization ladder.
+        """
         key = (int(k_keep), float(drop_tol), int(fill_factor))
         cached = self._near_ilu_cache.get(key)
         if cached is not None:
             return cached
         z_sp = self.extract_near_sparse(k_keep=k_keep)
-        ilu = spla.spilu(
-            z_sp,
-            drop_tol=float(drop_tol),
-            fill_factor=int(fill_factor),
-            permc_spec="MMD_AT_PLUS_A",
+        m = z_sp.shape[0]
+        abs_d = np.maximum(np.abs(z_sp.diagonal()), 1.0e-30)
+        inv_sqrt = 1.0 / np.sqrt(abs_d)
+        d_inv = sp.diags(inv_sqrt, format="csc")
+        z_eq = (d_inv @ z_sp @ d_inv).tocsc()
+
+        # Deterministic unit probe vector for O(nnz) ILU stability verification
+        rng = np.random.default_rng(0x52574749)
+        probe = rng.standard_normal(m) + 1j * rng.standard_normal(m)
+        probe /= max(float(np.linalg.norm(probe)), 1.0e-30)
+
+        dt0 = float(drop_tol)
+        ff0 = int(fill_factor)
+        ladder: list[tuple[float, int, float]] = [
+            (dt0, ff0, 0.0),
+            (min(dt0, 3.0e-3), max(ff0, 16), 0.0),
+            (min(dt0, 1.0e-3), max(ff0, 24), 0.0),
+            (min(dt0, 5.0e-3), max(ff0, 16), 0.02),
+            (max(dt0, 1.0e-2), max(ff0, 12), 0.05),
+        ]
+        # Deduplicate ladder stages while preserving order
+        seen_stages: set[tuple[float, int, float]] = set()
+        stages: list[tuple[float, int, float]] = []
+        for st in ladder:
+            if st not in seen_stages:
+                seen_stages.add(st)
+                stages.append(st)
+
+        best: NearIluPreconditioner | None = None
+        last_exc: Exception | None = None
+        for attempt_idx, (dt, ff, damp) in enumerate(stages, start=1):
+            mat = (
+                z_eq
+                if damp == 0.0
+                else (z_eq + sp.diags(np.full(m, damp, dtype=np.float64), format="csc"))
+            )
+            try:
+                ilu = spla.spilu(
+                    mat,
+                    drop_tol=dt,
+                    fill_factor=ff,
+                    permc_spec="MMD_AT_PLUS_A",
+                )
+                y = inv_sqrt * ilu.solve(inv_sqrt * probe)
+                sp_err = float(np.linalg.norm(z_sp @ y - probe))
+            except Exception as exc:
+                last_exc = exc
+                continue
+            if not math.isfinite(sp_err):
+                continue
+            cand = NearIluPreconditioner(
+                ilu=ilu,
+                inv_sqrt_diag=inv_sqrt,
+                drop_tol=dt,
+                fill_factor=ff,
+                diag_shift=damp,
+                stability_err=sp_err,
+                attempt=attempt_idx,
+            )
+            if best is None or sp_err < best.stability_err:
+                best = cand
+            if sp_err <= float(max_stability_err):
+                self._near_ilu_cache[key] = cand
+                return cand
+
+        if best is not None and best.stability_err < 1.0e4:
+            self._near_ilu_cache[key] = best
+            return best
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError(
+            f"near-ILU failed stability check across {len(stages)} stages "
+            f"(best sp_err={best.stability_err:.2e})"
+            if best is not None
+            else "near-ILU produced non-finite factors"
         )
-        self._near_ilu_cache[key] = ilu
-        return ilu
 
     def eval_block(self, row_edges: np.ndarray, col_edges: np.ndarray) -> np.ndarray:
         """Evaluate an exact ``(len(row_edges), len(col_edges))`` RWG sub-block."""

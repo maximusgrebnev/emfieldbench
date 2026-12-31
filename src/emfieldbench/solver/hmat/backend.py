@@ -220,6 +220,7 @@ class HmatBackend(ReferenceDenseBackend):
             t_pre0 = time.perf_counter()
             precond_mode = precond_req
             ilu_nnz = 0
+            ilu_meta: dict[str, object] = {}
             if precond_req in ("ilu", "auto"):
                 try:
                     ilu_obj = op.build_near_ilu(
@@ -227,13 +228,21 @@ class HmatBackend(ReferenceDenseBackend):
                         drop_tol=ilu_drop_tol,
                         fill_factor=ilu_fill,
                     )
-                    ilu_nnz = int(ilu_obj.L.nnz + ilu_obj.U.nnz)
+                    ilu_nnz = int(ilu_obj.nnz)
+                    ilu_meta = {
+                        "ilu_drop_tol_used": float(ilu_obj.drop_tol),
+                        "ilu_fill_used": int(ilu_obj.fill_factor),
+                        "ilu_diag_shift": float(ilu_obj.diag_shift),
+                        "ilu_stability_err": float(ilu_obj.stability_err),
+                        "ilu_attempt": int(ilu_obj.attempt),
+                    }
                     apply_pre = ilu_obj.solve
                     precond_mode = "near_ilu"
-                except Exception:
-                    # Honest fallback to Block-SGS if ILU hits a singular pivot
+                except Exception as exc:
+                    # Honest fallback to Block-SGS if ILU hits an unrecoverable pivot
                     apply_pre = lambda v: op.apply_precond(v, mode="sgs")  # noqa: E731
                     precond_mode = "sgs_fallback"
+                    ilu_meta = {"ilu_fallback_reason": str(exc)}
             elif precond_req == "none":
                 apply_pre = None
             else:
@@ -358,6 +367,7 @@ class HmatBackend(ReferenceDenseBackend):
                     "max_rank": max_rank,
                     "precond": precond_mode,
                     "ilu_nnz": ilu_nnz,
+                    **ilu_meta,
                     "gmres_rtol": gmres_rtol,
                     "residual_gate": res_gate,
                     "approx_stats": stats,

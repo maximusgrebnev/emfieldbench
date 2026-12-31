@@ -154,19 +154,36 @@ def compute_pattern_waterfall(
     is_surface = bool(doc.has_surface and not any(a.wires for a in doc.antennas))
     if is_surface:
         resolved = "rwg_surface" if backend_name is None else str(backend_name)
-        if resolved not in ("rwg_surface", "gpu_metal", "gpu_dense", "auto"):
+        if resolved not in ("rwg_surface", "gpu_metal", "gpu_dense", "hmat", "auto"):
             raise ModelGuardError(f"invalid backend for surface: {resolved!r}")
     else:
         resolved = "galerkin_pws" if backend_name is None else str(backend_name)
     backend = get_backend(resolved)
-    use_seq = resolved in ("gpu_dense", "gpu_metal", "rwg_surface") or is_surface
+    use_seq = resolved in ("gpu_dense", "gpu_metal", "rwg_surface", "hmat") or is_surface
+
+    # Cache invariant 3D RWG surface mesh once across all waterfall frequencies
+    prebuilt_mesh = None
+    if is_surface and doc.primary_surface is not None:
+        from ..formulation.rwg_meshes import build_surface_mesh_from_spec
+
+        try:
+            prebuilt_mesh = build_surface_mesh_from_spec(
+                doc.primary_surface, doc.meta.freq_hz
+            )
+        except ValueError as exc:
+            raise ModelGuardError(str(exc)) from exc
 
     def _eval_one(_idx: int, f_hz: float):
         if cancel_event is not None and cancel_event.is_set():
             raise ComputeCancelled("pattern waterfall cancelled")
+        extra = (
+            {"prebuilt_surface_mesh": prebuilt_mesh}
+            if prebuilt_mesh is not None
+            else {}
+        )
         sol = backend.solve(
             SolveProblem(document=doc, freq_hz=f_hz),
-            SolverOptions(backend=resolved, precision=precision),
+            SolverOptions(backend=resolved, precision=precision, extra=extra),
         )
         prov = sol.provenance
         if is_surface:
@@ -179,6 +196,7 @@ def compute_pattern_waterfall(
                 zenith_deg=zen,
                 azimuth_deg=az,
                 precomputed_p_rad=(0.0, None),
+                surface_mesh=prebuilt_mesh,
             )
         else:
             model = discretize_document(doc, f_hz)
