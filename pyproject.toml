@@ -93,6 +93,12 @@ exclude = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.uv]
+# cryptography >= 49 dropped macOS x86_64/universal2 wheels, causing source
+# builds linked against runner-local Homebrew OpenSSL that break frozen .app
+# portability on Intel Macs. Pin 48.x for statically-linked universal2 wheels.
+constraint-dependencies = ["cryptography<49"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
