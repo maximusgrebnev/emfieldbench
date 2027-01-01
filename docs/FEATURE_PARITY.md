@@ -7,11 +7,12 @@ I/O, and desktop/CLI workbench workflows.
 
 **Milestone tags follow the revised roadmap in [PLAN.md §7](../PLAN.md) & [ROADMAP.md](../ROADMAP.md) (M0–M12).**
 Solver-research milestones M3–M7 run in parallel with product work and feed
-integration in M8–M9; `v0.2.0` (`AFB-01`…`AFB-10`) and `AFB-12` (Rust native
-kernels) have shipped; upcoming tracks cover scale/trust/dielectric MoM
-(`v0.3.x`, M10 Pt 2), external volumetric FEM/FDTD (`Palace` / `openEMS`) +
-commercial PCB/dielectric/enclosure/chip-routing ecosystem (`v0.4.0`, M11), and
-first-party native Rust/Metal/CUDA 3D FEM & FDTD engines (`v1.0+`, M12).
+integration in M8–M9; `v0.2.0` (`AFB-01`…`AFB-10`) and **`v0.3.0`** (`AFB-11`…`AFB-15`:
+CAD import & custom AESA, Rust native kernels, 40k-edge 3D RWG H-Matrix, 1-click
+mesh convergence & 9 hardware benchmarks, and native PMCHWT / 2.5D multilayer PCB
+MoM) have shipped; upcoming tracks cover external volumetric FEM/FDTD (`Palace` /
+`openEMS`) + commercial PCB/dielectric/enclosure/chip-routing ecosystem (`v0.4.0`,
+M11), and first-party native Rust/Metal/CUDA 3D FEM & FDTD engines (`v1.0+`, M12).
 
 Legend: **M0–M12** = milestones · 🆕 = modern workbench extension · ⚠️ = semantic
 difference to document · ❌ = deliberately out of scope (see notes).
@@ -19,10 +20,13 @@ difference to document · ❌ = deliberately out of scope (see notes).
 ## Recent Shipped Updates
 
 - **PWS-3.0** — `galerkin_pws` is the default wire solver; FP64 multi-core CPU parallel reference path (`core/parallel.py`).
-- **3D RWG solid surfaces** — `rwg_surface` backend with **20 parametric templates** (patches, E-shaped & truncated-corner CP patches, 2×2 sequential-rotation CP array, 77 GHz series-fed radar array, Vivaldi TSA & egg-crate UWB array, airborne conformal cylindrical & adaptive nulling arrays, bowtie, strip, corner reflector, parabolic dish, hexagonal patch AESA, stacked patch array, Taylor-tapered SOTM phased array, isoflux TT&C, CubeSat turnstile, offset reflector + horn, GNSS choke-ring patch), layered 3D Surface Editor (layers, explode slider, 3D surface current phase animation), hardware-aware configurable RWG dense edge cap (`6,000–32,000`, default `8,500`), and `AFB-11` headless `.stl`/`.obj` import & custom arbitrary-ring AESA core.
-- **Full-GPU Acceleration** — Apple Silicon Metal (`gpu_metal`) and NVIDIA CUDA FP64 (`gpu_dense`) across PWS wires, RWG 3D surfaces, and 3D far-field evaluation.
-- **96 presets** across 10 antenna-type groups (Dipoles, Monopoles & Verticals, Loops, Yagi-Uda & Parasitic, Reflector & Aperture, Microstrip & Patch, Helical & Spiral, Broadband & Traveling-Wave, Driven Arrays, Phased Arrays).
-- **`v0.2.0` Design-Iteration Workbench (`AFB-01`…`AFB-10`, 10/10 shipped)** — In-file Git revisions (`History` tab), Pass/Fail limit masks, Feedline/Balun & 3D phase animation/hotspots, Dynamic Parameter Scrub, Multi-Port `S`-parameters & MIMO ECC/DG/TARC, Tolerance Tornado & Monte Carlo yield, TDR & Morlet CWT spectrogram, interactive legend strip / band ribbon / load sparkline cards / PyVista 3D Pattern Waterfall, VNA `.s1p` live overlay & vector phasing alignment, and built-in **AI Copilot** (default Right sidebar; Left = Context Help) + local stdio **MCP server** (`emfieldbench mcp`, 19 tools, 3 RF guide resources, 7 workflow prompts).
+- **3D RWG solid surfaces & CAD Import (`AFB-11`)** — `rwg_surface` backend with **25 parametric templates** (patches, inset & Dual-PCB stacked substrate patches, ceramic DRA, corporate-feed arrays & power dividers, E-shaped & truncated-corner CP patches, 2×2 sequential-rotation CP array, 77 GHz series-fed radar array, Vivaldi TSA & egg-crate UWB array, airborne conformal cylindrical & adaptive nulling arrays, bowtie, strip, corner reflector, parabolic dish, hexagonal patch AESA, Taylor-tapered SOTM phased array, isoflux TT&C, CubeSat turnstile, offset reflector + horn, GNSS choke-ring patch), layered 3D Surface Editor (layers, explode slider, 3D surface current phase animation), hardware-aware configurable RWG dense edge cap (`6,000–32,000`, default `8,500`), plus GUI & CLI `.stl`/`.obj` CAD import (`ui/cad_import_dialog.py`) and custom arbitrary-ring AESA (`1..12` rings).
+- **Native Rust Kernels (`AFB-12`) & 40k-Edge 3D RWG H-Matrix (`AFB-13`)** — zero-dependency Rust `cdylib` (`native/emfieldbench_native/`, ABI v3: `12.2×–22.6×` RWG, `70.1×–161.5×` Sommerfeld `Q`, `19.0×–22.8×` `matrix_free`) + multi-level symmetric 3D RWG H-Matrix (`hmat`) solving 469-el / 39,790-edge AESAs in `35.6 s` (`2.71 GB` vs `25.33 GB` dense) with automatic `AutoBackend` overflow routing.
+- **Engineering Trust, 1-Click Mesh Convergence & 9 Hardware Benchmarks (`AFB-14`)** — clickable banner `Trusted / Caution / Warning` Validity Audit pill, `verify-mesh` (`~1.4×` refinement + `Apply Refined Mesh`), `report --verify-mesh` PDF dossier, and 9 SHA-256 measured IEEE/NBS hardware cards (`hw-001`…`hw-009`: 8 PASS + 1 honest volumetric refusal `hw-009`).
+- **Native Dielectric PMCHWT & 2.5D Multilayer PCB MoM (`AFB-15`)** — coupled `(J_s, M_s)` homogeneous 3D dielectric `pmchwt_rwg` (`dielectric_dra` + analytical Mie 1908 oracle `mie-rcs`) and arbitrary $L$-layer grounded-substrate / Dual-PCB `multilayer_25d_mom` (Michalski–Zheng Formulation C + deformed Sommerfeld contour + $\text{TM}_0$ closure) backed by a **22-material commercial & GOST RF substrate catalog**, interactive GUI **Stackup** editor, and **14 `Trusted` presets** in `Dielectric & PCB Substrates`.
+- **Full-GPU Acceleration** — Apple Silicon Metal (`gpu_metal`) and NVIDIA CUDA FP64 / Mixed-IR (`gpu_dense`) across PWS wires, RWG 3D surfaces, and 3D far-field evaluation.
+- **113 presets** across **11** antenna-type groups (Dielectric & PCB Substrates, Phased Arrays, Driven Arrays, Microstrip & Patch, Dipoles, Monopoles & Verticals, Loops, Yagi-Uda & Parasitic, Reflector & Aperture, Helical & Spiral, Broadband & Traveling-Wave).
+- **`v0.2.0` Design-Iteration Workbench (`AFB-01`…`AFB-10`, 10/10 shipped)** — In-file Git revisions (`History` tab), Pass/Fail limit masks, Feedline/Balun & 3D phase animation/hotspots, Dynamic Parameter Scrub, Multi-Port `S`-parameters & MIMO ECC/DG/TARC, Tolerance Tornado & Monte Carlo yield, TDR & Morlet CWT spectrogram, interactive legend strip / band ribbon / load sparkline cards / PyVista 3D Pattern Waterfall, VNA `.s1p` live overlay & vector phasing alignment, and built-in **AI Copilot** (default Right sidebar; Left = Context Help; **18** `/` commands) + **MCP server** (`emfieldbench mcp`: `stdio`/`streamable-http`/`sse`, **26** tools, **5** RF guide resources, **9** workflow prompts, **1-click installer for 8 clients**).
 - **Dedicated Ground tab** — 10 ITU-R P.527 terrain profiles + 3D Move/Rotate steppers.
 - **Interactive Circuit Schematic** + 9-column Lumped Loads table + Excel/CSV wire I/O + Compare Solvers + Detach / Full-Screen charts + unified Export dropdown.
 
@@ -99,7 +103,7 @@ difference to document · ❌ = deliberately out of scope (see notes).
 | Auto check wires (crossed/duplicate, error list, Tab-to-wire) | Same diagnostics + connectivity/insulation/ground-proximity checks 🆕 | M2 | Jump-to-wire in GUI |
 | Undo/Redo unlimited (disk-backed) | Command-stack undo/redo, memory-capped, unlimited by default | M8 | |
 | Merge multiple `.maa` antennas (combined solve) | Multi-antenna document (n antennas, no hard cap) | M8 | |
-| Starter antenna library | Own original starter library (96 guarded built-in presets) + user folders + import own `.maa` | M8 | ❌ Proprietary third-party libraries never distributed |
+| Starter antenna library | Own original starter library (113 guarded built-in presets across 11 groups) + user folders + import own `.maa` / `.stl` / `.obj` | M8–v0.3 | ❌ Proprietary third-party libraries never distributed |
 
 ## 7. Optimization
 
@@ -147,18 +151,18 @@ difference to document · ❌ = deliberately out of scope (see notes).
 |---|---|---|---|
 | Cross-platform desktop support | Win/macOS/Linux native | M8–M9 | Packaging smoke tests from M8; release artifacts M9 |
 | Localization packs | JSON locale catalogs, EN/RU first, community packs later | M8, M9 | |
-| Preferences & setup | Persisted preferences (`settings.py` + grouped-card `SettingsDialog`: language, 4 calibrated themes + 8 color schemes, Split/Stack layout, default backend, default Zref, transcript visibility) | M2, M8–M9 | Atomic JSON persistence |
+| Preferences & setup | Persisted preferences (`settings.py` + grouped-card `SettingsDialog`: language, 5 studio themes incl. Sodium Vapor 589 nm + 8 color schemes, Split/Stack/Model/Chart layout, default backend, CPU threads, dense RWG cap, default Zref, AI/MCP installers) | M2, M8–v0.3 | Atomic JSON persistence |
 | Licensing & privacy | ❌ none — Apache-2.0, zero telemetry, offline | — | Open-source |
-| Main workbench layout | Multi-pane workbench (`Model & Solve` \| `Results` [Pattern, 3D View, Smith, Sweep] + bottom CLI-parity Transcript) + frosted HeaderBar + integrated bilingual Docs (`F1`) | M8–M9 | Dark/Dark Gray/Light/Light Gray themes |
+| Main workbench layout | Multi-pane workbench (`Model & Solve` \| `Results` [Pattern, 3D View, Smith, Sweep, Multi-Port / MIMO] + Left Context Help & Right AI Copilot sidebars + Logs tab) + frosted HeaderBar + integrated bilingual Docs (`F1`) | M8–v0.3 | Dark / Dark Gray / Sodium Vapor 589 nm / Light / Light Gray themes |
 | Parametric optimizer | CLI `optimize` (M8b frozen contract) + GUI Optimizer window (M9e): bounded endpoint params (add/remove rows), EVERY eval a full gated solve, budget overrun = visible refusal (nothing applied), Apply-best through undoable history with stale-document guard, displayed answer = fresh verification solve | M8/M9 | Non-SWR goals, radius/polar variables, evolutionary explore: ARCHITECTURE optimizer taxonomy, follow-on |
 | Interface localization (EN/RU) | Workbench chrome + Settings + 6-tab Docs EN/RU (`Settings ▸ Language`, `--lang`), live switch, leak-scan gated; action log + core diagnostics English BY DESIGN (CLI parity transcript) | M9c | 2D/Sweep canvas prose translated too; report dossier EN/RU since M8e |
 
-## 11. Planned Multi-Physics, Trust & Commercial RF Hardware Roadmap (M10 Pt 2 – M12)
+## 11. Planned Multi-Physics & Commercial RF Hardware Roadmap (M11 – M12)
 
 | Capability | Planned Design / Scope | Target | Notes |
 |---|---|---|---|
-| **Trust & 1-Click Mesh Convergence (`AFB-14`)** | Automated refined-mesh `verify-mesh` (`Δ\|S11\|`, `ΔZin`, `ΔGain`, `ΔAR`), explicit Validity Envelope badges/warnings in UI & PDF reports, and IEEE/NASA measured VNA + anechoic benchmark suite | `v0.3.x` | Eliminates silent approximation risks; brings adaptive-convergence trust signals to MoM & volumetric solves |
-| **Native Dielectric & Planar Substrate MoM (`AFB-15`)** | PMCHWT homogeneous 3D dielectric `(J_s, M_s)` RWG MoM (radomes, lenses, DRAs, plastic enclosures) + 2.5D multilayer planar Green's functions (FR-4/Rogers PCB patches & arrays) | `v0.3.x` | Reuses Rust + Metal + CUDA dense/H-Matrix MoM core without requiring an air box |
+| **Trust & 1-Click Mesh Convergence (`AFB-14`)** | Automated refined-mesh `verify-mesh` (`Δ\|S11\|`, `ΔZin`, `ΔGain`, `ΔAR`), banner Validity Envelope pill, and 9 SHA-256 measured IEEE/NBS hardware cards (`hw-001`…`hw-009`) | **Shipped `v0.3.0`** ✅ | CLI (`verify-mesh`, `trust-audit`, `hw-bench`, `report --verify-mesh`), GUI `VerifyMeshDialog`, and MCP tools live |
+| **Native Dielectric & Planar Substrate MoM (`AFB-15`)** | PMCHWT homogeneous 3D dielectric `(J_s, M_s)` RWG MoM (`pmchwt_rwg`, Mie oracle) + 2.5D multilayer/Dual-PCB MPIE (`multilayer_25d_mom`, 22 RF materials, interactive Stackup editor, 14 `Trusted` presets) | **Shipped `v0.3.0`** ✅ | Arbitrary inhomogeneous enclosures/shields remain honestly refused pending M11 FEM/FDTD |
 | **External Volumetric 3D FEM & FDTD (`AFB-16`)** | Subprocess-only **Palace (AWS/MFEM) + Gmsh** 3D tetrahedral FEM (`--backend palace_fem`) and **openEMS** graded Yee FDTD (`--backend openems_fdtd`) with PML/CPML, inhomogeneous/dispersive dielectrics, wave/lumped ports, Stratton-Chu/NF2FF | `v0.4.0` (M11) | Zero GPL linking; honest absence refusal; maps into canonical `Solution` / `MultiPortResult` / `FieldDataset` & 3D slice viewer |
 | **Commercial RF Presets: PCBs, Dielectrics, Enclosures & Chips (`AFB-18`)** | Multilayer PCB patches/GCPW/SIW/chip-antenna eval boards; radomes/DRAs/lenses/body phantoms; handheld/IoT/automotive enclosures & RF shield cans; QFN/BGA/wirebond RFIC launches & SMD matching channels | `v0.4.0` (M11) | Expands preset library beyond open-boundary metal antennas |
 | **EDA, Mechanical CAD & Chip Integrations (`AFB-18`)** | KiCad `.kicad_pcb`, IPC-2581, ODB++, Gerber RS-274X + Excellon drill; STEP/IGES 3D assemblies with per-body material groups; Touchstone `.sNp` SMD/IC black-box blocks, IBIS/SPICE port coupling, EM–circuit cascade, dispersive RF material/stackup catalog | `v0.4.0` (M11) | Headless `io/` parsers + CLI + MCP tools |

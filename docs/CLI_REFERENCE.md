@@ -78,13 +78,17 @@ corner reflector), `phased_array` (`--architecture` ∈ linear, planar,
 hybrid, dbf_dual, adaptive_null, butler, conformal_ring, sparse,
 curtain, endfire, tcda, phased_yagi, cross_yagi; `--nx`, `--ny`,
 `--dx-lambda`, `--dy-lambda`, `--steer-az`, `--steer-el`, `--null-az`
-(adaptive_null), `--taper uniform|cosine|taylor`, `--no-reflector`,
-`--plane XY|XZ|YZ`, `--element-length-lambda`), `reflectarray`
+(adaptive_null), `--taper uniform|cosine|taylor|chebyshev|cosine_pedestal`,
+`--no-reflector`, `--plane XY|XZ|YZ`, `--element-length-lambda`), `reflectarray`
 (`--nx`, `--ny`, `--spacing-lambda`, `--focal-lambda`, `--steer-az`,
-`--steer-el`), and `surface` (solid 3D metallic RWG-MoM bodies:
-`--surface-kind` ∈ patch_ground, bowtie, strip_dipole,
-corner_reflector, parabolic_dish; repeatable `--surface-param KEY=VAL`
-SI overrides; `--conductivity` S/m). Common: `--freq` Hz, `--zref`, `--radius-mm`, `--seg`
+`--steer-el`), `aesa-custom` (1..12-ring custom 3D AESA), and `surface`
+(solid 3D metallic / dielectric / 2.5D PCB RWG-MoM bodies across **25**
+`--surface-kind` templates, repeatable `--surface-param KEY=VAL` SI overrides,
+`--conductivity` S/m, plus `AFB-15` substrate flags `--substrate-model
+multilayer_25d|pmchwt_3d`, `--substrate-material`, `--eps-r`, `--tan-delta`,
+`--substrate-h-mm`, and repeatable `--substrate-layer H_MM:EPS_R:TAN_D[:NAME]`).
+Altogether `emfieldbench build` supports **34** template choices (`32` wire/array
++ `surface` + `aesa-custom`). Common: `--freq` Hz, `--zref`, `--radius-mm`, `--seg`
 (omit = per-template ODD uniform count; the §5 centre-pulse audit
 rule is enforced AT BUILD TIME), `--force`. Prints the model hash.
 Refusals name the bad input (`perimeter_lambda`, `source_index`,
@@ -103,19 +107,14 @@ built-ins and never deletes unknown keys. Default user store is
 per-user (`~/.config/emfieldbench/presets.json`; macOS
 Application Support; Windows APPDATA); `--store` overrides.
 
-**90 built-in presets across 10 engineering categories (including 17 native 3D RWG surface templates):** Dipoles;
-Monopoles & Verticals; Loops; Yagi-Uda & Parasitic; Reflector &
-Aperture; Microstrip & Patch; Helical & Spiral; Broadband &
-Traveling-Wave; Driven Arrays; Phased Arrays (user presets live in
-User Presets).
+**113 built-in presets across 11 engineering categories (including 25 native 3D RWG / PMCHWT / 2.5D substrate templates):** Dielectric & PCB Substrates (14 `Trusted` presets); Phased Arrays (18); Driven Arrays (9); Microstrip & Patch (12); Dipoles (13); Monopoles & Verticals (8); Loops (8); Yagi-Uda & Parasitic (8); Reflector & Aperture (7); Helical & Spiral (6); Broadband & Traveling-Wave (10) (user presets live in User Presets).
 
 ## `emfieldbench check <path> [--json]`
 
 Loads + strictly validates the project schema, then runs the structural
 audit (zero-length wires → errors; duplicate wires / missing source →
-warnings). Schema gates include: `ground.mode == "real"` requires ≥ 1 layer;
+warnings; exact-XYZ connectivity & discretization checks). Schema gates include: `ground.mode == "real"` requires ≥ 1 layer;
 `"free"`/`"perfect"` require empty layers (ProjectFileError → rc 2).
-Connectivity, junction graph, and wire-crossing checks arrive at M2.
 `--json` emits `{ok, errors, warnings, stats}`.
 
 ## `emfieldbench info <path> [--json]`
@@ -131,24 +130,27 @@ actions, live ActivityPill, Split/Stack layout switcher, bilingual Docs
 `F1`, and Preferences `Ctrl+,`), sync/pending/heavy/error banner strip
 (auto-computes all charts on preset load; heavy models ≥ 180 segments or
 ≥ 90 segments over real ground run a fast solve + 2D/3D preview first and
-prompt with a 1-click button for the full sweep + fine 5° 3D grid), 4
-calibrated themes (`dark`, `dark_gray`, `light`, `light_gray`), `.maa`
+prompt with a 1-click button for the full sweep + fine 5° 3D grid), **5
+studio themes** (`dark`, `dark_gray`, `sodium_amber` [Sodium Vapor 589 nm],
+`light`, `light_gray`) + **8 accent color schemes**, `.maa` / `.stl` / `.obj`
 import/export (full honest report in the transcript), File ▸ Export menu
-(PDF dossier, Touchstone `.s1p`, currents/farfield/sweep CSV, `.maa`),
-editable geometry table + ground quick-editor + modal 3-projection wire
-editor (undo/redo, add/delete wire, rotate/translate, connect-closest,
-split-N), Elements tab, worker-thread solve/sweep across the full backend
-portfolio (including `auto` with the M7 policy reason verbatim), 2D polar
-pattern cuts, quantitative 3D viewport (Solid / Net / Triangulated /
-Wireframe meshes, inferno/plasma/viridis/turbo/coolwarm colormaps,
-20/30/40 dB floor, 5°/10° angular grid, 3D X/Y/Z axes + equatorial & dBi
-rings + meridians, peak & top sidelobe 3D callouts, scaled antenna wire
-overlay, VTK scalar colorbar, Iso/XY/XZ/YZ camera presets, live metrics
-HUD, and 3D endpoint drag), live embedded Smith chart + interactive target
-scrub, live Sweep (R / jX / SWR) chart, 21 built-in + user presets, Tools
-(HF calculators, parametric builders, match advisor, series ladder, lossy
-pad, SWR optimizer), and a bottom transcript recording the exact CLI
-equivalent of every action (English by design for CLI parity). `--lang en|ru`
+(PDF dossier, Touchstone `.s1p`/`.sNp`, currents/farfield/sweep CSV, `.maa`),
+editable geometry table + interactive multilayer PCB **Stackup** editor + ground
+quick-editor + 4-viewport hybrid CAD wire/surface editor (undo/redo, add/delete
+wire, rotate/translate, connect-closest, split-N, explode slider), Elements tab,
+worker-thread solve/sweep across the full backend portfolio (including `auto`),
+2D polar pattern cuts, quantitative 3D viewport (Solid / Net / Triangulated /
+Wireframe meshes, colormaps, 20/30/40 dB floor, 1°–10° angular grid, 3D X/Y/Z
+axes + equatorial & dBi rings, peak & top sidelobe callouts, antenna overlay,
+current phase animation & hotspots, VTK scalar colorbar, Iso/XY/XZ/YZ/Peak
+camera presets, live metrics HUD, and 3D endpoint drag), live embedded Smith
+chart + interactive target scrub, live Sweep (R / jX / SWR, TDR, Morlet Wavelet,
+3D Pattern Waterfall, Limit Masks, VNA `.s1p` overlay), Multi-Port / MIMO tab,
+**113 built-in + user presets**, Tools (HF calculators, parametric builders,
+match advisor, series ladder, lossy pad, SWR/3D optimizers, Tolerance/MC, Verify
+Mesh & Trust), Left Context Help (`Shift+F1`), Right AI Copilot (18 `/`
+commands), and a Logs tab recording the exact CLI equivalent of every action
+(English by design for CLI parity). `--lang en|ru`
 overrides the saved language preference. Requires the `gui` extra
 (`pip install "emfieldbench[gui]"`); missing PySide6 → rc 2 with install
 hint.
@@ -159,58 +161,24 @@ computing all scene arrays and quantitative HUD metrics). Remaining
 deferrals: 3D-drag axis-lock/snap, interactive 3D slice planes, and
 shunt-arm matching networks (no ground terminal in the wire kernel).
 
-## `emfieldbench solve <path> [--freq HZ] [--json] [--backend reference_dense|mixed_dense|matrix_free|hmat|auto|nec2c] [--precision …]`  (M1; nec2c M2e; mixed M4; matrix-free M5; hmat M6; auto M7)
+## `emfieldbench solve <path> [--freq HZ] [--json] [--backend galerkin_pws|rwg_surface|hmat|multilayer_25d_mom|pmchwt_rwg|gpu_metal|gpu_dense|galerkin_dense|reference_dense|mixed_dense|matrix_free|auto|nec2c] [--precision …]`
 
-Dense CPU FP64 reference solve, formulation **AFB-EFIE-PULSE-1.0**
-(NUMERICAL_CONVENTIONS §4–§5; validation evidence: docs/M1_VALIDATION.md).
-`--backend mixed_dense --precision fp32|tf32|fp16|bf16|split_fp32` (M4,
-Strategy C): reduced-mode factorization + FP64 iterative refinement with
-the audit trail (`solver_extra`) and honest FP64 fallback outside the
-measured envelope (docs/MIXED_PRECISION.md).
-`--backend matrix_free` (M5, Strategy D): GMRES(m=30) over a tiled
-matrix-free operator + banded-LU preconditioner — Z never materialized;
-measured 4→12 iterations for N = 41→801 with constant memory (Z never
-materialized) — but NOT a CPU throughput win at measured sizes (~130×
-slower than dense LU at N=801; retracted timing claim + re-measured,
-register #37; the path is memory + the GPU/M6 operator foundation);
-stall → rc 2 refusal naming the
-residual; Sommerfeld ground → rc 3 refusal (docs/MATRIX_FREE.md).
-`--backend hmat` (M6, Strategy E/F prototype): single-level H-matrix —
-near blocks exact, far blocks low-rank ACA, GMRES on the approximation
-+ polish on the EXACT operator + exact residual gate (the approximation
-can never reach the reported answer; saturation → warning, answer still
-exact). Provenance `fp64-hmat`; memory ~4× below dense at N=1601.
-Tuning knobs (`block_size`, `eta`, `tol`, `max_rank`, `band_width`) are
-library-level (`SolverOptions.extra`); junction + Sommerfeld decks → rc
-3 refusal (docs/HIERARCHICAL.md).
-`--backend auto` (M7): deterministic policy over the measured envelopes
-— fits dense memory → `reference_dense` (measured CPU wall-time winner
-at all measured N); out of the 4 GiB dense cap → `hmat` (or
-`matrix_free` on junction decks); sommerfeld → dense only; precision ≠
-fp64 → `mixed_dense` (out of cap: refusal by name). The chosen backend's
-provenance is kept verbatim; the decision + reason + feature audit land
-in `diagnostics['auto_selection']` (docs/SOLVER_SELECTION.md §2).
-`--backend nec2c` (M2e, Strategy H) drives an externally installed nec2c
-binary (`EMFIELDBENCH_NEC2C=/path/to/nec2c` or `nec2c` on PATH) — no
-engine installed → rc 3 refusal naming the env var; results carry
-`formulation: EXTERNAL-NEC2 (nec2c)` provenance and are never presented
-as AFB-engine output (docs/NEC_ADAPTER.md). `--backend gpu_dense`
-(M3, Strategy B) runs the same frozen formulation on NVIDIA GPUs via
-CuPy — without the `[gpu]` extra → rc 3, never a silent CPU fallback
-(docs/GPU_BASELINE.md). Windows portable builds can opt into bundled CUDA 12.9
-with `packaging/build_windows_portable.ps1 -BundleCuda`; the target still needs
-an NVIDIA driver, but not a host CUDA toolkit. Unknown backends → rc 3
-(`not implemented`, names what exists).
+Solves the antenna model using any of the **13 registered backends**:
+- **`galerkin_pws` (default wires, `AFB-EFIE-PWS-3.0`)**, **`rwg_surface` (3D metallic surfaces, `AFB-EFIE-RWG-3D-1.0`)**, **`multilayer_25d_mom` (2.5D multilayer/Dual-PCB substrates, `AFB-MPIE-25D-SUBSTRATE-1.0`)**, and **`pmchwt_rwg` (homogeneous 3D dielectrics/DRAs, `AFB-PMCHWT-RWG-3D-1.0`)** — all accelerated on CPU by zero-dependency Rust native kernels (`AFB-12`, disable with `EMFB_NATIVE_RUST=0`).
+- **`hmat` (Internal, `AFB-13`):** multi-level symmetric Rust ABI v3 H-Matrix ACA + near-block ILU GMRES supporting **3D RWG surfaces up to 40k+ edges** (`39,790` edges in `35.6 s`, `2.71 GB` vs `25.33 GB` dense) as well as large wire arrays (`docs/HIERARCHICAL.md` §7).
+- **`auto`:** deterministic policy (`docs/SOLVER_SELECTION.md` §2) — evaluates 3D surfaces first (`dielectric_dra`/`pmchwt_3d` → `pmchwt_rwg`; `multilayer_25d` → `multilayer_25d_mom`; metallic `M > max_surface_rwg_edges` → `hmat`; else `rwg_surface`), then wire envelopes (`reference_dense` / `mixed_dense` / `hmat` / `matrix_free`). Provenance stays verbatim with `diagnostics['auto_selection']`.
+- **`gpu_metal` (macOS Apple Silicon)** and **`gpu_dense` (Windows/Linux NVIDIA CUDA FP64 + Mixed-IR):** full-GPU RWG/PWS + 3D far-field (`docs/GPU_BASELINE.md`). Without `[gpu]`/CUDA, `gpu_dense` exits with rc 3 (never a silent CPU fallback).
+- **`reference_dense` (`AFB-EFIE-PULSE-1.0`)**, **`galerkin_dense` (`AFB-EFIE-GALERKIN-2.0`)**, **`mixed_dense`** (`--precision fp32|tf32|fp16|bf16|split_fp32`, `docs/MIXED_PRECISION.md`), **`matrix_free`** *(Experimental, `O(N)` RAM GMRES, `docs/MATRIX_FREE.md`)*, and **`nec2c`** *(External subprocess, `EMFIELDBENCH_NEC2C`, `docs/NEC_ADAPTER.md`)*.
 
 Backend portfolio (grouped):
 
 | group | backends |
 |---|---|
-| Internal | `galerkin_pws` (default, PWS exact-kernel MoM, FP64), `rwg_surface` (Full-Wave 3D Surface RWG MoM, FP64), `galerkin_dense` (Galerkin v2, FP64), `gpu_metal` (macOS Apple Silicon Metal full-GPU RWG/PWS + Accelerate), `gpu_dense` (Windows/Linux NVIDIA CUDA FP64 full-GPU RWG/PWS + cuSOLVER) |
-| Experimental | `hmat`, `matrix_free` |
+| Internal | `galerkin_pws` (default wires), `rwg_surface` (3D RWG), `hmat` (40k-edge 3D RWG & wire H-Matrix), `multilayer_25d_mom` (2.5D PCB stackups), `pmchwt_rwg` (3D dielectrics/DRAs), `galerkin_dense` (linear rooftop), `gpu_metal` (macOS Metal), `gpu_dense` (NVIDIA CUDA FP64/Mixed-IR), plus reference/policy aliases (`reference_dense`, `mixed_dense`, `auto`) |
+| Experimental | `matrix_free` (`O(N)` RAM GMRES) |
 | External | `nec2c` (externally installed NEC-2 engine) |
 
-*Environment control:* `EMFB_CPU_THREADS=N` overrides the multi-core CPU worker pool (`0` = Auto, capped at 16 on Windows to stay below OpenBLAS's 24-thread metadata ceiling).
+*Environment controls:* `EMFB_CPU_THREADS=N` overrides the multi-core CPU worker pool (`0` = Auto, capped at 16 on Windows); `EMFB_NATIVE_RUST=0` forces pure-Python NumPy fallback; `EMFIELDBENCH_MAX_RWG_EDGES` overrides the dense 3D RWG edge cap (`6,000–32,000`, default `8,500`).
 
 Output (default): `Zin`, per-source Zin lines when multiple sources exist,
 segment/wire/junction counts, solve residual, Z-symmetry, warnings,
@@ -335,8 +303,7 @@ provenance comment headers; non-finite tokens are `inf`/`-inf`/`nan` in CSV,
 | `sweep` | `STEM_sweep.csv` (needs `--freqs`/`--range`; `--far-field` opt-in) |
 | `touchstone` | `STEM.s1p` — Touchstone 1.0/2.0 1-port `# Hz Z RI R 1` (unnormalized ohms; `! zref_ohm=...` comment) |
 
-Near-field export is library-only until M8 (`write_nearfield_csv` exists;
-no CLI stub yet).
+Near-field CSV & `.emfb.nf.json` export is handled via `emfieldbench nearfield --out STEM` (see `nearfield` below).
 
 ```bash
 uv run emfieldbench export dipole.emfb.json currents --out out/dipole
@@ -413,7 +380,7 @@ S-parameter loads are refused by name (rc 2). Export emits canonical
 variant B; non-metric projects are refused until converted. Full
 contract + provenance: docs/FILE_FORMATS.md §2.
 
-## `emfieldbench report <path> [--freq F] [--backend B] [--band F1 F2] [--points N] [--lang en|ru] [--out report.pdf] [--figs STEM] [--fig-format png|svg] [--json]`  (M8e)
+## `emfieldbench report <path> [--freq F] [--backend B] [--band F1 F2] [--points N] [--lang en|ru] [--verify-mesh] [--convergence-factor F] [--out report.pdf] [--figs STEM] [--fig-format png|svg] [--json]`  (M8e / AFB-14)
 
 Bilingual (EN/RU) vector PDF dossier: model/setup/wire tables, fresh
 gated solve results with full provenance (formulation, model hash,
@@ -443,7 +410,7 @@ Zero-mutation post-processing transform of antenna-terminal `Zin` through an ide
 
 ## `emfieldbench s-params <path> [--freq HZ | --range F1 F2 N] [--backend B] [--mimo] [--weights "1,0.5j,…"] [--out FILE.sNp] [--force] [--freq-unit MHz] [--format RI|MA|DB] [--json]` 🆕 (AFB-05, M10 part 1)
 
-Computes the full complex N×N short-circuit port admittance `Y_port`, open-circuit impedance `Z_port = inv(Y_port)`, and S-parameter matrix `S = (I − Z0·Y_port)(I + Z0·Y_port)^−1` referenced to `setup.zref_ohm` (single multi-RHS solve on native wire backends), active port impedance/SWR under arbitrary `--weights`, optional `--mimo` `Z0`-terminated 3D-pattern ECC / diversity gain / TARC, and Touchstone `.sNp` export via `--out` (refuses overwrite without `--force`). Refuses `< 2` sources or 3D solid surfaces honestly (rc 2).
+Computes the full complex N×N short-circuit port admittance `Y_port`, open-circuit impedance `Z_port = inv(Y_port)`, and S-parameter matrix `S = (I − Z0·Y_port)(I + Z0·Y_port)^−1` referenced to `setup.zref_ohm` (single multi-RHS solve on native wire and multi-port 3D solid surface backends `rwg_surface` / `gpu_metal` / `gpu_dense`), active port impedance/SWR under arbitrary `--weights`, optional `--mimo` `Z0`-terminated 3D-pattern ECC / diversity gain / TARC, and Touchstone `.sNp` export via `--out` (refuses overwrite without `--force`). Refuses single-port (`< 2` ports) models honestly (rc 2).
 
 ## `emfieldbench tdr <path> --range F1 F2 N [--vf 1.0] [--window hann|rectangular|kaiser] [--backend B] [--out FILE.csv] [--force] [--json]` 🆕 (AFB-07)
 
@@ -488,9 +455,9 @@ phases at the design frequency (refuses overwrite without `--force`).
 
 Computes a full frequency-vs-angle far-field pattern grid `(n_freq, n_angle)` headlessly via `analysis/waterfall.py` (automatically routing wire models through `compute_far_field` and 3D solid surfaces through `rwg_surface` + `compute_surface_far_field`). Outputs gain `gain_dbi`, directional front-to-back `fb_grid_db`, per-frequency `max_gain_dbi` / `fb_db`, and provenance. `--out` writes `freq_hz,angle_deg,gain_dbi,fb_db` CSV (refuses overwrite without `--force`); `--json` prints the JSON-safe matrix payload. Exit 2 on guard errors (invalid `--range`, non-divisor `--step`, or incompatible surface backend).
 
-## `emfieldbench mcp [--core-only]` 🆕 (AFB-10)
+## `emfieldbench mcp [--core-only] [--transport stdio|streamable-http|sse] [--host H] [--port P] [--path PATH] [--stateless] [--status] [--install HARNESS|all] [--remove HARNESS|all] [--http-url URL]` 🆕 (AFB-10 / v0.3.0)
 
-Starts the local stdio Model Context Protocol (MCP) server (`emfieldbench.mcp_server`) so external MCP-compatible AI clients can build, edit, solve, sweep, match, optimize, verify limits, and commit revisions on `.emfb.json` projects using the same 19 headless tools, 3 live RF methodology guide resources, and 7 RF workflow prompts that power the built-in AI Copilot. Pass `--core-only` to expose only the strict 11-tool AFB-10 profile. Also available as the console script `emfieldbench-mcp`. Requires the optional `[ai]` extra (`uv sync --extra ai`); if `mcp` is not installed, exits with rc 2 and a clear install hint (zero traceback). See `docs/AI_MCP.md`.
+Starts the Model Context Protocol (MCP) server (`emfieldbench.mcp_server`) over `stdio` (default), `streamable-http`, or `sse`, or manages 1-click config installation across **8 external MCP harnesses** (`opencode`, `claude_code`, `claude_desktop`, `codex`, `antigravity`, `cursor`, `deepseek_harness`, `zcode`). Exposes **26 unified headless EM tools**, **5 live RF methodology guide resources**, and **9 RF workflow prompts** (pass `--core-only` for the strict 11-tool AFB-10 profile). Also available as `emfieldbench-mcp`. Requires the optional `[ai]` extra (`uv sync --extra ai`); missing `mcp` exits with rc 2 and a clear install hint. See `docs/AI_MCP.md`.
 
 ## `emfieldbench import-mesh <src> <out> --freq HZ [--unit mm|cm|m|in] [--feed-xyz X Y Z] [--feed-edge IDX] [--bridge-groups A B] [--weld-tol M] [--zref OHM] [--ground-mode free|perfect|real] [--name NAME] [--force] [--json]` 🆕 (AFB-11)
 
@@ -514,7 +481,7 @@ Runs the versioned, SHA-256 hash-verified measured-hardware & cross-solver bench
 
 ## `emfieldbench materials [--json]` 🆕 (AFB-15)
 
-Lists EMFieldBench's curated RF dielectric & planar substrate material library (`Rogers RT/duroid 5880`, `RO4003C`, `RO4350B`, `Isola I-Tera MT40`, `Panasonic Megtron 6`, `PTFE`, `FR-4`, `Alumina 99.5%`, `Quartz`, `ABS/PC Radome`, `High-K Ceramic DRA`) with relative permittivity `εr`, loss tangent `tan δ`, nominal thickness, and datasheet citations.
+Lists EMFieldBench's **22-material** commercial & GOST RF dielectric/substrate catalog (`Air`, `Rogers RT/duroid 5880`, `Taconic TLY-5`, `Rogers RO4003C`, `RO4350B`, `Isola I-Tera MT40`, `Panasonic Megtron 6`, `Rogers RO3003`, `RO3006`, `RO3010`, `TMM10i`, `FR-4 Standard`, `FR-4 High-Freq`, `GOST FAF-4D`, `FLAN-5`, `FLAN-10`, `PTFE`, `Alumina Ceramic 99.6% Al₂O₃`, `Polycor 99.7%`, `Fused Quartz`, `High-K Ceramic DRA`, `ABS / Polycarbonate Radome`) with `εr`, `tan δ`, standard thicknesses, `max_freq_ghz`, and datasheet citations.
 
 ## `emfieldbench mie-rcs [--freq-mhz 3000] [--radius-mm 23.873] [--eps-r 4.0] [--tan-delta 0.0] [--mu-r 1.0] [--subdiv 2] [--json]` 🆕 (AFB-15)
 

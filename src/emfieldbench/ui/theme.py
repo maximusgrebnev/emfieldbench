@@ -1668,6 +1668,9 @@ def build_qss(pal: dict[str, Any]) -> str:
     }}
 
     /* Modern Flat Underline Document Tabs (zero nested tab boxes) */
+    QTabWidget::tab-bar {{
+        alignment: left;
+    }}
     QTabWidget::pane {{
         background-color: transparent;
         border: none;

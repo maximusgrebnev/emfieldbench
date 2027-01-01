@@ -446,3 +446,51 @@ def test_global_popup_polish_tooltips_menus_combos_and_popovers():
         pop.close()
     finally:
         win.close()
+
+
+def test_v030_help_topics_docs_content_and_widget_hooks() -> None:
+    """Verify v0.3.0 help topics, bilingual Docs updates, User Guide, and hooks."""
+    from pathlib import Path
+
+    from emfieldbench.settings import AppSettings
+    from emfieldbench.ui.context_help import HELP, HELP_RU, QUICK_TOPICS
+    from emfieldbench.ui.docs_dialog import _CONTENT
+    from emfieldbench.ui.main_window import build_main_window
+
+    # 1. New v0.3.0 topics exist in EN & RU
+    for topic in ("substrate", "trust", "multiport", "ai_copilot"):
+        assert topic in HELP and topic in HELP_RU
+    assert any(k == "presets" and "113" in en and "113" in ru for k, en, ru in QUICK_TOPICS)
+
+    # 2. Docs dialog covers v0.3.0 formulations, workflows, MCP harnesses, and User Guide
+    for lang in ("en", "ru"):
+        assert "USER_GUIDE.md" in _CONTENT[lang]["overview"]
+        assert "USER_GUIDE.md" in _CONTENT[lang]["cli"]
+        assert "AFB-MPIE-25D-SUBSTRATE-1.0" in _CONTENT[lang]["physics"]
+        assert "AFB-PMCHWT-RWG-3D-1.0" in _CONTENT[lang]["physics"]
+        assert "multilayer_25d_mom" in _CONTENT[lang]["solvers"]
+        assert "pmchwt_rwg" in _CONTENT[lang]["solvers"]
+        assert "deepseek_harness" in _CONTENT[lang]["cli"]
+        assert "zcode" in _CONTENT[lang]["cli"]
+
+    # 3. User Guide exists on disk
+    root = Path(__file__).resolve().parents[1]
+    assert (root / "docs" / "USER_GUIDE.md").is_file()
+
+    # 4. Main-window live context-help hooks & 5th right-pane tab routing
+    app = _ensure_qapp()
+    win = build_main_window(
+        settings=AppSettings(language="en", theme="dark"),
+        auto_compute=False,
+    )
+    try:
+        assert win._help_widgets.get(win.btn_compare_solvers) == "compare"
+        assert win._help_widgets.get(win.sweep_btn) == "sweep"
+        assert win._help_widgets.get(win.substrate_bar) == "substrate"
+        assert win._help_widgets.get(win.trust_pill_lbl) == "trust"
+        assert win._help_widgets.get(win.copilot_panel) == "ai_copilot"
+        win.tabs_out.setCurrentIndex(4)
+        app.processEvents()
+        assert "Multi-Port" in win.lbl_ctx_title.text()
+    finally:
+        win.close()

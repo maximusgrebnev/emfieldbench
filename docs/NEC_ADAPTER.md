@@ -47,8 +47,9 @@ The initial M2e spike mistakenly emitted `GN 0` for PEC ground; in NEC-2,
 `GN 0` selects the finite reflection-coefficient ground (dividing by zero when
 `eps/sigma` are omitted and returning `NAN`), whereas **`GN 1`** is NEC-2's
 perfect-ground card (paired with `GE 1` for ground-contact monopoles at
-`z = 0`). Fixed in `cardgen.py`; all 51 built-in presets now solve cleanly in
-`nec2c`.
+`z = 0`). Fixed in `cardgen.py`; all 51 wire presets at the 2026-12-22 audit
+solved cleanly in `nec2c` (`v0.3.0` ships 113 presets total, including 3D
+surface and dielectric/PCB designs outside thin-wire `nec2c` scope).
 
 ## 3. Comparison metadata (read before interpreting any difference)
 
@@ -75,8 +76,9 @@ precision). Cross-solver *agreement targets* for future milestones
 
 The adapter's card translation was validated by **reproducing momwire's
 nec2c gn-2 golden matrix** (18 dipole cases: h ∈ {0.02 … 0.5}λ ×
-grounds (10, 2 mS/m), (13, 5), (3, 1); `tests/golden_refl_coef_ground.py`
-"finite" literals, geometry `tests/fixtures_refl_coef_geoms.py`):
+grounds (10, 2 mS/m), (13, 5), (3, 1); upstream `momwire` fixtures
+`tests/golden_refl_coef_ground.py` "finite" literals and
+`tests/fixtures_refl_coef_geoms.py`):
 **18/18 reproduced, worst deviation 1e-4 Ω** = punch print ulp — i.e.
 bit-for-bit at printed precision. Full table: docs/M1_VALIDATION.md §12.
 The 3-wire [21,3,21] fine-feed mapping (`EX 0 2 2` = centre fine

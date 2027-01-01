@@ -2176,7 +2176,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_mcp.add_argument(
         "--core-only",
         action="store_true",
-        help="expose only the 11 core AFB-10 tools (default: all 19)",
+        help="expose only the 11 core AFB-10 tools (default: all 26)",
     )
     p_mcp.add_argument(
         "--transport",
@@ -2216,7 +2216,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "add/update EMFieldBench MCP in a harness config "
-            "(opencode|claude_code|claude_desktop|codex|antigravity|cursor|all)"
+            "(opencode|claude_code|claude_desktop|codex|antigravity|cursor|deepseek_harness|zcode|all)"
         ),
     )
     p_mcp.add_argument(

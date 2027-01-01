@@ -36,7 +36,8 @@ via `clang` with IEEE strict `fastMathEnabled = NO`) + Apple Accelerate AMX:
   memory), direct 7-point Dunavant quadrature for well-separated source
   triangles (`r > 2.5 · diam_s`), cancellation-free `-2 sin²(kR/2)` smooth
   Green's evaluation, and safe `atan2` guards (`rel |ΔZin| ≤ 5.0e-5` across all
-  18 3D surface presets).
+  18 metallic 3D surface presets at the 2026-12-26 audit; `v0.3.0` ships 25 3D
+  templates including dielectric/PCB models).
 - **Coalesced PWS far-field & GPU 3D far-field:** coalesced `pws_far_z2`,
   tuned mixed-IR crossover `_MIXED_MIN_DOFS = 512`, and `metal_rwg_far_field_nvec`
   / `metal_wire_far_field_nvec` (routed automatically from `fields/farfield.py`
@@ -47,8 +48,8 @@ via `clang` with IEEE strict `fastMathEnabled = NO`) + Apple Accelerate AMX:
 All timings are **end-to-end wall time** (discretization + assembly + linear
 solve, or full far-field / 11-point sweep) measured against verified CPU FP64
 references after one kernel warmup. Both hosts ran `AFB-12` Rust native ABI v2
-(`libemfieldbench_native.dylib` on macOS arm64; `emfieldbench_native.dll` on
-Windows x86_64 MSVC, `19/19` tests passed on both).
+during the 2026-12-27 run (`v0.3.0` ships ABI v3 adding 3D RWG H-Matrix &
+hybrid PWS near-pair overwrite — see §5 below).
 
 ### Apple M5 (10-Core Apple Silicon, 26 GB Unified Memory, macOS `arm64`)
 
@@ -196,19 +197,16 @@ VRAM crossover table.
 - `ground_impedance_mode: "sommerfeld"` → CPU-only (the surface-integral
   remainder Q is scipy quadrature; GPU port is a post-M3 experiment —
   the Z-compose itself is device-compatible).
-- fp32/TF32/bf16/mixed-precision → M4 (PLAN.md §4 C: Tensor Core +
-  FP64 refinement experiments with the same parity discipline). CPU
-  side landed: `mixed_dense` with the measured envelope
-  (docs/MIXED_PRECISION.md); the GPU accumulation modes still await
-  this hardware.
+- fp32/TF32/bf16/mixed-precision → CPU `mixed_dense` landed at M4
+  (`docs/MIXED_PRECISION.md`), and CUDA `complex64` LU + `FP64` iterative
+  refinement (`solve_device_mixed_ir`, $M \ge 2{,}048$) landed in `AFB-13`
+  (see §5 below); TF32/BF16 Tensor Core matmul accumulation modes remain open.
 - matrix-free iterative (Strategy D) landed on CPU at M5
-  (`--backend matrix_free`, docs/MATRIX_FREE.md); the GPU port path is
-  M7 — the tiled operator consumes the SAME xp-parameterized frozen
-  blocks this backend assembles, so device matvec is the mechanical
-  step; the CPU iteration law (MATRIX_FREE §3) is the prediction the
-  device run must confirm or refute before any throughput claim.
-- outputs beyond `zin`/`currents`: field evaluation is backend-agnostic
-  AFB code — run it on the `reference_dense` solution.
+  (`--backend matrix_free`, docs/MATRIX_FREE.md; Rust accelerated `19×–23×` in
+  `AFB-12`, §1.5); device matvec remains an optional future port.
+- outputs beyond `zin`/`currents`: 2D/3D far-field evaluation is accelerated
+  directly on Metal (`metal_rwg_far_field_nvec` / `metal_wire_far_field_nvec`)
+  and CUDA (`fields/farfield.py`, §1.5), with backend-agnostic CPU fallback.
 - No CuPy/CUDA: `NotImplementedError` rc 3 naming the `[gpu]` extra —
   never a hidden CPU fallback.
 

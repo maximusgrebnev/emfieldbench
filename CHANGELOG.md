@@ -4,6 +4,17 @@ Format: milestone-level entries (commit-level detail lives in `git log`;
 benchmark-card and numerical-conventions changes are governed by the
 immutability rules in PLAN/AGENTS and not rewritten here).
 
+## [0.3.1] — 2027-01-01
+
+- **One-Click DeepSeek Harness & ZCode (Z.ai) MCP Installers (8 Clients Total):**
+  - Extended `ai/mcp_install.py`, `cli.py`, `mcp_server.py`, and Settings UI (`ui/settings_dialog.py`) with detection, one-click install, and clean removal for **DeepSeek Harness** (`~/.dsh/profiles/desktop/cordis.patch.yml` surgical stdlib YAML patcher) and **ZCode (Z.ai)** (`~/.zcode/cli/config.json` nested `mcp.servers` schema), bringing supported harnesses to **8** (`opencode`, `claude_code`, `claude_desktop`, `codex`, `antigravity`, `cursor`, `deepseek_harness`, `zcode`).
+- **Practical User Guide, Complete `v0.3.0` Docs Audit & Bilingual In-App Help Overhaul:**
+  - Added [docs/USER_GUIDE.md](docs/USER_GUIDE.md) covering the 60-second quickstart, 113 presets, wires & Hybrid CAD editor, 3D surfaces & `.stl`/`.obj` import, multilayer 2.5D PCB stackups, 3-step Engineering Trust checklist, sweeps/TDR/MIMO/VNA overlay, and AI Copilot & MCP setup.
+  - Upgraded bilingual **Context Help** (`ui/context_help.py`, 23 topics incl. `substrate`, `trust`, `multiport`, `ai_copilot` + practical How-to steps) and 6-tab **Documentation (`F1`)** (`ui/docs_dialog.py` EN & RU), fixed dead widget hooks (`btn_compare_solvers`, `sweep_btn`) & right-tab `Multi-Port / MIMO` routing in `ui/main_window.py`, and audited/synced all 23 documentation files across `README.md`, `ROADMAP.md`, `AGENTS.md`, and `docs/*.md` (143 verified internal links).
+- **UI Alignment Polish & Fresh `v0.3.0` README Visuals:**
+  - Added explicit `QTabWidget::tab-bar { alignment: left; }` in `ui/theme.py` and `setFormAlignment(AlignLeft | AlignTop)` on surface parameter forms (`ui/main_window.py`, `ui/wire_editor.py`, `ui/element_dialog.py`) so tabs and Geometry parameters never center under macOS Qt styles.
+  - Re-captured all 4 GitHub README screenshots under `Fusion` with left-aligned tab bars and `v0.3.0` Trust/solve-time banners, and added [docs/images/multilayer_stackup_25d.png](docs/images/multilayer_stackup_25d.png) showcasing the 3-layer Dual-PCB 2.5D MoM stackup.
+
 ## [0.3.0] — 2027-01-01
 
 - **AFB-15 — Native Dielectric & Multilayer/Dual-PCB 2.5D Substrate MoM (`pmchwt_rwg` & `multilayer_25d_mom`):**

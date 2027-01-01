@@ -2441,7 +2441,12 @@ def test_mcp_harness_installer_all_harnesses_stdio_http_symlinks_and_toml(
 
     home = tmp_path / "home"
     home.mkdir()
-    env = {"XDG_CONFIG_HOME": str(home / ".config"), "CODEX_HOME": str(home / ".codex")}
+    env = {
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "CODEX_HOME": str(home / ".codex"),
+        "DSH_HOME": str(home / ".dsh"),
+        "ZCODE_HOME": str(home / ".zcode"),
+    }
 
     # Pre-seed realistic configs with sibling servers, comments, permissions, and symlink
     oc_path = home / ".config" / "opencode" / "opencode.json"
@@ -2480,7 +2485,45 @@ def test_mcp_harness_installer_all_harnesses_stdio_http_symlinks_and_toml(
     ag_link.parent.mkdir(parents=True)
     ag_link.symlink_to(ag_real)
 
-    # 1. Install stdio into all 6 harnesses (cursor auto-creates ~/.cursor/mcp.json)
+    dsh_path = home / ".dsh" / "profiles" / "desktop" / "cordis.patch.yml"
+    dsh_path.parent.mkdir(parents=True)
+    dsh_path.write_text(
+        "# Keep DSH user comment\n"
+        "- id: agent-default-model\n"
+        '  name: "@deepseek-ai/dsh-agent-default-model"\n'
+        "  config:\n"
+        "    model: deepseek-flash\n"
+        "    token: !!js process.env.DSH_TOKEN\n"
+        "- insert:\n"
+        "    - id: mcp-server-other\n"
+        '      name: "@deepseek-ai/dsh-mcp-manager/server"\n'
+        "      config:\n"
+        "        serverName: other\n"
+        "        transport: stdio\n"
+        '        command: "echo"\n'
+        "        args: []\n",
+        encoding="utf-8",
+    )
+    os.chmod(dsh_path, 0o600)
+
+    zcode_path = home / ".zcode" / "cli" / "config.json"
+    zcode_path.parent.mkdir(parents=True)
+    zcode_path.write_text(
+        json.dumps(
+            {
+                "hooks": {"enabled": True},
+                "mcp": {
+                    "servers": {
+                        "other": {"type": "stdio", "command": "npx", "args": ["-y", "other"]}
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 1. Install stdio into all 8 harnesses (cursor auto-creates ~/.cursor/mcp.json)
+    assert {"deepseek_harness", "zcode"} <= set(MCP_HARNESS_IDS)
     for hid in MCP_HARNESS_IDS:
         res = install_mcp_harness(hid, home=home, platform="darwin", env=env)
         assert res.action == "installed", (hid, res)
@@ -2492,7 +2535,7 @@ def test_mcp_harness_installer_all_harnesses_stdio_http_symlinks_and_toml(
         assert statuses[hid].installed is True, hid
         assert statuses[hid].up_to_date is True, hid
 
-    # Verify sibling entries, symlink, comments, and 0600 permissions preserved
+    # Verify sibling entries, symlink, comments, !!js, nested mcp.servers, and 0600 permissions
     assert "other" in json.loads(oc_path.read_text(encoding="utf-8"))["mcp"]
     assert json.loads(cc_path.read_text(encoding="utf-8"))["theme"] == "dark"
     if os.name != "nt":
@@ -2510,9 +2553,33 @@ def test_mcp_harness_installer_all_harnesses_stdio_http_symlinks_and_toml(
     assert "node_repl" in codex_parsed["mcp_servers"]
     assert codex_parsed["mcp_servers"]["emfieldbench"]["enabled"] is True
 
+    dsh_text = dsh_path.read_text(encoding="utf-8")
+    assert "# Keep DSH user comment" in dsh_text
+    assert "!!js process.env.DSH_TOKEN" in dsh_text
+    assert "mcp-server-other" in dsh_text
+    assert "mcp-server-emfieldbench" in dsh_text
+    assert "@deepseek-ai/dsh-mcp-manager/server" in dsh_text
+    assert "enabled:" not in dsh_text.split("mcp-server-emfieldbench", 1)[1]
+    if os.name != "nt":
+        assert stat.S_IMODE(dsh_path.stat().st_mode) == 0o600
+
+    zcode_data = json.loads(zcode_path.read_text(encoding="utf-8"))
+    assert zcode_data["hooks"]["enabled"] is True
+    assert "other" in zcode_data["mcp"]["servers"]
+    assert zcode_data["mcp"]["servers"]["emfieldbench"]["type"] == "stdio"
+    assert isinstance(zcode_data["mcp"]["servers"]["emfieldbench"]["command"], str)
+
     # 2. Switch to streamable-http across HTTP-capable harnesses
     http_url = "http://127.0.0.1:8765/mcp"
-    for hid in ("opencode", "claude_code", "codex", "antigravity", "cursor"):
+    for hid in (
+        "opencode",
+        "claude_code",
+        "codex",
+        "antigravity",
+        "cursor",
+        "deepseek_harness",
+        "zcode",
+    ):
         st_before = inspect_mcp_harness(
             hid, http_url=http_url, home=home, platform="darwin", env=env
         )
@@ -2527,6 +2594,14 @@ def test_mcp_harness_installer_all_harnesses_stdio_http_symlinks_and_toml(
         assert st_after.installed is True and st_after.up_to_date is True, hid
 
     assert "url =" in build_harness_mcp_snippet("codex", http_url=http_url)
+    assert "transport: streamable-http" in build_harness_mcp_snippet(
+        "deepseek_harness", http_url=http_url
+    )
+    zcode_http_snip = json.loads(build_harness_mcp_snippet("zcode", http_url=http_url))
+    assert zcode_http_snip["mcp"]["servers"]["emfieldbench"] == {
+        "type": "http",
+        "url": http_url,
+    }
     with pytest.raises(ValueError, match="stdio"):
         install_mcp_harness(
             "claude_desktop", http_url=http_url, home=home, platform="darwin", env=env
@@ -2545,7 +2620,23 @@ def test_mcp_harness_installer_all_harnesses_stdio_http_symlinks_and_toml(
         install_mcp_harness("codex", config_path=bad_toml)
     assert bad_toml.read_text(encoding="utf-8") == "[broken\n"
 
-    # 4. Remove from all 6 -> cleanly gone while siblings & comments stay intact
+    bad_yaml = tmp_path / "bad.yml"
+    bad_yaml.write_text("not_a_list: true\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Malformed YAML"):
+        install_mcp_harness("deepseek_harness", config_path=bad_yaml)
+    assert bad_yaml.read_text(encoding="utf-8") == "not_a_list: true\n"
+
+    # Aliases resolve cleanly (deepseek/dsh -> deepseek_harness, zai/z.ai -> zcode)
+    st_dsh_alias = inspect_mcp_harness(
+        "dsh", http_url=http_url, home=home, platform="darwin", env=env
+    )
+    assert st_dsh_alias.id == "deepseek_harness"
+    st_zai_alias = inspect_mcp_harness(
+        "z.ai", http_url=http_url, home=home, platform="darwin", env=env
+    )
+    assert st_zai_alias.id == "zcode"
+
+    # 4. Remove from all 8 -> cleanly gone while siblings, comments & !!js stay intact
     for hid in MCP_HARNESS_IDS:
         rem = remove_mcp_harness(hid, home=home, platform="darwin", env=env)
         assert rem.action == "removed", hid
@@ -2556,6 +2647,17 @@ def test_mcp_harness_installer_all_harnesses_stdio_http_symlinks_and_toml(
     assert "# Keep user comment" in codex_after
     assert "emfieldbench" not in tomllib.loads(codex_after).get("mcp_servers", {})
     assert "node_repl" in tomllib.loads(codex_after)["mcp_servers"]
+
+    dsh_after = dsh_path.read_text(encoding="utf-8")
+    assert "# Keep DSH user comment" in dsh_after
+    assert "!!js process.env.DSH_TOKEN" in dsh_after
+    assert "mcp-server-other" in dsh_after
+    assert "mcp-server-emfieldbench" not in dsh_after
+
+    zcode_after = json.loads(zcode_path.read_text(encoding="utf-8"))
+    assert zcode_after["hooks"]["enabled"] is True
+    assert "other" in zcode_after["mcp"]["servers"]
+    assert "emfieldbench" not in zcode_after["mcp"]["servers"]
 
 
 def test_settings_dialog_mcp_harness_buttons_and_i18n(
@@ -2575,6 +2677,8 @@ def test_settings_dialog_mcp_harness_buttons_and_i18n(
     fake_home.mkdir()
     monkeypatch.setenv("XDG_CONFIG_HOME", str(fake_home / ".config"))
     monkeypatch.setenv("CODEX_HOME", str(fake_home / ".codex"))
+    monkeypatch.setenv("DSH_HOME", str(fake_home / ".dsh"))
+    monkeypatch.setenv("ZCODE_HOME", str(fake_home / ".zcode"))
     orig_resolve = mcp_install_mod.resolve_harness_config_path
     monkeypatch.setattr(
         mcp_install_mod,
@@ -2589,18 +2693,32 @@ def test_settings_dialog_mcp_harness_buttons_and_i18n(
     dlg = SettingsDialog(default_settings())
     try:
         assert set(dlg._mcp_harness_rows.keys()) == set(mcp_install_mod.MCP_HARNESS_IDS)
+        assert "deepseek_harness" in dlg._mcp_harness_rows
+        assert "zcode" in dlg._mcp_harness_rows
         codex_row = dlg._mcp_harness_rows["codex"]
+        dsh_row = dlg._mcp_harness_rows["deepseek_harness"]
+        zcode_row = dlg._mcp_harness_rows["zcode"]
         assert codex_row["btn_add"].isEnabled() is True
         assert codex_row["btn_remove"].isHidden() is True
 
-        # 1. Click Add on Codex CLI -> writes valid TOML & updates button state
+        # 1. Click Add on Codex CLI, DeepSeek Harness, and ZCode -> writes valid configs
         codex_row["btn_add"].click()
+        dsh_row["btn_add"].click()
+        zcode_row["btn_add"].click()
         codex_cfg = fake_home / ".codex" / "config.toml"
-        assert codex_cfg.is_file()
+        dsh_cfg = fake_home / ".dsh" / "profiles" / "desktop" / "cordis.patch.yml"
+        zcode_cfg = fake_home / ".zcode" / "cli" / "config.json"
+        assert codex_cfg.is_file() and dsh_cfg.is_file() and zcode_cfg.is_file()
         codex_doc = tomllib.loads(codex_cfg.read_text(encoding="utf-8"))
         assert "emfieldbench" in codex_doc["mcp_servers"]
+        assert "mcp-server-emfieldbench" in dsh_cfg.read_text(encoding="utf-8")
+        assert "emfieldbench" in json.loads(zcode_cfg.read_text(encoding="utf-8"))["mcp"]["servers"]
         assert codex_row["btn_add"].isEnabled() is False
+        assert dsh_row["btn_add"].isEnabled() is False
+        assert zcode_row["btn_add"].isEnabled() is False
         assert codex_row["btn_remove"].isHidden() is False
+        assert dsh_row["btn_remove"].isHidden() is False
+        assert zcode_row["btn_remove"].isHidden() is False
 
         # 2. Switch transport to streamable-http -> URL bar shows, Claude Desktop blocks HTTP
         idx_http = dlg.cb_mcp_transport.findData("streamable-http")

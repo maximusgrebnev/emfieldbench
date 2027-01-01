@@ -397,7 +397,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "panel_history": "REVISIONS",
         "m_view_context_help": "Context Help Pane",
         "m_view_history_panel": "Revisions Tree Pane",
-        "hdr_context_help_tip": "Show / Hide Right Context Help Pane (Shift+F1)",
+        "hdr_context_help_tip": "Show / Hide Context Help Pane (Shift+F1)",
         "hdr_history_tip": "Show / Hide Left Revisions Tree Pane (Ctrl+Shift+H)",
         "ctx_btn_hide_tip": "Hide Context Help Pane (Shift+F1)",
         "hist_btn_hide_tip": "Hide Revisions Tree Pane (Ctrl+Shift+H)",

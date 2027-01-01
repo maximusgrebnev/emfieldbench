@@ -1,11 +1,12 @@
 # EMFieldBench — Mixed Precision & Tensor Cores (M4, Strategy C)
 
-Status: **numerics core delivered + measured on CPU; GPU Tensor Core
-modes pending the RTX 4090.** Everything claimed here was executed on
-this machine; throughput claims are explicitly withheld (no Tensor Cores
-here) — the 4090 runbook is §4. Code: `src/emfieldbench/solver/
+Status: **CPU numerics core (`mixed_dense`) delivered + measured; CUDA
+`complex64` LU + `FP64` iterative refinement (`solve_device_mixed_ir`,
+$M \ge 2{,}048$) landed in `AFB-13` (`docs/GPU_BASELINE.md` §5); TF32/BF16
+Tensor Core matmul modes remain open.** Code: `src/emfieldbench/solver/
 mixed_precision/` (numerical core) + `solver/mixed_dense/` (canonical
-backend, `solve --backend mixed_dense --precision <mode>`).
+backend, `solve --backend mixed_dense --precision <mode>`) +
+`solver/gpu_dense/backend.py`.
 
 ## 1. The discipline
 
@@ -65,12 +66,14 @@ ordering (0.30 vs 0.76/iter) — which is why the envelope map is built
 from MEASURED deck×mode tables (`test_real_z_envelope`), never
 extrapolated from κ.
 
-## 4. GPU runbook (4090, pending)
+## 4. GPU Mixed-Precision Status & Tensor Core Runbook
 
-`gpu_dense` currently refuses non-fp64 on purpose: cuBLAS TF32/BF16
-matmul accumulation modes and mixed-precision factorization
-(`cublasLtMatmul` compute types, `cusolverDn` + iterative refinement)
-must be measured, not assumed:
+In `v0.3.0` (`AFB-13`), `gpu_dense` gained on-device **`complex64` LU + `FP64`
+iterative refinement** (`solve_device_mixed_ir` in `solver/gpu_dense/backend.py`,
+active for $M \ge 2{,}048$ or `solve_precision="mixed_ir"`, verified to
+`rel_err = 2.89e-14` in 2 IR steps — see `docs/GPU_BASELINE.md` §5). Lower-bit
+cuBLAS **TF32 / BF16 Tensor Core** matmul accumulation modes remain refused on
+purpose until measured against the same parity discipline:
 1. reproduce this deck×mode table with REAL TF32/BF16 kernels
    (`cupy.matmul` TF32 flags; compare against the CPU emulation — any
    deviation is an accumulation-order finding worth its own row);

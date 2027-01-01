@@ -1,12 +1,13 @@
 # EMFieldBench — Matrix-Free Iterative Solves (M5, Strategy D)
 
-Status: **delivered + measured on CPU (this machine, 2026-12-21;
-wall-time column corrected 2026-12-22, register #37); GPU operator
-port pending the 4090 (M7).** Code: `src/emfieldbench/solver/
-matrix_free/` — GMRES core, tiled operator, banded preconditioner,
-canonical backend (`solve --backend matrix_free`). CLI ``--backend
-matrix_free``; sweep works via ``sweep_frequencies(..., backend_name=
-"matrix_free")``.
+Status: **delivered + measured on CPU (2026-12-21; wall-time column corrected
+2026-12-22, register #37); `v0.3.0` (`AFB-12`) added `pws_operator.py` and
+zero-dependency Rust native `matrix_free` matvec acceleration (`19.0×` on Apple
+M5 / `22.8×` on Windows vs multi-core Python — see `docs/GPU_BASELINE.md` §1.5).**
+Code: `src/emfieldbench/solver/matrix_free/` — GMRES core, tiled operator,
+PWS operator, banded preconditioner, canonical backend (`solve --backend
+matrix_free`). CLI `--backend matrix_free`; sweep works via
+`sweep_frequencies(..., backend_name="matrix_free")`.
 
 ## 1. The discipline
 

@@ -195,9 +195,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "ai_mcp_copied_claude": "✓ Copied Claude/Cursor MCP JSON to clipboard",
         "dlg_pick_opencode": "Import AI Models JSON (OpenCode or URL/API-key JSON)",
         "lbl_ai_mcp_hint": (
-            "External harnesses (OpenCode, Claude, Codex, Antigravity, Cursor) "
-            "connect to all 19 antenna tools via `emfieldbench mcp` (stdio or "
-            "streamable-http)."
+            "External harnesses (OpenCode, Claude, Codex, Antigravity, Cursor, "
+            "DeepSeek Harness, ZCode / Z.ai) connect to all 26 antenna tools via "
+            "`emfieldbench mcp` (stdio or streamable-http)."
         ),
         "lbl_mcp_harnesses": "External MCP Harnesses (One-Click Add)",
         "desc_mcp_harnesses": (
@@ -521,9 +521,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "ai_mcp_copied_claude": "✓ MCP-конфиг Claude/Cursor скопирован в буфер",
         "dlg_pick_opencode": "Импорт JSON моделей ИИ (OpenCode или URL/ключ)",
         "lbl_ai_mcp_hint": (
-            "Внешние агенты (OpenCode, Claude, Codex, Antigravity, Cursor) "
-            "подключаются ко всем 19 инструментам через `emfieldbench mcp` "
-            "(stdio или streamable-http)."
+            "Внешние агенты (OpenCode, Claude, Codex, Antigravity, Cursor, "
+            "DeepSeek Harness, ZCode / Z.ai) подключаются ко всем 26 инструментам "
+            "через `emfieldbench mcp` (stdio или streamable-http)."
         ),
         "lbl_mcp_harnesses": "Внешние MCP-клиенты (добавление в 1 клик)",
         "desc_mcp_harnesses": (

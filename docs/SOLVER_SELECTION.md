@@ -1,11 +1,14 @@
-# EMFieldBench — Solver Selection: the M7 Decision Report
+# EMFieldBench — Solver Selection & `--backend auto` Policy
 
-Status: **decision table + `--backend auto` policy + reproducible
-bake-off dashboard, all delivered and measured (CPU, this machine,
-2026-12-22).** The GPU column is an honest refusal until the 4090 runs
-(docs/GPU_BASELINE.md §3). Code: `solver/selection.py` (policy),
-`analysis/bakeoff.py` + `emfieldbench bakeoff` (dashboard generator),
-artifacts under `benchmarks/bakeoffs/`.
+> **Status (`v0.3.0` update):** The M7 CPU wire bake-off table below (§1) is preserved
+> verbatim as the historical baseline for `AFB-EFIE-PULSE-1.0`. Since M7, **live Apple M5
+> Metal & RTX 4090 CUDA FP64 benchmarks** (`docs/GPU_BASELINE.md` §1.5), **Rust native
+> CPU kernels** (`AFB-12`, accelerating Sommerfeld `Q` by **70×–162×** and RWG by
+> **12×–23×**), **multi-level 40k-edge 3D RWG `hmat`** (`AFB-13`,
+> `docs/HIERARCHICAL.md` §7), **native dielectric/substrate solvers** (`pmchwt_rwg`,
+> `multilayer_25d_mom`, `AFB-15`), and the **GUI solver/auto picker** have all shipped.
+> Code: `solver/selection.py` (`AutoBackend` + `decide_backend`), `analysis/bakeoff.py` +
+> `emfieldbench bakeoff`.
 
 Every rule below cites the measurement it comes from — several of
 which refuted our own earlier expectations (#35 Jacobi no-op, #37 the
@@ -59,13 +62,22 @@ is (test_m7_selection.py).
 
 ## 2. The policy (`solve --backend auto`)
 
-Deterministic pre-decision from model features — no runtime surprise
-fallbacks; every answer carries `diagnostics["auto_selection"]`
-(chosen backend + reason string citing the table above + the feature
-audit: N, dense Z bytes vs cap, junction rows, ground modes,
-precision).
+Deterministic pre-decision from model features (`solver/selection.py:AutoBackend.solve()`)
+— no runtime surprise fallbacks; every answer carries `diagnostics["auto_selection"]`
+(chosen backend + reason string + feature audit).
 
-| condition (measured envelope) | choice | why (source) |
+### 3D Surface, Dielectric & Multilayer PCB Routing (evaluated first)
+
+| condition (`antennas[].surface` present) | choice | why (source) |
+|---|---|---|
+| `dielectric_dra` or `substrate.model == "pmchwt_3d"` | `pmchwt_rwg` | Coupled `(J_s, M_s)` homogeneous 3D dielectric MoM (`AFB-15`) |
+| `substrate.model == "multilayer_25d"` | `multilayer_25d_mom` | Arbitrary $L$-layer grounded PCB MPIE (`AFB-15`) |
+| metallic 3D surface with RWG edges `M > max_surface_rwg_edges` | `hmat` | Multi-level Rust ABI v3 3D RWG H-Matrix (`AFB-13`, up to 40k+ edges) |
+| metallic 3D surface within dense RWG cap | `rwg_surface` | Dense FP64 RWG EFIE (Rust native CPU multi-core; GUI defaults to `gpu_metal` / `gpu_dense` when configured) |
+
+### Wire-Model Routing (`decide_backend()`)
+
+| condition (measured wire envelope) | choice | why (source) |
 |---|---|---|
 | precision ≠ fp64, fits dense | `mixed_dense` | M4 measured envelope; FP64 fallback inside on envelope miss |
 | precision ≠ fp64, out of dense cap | **refuse by name** | reduced modes are dense-class; iterative paths are FP64-only (MIXED_PRECISION §4) |
@@ -79,29 +91,18 @@ authorship of a solve it did not perform. Gates pin each branch
 (policy table, out-of-cap routing via cap override, refusal branch,
 audit trail, sweeps).
 
-## 3. What `auto` is NOT (yet)
+## 3. Historical M7 Notes & `v0.3.0` Status
 
-- **Not frequency-geometry aware beyond the classes measured.** The
-  dense-vs-iterative crossover on CPU is a MEMORY boundary, not a
-  size boundary — that is the #37 finding; there is no measured CPU
-  size at which the iterative paths win wall time yet (they would
-  need native/GPU matvecs).
-- **No GPU preference logic** until the 4090 bake-off (PLAN §12.2:
-  performance rules are only registered as frozen measurements).
-- **No band-width / block-size auto-tuning**: band 12 and B=128/eta 2
-  are the measured defaults; the band-width ceiling at N=3201 (120
-  iterations) says a bw-vs-N policy is needed — M7+ open item.
-- The "automatic strategy selection" FEATURE_PARITY
-  row stays PARTIAL: the proposal here is the policy + evidence;
-  making `auto` the default UX (GUI picker showing the reason string)
-  lands with the GUI milestone.
-
-## 4. M7 decision inputs recorded for the GPU milestone
-
-The same bake-off on the 4090 must report (and this document ingest as
-frozen measurements): gpu_dense vs reference crossover N, mixed-mode
-Tensor Core throughput vs the CPU dZin column, the matrix-free/hmat
-device matvec per the port paths in MATRIX_FREE §5 and HIERARCHICAL §6,
-and the resulting updated policy table. Until then the GPU column in
-every dashboard reads `refused_not_implemented` — never a silent CPU
-substitution.
+- **Live GPU & Rust measurements landed (`GPU_BASELINE.md` §1.5 & §5):**
+  Apple M5 Metal (`26×–48×` vs 1T) and RTX 4090 CUDA FP64 (`67×–88×` vs 1T,
+  `rel |ΔZin| ~ 1e-14`, plus CUDA Mixed-Precision IR for `M ≥ 2048`) are
+  measured and reproducible via `uv run python scripts/bench_mac_desktop.py`.
+  Rust native kernels (`AFB-12`) cut Sommerfeld `Q` time by **70×–162×** and
+  accelerate 3D RWG (`12×–23×`) and `matrix_free` (`19×–23×`) on CPU-only hosts.
+- **Dense-vs-iterative crossover:** On CPU thin wires, dense LU stays fastest
+  within RAM; for large 3D RWG arrays (`M > max_surface_rwg_edges`, default
+  `8,500`), multi-level Rust `hmat` (`AFB-13`) solves up to `39,790` edges
+  in `35.6 s` (`2.71 GB` vs `25.33 GB` dense).
+- **GUI integration:** The desktop workbench exposes `auto` alongside all
+  explicit backends and displays the active auto-policy reason string directly
+  in the Solve Results summary.

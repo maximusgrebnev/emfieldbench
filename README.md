@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="src/emfieldbench/ui/assets/emfieldbench_icon.png" alt="EMFieldBench" width="112" />
-</p>
-
 <h1 align="center">EMFieldBench</h1>
 
 <p align="center">
@@ -10,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/maximusgrebnev/emfieldbench/releases/latest"><strong>Downloads (v0.3.0)</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/maximusgrebnev/emfieldbench/releases/latest"><strong>Downloads (v0.3.1)</strong></a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md"><strong>Changelog</strong></a> &nbsp;·&nbsp;
   <a href="ROADMAP.md"><strong>Roadmap</strong></a> &nbsp;·&nbsp;
   <a href="docs/AI_MCP.md"><strong>AI Copilot &amp; MCP</strong></a> &nbsp;·&nbsp;
@@ -18,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.3.0-111113.svg" alt="Version 0.3.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.3.1-111113.svg" alt="Version 0.3.1" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.12%2B-3776ab.svg" alt="Python 3.12+" /></a>
   <a href="#measured-benchmarks"><img src="https://img.shields.io/badge/compute-Rust%20%7C%20Apple%20Metal%20%7C%20CUDA%20FP64-76b900.svg" alt="Compute Backends" /></a>
   <a href="#architecture--verification-discipline"><img src="https://img.shields.io/badge/interface-PySide6%20%2B%20VTK%20%7C%20Headless%20CLI%20%2B%20MCP-555555.svg" alt="Interface" /></a>
@@ -29,7 +25,13 @@
 <p align="center">
   <img src="docs/images/workbench_ku_aesa.png" alt="EMFieldBench Workbench — LEO Ku-Band 19-Element Hexagonal Patch AESA solved on Apple Metal GPU with 3D RHCP Radiation Pattern and Sweep Table" width="100%" />
   <br/>
-  <sub><strong>Full-Wave Workbench:</strong> 19-element Ku-band hexagonal patch AESA (<code>leo_ku_hex_aesa_19el</code>, 11.7 GHz RHCP, +17.99 dBic, F/B 30.1 dB) solved on Apple Metal GPU with 3° 3D radiation pattern, antenna overlay, and wideband sweep table.</sub>
+  <sub><strong>Full-Wave Workbench:</strong> 19-element Ku-band hexagonal patch AESA (<code>leo_ku_hex_aesa_19el</code>, 11.7 GHz RHCP, +18.08 dBic, F/B 31.1 dB) solved on Apple Metal GPU in 249 ms with 3° 3D radiation pattern, antenna overlay, and wideband sweep table.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/multilayer_stackup_25d.png" alt="EMFieldBench v0.3.0 — 3-Layer Dual-PCB Ku-Band 2×2 RHCP Satcom Array solved via 2.5D Multilayer MoM with Interactive Stackup Editor and Trusted Validation Badge" width="100%" />
+  <br/>
+  <sub><strong>Multilayer PCB Stackup (2.5D MoM, New in <code>v0.3.0</code>):</strong> 3-layer Dual-PCB Ku-band 2×2 RHCP satcom terminal array (<code>satcom_ku_dual_pcb_array_12ghz</code>, <code>RO4350B 0.381 mm / Air 1.5 mm / RT5880 0.254 mm</code>, +12.94 dBic, AR 0.0 dB) with interactive <strong>Stackup</strong> editor, standard-thickness chips, 22-material RF catalog, and <code>Trusted</code> validity badge.</sub>
 </p>
 
 <table>
@@ -40,7 +42,7 @@
     </td>
     <td width="50%" align="center">
       <img src="docs/images/pattern_waterfall_3d.png" alt="3D Pattern Waterfall Gain(Angle, Frequency) on 5-Element 20m DX Yagi" width="100%" /><br/>
-      <sub><strong>3D Pattern Waterfall:</strong> Full-wave <code>Gain(Angle, Frequency)</code> 3D solid-body surface across 13.4–14.8 MHz (5-element DX Yagi, PWS-3.0), highlighting in-band back-lobe nulling.</sub>
+      <sub><strong>3D Pattern Waterfall:</strong> Full-wave <code>Gain(Angle, Frequency)</code> 3D surface across 13.4–14.8 MHz (5-element DX Yagi, <code>galerkin_pws</code>, 3° step), highlighting in-band back-lobe nulling.</sub>
     </td>
   </tr>
 </table>
@@ -60,11 +62,11 @@
   * **3D Solid Metallic Surfaces (`rwg_surface`, `AFB-EFIE-RWG-3D-1.0`):** Rao–Wilton–Glisson triangular-patch EFIE with exact Wilton (1984) `1/R` singularity extraction across **25 parametric solid 3D templates** (patches, inset/stacked PCB substrate patches, dielectric DRAs, corporate-feed arrays, hexagonal AESAs, Taylor-tapered Ka-band SOTM arrays, 37-element DRA, Vivaldi TSAs & egg-crate UWB arrays, 77 GHz series-fed radar arrays, airborne conformal cylindrical & adaptive nulling arrays, GNSS choke-rings, corner reflectors, and parabolic dishes), plus CAD `.stl`/`.obj` import & custom arbitrary-ring AESA (`1..12` rings, `AFB-11`), interactive 3D Surface Editor (layer visibility, explode slider, 3D surface current animation), and a hardware-aware configurable RWG dense edge cap (`6,000–32,000`, default `8,500`).
   * **Native Dielectric & Multilayer PCB MoM (`AFB-15`):**
     * **`pmchwt_rwg` (`AFB-PMCHWT-RWG-3D-1.0`):** Coupled `(J_s, M_s)` homogeneous 3D dielectric RWG MoM with exact Wilton `1/R` + Graglia `∇(1/R)` + cubic Duffy quadrature, analytical Mie (1908) oracle (`emfieldbench mie-rcs`), and coupled PEC-probe DRA (`dielectric_dra`).
-    * **`multilayer_25d_mom` (`AFB-MPIE-25D-SUBSTRATE-1.0`):** Arbitrary $L$-layer grounded dielectric stackups and multi-elevation Dual-PCB/embedded conductors (exact Michalski–Zheng Formulation C, deformed Sommerfeld contour, $\text{TM}_0$ surface-wave power closure) backed by a **22-material commercial & GOST RF substrate catalog** (Rogers RT/duroid 5880/5870, RO3003/RO3006/RO3010, RO4003C/RO4350B, Taconic TLY-5, Isola I-Tera MT40 / Astra MT77, Megtron 6, Arlon AD255C, FAF-4D, FLAN-10, FR-4, PTFE, Alumina, Quartz, ABS/PC) and an interactive multi-layer **Stackup** editor.
+    * **`multilayer_25d_mom` (`AFB-MPIE-25D-SUBSTRATE-1.0`):** Arbitrary $L$-layer grounded dielectric stackups and multi-elevation Dual-PCB/embedded conductors (exact Michalski–Zheng Formulation C, deformed Sommerfeld contour, $\text{TM}_0$ surface-wave power closure) backed by a **22-material commercial & GOST RF substrate catalog** (Rogers RT/duroid 5880, RO3003/RO3006/RO3010/TMM10i, RO4003C/RO4350B, Taconic TLY-5, Isola I-Tera MT40, Panasonic Megtron 6, GOST FAF-4D / FLAN-5 / FLAN-10, FR-4 Standard & High-Freq, PTFE, Alumina 99.6%, Polycor 99.7%, Quartz, High-K DRA, ABS/PC, Air) and an interactive multi-layer **Stackup** editor.
   * **Large-Scale Multi-Level 3D RWG H-Matrix (`hmat`, `AFB-13`):** Symmetric complex-reciprocal ($Z=Z^T$) cluster tree + Rust ABI v3 ACA/matvec + diagonal-equilibrated near-block ILU GMRES solving **469-element / 39,790-edge AESAs in `35.6 s` (`2.71 GB` vs `25.33 GB` dense, `9.35×` compression)** with automatic `AutoBackend` overflow routing.
   * **Real-Ground Physics & Cross-Check:** PEC image ground, Fresnel reflection half-space, Sommerfeld composed ground (`NEC-2 gn-2` semantics), **10 ITU-R P.527 terrain profiles**, user-installed `nec2c` subprocess cross-verification, fast linear-rooftop `galerkin_dense`, and experimental `matrix_free` (`O(N)` RAM GMRES).
 * **Multi-Core CPU, Rust Native Kernels & Full-GPU Acceleration:**
-  * **Rust Native CPU Kernels (`AFB-12`, `native/emfieldbench_native/`):** Zero-dependency `std` Rust `cdylib` loaded via zero-copy `ctypes` (`core/native_rust.py`, automatic pure-Python NumPy fallback, `EMFB_NATIVE_RUST=0` toggle) delivering FP64 parity `< 1e-12` across 3D RWG assembly (**11.9×–18.8× vs 1T / 3.4×–5.2× vs 10T**), PWS thin wires (**4.4×–5.6× vs 1T**), Sommerfeld real-ground `Q` assembly (**66×–69×**), `hmat` (**6.3×**) / `matrix_free` (**18.6×**), fused 3D far-field & 288k-dir radiation power, and 3D `RwgHierarchicalOperator`.
+  * **Rust Native CPU Kernels (`AFB-12`, `native/emfieldbench_native/`):** Zero-dependency `std` Rust `cdylib` loaded via zero-copy `ctypes` (`core/native_rust.py`, automatic pure-Python NumPy fallback, `EMFB_NATIVE_RUST=0` toggle) delivering FP64 parity `< 1e-12` across 3D RWG assembly (**12.2×–15.5× vs 1T / 3.5×–3.9× vs 10T** on M5; **19.6×–22.6× vs 1T** on Windows), PWS thin wires (**4.4×–5.6× vs 1T**), Sommerfeld real-ground `Q` assembly (**70.1×–161.5×**), `hmat` (**6.4×**) / `matrix_free` (**19.0×–22.8×**), fused 3D far-field & 288k-dir radiation power, and 3D `RwgHierarchicalOperator`.
   * **Multi-Core CPU (`core/parallel.py`):** Persistent reentrancy-safe thread pool across RWG/PWS/Galerkin/Sommerfeld assembly, 3D far-field/near-field/radiation power, sweeps, S-parameters, and parameter scrubs (`3.6×–4.1×` on 10-core Apple Silicon with bit-exact parity; configurable in Settings or via `EMFB_CPU_THREADS`).
   * **`gpu_metal` (macOS Apple Silicon):** Full end-to-end Metal GPU 3D RWG assembly (far-field + exact Wilton `1/R` + edge accumulation), PWS far-field offload, Apple Accelerate LU/IR solve, and GPU 3D far-field evaluation.
   * **`gpu_dense` (Windows / Linux NVIDIA CUDA):** Native IEEE `FP64` CUDA C++ `RawKernel`s + cuSOLVER with zero `(M, M)` host round-trips on RWG surfaces, matching CPU FP64 to `~1e-14`.
@@ -78,10 +80,10 @@
   * **Time-Domain Reflectometry (`AFB-07`):** Low-pass Hermitian IFFT impedance $Z(x)$ and reflection $\rho(x)$ profiling with discontinuity peak callouts and Morlet CWT ringing spectrogram.
   * **Interactive Charts & 3D Waterfall (`AFB-08`):** 2-row interactive legend strip with crosshair readouts, amateur/ISM band ribbon, collapsible lumped-load sparkline cards, and GPU/multi-core PyVista/VTK 3D Pattern Waterfall (surface or solid 3D body fill).
   * **VNA `.s1p` Live Overlay & Vector Beam Alignment (`AFB-09`):** Touchstone 1.0 `.s1p` import & renormalization, live Sweep/Smith measurement overlays, trace math (`|ΔZ|`, `ΔSWR`), and multi-port vector phasing.
-  * **Built-In AI Copilot & Local MCP Server (`AFB-10` / `v0.3.0`):** OpenAI-compatible sidebar AI Copilot (default **Right** sidebar; **Left** = Context Help) with **18 `/` slash commands** (including `/substrate` & `/verify`), live context usage ring & 80% auto-compaction, per-thread artifact folders, granular file/network permissions, plus local stdio **`emfieldbench mcp`** exposing **26 unified EM tools**, **5 live RF methodology guide resources**, and **9 workflow prompts** ([docs/AI_MCP.md](docs/AI_MCP.md)).
+  * **Built-In AI Copilot & Local MCP Server (`AFB-10` / `v0.3.0`):** OpenAI-compatible sidebar AI Copilot (default **Right** sidebar; **Left** = Context Help) with **18 `/` slash commands** (including `/substrate` & `/verify`), live context usage ring & 80% auto-compaction, per-thread artifact folders, granular file/network permissions, plus **`emfieldbench mcp`** (`stdio` / `streamable-http` / `sse`) exposing **26 unified EM tools**, **5 live RF methodology guide resources**, **9 workflow prompts**, and **1-click setup for 8 MCP clients** (OpenCode, Claude Code/Desktop, Codex, Antigravity, Cursor, DeepSeek Harness, ZCode) ([docs/AI_MCP.md](docs/AI_MCP.md)).
   * **Engineering Trust, 1-Click Mesh Convergence & Hardware Benchmarks (`AFB-14`):** 1-click `~1.4×` refinement convergence verification (`verify-mesh`, GUI `VerifyMeshDialog`, PDF `report --verify-mesh`), pre/post-solve Validity Envelope audit (`trust-audit`, banner `TRUSTED / CAUTION / WARNING` pill), and **9 SHA-256 measured-hardware benchmark cards** (`hw-bench`: 8 PASS with live `nec2c` & Mie cross-validation + 1 honest volumetric refusal `hw-009` awaiting `AFB-16`).
 * **Desktop Workbench & Strict CLI Parity:**
-  * Hybrid 2D/3D wire editor & layered 3D surface editor (explode + animation), interactive circuit schematic, 9-column lumped-loads table, Compare Solvers dialog with literature targets, 9 curated studio themes (including **Sodium Vapor 589 nm** amber mode), detachable/full-screen 3D viewport, Left Context Help (`Shift+F1`), Right AI Copilot, bilingual (EN/RU) UI & 6-tab Docs (`F1`), and **35 CLI subcommands** mirroring every GUI action verbatim in the `Logs` tab.
+  * Hybrid 2D/3D wire editor & layered 3D surface editor (explode + animation), interactive circuit schematic, 9-column lumped-loads table, Compare Solvers dialog with literature targets, **5 studio themes** (Dark, Dark Gray, **Sodium Vapor 589 nm** amber mode, Light, Light Gray) + **8 accent color schemes**, detachable/full-screen 3D viewport, Left Context Help (`Shift+F1`), Right AI Copilot, bilingual (EN/RU) UI & 6-tab Docs (`F1`), and **35 CLI subcommands** mirroring every GUI action verbatim in the `Logs` tab.
 
 ---
 
@@ -121,7 +123,7 @@ All benchmarks measure **end-to-end wall time** (discretization, matrix assembly
 
 ## Engineering Capability Matrix
 
-| Area | Classical Thin-Wire MoM | EMFieldBench (`v0.3.0`) |
+| Area | Classical Thin-Wire MoM | EMFieldBench (`v0.3.1`) |
 | :--- | :--- | :--- |
 | **Thin-Wire Formulation** | Pulse / point-matching | **PWS-3.0 Galerkin + exact cylindrical kernel & end-caps** |
 | **3D Surfaces & Dielectrics** | Wire-grid / air-only approximations | **RWG-3D (25 templates + `.stl`/`.obj`), PMCHWT 3D Dielectric & 2.5D Multilayer/Dual-PCB MoM (22 RF materials)** |
@@ -139,11 +141,10 @@ All benchmarks measure **end-to-end wall time** (discretization, matrix assembly
 EMFieldBench ships with **113 guarded built-in antenna & array presets across 11 engineering categories** (including **25 native 3D RWG / PMCHWT / 2.5D substrate templates**). Every preset rebuilds cleanly via CLI and is verified against model-hash parity:
 
 * **Dielectric & PCB Substrates (14 `Trusted` presets — New in `v0.3.0`):** Single-layer Rogers RT/duroid 5880 (2.45 GHz), FR-4 (5.8 GHz), RO3003 mmWave (28 GHz), RO3010 GPS L1 (1.575 GHz), GOST FAF-4D X-Band (10 GHz), Alumina 3.5 GHz DRA (`pmchwt_rwg`), plus 8 multi-layer / Dual-PCB stackups (`2-Layer Embedded RO4003C+ABS Radome`, `3-Layer Stacked Dual-PCB 5.8 GHz`, `Ku-Band 12 GHz` & `Ka-Band 20 GHz` 2×2 RHCP Satcom SOTM PCB arrays, `L-Band 1.62 GHz Iridium Dual-PCB CP`, `FPV 5.8 GHz 2×2 Seq-Rot RHCP Array` & radome patch, and `UAV 915 MHz ELRS Dual-PCB CP`).
-
-* **Phased, Airborne, Radar & Satcom Arrays:** `LEO Ku-Band Hexagonal Patch AESA (19-El, RHCP)`, `Stacked Dual-Layer Ku/Ka Satcom Patch Subarray (4×4)`, `Ka-Band SOTM Phased Array (Taylor -28 dB)`, `Spacecraft LEO Multi-Beam DRA (37-El)`, `Airborne X-Band Fire-Control Fighter AESA (Circular Taylor)`, `Maritime S-Band Planar AESA`, `UAV Conformal Cylindrical Fuselage Patch Array`, `UWB Dual-Pol Vivaldi Egg-Crate AESA`, `Adaptive Nulling AESA`, `Spacecraft S-Band Isoflux TT&C`, `GNSS L1/L2 Choke-Ring POD`, `3U CubeSat Deployable Turnstile`, PESA/AESA/DBF/Hybrid 5G mmWave/Butler/Conformal Ring/TCDA/Reflectarray.
-* **Driven Arrays:** `2-El Phased Vertical Array (40m Cardioid)`, `4-Square Vertical Array (20m)`, `Collinear 4-El UHF`, `Vivaldi Tapered Slot Array (4-El UWB)`, Curtain HR 4/2, End-Fire Hansen-Woodyard, Phased Stacked Yagi, Crossed-Yagi RHCP.
-* **Microstrip & Patch:** `Wi-Fi 2.45 GHz Patch`, `E-Shaped Wideband 5.8 GHz Patch`, `Truncated-Corner 915 MHz CP Patch`, `2×2 Sequential-Rotation CP Patch Array`, `77 GHz Automotive Radar Series-Fed Patch Array (1×8)`, Bowtie & Strip dipoles.
-* **Dipoles, Verticals, Loops, Yagis, Reflectors, Helical & Broadband:** Half-wave & fan dipoles, OCFD Windom, ground-plane & elevated verticals, J-Pole / Slim Jim, Moxon, Cubical Quad, BiQuad, 3–10 el Yagis, 90° Corner Reflector, Parabolic & Offset Dishes, NOAA QFH, GPS L1 Helix, LPDA, FPV Cloverleaf / Skew-Planar Wheel, ADS-B 1090 MHz, LoRa 868 MHz.
+* **Phased, Airborne, Radar & Satcom Arrays (18 presets):** `LEO Ku-Band Hexagonal Patch AESA (19-El, RHCP)`, `Ka-Band SOTM Phased Array (20/30 GHz, Taylor Tapered)`, `Spacecraft LEO Multi-Beam DRA (37-El Hex)`, `X-Band Airborne Weather Radar Circular AESA (9.375 GHz)`, `Airborne Ku-Band Fuselage Satcom AESA`, `X-Band Circular Radar AESA (Monopulse Σ/Δ, Taylor −35 dB)`, `Adaptive Null-Steering Array`, `12 GHz Ku-Band LEO Satcom 4×4 Planar AESA`, `28 GHz 5G NR mmWave Hybrid Phased Subarray`, `77 GHz Automotive ADAS Linear Phased Array`, plus PESA 1D Linear, AESA 2D Planar, DBF Dual-Beam, Smart/Adaptive Null, Butler Matrix, Conformal 3D Circular Ring, Sparse/Thinned, and Phased Stacked Yagi (`2×4`).
+* **Driven Arrays (9 presets):** `Dual-Pol Vivaldi Notch Array (Egg-Crate, 6–18 GHz)`, `Vivaldi Tapered Slot Array (4-El UWB)`, `Tightly Coupled Dipole Array (TCDA 6-El)`, `5.8 GHz WISP / Wi-Fi 4-El Sector`, `Curtain HR 4/2 Broadside`, `End-Fire Hansen-Woodyard`, `2-El Phased Vertical Array (40m Cardioid)`, `4-Square Vertical Array (20m)`, and `Collinear 4-El UHF`.
+* **Microstrip & Patch (12 presets):** `Stacked Dual-Layer Ku/Ka Satcom Patch Subarray (4×4)`, `Spacecraft S-Band Isoflux TT&C`, `Spacecraft GNSS POD Choke-Ring Patch`, `Conformal Cylindrical UAV Patch Array (4-El)`, `2×2 Sequential-Rotation CP Patch Array`, `77 GHz Automotive Radar Series-Fed Patch Array (1×8)`, `1×4 Corporate-Fed Patch Array`, `1-to-2` & `1-to-4 Corporate Power Dividers`, `E-Shaped Wideband 5.8 GHz Patch`, `Truncated-Corner 915 MHz CP Patch`, and `2.45 GHz Finite-Ground Patch`.
+* **Dipoles, Verticals, Loops, Yagis, Reflectors, Helical & Broadband (60 presets across 7 groups):** Dipoles (`13`, incl. `3U/6U CubeSat Deployable UHF Turnstile`, `144 MHz Solid Strip Dipole`, half-wave, fan, folded & OCFD Windom), Monopoles & Verticals (`8`, incl. ADS-B 1090 MHz, LoRa 868 MHz, J-Pole / Slim Jim, Franklin collinear), Loops (`8`, incl. FPV Cloverleaf & Skew-Planar Wheel), Yagi-Uda & Parasitic (`8`, incl. `ISS Crossed-Yagi RHCP`, Moxon, Cubical Quad, 3–10 el Yagis), Reflector & Aperture (`7`, incl. `Spacecraft X/Ka-Band Offset Dish + Horn`, `5×5 Planar Reflectarray`, 90° Corner Reflector, Parabolic Dishes, BiQuad), Helical & Spiral (`6`, incl. `Spacecraft S-Band QFH`, NOAA QFH, GPS L1 Helix, spirals), and Broadband & Traveling-Wave (`10`, incl. `2.45 GHz Solid Bowtie Plate`, LPDA, Discone, Biconical, Rhombic & V-Beams).
 
 ---
 
@@ -176,8 +177,9 @@ uv sync --group dev --extra gui --extra gpu --extra ai
 # Launch interactive bilingual desktop workbench (--lang en|ru)
 uv run emfieldbench gui
 
-# Launch local stdio MCP server for MCP-compatible AI clients
+# Launch MCP server (stdio / streamable-http / sse) or install into external AI clients
 uv run emfieldbench mcp
+uv run emfieldbench mcp --status              # detect & install into 8 supported harnesses
 
 # Build a preset, solve on CPU or GPU, run sweeps/S-params/TDR, and export reports headlessly
 uv run emfieldbench presets build leo_ku_hex_aesa_19el array.emfb.json --force
@@ -200,13 +202,14 @@ uv run pytest -q
 
 Browse the complete **[Documentation Bundle Index](docs/README.md)**:
 
-1. **[PLAN.md](PLAN.md)** & **[ROADMAP.md](ROADMAP.md)** — master engineering plan, living roadmap (shipped `v0.3.0` **40k-edge H-Matrix**, **1-click mesh convergence & hardware benchmarks**, and **native PMCHWT / 2.5D multilayer PCB MoM**, plus upcoming external **Palace FEM / openEMS FDTD** adapters, **PCB / enclosure / chip-routing** EDA integrations, and **first-party native Rust/Metal/CUDA 3D FEM & FDTD** engines), and **[v0.2.0 Agent Plan](docs/plans/v0.2.0/README.md)**.
-2. **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** & **[docs/MODULES_REFERENCE.md](docs/MODULES_REFERENCE.md)** — layered architecture and complete module catalog.
-3. **[docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)**, **[docs/AI_MCP.md](docs/AI_MCP.md)** & **[docs/BATCH_AND_PRODUCTION.md](docs/BATCH_AND_PRODUCTION.md)** — all 35 CLI subcommands, built-in AI Copilot & 26-tool MCP server (`emfieldbench mcp`), headless batch pipelines, CUDA runs, and CI gates.
-4. **[docs/FILE_FORMATS.md](docs/FILE_FORMATS.md)** — native `.emfb.json`, clean-room `.maa` interop, Excel/CSV wire tables, Touchstone `.s1p`/`.sNp`, and PDF reports.
-5. **[docs/NUMERICAL_CONVENTIONS.md](docs/NUMERICAL_CONVENTIONS.md)**, **[docs/M1_VALIDATION.md](docs/M1_VALIDATION.md)**, **[docs/VERIFICATION.md](docs/VERIFICATION.md)** & **[docs/VALIDATED_MODELS.md](docs/VALIDATED_MODELS.md)** — physics conventions, 6-layer verification pyramid, and operating envelopes.
-6. **[docs/SOLVER_SELECTION.md](docs/SOLVER_SELECTION.md)** & **[docs/GPU_BASELINE.md](docs/GPU_BASELINE.md)** — complexity bake-off, Apple M5 Metal & RTX 4090 CUDA FP64 measured benchmarks, and portable CUDA builds.
-7. **[docs/RELEASE.md](docs/RELEASE.md)**, **[docs/DEPENDENCIES.md](docs/DEPENDENCIES.md)**, **[SECURITY.md](SECURITY.md)** & **[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)** — release gates, licenses, and offline privacy policy.
+1. **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)** — step-by-step practical guide covering your first 60-second solve, wires, 3D surfaces, CAD `.stl`/`.obj` import, multilayer 2.5D PCB stackups, verification/trust audit, sweeps/TDR/MIMO, and AI Copilot & MCP setup.
+2. **[PLAN.md](PLAN.md)** & **[ROADMAP.md](ROADMAP.md)** — master engineering plan, living roadmap (shipped `v0.3.0` **40k-edge H-Matrix**, **1-click mesh convergence & hardware benchmarks**, and **native PMCHWT / 2.5D multilayer PCB MoM**, plus upcoming external **Palace FEM / openEMS FDTD** adapters, **PCB / enclosure / chip-routing** EDA integrations, and **first-party native Rust/Metal/CUDA 3D FEM & FDTD** engines), and **[v0.2.0 Agent Plan](docs/plans/v0.2.0/README.md)**.
+3. **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** & **[docs/MODULES_REFERENCE.md](docs/MODULES_REFERENCE.md)** — layered architecture and complete module catalog.
+4. **[docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)**, **[docs/AI_MCP.md](docs/AI_MCP.md)** & **[docs/BATCH_AND_PRODUCTION.md](docs/BATCH_AND_PRODUCTION.md)** — all 35 CLI subcommands, built-in AI Copilot & 26-tool MCP server (`emfieldbench mcp`), headless batch pipelines, CUDA runs, and CI gates.
+5. **[docs/FILE_FORMATS.md](docs/FILE_FORMATS.md)** — native `.emfb.json`, clean-room `.maa` interop, Excel/CSV wire tables, Touchstone `.s1p`/`.sNp`, and PDF reports.
+6. **[docs/NUMERICAL_CONVENTIONS.md](docs/NUMERICAL_CONVENTIONS.md)**, **[docs/HARDWARE_BENCHMARKS.md](docs/HARDWARE_BENCHMARKS.md)**, **[docs/M1_VALIDATION.md](docs/M1_VALIDATION.md)**, **[docs/VERIFICATION.md](docs/VERIFICATION.md)** & **[docs/VALIDATED_MODELS.md](docs/VALIDATED_MODELS.md)** — physics conventions, 9 SHA-256 measured hardware cards, 6-layer verification pyramid, and operating envelopes.
+7. **[docs/SOLVER_SELECTION.md](docs/SOLVER_SELECTION.md)**, **[docs/HIERARCHICAL.md](docs/HIERARCHICAL.md)** & **[docs/GPU_BASELINE.md](docs/GPU_BASELINE.md)** — complexity bake-off, 40k-edge 3D RWG H-Matrix, Apple M5 Metal & RTX 4090 CUDA FP64 measured benchmarks, and portable CUDA builds.
+8. **[docs/RELEASE.md](docs/RELEASE.md)**, **[docs/DEPENDENCIES.md](docs/DEPENDENCIES.md)**, **[SECURITY.md](SECURITY.md)** & **[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)** — release gates, licenses, and offline privacy policy.
 
 ---
 
@@ -236,7 +239,7 @@ Or build native macOS `.app` bundles and compressed drag-to-Applications `.dmg` 
 ./packaging/build_macos_dmg.sh --arch both
 ```
 
-Outputs `dist/release/EMFieldBench-v0.3.0-macos-arm64.dmg` and `dist/release/EMFieldBench-v0.3.0-macos-x86_64.dmg`. Inside a macOS `.app` bundle, settings, custom presets, and AI workspace data persist in `~/.emfieldbench/` and `~/Library/Application Support/emfieldbench/` across upgrades without modifying the `.app` bundle. Automated CI builds for both architectures run via [.github/workflows/build-macos.yml](.github/workflows/build-macos.yml).
+Outputs `dist/release/EMFieldBench-v0.3.1-macos-arm64.dmg` and `dist/release/EMFieldBench-v0.3.1-macos-x86_64.dmg`. Inside a macOS `.app` bundle, settings, custom presets, and AI workspace data persist in `~/.emfieldbench/` and `~/Library/Application Support/emfieldbench/` across upgrades without modifying the `.app` bundle. Automated CI builds for both architectures run via [.github/workflows/build-macos.yml](.github/workflows/build-macos.yml).
 
 ### Windows Portable (`.exe` / `.zip` — x64, Optional CUDA)
 
@@ -247,7 +250,7 @@ EMFieldBench supports zero-install portable packaging for Windows 10/11 (x64):
   ```powershell
   .\packaging\build_windows_portable.ps1 -Mode both
   ```
-  Outputs both a single-file portable executable (`dist\release\EMFieldBench-Portable-v0.3.0-win64.exe`) and a fast-launch portable archive (`dist\release\EMFieldBench-Portable-v0.3.0-win64.zip`) with `SHA256SUMS-windows.txt` (pass `-HostCuda` or `-BundleCuda` to include NVIDIA CUDA FP64 support).
+  Outputs both a single-file portable executable (`dist\release\EMFieldBench-Portable-v0.3.1-win64.exe`) and a fast-launch portable archive (`dist\release\EMFieldBench-Portable-v0.3.1-win64.zip`) with `SHA256SUMS-windows.txt` (pass `-HostCuda` or `-BundleCuda` to include NVIDIA CUDA FP64 support).
 - **Automated Cloud Build:** [.github/workflows/build-windows-portable.yml](.github/workflows/build-windows-portable.yml) builds and smoke-tests native Windows x64 binaries on `windows-latest`.
 
 ### Linux (`.AppImage` & Portable `.tar.gz`)
@@ -258,7 +261,7 @@ EMFieldBench supports native Linux packaging (Ubuntu/Debian/Fedora/Arch, X11 & W
   ```bash
   ./packaging/build_linux.sh --mode both
   ```
-  Outputs a fast-launch portable archive (`dist/release/EMFieldBench-v0.3.0-linux-<arch>.tar.gz`) and a self-contained `dist/release/EMFieldBench-v0.3.0-linux-<arch>.AppImage` with `SHA256SUMS-linux.txt`.
+  Outputs a fast-launch portable archive (`dist/release/EMFieldBench-v0.3.1-linux-<arch>.tar.gz`) and a self-contained `dist/release/EMFieldBench-v0.3.1-linux-<arch>.AppImage` with `SHA256SUMS-linux.txt`.
 - **Desktop launcher & file associations:** Extract the tarball and run `./install_desktop_entry.sh` (no `sudo` needed) to register the application icon, launcher, and `.emfb.json` / `.maa` MIME associations under `~/.local/share/`.
 - **Data persistence:** Extracted portable tarballs store user data inside `EMFieldBench_Data/` beside the binary; `.AppImage` builds persist settings and caches under `~/.emfieldbench/` across upgrades.
 - **Automated Cloud Build:** [.github/workflows/build-linux.yml](.github/workflows/build-linux.yml) builds and smoke-tests Linux x86_64 `.AppImage` and `.tar.gz` artifacts on `ubuntu-24.04`.
@@ -276,8 +279,8 @@ Prebuilt desktop releases are currently **unsigned / ad-hoc signed** (not yet Ap
 - **Windows Defender SmartScreen:** Until Authenticode signing is active, Windows may display *"Windows protected your PC"* / *"Unknown publisher"* on newly downloaded releases. Verify the SHA-256 checksum against `SHA256SUMS-windows.txt`, then click **More info → Run anyway**.
 - **Linux `.AppImage`:** Verify against `SHA256SUMS-linux.txt`, mark executable, and run:
   ```bash
-  chmod +x EMFieldBench-v0.3.0-linux-x86_64.AppImage
-  ./EMFieldBench-v0.3.0-linux-x86_64.AppImage
+  chmod +x EMFieldBench-v0.3.1-linux-x86_64.AppImage
+  ./EMFieldBench-v0.3.1-linux-x86_64.AppImage
   ```
 
 ## Code Signing Policy & Privacy

@@ -22,11 +22,23 @@ input). Project license: **Apache-2.0** (LICENSE + NOTICE).
 | pyvistaqt | ≥0.11 (pinned M8i; dev: 0.14.2) | MIT | Qt embedding. Naming note: the successor package `pyvista-qt` is **not published on PyPI**; `pyvistaqt` (the wrapper PLAN §9 meant) is what ships |
 | VTK | (via PyVista; dev: 9.7.3) | Apache-2.0 | Rendering engine; keep VTK objects out of solver/model (PLAN.md §9) — now gated: core imports must never pull `vtk`/`pyvista` (test_gui.py) |
 
-## `[gpu]` extra (M3+ experiments; optional, CPU-only stays supported)
+## `[gpu]` extra (optional, CPU-only stays supported)
 
 | Package | Floor | License | Role / notes |
 |---|---|---|---|
-| cupy-cuda12x | ≥13.0 | MIT | cuBLAS/cuSOLVER access. NVIDIA CUDA Toolkit/driver are separate — redistribution obligations tracked when bundling. **Status M3:** consumed by `solver/gpu_dense` (Strategy B) via lazy import only; absent → honest refusal (docs/GPU_BASELINE.md) |
+| cupy-cuda12x | ≥13.0 | MIT | cuBLAS/cuSOLVER access. NVIDIA CUDA Toolkit/driver are separate — redistribution obligations tracked when bundling. Consumed by `solver/gpu_dense` via lazy import only; absent → honest refusal (docs/GPU_BASELINE.md) |
+
+## `[ai]` extra (optional local/HTTP MCP server)
+
+| Package | Floor | License | Role / notes |
+|---|---|---|---|
+| mcp | ≥1.2.0 | MIT | Official Model Context Protocol Python SDK powering `emfieldbench mcp` (`stdio` / `streamable-http` / `sse`, 26 EM tools, 5 guides, 9 prompts). Optional — absent → clean rc-2 install hint (docs/AI_MCP.md). Built-in sidebar AI Copilot uses pure stdlib `urllib` and needs no extra. |
+
+## Native Rust CPU Kernels (`native/emfieldbench_native/`, `AFB-12`)
+
+| Component | License | Role / notes |
+|---|---|---|
+| `emfieldbench_native` (`Cargo.toml`) | Apache-2.0 | **Zero third-party crates** — pure Rust `std` `cdylib` (`libemfieldbench_native.dylib` / `.so` / `emfieldbench_native.dll`) loaded via zero-copy `ctypes` (`core/native_rust.py`, automatic pure-Python NumPy fallback via `EMFB_NATIVE_RUST=0`). |
 
 ## Windows portable `-HostCuda` & `-BundleCuda`
 
@@ -55,7 +67,7 @@ The normal CPU-only bundle does not redistribute these CUDA components.
 | pytest (≥8.0) | MIT | Test runner |
 | ruff (≥0.4) | MIT | Lint/format |
 | hatchling (≥1.26) | Apache-2.0 | Build backend |
-| PyInstaller | (M8/M9) | GPL-3.0 **with bootloader exception** — permitted for frozen apps; re-verify at packaging time |
+| PyInstaller | Active (`v0.3.0`) | GPL-3.0 **with bootloader exception** — permitted for frozen macOS / Windows / Linux desktop bundles |
 
 ## Ported code (attribution preserved in NOTICE)
 

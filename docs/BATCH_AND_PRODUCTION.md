@@ -23,11 +23,15 @@ export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export VECLIB_MAXIMUM_THREADS=1
+# Optional: tune internal worker pool or toggle Rust native fallback
+export EMFB_CPU_THREADS=0        # 0 = Auto (capped at 16 on Windows)
+# export EMFB_NATIVE_RUST=0      # uncomment to force pure-Python NumPy fallback
 ```
 
 > **Solver selection tip for batch runs:**
-> - For **`N ≤ 300` segments** (dipoles, Yagis, verticals, loops): run multiple independent `--backend galerkin_pws` processes in parallel across CPU cores (`OMP_NUM_THREADS=1`).
-> - For **`N ≥ 300–4000` segments** or dense 3D surface meshes on an NVIDIA RTX host: serialize GPU jobs with `--backend gpu_dense` (full FP64 `AFB-EFIE-PWS-3.0` / `AFB-EFIE-RWG-3D-1.0`) to maximize VRAM bandwidth without GPU contention.
+> - For **`N ≤ 300` segments** (dipoles, Yagis, verticals, loops): run multiple independent `--backend galerkin_pws` processes in parallel across CPU cores (`OMP_NUM_THREADS=1`, accelerated by Rust native kernels).
+> - For **`N ≥ 300–4000` segments** or dense 3D surface meshes: use `--backend gpu_metal` on Apple Silicon or serialize jobs with `--backend gpu_dense` (NVIDIA CUDA FP64 / Mixed-IR) to maximize VRAM bandwidth.
+> - For **20k–40k+ edge 3D RWG arrays**, **grounded PCB stackups**, or **3D dielectrics**: pass `--backend auto` (routes cleanly to `hmat`, `multilayer_25d_mom`, or `pmchwt_rwg`).
 
 ---
 
@@ -154,7 +158,8 @@ jobs:
       - run: uv sync --group dev
       - run: uv run ruff check src tests scripts
       - run: uv run emfieldbench bench benchmarks/cards/*-v2.json
+      - run: uv run emfieldbench hw-bench
       - run: uv run pytest -q
 ```
 
-See [docs/CLI_REFERENCE.md](CLI_REFERENCE.md) for all 18 CLI subcommands and [docs/RELEASE.md](RELEASE.md) for full release rehearsal gates.
+See [docs/CLI_REFERENCE.md](CLI_REFERENCE.md) for all 35 CLI subcommands and [docs/RELEASE.md](RELEASE.md) for full release rehearsal gates.

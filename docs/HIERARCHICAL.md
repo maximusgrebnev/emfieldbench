@@ -1,13 +1,13 @@
-# EMFieldBench — Hierarchical Low-Rank Operator (M6, Strategy E/F prototype)
+# EMFieldBench — Hierarchical Low-Rank Operator (`hmat` — M6 Wire + `AFB-13` 40k-Edge 3D RWG)
 
-Status: **single-level H-matrix prototype delivered + measured on CPU
-(2026-12-21)**. Code: `src/emfieldbench/solver/hmat/` — spatial
-partition, weak ACA, hierarchical operator, canonical backend
-(`solve --backend hmat`). This is deliberately NOT an MLFMA yet: PLAN
-§4 E requires the evidence this prototype supplies FIRST (far-block
-rank vs geometry, accuracy vs dense, failure cases) before committing
-to the multilevel machinery. §5 states exactly what the measured
-single-level scaling does and does not buy.
+Status: **M6 single-level wire prototype (§1–§6) + `v0.3.0` (`AFB-13`)
+multi-level symmetric 40k-edge 3D RWG H-Matrix (§7, Rust ABI v3 + near-block
+ILU GMRES + `AutoBackend` overflow routing), both shipped and measured.**
+Code: `src/emfieldbench/solver/hmat/` (`aca.py`, `partition.py`, `pws_operator.py`,
+`rwg_operator.py`) and `native/emfieldbench_native/src/rwg_hmat.rs`.
+§1–§6 preserve the original M6 wire measurement record; see **§7 below** for the
+production `v0.3.0` 3D RWG H-Matrix solving 469-element / 39,790-edge AESAs in
+`35.6 s` (`2.71 GB` vs `25.33 GB` dense).
 
 ## 1. Construction
 
@@ -138,7 +138,8 @@ Backend two-stage solves at small decks (block 16, eta 2): free_u41
 
 | case | behavior |
 |---|---|
-| free / perfect / real+pec | ✅ hmat path |
+| 3D RWG metallic surfaces (`rwg_operator.py`, up to 40k+ edges) | ✅ `AFB-13` multi-level symmetric Rust ABI v3 H-Matrix + near-block ILU GMRES (see §7; auto-routed by `AutoBackend` above `max_surface_rwg_edges`) |
+| free / perfect / real+pec (wires) | ✅ hmat path |
 | real + sommerfeld | refused by NAME (dense global remainder, M2d-B — not a pairwise 1/R family; hierarchical treatment open) |
 | junction decks | refused → use `matrix_free` (band of dense reduced operator; hmat reduced-band is M7) |
 | precision ≠ fp64 | refused (reduced-mode hierarchy awaits 4090 measurements) |

@@ -3657,6 +3657,9 @@ def build_surface_editor_dialog(win, *, lang: str = "en"):
     param_form = QFormLayout(params_card)
     param_form.setContentsMargins(10, 8, 10, 8)
     param_form.setSpacing(6)
+    param_form.setFormAlignment(
+        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+    )
     param_form.setLabelAlignment(
         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
     )

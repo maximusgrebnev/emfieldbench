@@ -2904,6 +2904,9 @@ def _make_workbench_class():
             self.surface_param_form = QFormLayout(self._surface_params_card)
             self.surface_param_form.setContentsMargins(12, 10, 12, 10)
             self.surface_param_form.setSpacing(8)
+            self.surface_param_form.setFormAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+            )
             self.surface_param_form.setLabelAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
@@ -6147,7 +6150,7 @@ def _make_workbench_class():
         # -- Right Tabs: Pattern, 3D View, Smith, Sweep Chart -----------
         def _on_result_tab_changed(self, idx: int) -> None:
             """Edits stay pending until the user explicitly presses Solve."""
-            topics = ("pattern_2d", "view_3d", "smith", "sweep")
+            topics = ("pattern_2d", "view_3d", "smith", "sweep", "multiport")
             if 0 <= idx < len(topics):
                 self.show_context_help(topics[idx])
             self._sync_plane_chips()
@@ -6195,6 +6198,11 @@ def _make_workbench_class():
                 ("wire_table", "geometry"),
                 ("_geom_edit_btn", "wire_editor"),
                 ("wire_mat_combo", "materials"),
+                ("surface_panel", "surfaces_3d"),
+                ("_surface_params_card", "surfaces_3d"),
+                ("substrate_bar", "substrate"),
+                ("sub_mat_combo", "substrate"),
+                ("aesa_bar", "arrays"),
                 ("circuit_widget", "elements"),
                 ("src_table", "elements"),
                 ("ld_table", "elements"),
@@ -6203,8 +6211,13 @@ def _make_workbench_class():
                 ("geom_orient_combo", "transform"),
                 ("geom_transform_card", "transform"),
                 ("backend_combo", "solvers"),
-                ("compare_btn", "compare"),
-                ("sw_btn", "sweep"),
+                ("btn_compare_solvers", "compare"),
+                ("sweep_btn", "sweep"),
+                ("feedline_bar", "sweep"),
+                ("btn_solve_limits", "sweep"),
+                ("trust_pill_lbl", "trust"),
+                ("btn_verify_mesh", "trust"),
+                ("copilot_panel", "ai_copilot"),
                 ("top_preset_combo", "presets"),
                 ("btn_split", "layout"),
                 ("btn_stack", "layout"),

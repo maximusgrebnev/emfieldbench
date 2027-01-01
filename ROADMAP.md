@@ -82,20 +82,32 @@
     RO4003C+ABS radome, 3-layer Dual-PCB 5.8 GHz, Ku-Band 12 GHz & Ka-Band 20 GHz
     2×2 RHCP Satcom SOTM arrays, L-Band 1.62 GHz Iridium Dual-PCB CP patch, FPV
     5.8 GHz 2×2 Seq-Rot RHCP array & radome patch, UAV 915 MHz ELRS Dual-PCB CP).
-  - **Satcom, Spacecraft & Airborne / Radar AESAs (15 presets, 10 native 3D RWG templates):** LEO 19-el
-    hex AESA, 4×4 stacked satcom patch, Taylor-tapered Ka-band SOTM array,
-    37-el LEO multi-beam DRA, Airborne X-band fire-control fighter AESA,
-    Maritime S-band planar AESA, UAV conformal cylindrical patch array, UWB
-    Vivaldi egg-crate AESA, adaptive nulling AESA, S-band isoflux TT&C, 3U
-    CubeSat turnstile, S-band QFH, X-band offset dish+horn, GNSS L1/L2 choke-ring.
-  - **Driven & Phased Arrays (18 presets):** 2-el phased verticals (40m),
-    4-Square (20m), 4-el collinear UHF, 4-el UWB Vivaldi TSA, PESA, AESA, DBF
-    Dual-Beam, Hybrid 5G mmWave, Switched-Beam Butler, Adaptive Nulling,
-    Conformal Circular Ring, Sparse/Thinned, Curtain HR 4/2, End-Fire
-    Hansen-Woodyard, TCDA, Phased Stacked Yagi, Crossed-Yagi RHCP, Reflectarray.
-  - **Microstrip & Patch (7 presets):** 2.45 GHz Wi-Fi patch, E-shaped 5.8 GHz
-    wideband patch, 915 MHz truncated-corner CP patch, 2×2 sequential-rotation
-    5.8 GHz CP array, 77 GHz 1×8 automotive radar series-fed array, bowtie, strip.
+  - **Phased, Airborne, Radar & Satcom Arrays (18 presets):** LEO 19-el hex
+    AESA, Taylor-tapered Ka-band SOTM array, 37-el LEO multi-beam DRA, X-band
+    airborne weather radar circular AESA, airborne Ku-band fuselage satcom AESA,
+    X-band monopulse Σ/Δ circular radar AESA, adaptive null-steering array,
+    12 GHz Ku-band 4×4 planar AESA, 28 GHz 5G mmWave hybrid subarray, 77 GHz
+    automotive ADAS linear array, PESA, AESA, DBF dual-beam, smart/adaptive
+    null, Butler matrix, conformal circular ring, sparse/thinned, and phased
+    stacked Yagi (2×4).
+  - **Driven Arrays (9 presets):** UWB dual-pol Vivaldi egg-crate notch array,
+    4-el UWB Vivaldi TSA, 6-el TCDA, 5.8 GHz 4-el sector, Curtain HR 4/2,
+    End-Fire Hansen-Woodyard, 2-el phased verticals (40m), 4-Square (20m), and
+    4-el collinear UHF.
+  - **Microstrip & Patch (12 presets):** 4×4 stacked Ku/Ka satcom patch
+    subarray, spacecraft S-band isoflux TT&C, spacecraft GNSS POD choke-ring
+    patch, 4-el conformal cylindrical UAV patch array, 2×2 sequential-rotation
+    5.8 GHz CP array, 77 GHz 1×8 automotive radar series-fed array, 1×4
+    corporate-fed patch array, 1-to-2 & 1-to-4 corporate power dividers,
+    E-shaped 5.8 GHz wideband patch, 915 MHz truncated-corner CP patch, and
+    2.45 GHz finite-ground patch.
+  - **Dipoles, Verticals, Loops, Yagis, Reflectors, Helical & Broadband (60
+    presets across 7 groups):** Dipoles (13, incl. 3U/6U CubeSat turnstile &
+    solid strip), Monopoles & Verticals (8), Loops (8), Yagi-Uda & Parasitic
+    (8, incl. ISS crossed-Yagi RHCP), Reflector & Aperture (7, incl. spacecraft
+    X/Ka offset dish+horn & 5×5 planar reflectarray), Helical & Spiral (6, incl.
+    spacecraft S-band QFH), and Broadband & Traveling-Wave (10, incl. solid
+    bowtie).
 
 ### Ground models
 
@@ -181,7 +193,7 @@
 
 - **Audited Spec:** [AFB-15_Dielectric_PMCHWT_and_25D_Substrate_MoM.md](docs/plans/v0.3.0/specs/AFB-15_Dielectric_PMCHWT_and_25D_Substrate_MoM.md)
 - **Track A — PMCHWT Homogeneous 3D Dielectric RWG MoM (`formulation/pmchwt.py`, `--backend pmchwt_rwg`, `AFB-PMCHWT-RWG-3D-1.0`):** Coupled electric + magnetic surface currents `(J_s, M_s)` on closed triangular meshes with exact Wilton `1/R` + Graglia `∇(1/R)` + cubic Duffy edge-clustered singularity extraction, coupled PEC+dielectric DRA excitation over PEC ground (`dielectric_dra` template + `alumina_dra_3500` preset), closed-form analytical Mie (1908) series oracle (`emfieldbench mie-rcs`), and `hw-007-mie-dielectric-sphere-ref` PASS (`-29.99` vs `-30.11 dBsm` monostatic, `-15.80` vs `-15.89 dBsm` forward).
-- **Track B — 2.5D Multilayer & Dual-PCB Planar Grounded-Substrate MPIE MoM (`formulation/substrate_25d.py`, `--backend multilayer_25d_mom`, `AFB-MPIE-25D-SUBSTRATE-1.0`):** Arbitrary $L$-layer grounded dielectric stackups and exact multi-elevation embedded/stacked conductors (Michalski–Zheng Formulation C `with_conductor_elevations`, bounded Fresnel `_tl_cascade`, 1st-quadrant deformed Sommerfeld contour avoiding $\text{TM}_0/\text{TE}_1$ poles, quasi-static multi-image + Wilton `1/R` extraction, multi-elevation reciprocity far-field & $\text{TM}_0$ surface-wave power balance `0.16%`, and multi-port edge-group preservation) backed by a **22-material commercial & GOST RF substrate library** (`formulation/materials.py`: Rogers RT/duroid 5880/5870, RO3003/RO3006/RO3010, RO4003C/RO4350B, Taconic TLY-5, Isola I-Tera MT40 / Astra MT77, Megtron 6, Arlon AD255C, FAF-4D, FLAN-10, FR-4, PTFE, Alumina, Quartz, ABS/PC; CLI `emfieldbench materials` & `--substrate-layer`, MCP `em_list_materials`), `patch_inset_substrate` & `patch_stacked_substrate` templates, **14 verified `Trusted` presets** in the dedicated `Dielectric & PCB Substrates` group (single-layer, radome, Dual-PCB Ku/Ka/L-band Satcom, FPV 5.8 GHz, and UAV 915 MHz ELRS), `hw-008-rogers-patch-substrate-ref` PASS (`SWR 1.11`, `7.08 dBi` vs Balanis `1.15 ± 0.25`, `7.20 ± 0.60 dBi`), Trust audit integration, and interactive GUI multi-layer Stackup editor.
+- **Track B — 2.5D Multilayer & Dual-PCB Planar Grounded-Substrate MPIE MoM (`formulation/substrate_25d.py`, `--backend multilayer_25d_mom`, `AFB-MPIE-25D-SUBSTRATE-1.0`):** Arbitrary $L$-layer grounded dielectric stackups and exact multi-elevation embedded/stacked conductors (Michalski–Zheng Formulation C `with_conductor_elevations`, bounded Fresnel `_tl_cascade`, 1st-quadrant deformed Sommerfeld contour avoiding $\text{TM}_0/\text{TE}_1$ poles, quasi-static multi-image + Wilton `1/R` extraction, multi-elevation reciprocity far-field & $\text{TM}_0$ surface-wave power balance `0.16%`, and multi-port edge-group preservation) backed by a **22-material commercial & GOST RF substrate library** (`formulation/materials.py`: Rogers RT/duroid 5880, RO3003/RO3006/RO3010/TMM10i, RO4003C/RO4350B, Taconic TLY-5, Isola I-Tera MT40, Panasonic Megtron 6, GOST FAF-4D / FLAN-5 / FLAN-10, FR-4 Standard & High-Freq, PTFE, Alumina 99.6%, Polycor 99.7%, Quartz, High-K DRA, ABS/PC, Air; CLI `emfieldbench materials` & `--substrate-layer`, MCP `em_list_materials`), `patch_inset_substrate` & `patch_stacked_substrate` templates, **14 verified `Trusted` presets** in the dedicated `Dielectric & PCB Substrates` group (single-layer, radome, Dual-PCB Ku/Ka/L-band Satcom, FPV 5.8 GHz, and UAV 915 MHz ELRS), `hw-008-rogers-patch-substrate-ref` PASS (`SWR 1.11`, `7.08 dBi` vs Balanis `1.15 ± 0.25`, `7.20 ± 0.60 dBi`), Trust audit integration, and interactive GUI multi-layer Stackup editor.
 
 ### 🚧 Active Next (`v0.3.x`) — M10 Part 2: External Matching / Circuit Cascade
 

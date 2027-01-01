@@ -1,18 +1,11 @@
-# EMFieldBench — Proposed Architecture
+# EMFieldBench — System Architecture (`v0.3.0`)
 
-> **Governance note (post plan-revision):** the master plan —
-> [PLAN.md](../PLAN.md), *"GPU + Scalable MoM Revision"* — **governs** solver
-> strategy (§4 strategies A–I), module boundaries (§3.3), the verification
-> pyramid (§6), the roadmap (M0–M9, §7), and the visualization decision
-> (§9: **PyVista + VTK + PyVistaQt**). The module map (§11), solver section
-> (§4), and milestone tags below are from the **first planning round** and will
-> be reconciled with PLAN.md at M0; where they differ, **PLAN.md wins**.
-> Still authoritative here: the layering principles (§1), CLI command surface
-> (§8), and the I/O boundary rules (§6).
-
-Built around a strict headless core / optional GUI / CLI parity /
-self-verifying pipeline contract specialized for full-wave MoM antenna
-and electromagnetic analysis.
+> **Status:** Shipped `v0.3.0` architecture (`M0–M10`, `AFB-01`…`AFB-15`).
+> Built around a strict **Headless Core + Optional GUI + CLI Parity + Self-Verifying
+> Pipeline** contract specialized for full-wave Method-of-Moments (MoM) wire, 3D
+> solid metallic surface, homogeneous 3D dielectric, and 2.5D multilayer PCB
+> electromagnetic analysis. For the complete file-by-file module catalog, see
+> [MODULES_REFERENCE.md](MODULES_REFERENCE.md).
 
 ---
 
@@ -39,40 +32,34 @@ and electromagnetic analysis.
 
 ```mermaid
 flowchart TD
-    subgraph L5["Layer 5 — Frontends & Packaging"]
-        CLI["cli.py (new/check/solve/sweep/farfield/nearfield/optimize/export/convert/gui)"]
-        GUI["ui/ PySide6 workbench (EN/RU, dark/light)"]
-        PKG["packaging/ + runtime.py (Win exe / macOS dmg / Linux AppImage)"]
+    subgraph L5["Layer 5 — Frontends, AI/MCP & Packaging"]
+        CLI["cli.py (35 subcommands)"]
+        MCP["mcp_server.py + ai/ (26 EM tools, 5 guides, 9 prompts, 8 installers)"]
+        GUI["ui/ PySide6 + PyVista/VTK workbench (EN/RU, 5 themes + 8 schemes)"]
+        PKG["packaging/ + runtime.py (macOS dmg / Win portable / Linux AppImage)"]
     end
 
-    subgraph L4["Layer 4 — Verification, Visualization & I/O"]
-        VER["verification.py (oracle gates, convergence, tamper harness)"]
-        PLOT["plotting.py (Z/SWR/Gain/F-B, 2D cuts, currents)"]
-        VIEW3D["viewers/ (3D FF, near-field, geometry viewport IR)"]
-        PDF["pdf_report.py (EN/RU vector dossier)"]
-        IOF["io/ (.emfb.json project, .maa, NEC .in, CSV, Touchstone, .nfd-class NF)"]
+    subgraph L4["Layer 4 — Verification, Benchmarks & I/O"]
+        VER["analysis/convergence.py + trust.py (Verify Mesh ~1.4x, Validity Audit)"]
+        BMK["benchmarks/ (9 v2 cards + 9 SHA-256 hardware cards)"]
+        IOF["io/ (.emfb.json, .maa, .stl/.obj CAD, .s1p/.sNp, CSV/XLSX, PDF)"]
     end
 
-    subgraph L3["Layer 3 — Analysis & Synthesis"]
-        SWEEP["sweep.py (speculation/all/detail/resonance/grid)"]
-        FIELD["fields.py (far-field integrals, NF grid, gain/F-B/HPBW)"]
-        OPT["optimizer.py (variables, association, goals, history)"]
-        CMP["compare.py (snapshot overlay + metric diff)"]
-        HFC["hf_components.py (coil, LC/hairpin/stub/line match)"]
+    subgraph L3["Layer 3 — Fields & RF Analysis"]
+        FLD["fields/ (2D/3D far-field, near-field, CP AR, PEC/Fresnel)"]
+        ANA["analysis/ (sweep, match, optimize, S-params/MIMO, TDR, waterfall, tolerance, feedline)"]
     end
 
-    subgraph L2["Layer 2 — Solvers"]
-        MOM["mom/ reference kernel (numpy/scipy sparse MoM)"]
-        ACC["solver backends (optional accelerated: Cython/Rust/open-NEC)"]
+    subgraph L2["Layer 2 — Formulations, Solvers & Native Kernels"]
+        FRM["formulation/ (PWS-3.0, RWG-3D, PMCHWT, 2.5D MPIE, 22 RF materials, Sommerfeld)"]
+        SLV["solver/ (13 backends: galerkin_pws, rwg_surface, hmat 40k, multilayer_25d_mom, pmchwt_rwg, gpu_metal, gpu_dense, nec2c)"]
+        NAT["native/emfieldbench_native/ (Rust ABI v3) + core/parallel.py"]
     end
 
-    subgraph L1["Layer 1 — Core Model (src/emfieldbench/core/)"]
-        DOC["document.py (AntennaDocument IR)"]
-        WIRE["wire.py / segment.py (geometry, tapering segmentation)"]
-        SRC["source.py / load.py (delta-gap pulses, RLC/trap/S-loads)"]
-        GND["ground.py (perfect images / real half-space, layers)"]
-        EQN["equation.py (R/I/F constants, +-*/() )"]
-        GRAPH["connectivity.py (junction graph, auto-check, BVH)"]
+    subgraph L1["Layer 1 — Core Model & Discretization"]
+        DOC["model/ (AntennaDocument IR, 34 builders, 113 presets, ground profiles)"]
+        SEG["discretization/segment.py + operators/junction.py (KCL, guards)"]
+        REV["core/revisions.py (in-file Git DAG)"]
     end
 
     L5 --> L4
@@ -216,45 +203,41 @@ observable-specific, not a single global threshold.
 
 ## 7. GUI (Layer 5, `ui/`)
 
-PySide6 workbench, dark/light studio themes, bilingual EN/RU (`i18n.py`), and
-wired in-app help (`docs_dialog.py`):
+PySide6 + PyVista/VTK workbench, **5 studio themes** (`Dark`, `Dark Gray`,
+`Sodium Vapor 589 nm`, `Light`, `Light Gray`) + **8 accent color schemes**,
+bilingual EN/RU (`ui/i18n.py`), Left **Context Help** (`Shift+F1`), Right **AI
+Copilot**, and 6-tab bilingual **Docs** (`F1`, `ui/docs_dialog.py`):
 
 | Panel | Contents |
 |---|---|
-| **Geometry** tab | wire table (auto-complete rows, equation bar, λ toggle), source/load sub-tables, toolbar: wire scale, S&R, round, stack, auto-check |
-| **View** tab | 3D viewport: wires, segments, current arrows/colors (vertical red / horizontal blue convention), zoom/rotate, wire pick → table sync |
-| **Calculate** tab | frequency, ground panel (mode, layers, add height), Zref, Start; result readout Z/SWR/Ga/F-B; Plots button |
-| **Plots** window | Z (R, jX), SWR, Gain/F-B tabs; bandwidth box; Speculation/All/Detail/Resonance buttons; print/export |
-| **Far Field** window | 2D az/el cuts + measurement vectors; **3D** window (PRO parity: scales, slices, grid step, antenna overlay) |
-| **Near Field** window | grid calc dialog, E/H, scales, X/Y/Z slice cursors, viewer mode for saved files |
-| **Wire / Element editors** | modal windows (multi-view wire editing; parametric element table) |
-| **Optimization** window | variable table w/ association, goal sliders, bands, log + step restore, live view |
-| **Compare** window | snapshot picker, overlay plots, diff table |
-| **Tools** menu | HF components, library browser, presets, settings, language |
-| **Logs** tab | every action's exact CLI command (parity), solver diagnostics, errors w/ jump-to-wire |
+| **Geometry** tab | wire table (dimensions, Excel/CSV I/O, multi-select scaling), 4-viewport Hybrid CAD wire/surface editor, and for 3D surfaces/PCBs: interactive multilayer **Stackup** editor (22 RF materials, `Std h [mm]` chips) & parametric sizing |
+| **Elements** tab | unified Add/Build wizard (telescoping tubes, parametric curves), interactive Circuit Schematic, 9-column Lumped Loads table, Vector Phasing / Beam Alignment |
+| **Ground** tab | Free / PEC / Real ground (10 ITU-R P.527 profiles + Sommerfeld), radials, 3D Move/Rotate steppers |
+| **Solve / Sweep** tab | backend picker (`auto` + 13 backends), Compare Solvers, 1-click **Verify Mesh & Trust**, Reference Plane coax/balun bar, Limit Masks, frequency sweep table |
+| **Presets** tab | **113 built-in presets across 11 groups** (incl. 14 `Trusted` Dielectric & PCB Substrates) + `+`/`−` custom user presets |
+| **History** tab | in-file Git-like revision DAG (Commit, Branch, Checkout, metric/geometry diff card, pinned dashed chart overlays) |
+| **Logs** tab | exact English `emfieldbench` CLI equivalent of every action (parity), solver provenance, diagnostics |
+| **Results** pane (5 tabs) | **Pattern** (2D polar/elevation), **3D View** (`Pattern 3D | Currents | Mesh/Wires`, phase animation, hotspots, explode), **Smith** (interactive scrub + VNA `.s1p`), **Sweep** (R/jX/SWR, Limit Masks, TDR & Morlet CWT, 3D Waterfall, Dynamic Scrub), **Multi-Port / MIMO** (`S`/`Z`/`Y`, `.sNp`, ECC/DG/TARC, beam weights) |
+| **Sidebars & Dialogs** | Left Context Help (`Shift+F1`), Right AI Copilot (`18 /` commands), CAD `.stl`/`.obj` import dialog, 3-tab Verify Mesh / Validity Audit / Hardware Benchmarks dialog, Tolerance/MC, Optimizer, Settings (incl. 8 one-click MCP installers) |
 
-Threading: solves/optimization run in `QThread` workers; document mutations go
-through the undo command stack; no GUI import outside `ui/` (enforced by test).
+Threading: solves/sweeps/verifications run in `QThread` workers (`ui/workers.py`);
+document mutations go through the undo command stack; no GUI import outside `ui/`
+(enforced by `tests/test_gui.py`).
 
-## 8. CLI (Layer 5)
+## 8. CLI (Layer 5 — 35 Subcommands)
 
-```
-emfieldbench new        model.emfb.json [--from-maa file.maa]
-emfieldbench check      model.emfb.json            # connectivity/intersection/quality report
-emfieldbench solve      model.emfb.json --freq 14.05e6 [--json out.json]
-emfieldbench sweep      model.emfb.json --band 14.0-14.35 [--mode detail|all|speculation|resonance|grid]
-emfieldbench farfield   model.emfb.json --freq … --grid az:1,el:0.1 [--csv/--png/--json]
-emfieldbench nearfield  model.emfb.json --box xmin..xmax,… --steps … --field E|H|EH
-emfieldbench optimize   model.emfb.json --goals swr,gain --variables vars.json [--history]
-emfieldbench export     model.emfb.json --touchstone z.s1p --csv … --nec cards.in --pdf report.pdf
-emfieldbench convert    in.maa out.emfb.json | in.emfb.json out.maa
-emfieldbench gui        [model.emfb.json]
-```
+All 35 CLI subcommands (`new`, `build`, `presets`, `import-mesh`, `solve`,
+`farfield`, `sweep`, `nearfield`, `match`, `optimize`, `convert`, `report`,
+`export`, `nec-export`, `bench`, `bakeoff`, `check`, `info`, `rev`,
+`check-limits`, `feedline`, `s-params`, `tdr`, `param-sweep`, `tolerance`,
+`pattern-waterfall`, `vna-import`, `align`, `verify-mesh`, `trust-audit`,
+`hw-bench`, `materials`, `mie-rcs`, `mcp`, `gui`) are specified in full in
+[docs/CLI_REFERENCE.md](CLI_REFERENCE.md).
 
-CLI contract rules: upfront validation (NaN/inf,
-negative radii, unknown pulse refs → `rc=2` + `error:` on stderr), no early
-returns bypassing post-processing, machine-readable `--json`, exit codes
-documented, every flag mapped to a GUI control (parity test).
+CLI contract rules: upfront validation (NaN/inf, invalid radii, unknown pulse
+refs → `rc=2` + `error:` on stderr), no early returns bypassing post-processing,
+machine-readable `--json`, frozen exit codes (`0`/`2`/`3`/`130`), and strict
+GUI ↔ CLI parity verified by tests.
 
 ## 9. Verification pyramid (6-layer)
 
@@ -280,29 +263,47 @@ documented, every flag mapped to a GUI control (parity test).
 - Data dirs: `~/.emfieldbench/` (installed) / beside-binary (portable), per
   `runtime.py` pattern.
 
-## 11. Repository layout (proposed)
+## 11. Repository layout (`v0.3.0`)
 
 ```
 EMFieldBench/
-  PLAN.md  README.md  AGENTS.md  LICENSE  NOTICE
+  PLAN.md  ROADMAP.md  README.md  CHANGELOG.md  AGENTS.md  LICENSE  NOTICE
   pyproject.toml  uv.lock
+  native/emfieldbench_native/    # zero-dep Rust ABI v3 cdylib (RWG, H-Matrix, PWS, Sommerfeld, FF)
   src/emfieldbench/
-    __init__.py  cli.py
-    core/            document.py wire.py segment.py source.py load.py
-                     ground.py equation.py connectivity.py units.py
-    mom/             kernel.py assembly.py basis.py ground_kernel.py
-                     backend.py solution.py
-    fields.py  sweep.py  optimizer.py  compare.py  hf_components.py
-    io/              project.py maa.py nec_cards.py exports.py nf.py touchstone.py
-    verification.py  plotting.py  pdf_report.py  presets.py  settings.py  runtime.py
-    ui/              main_window.py geometry_table.py view3d.py plots_window.py
-                     farfield_window.py nearfield_window.py wire_editor.py
-                     element_editor.py optimize_window.py compare_window.py
-                     tools_dialogs.py docs_dialog.py i18n.py theme.py
-  tests/             test_mom_oracles.py test_ground.py test_segmentation.py
-                     test_maa_roundtrip.py test_sweep.py test_fields.py
-                     test_optimizer.py test_cli_audit.py test_gui.py test_i18n.py …
-  docs/              PLAN.md FEATURE_PARITY.md ARCHITECTURE.md FILE_FORMATS.md
-                     MATH_REFERENCE.md (later) CLI_REFERENCE.md (later) …
-  packaging/  .github/workflows/
+    __init__.py  cli.py  mcp_server.py  constants.py  presets.py  preset_references.py
+    settings.py  runtime.py
+    core/            native_rust.py  parallel.py  revisions.py
+    model/           document.py  errors.py  hashing.py  builders.py  circuit.py
+                     elements.py  ground_presets.py  parametric.py
+    discretization/  segment.py
+    operators/       junction.py
+    formulation/     efie.py  pws.py  galerkin.py  rwg.py  rwg_meshes.py  rwg_satcom.py
+                     rwg_arrays_patches.py  rwg_airborne.py  surface_layers.py
+                     materials.py  pmchwt.py  substrate_25d.py  kernels.py  loads.py
+                     conductor.py  ground.py  sommerfeld.py  radiation.py
+    solver/          protocol.py  selection.py  galerkin_pws/  rwg_surface/  hmat/
+                     multilayer_25d_mom/  pmchwt_rwg/  galerkin_dense/  gpu_metal/
+                     gpu_dense/  matrix_free/  mixed_dense/  mixed_precision/
+                     reference_dense/  nec2c/
+    fields/          dataset.py  farfield.py  nearfield.py  pec_image.py
+    analysis/        derived.py  sweep.py  matching.py  optimizer.py  hfcalc.py
+                     bakeoff.py  limits.py  feedline.py  hotspots.py  multiport.py
+                     tdr.py  param_scrub.py  tolerance.py  band_strip.py  waterfall.py
+                     alignment.py  trace_math.py  array_taper.py  corporate_feed.py
+                     convergence.py  trust.py
+    ai/              tools.py  tools_core.py  tools_extended.py  web_tools.py  guides.py
+                     config.py  client.py  context.py  commands.py  permissions.py
+                     mcp_install.py
+    benchmarks/      card.py  runner.py  hardware.py
+    io/              project.py  maa.py  exports.py  wires_table.py  touchstone.py
+                     cad_mesh.py  report.py
+    ui/              main_window.py  context_help.py  docs_dialog.py  i18n.py  theme.py
+                     copilot_panel.py  cad_import_dialog.py  verify_mesh_dialog.py …
+  benchmarks/        cards/ (9 v2 cards)  hardware/ (9 SHA-256 measured cards)
+  tests/             86 test_*.py files (1,062 tests)
+  docs/              USER_GUIDE.md  ARCHITECTURE.md  MODULES_REFERENCE.md  CLI_REFERENCE.md
+                     AI_MCP.md  HARDWARE_BENCHMARKS.md  NUMERICAL_CONVENTIONS.md …
+  packaging/         PyInstaller specs, macOS/Windows/Linux build scripts, icons
+  .github/workflows/ ci.yml  build-macos.yml  build-windows-portable.yml  build-linux.yml
 ```

@@ -650,6 +650,12 @@ class AddElementDialog(QDialog):
         self._surf_form = QFormLayout(sf_card)
         self._surf_form.setContentsMargins(12, 10, 12, 10)
         self._surf_form.setSpacing(8)
+        self._surf_form.setFormAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+        )
+        self._surf_form.setLabelAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
         sf_scroll = QScrollArea(page_surf)
         sf_scroll.setWidgetResizable(True)
         sf_scroll.setHorizontalScrollBarPolicy(

@@ -382,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help=(
             "add/update EMFieldBench MCP in a harness config "
-            "(opencode|claude_code|claude_desktop|codex|antigravity|cursor|all)"
+            "(opencode|claude_code|claude_desktop|codex|antigravity|cursor|deepseek_harness|zcode|all)"
         ),
     )
     parser.add_argument(

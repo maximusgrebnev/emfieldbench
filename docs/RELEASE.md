@@ -1,14 +1,15 @@
-# Release process (M9b)
+# Release Process (`v0.3.0`)
 
 ## Versioning
 
-- Single source of truth: `pyproject.toml → version` (AGENTS §4.5);
+- Single source of truth: `pyproject.toml → version` (`0.3.0`, AGENTS §4.5);
   `emfieldbench.__version__` reads it; CI reads it dynamically.
-- 0.x policy: minor bumps per delivered milestone line, rc suffixes
-  allowed (`0.1.0-rc1`) while the M9 gaps below remain open.
-- A **formulation** id (`AFB-EFIE-PULSE-1.0`) is independent of the
-  package version and only changes with a new frozen formulation +
-  new benchmark-card generation (AGENTS §"benchmark discipline").
+- 0.x policy: minor bumps per delivered milestone line (`v0.2.0` design-iteration
+  workbench, `v0.3.0` native Rust/H-Matrix/Trust/Dielectric MoM).
+- A **formulation** id (`AFB-EFIE-PWS-3.0`, `AFB-EFIE-RWG-3D-1.0`,
+  `AFB-MPIE-25D-SUBSTRATE-1.0`, `AFB-PMCHWT-RWG-3D-1.0`) is independent of the
+  package version and only changes with a new frozen formulation + new
+  benchmark-card generation.
 
 ## Release gates (all mandatory, in order)
 
@@ -25,16 +26,20 @@
 Docs sync is a pre-commit rule, not a release step — the release
 rehearsal verifies what was already true.
 
-## Artifact policy (v0.1 scope)
+## Artifact Policy (`v0.3.0`)
 
 - Published Python artifacts: **sdist + wheel + SBOM + SHA256SUMS**. The base
   wheel stays 100% headless (`numpy`, `scipy`, `matplotlib` only); GUI
-  (`PySide6`, `pyvista`, `pyvistaqt`) and CUDA (`cupy-cuda12x`) live in
-  optional extras. `[project.gui-scripts]` declares `emfieldbench-gui`.
-- **Desktop packaging scaffold (scaffolded, CI/hardware runs pending):**
+  (`PySide6`, `pyvista`, `pyvistaqt`), CUDA (`cupy-cuda12x`), and AI/MCP
+  (`mcp>=1.2.0`) live in optional extras (`[gui]`, `[gpu]`, `[ai]`).
+  `[project.gui-scripts]` declares `emfieldbench-gui`, and `[project.scripts]`
+  declares `emfieldbench` and `emfieldbench-mcp`. Desktop release builds also
+  compile and bundle the zero-dependency Rust shared library
+  (`native/emfieldbench_native/`).
+- **Desktop installers & portable bundles (shipped & CI-verified on `v0.3.0`):**
   PyInstaller specs, portable runtime (`src/emfieldbench/runtime.py`), icon
   generator (`packaging/generate_icons.py`), platform build scripts, and
-  manual/tag-triggered GitHub Actions workflows live under `packaging/` and
+  tag-triggered GitHub Actions workflows live under `packaging/` and
   `.github/workflows/build-*.yml`:
   - Windows portable `.exe` & `.zip`: `packaging/build_windows_portable.ps1`
     (`.github/workflows/build-windows-portable.yml`) — uses
@@ -42,19 +47,17 @@ rehearsal verifies what was already true.
     Supports three modes: default lean CPU-only, `-HostCuda` (bundles CuPy ~45 MB
     and dynamically loads the host's NVIDIA CUDA 12 Toolkit, with a guided
     startup `CudaSetupDialog` if an NVIDIA GPU is detected without CUDA 12),
-    and `-BundleCuda` (installs CUDA 12.9 toolkit wheels into ignored
-    `.build/cuda12/`, bundles their DLLs, headers, and license texts — driver
-    only on target).
-  - macOS `.app` & `.dmg` (arm64 / x86_64): `packaging/build_macos_dmg.sh`
-    (`.github/workflows/build-macos.yml`) — verified locally on macOS arm64.
+    and `-BundleCuda` (bundles CUDA 12.9 toolkit DLLs — driver only on target).
+  - macOS `.app` & `.dmg` (`arm64` & `x86_64`) + Homebrew Cask
+    (`brew install --cask --no-quarantine maximusgrebnev/tap/emfieldbench`):
+    `packaging/build_macos_dmg.sh` (`.github/workflows/build-macos.yml`).
   - Linux `.tar.gz` & `.AppImage` + Freedesktop `.desktop`/MIME files:
     `packaging/build_linux.sh` (`.github/workflows/build-linux.yml`).
   - Security & provenance: see [SECURITY.md](../SECURITY.md) and
     [CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md).
-  - Status: the isolated Windows CUDA and CPU-only portable builds have local
-    smoke evidence (see `docs/GPU_BASELINE.md`), but hosted CI and the full
-    Windows acceptance run remain pending. Treat the other desktop bundles as
-    ready-to-run build scripts until their workflows finish green.
+  - Status: all 4 GitHub Actions workflows (`CI`, macOS `arm64`+`x86_64`,
+    Windows portable, Linux `.AppImage`/`.tar.gz`) run green on `v0.3.0` with
+    bundled Rust kernels, MCP stdio smoke tests, and published SHA-256 digests.
 - Benchmark cards, docs, `ROADMAP.md`, `PLAN.md`, and `packaging/` ship inside
   the sdist (scientific artifacts; immutability rule preserved — retired
   generations stay retired).
@@ -69,14 +72,12 @@ rehearsal verifies what was already true.
   the SBOM; a wheel rebuilt from the tagged source with the same SBOM
   must pass the card gates again (cards are the stability contract).
 
-## Open gates before calling anything "1.0-rc"
+## Gates Before `1.0`
 
-(From `docs/VERIFICATION.md` — these stay open and named until done.)
-
-- Hosted CI run (repo push) → first real cross-platform evidence.
-- 4090 runbooks (docs/GPU_BASELINE.md §3, SOLVER_SELECTION §4) →
-  GPU claims and policy updates.
-- Native installers.
+- ~~Hosted CI run (repo push)~~ — **closed (`v0.3.0` green across Linux, macOS, Windows)**.
+- ~~RTX 4090 & Apple M5 benchmarks~~ — **closed (`docs/GPU_BASELINE.md` §1.5 & §5)**.
+- ~~Native desktop installers~~ — **closed (`.dmg`/Homebrew, Windows portable, `.AppImage`)**.
+- Remaining `v0.4.0`–`v1.0` tracks: external volumetric FEM/FDTD adapters (`Palace` / `openEMS`, M11) and first-party native Rust/GPU FEM & FDTD engines (M12).
 
 ## Manual steps (never automated)
 

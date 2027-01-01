@@ -24,9 +24,19 @@ versions — never silent edits (benchmarks/README.md lifecycle rules).
 
 ## 1. Scope
 
-Thin-wire Method of Moments (EFIE) in the MININEC/NEC2 algorithm family,
-public-domain references only (MININEC PDS, MININEC Report 516, NRL NEC2).
-No proprietary third-party code, binaries, or assets are consulted (PLAN.md §11).
+This document freezes the foundational thin-wire Method of Moments (`AFB-EFIE-PULSE-1.0`)
+conventions — time-harmonic sign (`e^{+jωt}`), units, coordinates, feed/load
+signs, tapering segmentation, field normalization, and the negative-results
+register — shared across EMFieldBench. Additional `v0.2.0`–`v0.3.0` frozen
+formulations build on these exact conventions:
+
+- **`AFB-EFIE-PWS-3.0`** (`formulation/pws.py`) — primary exact-kernel piecewise-sinusoidal Galerkin wire MoM.
+- **`AFB-EFIE-RWG-3D-1.0`** (`formulation/rwg.py`) — full-wave 3D solid metallic surface RWG MoM with exact Wilton (1984) `1/R` singularity extraction.
+- **`AFB-MPIE-25D-SUBSTRATE-1.0`** (`formulation/substrate_25d.py`) — arbitrary $L$-layer grounded PCB & Dual-PCB MPIE (Michalski–Zheng Formulation C, deformed Sommerfeld contour, `TM₀` surface-wave closure).
+- **`AFB-PMCHWT-RWG-3D-1.0`** (`formulation/pmchwt.py`) — coupled `(J_s, M_s)` homogeneous 3D dielectric RWG MoM verified against Mie (1908) scattering (`docs/HARDWARE_BENCHMARKS.md`).
+
+All formulations use public-domain references only; no proprietary third-party
+code, binaries, or assets are consulted (PLAN.md §11).
 
 ## 2. Units and modes — FROZEN
 
@@ -186,8 +196,9 @@ pinned in `tests/test_m3_gpu_dense.py::FROZEN_Z_SHA256` (bit-identical,
     `ground_touch_tol` value) AND sub-plane penetration (z < −1e-12) are
     honest refusals (measured contact numbers in §11 #22); `ground_z` is
     always 0.0 (the plane-offset knob stays an `add_height_m` refusal);
-  - `setup.ground_impedance_mode` must be `"pec"` (the only schema-legal
-    value; the discretization guard names M2d-B for anything else).
+  - `setup.ground_impedance_mode`: `"pec"` (M2d-A reflection-coefficient fields
+    with PEC-image Z) or `"sommerfeld"` (**delivered M2d-B**, NEC-2 `gn-2`
+    composed ground loss inside Z, contact-capable — `docs/M1_VALIDATION.md` §11).
 - `add_height_m` / `virtual_ground` are schema-legal but **not applied** —
   honest refusal (M2).
 
@@ -327,8 +338,8 @@ momwire anchors within basis-class spread (docs/M1_VALIDATION.md).
   | `seg < -3` | hard reject | Malformed SEG code (valid SEG set is −3…+∞). |
   | radius = 0 (insulated) | refuse, named | M2c taper marker (negative radius) **delivered** — `|radius|`, bit-identical; the insulated-wire kernel (Pogorzelski/Cragin-class) remains a future named refusal. |
   | wire point z < 0 with `perfect` or `real` ground | hard reject | PEC/reflection-coef half-space penetration is unphysical (tol −1e-12; ModelGuardError, both grounded modes). |
-  | real-ground CONTACT (wire END in the plane, tol 1e-6·length) or multi-layer ground or `ground_impedance_mode ≠ "pec"` | refuse, M2d-B as named | The M2d-A reflection-coefficient validity window (§4): every source must stand clear of the plane; layer stacking and the Sommerfeld compose impedance land after M2d-B. Measured contact numbers: §11 #22. |
-  | `add_height_m ≠ 0`, `virtual_ground`, radius = 0 (insulated kernel), precision ≠ fp64, outputs ∉ {zin, currents} | refuse, M3/M4/M8 as named | Feature not implemented — never silently approximated. (Loads and pulse offsets **delivered M2b**, §5–§6; tapering segmentation and taper-marker radii **delivered M2c**; real-ground fields **delivered M2d-A**, §4/§8.7; out-of-range pulse offsets are ModelGuardError, not refusals.) |
+  | real-ground CONTACT under `ground_impedance_mode == "pec"` or multi-layer soil stacking | refuse, named | Under M2d-A `"pec"` mode every wire must stand clear of `z = 0`; use `ground_impedance_mode: "sommerfeld"` (**delivered M2d-B**) for ground-contact real-ground loss. Multi-layer soil remains honestly refused. |
+  | `add_height_m ≠ 0`, `virtual_ground`, radius = 0 (insulated kernel) | refuse, named | Feature not implemented — never silently approximated. (Loads/offsets **delivered M2b**, tapering **M2c**, Fresnel/Sommerfeld real ground **M2d-A/B**, reduced precision `mixed_dense` **M4** per §9, far/near-field outputs **M2a/M8a**.) |
   | zero-length wire, duplicate/conflicting feed segment | hard reject | Structurally ill-posed. |
   | singular / ill-conditioned solve | named failure | Post-solve residual check ‖Z·I − V‖ (explicit `np.isfinite` on currents per AGENTS §1.5); failure names the cause, never a silent plausible answer (PLAN.md §8 fallback policy applies from M3+). |
 

@@ -16,7 +16,7 @@ split `.maa` / `.mab` / `.mao` legacy files).
 {
   "schema": "emfieldbench/project@0.1",
   "meta":  { "name": "20m dipole", "unit_mode": "m",          // "m" | "lambda"
-             "freq_hz": 14.05e6, "created": "...", "emfieldbench_version": "0.2.0" },
+             "freq_hz": 14.05e6, "created": "...", "emfieldbench_version": "0.3.0" },
   "ground": { "mode": "real",                                 // "free" | "perfect" | "real"
               "layers": [ {"eps": 5, "sigma_ms_per_m": 1.0} ], // first layer h=0;
               "add_height_m": 0.0, "virtual_ground": false },  // "free" => layers must be []
@@ -60,12 +60,12 @@ project loads are atomic + versioned.
 M1 additions (additive within schema major 0 — old files keep loading):
 
 - `ground.mode` gains **`"free"`** (free-space problems; requires empty
-  `layers` — contradiction guard). `"perfect"` = PEC image theory (solved at
-  M1); `"real"` = **delivered M2d-A** as the reflection-coefficient model
-  (single homogeneous half-space from `layers[0]`; fields weighted by Fresnel
-  coefficients, Z stays on the PEC image — docs/NUMERICAL_CONVENTIONS.md
-  §4/§8.7); the Sommerfeld compose impedance mode is M2d-B. Multi-layer
-  ground, contact and sub-plane geometries refuse honestly until then.
+  `layers` — contradiction guard). `"perfect"` = PEC image theory (M1);
+  `"real"` = Fresnel reflection-coefficient fields (`ground_impedance_mode:
+  "pec"`, M2d-A) or NEC-2 `gn-2` Sommerfeld composed ground
+  (`ground_impedance_mode: "sommerfeld"`, **delivered M2d-B**, contact-capable
+  with ground loss inside `Z`, card `bench-009`). Multi-layer soil stacking
+  refuses honestly.
 - `Wire.seg`: **full SEG code set delivered M2c** — **positive int = explicit
   uniform segment count** (M1); `0` = automatic uniform (segments
   ≤ λ/DM2); `-1`/`-2`/`-3` = tapering at both ends / start end / end end
@@ -93,13 +93,16 @@ M1 additions (additive within schema major 0 — old files keep loading):
     `results`, `optimizer_history`, or nested history) and optional `metrics_summary`
     (`null` when committed without a synced solve). Pre-v0.2.0 files without these
     keys load and save without emitting empty revision blocks until the first commit.
-- The example above shows the full format surface. As of **M2d-A** the solver
-  implements tapering segmentation, loads/offsets (M2b) and real ground
-  (reflection-coefficient fields for wires clear of the plane, PEC-image Z —
-  docs/NUMERICAL_CONVENTIONS.md §4/§8.7) on top of the M1 surface; it still
-  honestly refuses the parts not implemented yet (ground contact /
-  sub-plane / multi-layer at M2d-A, add height, insulated radius — §6–§7).
-  The `new` template ships a solvable configuration (free ground, uniform
+  - **v0.3.0 additive fields (`AFB-11` / `AFB-15`, optional on load):**
+    - `antennas[].surface` (`SurfaceSpec`): parametric 3D solid/dielectric/PCB
+      template (`template`, `params`, `offset_m`, `rotation_deg`, `conductivity_s_per_m`),
+      imported CAD mesh (`source_format`, `unit_scale_m`, `vertices_m`/`triangles` or
+      compact `vertices_b64`/`triangles_b64`, `feeds`), and optional dielectric
+      stackup `substrate` (`SurfaceSubstrateSpec`: `{model: "multilayer_25d"|"pmchwt_3d",
+      material, layers: [{name?, thickness_m, eps_r, tan_delta, mu_r}]}`).
+    - `antennas[].parametric` (`ParametricSpec`): live curve/mesh generator metadata.
+    - `setup.wire_conductivity_s_per_m`: optional finite wire conductivity override (S/m).
+- The `new` template ships a solvable configuration (free ground, uniform
   `seg`); its geometry — a 20 m dipole at 10 m height — also sits inside the
   real-ground validity window, so `ground.mode: "real"` with one layer
   solves from the template as-is.
@@ -218,7 +221,7 @@ GHz}`, `param ∈ {S, Z}`, `format ∈ {RI, MA, DB}`. Data lines are
 
 Schema id: `emfieldbench/field-dataset@0.1`. Written by
 `io.exports.write_field_dataset(dataset, stem)`; CLI: `farfield --out STEM`
-(far-field) — near-field export is library-only until M8.
+(far-field) and `nearfield --out STEM` (near-field CSV / dataset, shipped M8a).
 
 - **Metadata:** `<stem>.emfb.ff.json` / `<stem>.emfb.nf.json` — kind, frame
   (right-handed Cartesian, z-up, SI), freq_hz, time convention (`e^{+jωt}`
@@ -242,10 +245,14 @@ Schema id: `emfieldbench/field-dataset@0.1`. Written by
 ## 6. Settings & presets
 
 - `settings.json` (`src/emfieldbench/settings.py`) — interface language
-  (`en`/`ru`), calibrated color theme (`dark`, `dark_gray`, `light`,
-  `light_gray`), default panel layout (`side_by_side`/`stacked`), default
-  solver backend, default `Zref`, transcript visibility, and last export
-  directory. Stored per user (`$XDG_CONFIG_HOME/emfieldbench/settings.json`,
+  (`en`/`ru`), **5 studio themes** (`dark`, `dark_gray`, `sodium_amber`
+  [Sodium Vapor 589 nm], `light`, `light_gray`) + **8 accent color schemes**,
+  default panel layout (`side_by_side`/`stacked`/`model`/`chart`), sidebar
+  routing (`left_panel_mode`/`right_panel_mode`), default solver backend,
+  `cpu_threads`, `max_surface_rwg_edges`, default `Zref`, transcript visibility,
+  AI Copilot settings (`ai_opencode_config`, `ai_workspace_dir`, `ai_permissions`),
+  `suppress_cuda_prompt`, and last export directory. Stored per user
+  (`$XDG_CONFIG_HOME/emfieldbench/settings.json`,
   `~/Library/Application Support/emfieldbench/settings.json` on macOS,
   `%APPDATA%/emfieldbench/settings.json` on Windows, or
   `~/.config/emfieldbench/settings.json`), written atomically with fsync.

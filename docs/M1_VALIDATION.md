@@ -1,4 +1,10 @@
-# EMFieldBench — M1 Validation Report
+# EMFieldBench — M1–M2 Validation Report (Historical Ledger)
+
+> **Note (`v0.3.0`):** This document preserves the foundational M1–M2 thin-wire
+> (`AFB-EFIE-PULSE-1.0`) validation ledger verbatim. For `v0.3.0` 3D RWG,
+> PMCHWT dielectric, 2.5D multilayer PCB, Rust/GPU parity, and the 9 SHA-256
+> measured-hardware cards, see [HARDWARE_BENCHMARKS.md](HARDWARE_BENCHMARKS.md),
+> [VALIDATED_MODELS.md](VALIDATED_MODELS.md), and [GPU_BASELINE.md](GPU_BASELINE.md).
 
 **Milestone M1 gate** (PLAN.md §6, M1 row): straight thin wires, one explicit
 EFIE formulation, basis/testing, PEC/free-space ground, defined feed, dense

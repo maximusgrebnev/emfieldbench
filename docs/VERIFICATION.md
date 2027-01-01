@@ -1,9 +1,10 @@
-# Verification pyramid audit (M9a)
+# Verification Pyramid Audit (`v0.3.0`)
 
-Audited at HEAD after M8h (suite: 448 hermetic + 25 gated skips; 9/9
-v2 benchmark cards; ruff clean). Each pyramid layer
-(docs/ARCHITECTURE.md §9) maps to concrete, named artifacts — and the
-gaps stay visible, exactly as loudly as the coverage.
+Audited at `v0.3.0` (suite: **1,062 collected tests across 86 `test_*.py` files**;
+**9/9 v2 benchmark cards**; **9 SHA-256 measured-hardware cards** in
+[HARDWARE_BENCHMARKS.md](HARDWARE_BENCHMARKS.md); ruff clean). Each pyramid layer
+(docs/ARCHITECTURE.md §9) maps to concrete, named artifacts — and open scope
+boundaries stay visible, exactly as loudly as the coverage.
 
 ## Layer 1 — Analytical oracles
 
@@ -41,8 +42,9 @@ gaps stay visible, exactly as loudly as the coverage.
 | Series ladder (M9p spike): Re(Zin) moved 60.8→50.0 by lossless SERIES elements at distinct pulses (fresh-solve verified, |ΔR| > 5 gated); small-antenna unreachability MEASURED as physics (|dRe/dx| < 1e-3/Ω probes on the 2 m deck) + refusal within budget gated; duplicate-position and existing-load refusals by name | `test_m9p_ladder.py` (M9p) | covered |
 | GUI ladder (M9q): dialog Run → Apply lands on the core `match_series_ladder` document EXACTLY (same inputs, deterministic), undo exact; 41-segment default positions derived from the wire (1:B10,1:B30); small-deck refusal keeps Apply disabled + doc untouched; bad input refused; stale candidate refused after mutation; RU chrome | `test_m9q_ladder_gui.py` (M9q) | covered |
 | Lossy pad (M9r): deck pads to zref with fresh-solve rel err <= 1e-9; efficiency == Re0/zref EXACT (independent anchor) + <5% headline gated; degenerate zref==Re0 is lossless eff 1.0; Re-above-zref refused with "only raise" reason; guard refusals; CLI --pad/--apply + mode-exclusion rc 2; GUI verified-apply == core hash, undo exact, stale refused, refusal keeps Apply disabled, RU chrome | `test_m9r_pad.py` (M9r) | covered |
-| Presets (M9s): all 12 built-ins guard-clean + deterministic; PRINTED CLI replayed through the real parser hits the SAME model hash for every preset (repr-exact floats); user store round-trip (guards on save AND load), collision suffix, built-in delete protection, malformed-store refusal, invalid-doc refusal with store intact; CLI surface incl. missing-arg rc 2; GUI load==core hash, save captures current, protected-delete logged | `test_m9s_presets.py` (M9s) | covered |
-| Side panels (M9s+): three captioned WorkPanes (left model/solve tabs including Ground and Logs · right chart tabs · Right Context Help sidebar), two workspace splitters (outer workspace/help and inner left/right) plus the Elements tab splitter; log is a left tab; info-card seam shows title/badge/summary/specs/$cli; i18n leak scan green over the new combo+captions | `test_m9s_presets.py` (M9s) | covered |
+| Presets (M9s → v0.3.0): all **113 built-ins across 11 groups** (incl. 14 `Trusted` Dielectric & PCB Substrates) guard-clean + deterministic; CLI replay hits exact model hash; user store round-trip, collision suffix, built-in delete protection | `test_m9s_presets.py`, `test_parametric_curves_and_presets.py`, `test_satcom_spacecraft_presets.py`, `test_driven_arrays_and_patch_presets.py`, `test_airborne_radar_presets.py`, `test_afb15_dielectric_mom.py` | covered |
+| Side panels (M9s+ → v0.3.0): Left **Context Help** (`Shift+F1`, 23 bilingual topics) & Right **AI Copilot** (swappable in Settings), 7 left tabs (`Geometry`, `Elements`, `Ground`, `Solve/Sweep`, `Presets`, `History`, `Logs`), 5 right tabs (`Pattern`, `3D View`, `Smith`, `Sweep`, `Multi-Port/MIMO`); i18n leak scan green | `test_m9s_presets.py`, `test_context_help_and_docs.py`, `test_m9c_i18n.py` | covered |
+| Rust native kernels (`AFB-12`), 40k-edge 3D RWG `hmat` (`AFB-13`), 1-click Mesh Convergence & 9 Hardware Cards (`AFB-14`), Native PMCHWT & 2.5D Multilayer PCB MoM (`AFB-15`), CAD `.stl`/`.obj` import (`AFB-11`) | `test_native_rust.py`, `test_rwg_hmat_solver.py`, `test_afb14_trust_convergence_benchmarks.py`, `test_afb15_dielectric_mom.py`, `test_cad_mesh_import.py`, `test_mcp_server.py` | covered |
 | Physics tamper negative pair (M9t): k→−k with ω kept (convention-mix) drives P_accepted < 0 and Re(Zin) < 0 — power gates provably non-vacuous; the external prototype's freq→−freq tamper REFUTED and pinned (conj(Z) leaves Zin conjugated EXACTLY, rel 1e-12) | `test_m1_numerics.py::test_time_convention_tamper_flips_power_sign` (M9t) | covered |
 | On-screen 3D (M9u): end-to-end GL gate on a real windowed platform — gl_ok True with real VTK render window, currents scene (PolyData handles) AND pattern scene render; skips honestly on offscreen CI (bucket: onscreen-GL); the fallback-label path stays gated offscreen (gl_ok False deterministic) | `test_m8i_view3d.py::test_viewport3d_onscreen_gl_end_to_end` (M9u) | covered on desktop sessions |
 | Smith match candidate: dashed trace == core matched-sweep gammas value-by-value (rel 1e-12); design-f marker ON the real axis (|Im| < 1e-3) and inside the disc; hash-pin: mutated document drops the candidate (footnote too); refusal re-sweep logs + skips | `test_m9m_match_marker.py` (M9m) | covered |
@@ -88,29 +90,22 @@ gaps stay visible, exactly as loudly as the coverage.
 | Claim | Artifact | Status |
 |---|---|---|
 | Build → fresh venv → installed CLI, headless rule at artifact level | `test_m8h_packaging.py` (gated `EMFIELDBENCH_PACKAGING=1`, ~12 s) | covered locally |
-| Cross-platform CI (ubuntu/macos/windows matrix + gui smoke) | `.github/workflows/ci.yml` | **GAP: the repo has no git remote yet — the workflows have never actually RUN.** CI configuration is delivered; platform-matrix RESULTS are pending hosting. Do not claim green cross-platform until the first hosted run. |
-| Native installers (PyInstaller exe/dmg/AppImage) | docs/ARCHITECTURE.md §10 plan | **GAP: not built.** Release artifacts for v0.1 are sdist+wheel + SHA256SUMS (docs/RELEASE.md); native bundles are post-CI work. |
+| Cross-platform CI (ubuntu/macos/windows matrix + gui smoke) | `.github/workflows/ci.yml` | **Covered on hosted GitHub Actions (`maximusgrebnev/emfieldbench`)** — green across Linux, macOS, and Windows including native Rust build & offscreen Qt smoke. |
+| Native desktop installers (macOS `.dmg` arm64/x86_64 + Homebrew cask, Windows portable `.exe`/`.zip`, Linux `.AppImage`/`.tar.gz`) | `.github/workflows/build-{macos,windows-portable,linux}.yml`, `packaging/` | **Covered on `v0.3.0` release** — all 3 platform build workflows green with SHA-256 checksums and MCP stdio smoke checks (`docs/RELEASE.md`). |
 
 ## Honesty-mechanism audit (meta-layer)
 
-- Every numerical claim in docs names its deck, hardware ("CPU, this
-  machine") and tolerance; wall-time claims carry the #37 discipline.
-- Benchmark cards are immutable once used (v1 cards retired to
-  rc-3-by-design, v2 cards frozen; `ls benchmarks/cards` shows the
-  generations).
-- GPU features ship as code + rc-3 refusals on this machine; the
-  4090 runbooks (docs/GPU_BASELINE.md §3, docs/SOLVER_SELECTION.md §4)
-  execute when hardware exists — still true after M8.
+- Every numerical claim in docs names its deck, hardware, and tolerance;
+  wall-time claims follow the #37 discipline.
+- Benchmark cards are immutable once used (v1 retired, v2 frozen 9/9, plus 9
+  SHA-256 measured hardware cards `hw-001`…`hw-009` in `benchmarks/hardware/`).
+- Live Apple M5 Metal and RTX 4090 CUDA FP64 / Mixed-IR benchmarks are recorded
+  in `docs/GPU_BASELINE.md`; hosts without CUDA still receive an honest rc-3
+  refusal from `gpu_dense` (never a silent CPU substitution).
 
-## Gap roll-up (M9 follow-ons)
+## Remaining Scope Boundaries (Next Milestones)
 
-1. ~~GUI i18n (EN/RU) + leak scan~~ — **closed M9c** (Layer 5 active:
-   `test_m9c_i18n.py`; the action log is English by documented decision,
-   CLI parity — the scan exempts it, not hides it).
-2. Hosted CI run → cross-platform evidence.
-3. Native bundles (PyInstaller) — post-CI.
-4. Matching networks, PRO 3D surface options, 3D-drag axis-lock/snap
-   and depth disambiguation (M8i: 3D baseline; M9f: modal 2D editor;
-   M9g: 3D endpoint dragging with the edit path gated headless) —
-   tracked in FEATURE_PARITY deferral notes; feature scope, not
-   verification scope.
+1. External volumetric 3D FEM / FDTD adapters (`Palace` + `openEMS`, `AFB-16`,
+   `v0.4.0` M11) for inhomogeneous multi-material enclosures/shields (`hw-009`).
+2. Commercial EDA / PCB / chip-routing integrations (`AFB-18`, `v0.4.0`) and
+   first-party native Rust/GPU 3D FEM & FDTD (`AFB-17`, `v1.0+`).

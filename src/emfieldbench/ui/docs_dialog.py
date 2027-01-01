@@ -122,68 +122,130 @@ _CONTENT: dict[str, dict[str, Any]] = {
         },
         "overview": """
         <h2>Welcome to EMFieldBench</h2>
-        <p><b>EMFieldBench</b> is an open-source, verification-first
-        Method-of-Moments (MoM) antenna modeling workbench with a 100%
-        headless core and full CLI/GUI parity. Every solve, sweep, pattern,
-        match, and optimization carries its own formulation and model-hash
-        provenance — invalid geometry or unsupported physics is refused
-        explicitly rather than silently approximated.</p>
+        <p><b>EMFieldBench</b> is an open-source, self-verifying full-wave
+        Method-of-Moments (MoM) electromagnetic and antenna engineering
+        workbench with a 100% headless core and full CLI/GUI parity. It
+        combines exact thin-wire <b>PWS-3.0</b>, 3D metallic <b>RWG-3D</b>,
+        homogeneous dielectric <b>PMCHWT-RWG</b>, and <b>2.5D multilayer /
+        Dual-PCB grounded-substrate MPIE</b> with Rust native CPU kernels,
+        40k-edge H-Matrix compression, Apple Metal / NVIDIA CUDA FP64 GPUs,
+        and 1-click mesh convergence &amp; hardware benchmarks. Invalid
+        geometry or unsupported physics is refused explicitly rather than
+        silently approximated.</p>
 
-        <h2>Left Pane — Six Model &amp; Solve Tabs</h2>
+        <h2>Quickstart — Five Everyday Workflows</h2>
+        <ol>
+          <li><b>60-Second Start (Preset → Solve → Verify):</b> pick any of
+              <b>113 built-in presets</b> from the top selector (or the
+              <b>Presets</b> tab) → press <code>Ctrl+Return</code> (or
+              <b>▶ Solve</b>) → inspect 2D/3D Pattern, Smith, and Sweep →
+              check the banner <b>Trusted / Caution</b> pill → click
+              <b>Verify Mesh</b> for a 1-click <code>~1.4×</code> convergence
+              check.</li>
+          <li><b>Multilayer / Dual-PCB Substrate Patch (<code>v0.3.0</code>):</b>
+              load a preset from <b>Dielectric &amp; PCB Substrates</b> (e.g.
+              <code>satcom_ku_dual_pcb_array_12ghz</code>) → in
+              <b>Geometry ▸ Stackup</b>, select layer pills <code>L1..Ln</code>,
+              click <b>+ Layer / −</b>, pick from <b>22 RF materials</b>, click
+              a commercial <b>Std h [mm]</b> chip, check the
+              <code>≤ max_freq</code> badge → press <code>Ctrl+Return</code>
+              (<code>multilayer_25d_mom</code> runs automatically).</li>
+          <li><b>External 3D CAD Import (<code>.stl</code> / <code>.obj</code>):</b>
+              open <i>File ▸ Import 3D Surface Mesh (.stl / .obj)…</i> → choose
+              CAD units (<code>mm/cm/m/in</code>) → verify the 4-gate watertight
+              check → pick a delta-gap feed edge (XYZ, edge index, or
+              <code>.obj</code> bridge groups) → solve with <code>rwg_surface</code>,
+              <code>gpu_metal</code>, <code>gpu_dense</code>, or <code>hmat</code>.</li>
+          <li><b>Match, Limits, Tolerance &amp; Revisions:</b> drag a target on
+              <b>Smith</b> (or click <b>Resonate / Pad / Ladder</b>) → configure
+              coax/balun <b>Reference Plane</b> → add Pass/Fail <b>Limit Masks</b>
+              → inspect <b>Sweep / TDR / Wavelet / 3D Waterfall</b> → run
+              <i>Tools ▸ Tolerance &amp; Monte Carlo…</i> → commit a snapshot in
+              <b>History</b> (<code>Ctrl+Shift+H</code>).</li>
+          <li><b>AI Copilot &amp; External MCP Agents:</b> open the right-hand
+              <b>AI Copilot</b> sidebar → add an OpenAI-compatible provider (or
+              import <code>opencode.json</code>) in <i>Settings ▸ AI Copilot &amp;
+              MCP</i> → type <code>/</code> for <b>18 slash workflows</b>
+              (<code>/substrate</code>, <code>/verify</code>, <code>/tune-match</code>,
+              <code>/make-cp</code>…) → or connect any of <b>8 external MCP
+              clients</b> in 1 click.</li>
+        </ol>
+        <div class="callout"><b>Full User Guide:</b> see
+        <code>docs/USER_GUIDE.md</code> for an end-to-end illustrated
+        walkthrough of every workflow, and <code>docs/AI_MCP.md</code> for AI
+        Copilot &amp; MCP configuration.</div>
+
+        <h2>Left Pane — Seven Model &amp; Solve Tabs</h2>
         <ul>
-          <li><b>Geometry</b>: the wire table with live real-world
-              dimensions (<code>L [m]</code>, <code>Ø [mm]</code>, physical
-              envelope), Excel/CSV import &amp; export of the wire table,
-              multi-select rows and group scaling (length / radius /
-              translate / rotate), and the <b>Hybrid 2D/3D Wire Editor</b>
-              with drag, axis-lock, and magnetic endpoint snapping.</li>
-          <li><b>Elements</b>: the unified <b>Build / Add Element Wizard</b>
-              — straight, attached, or auto-connected <b>Stepped /
-              Telescoping Tube</b> elements, parametric curve controls
-              (circle, ellipse, spiral, helix, arc) with live preview, and
-              auto-connect of nearby endpoints.</li>
-          <li><b>Ground</b>: free-space, perfect PEC image, or real-earth
-              ground with ITU-R P.527 terrain profiles, plus ground-mounted
-              radial controls.</li>
+          <li><b>Geometry</b>: wire table with live dimensions
+              (<code>L [m]</code>, <code>Ø [mm]</code>, envelope), Excel/CSV
+              import &amp; export, multi-select group scaling, <b>4-Viewport
+              Hybrid CAD Editor</b> (<code>3D + XY/XZ/YZ</code>), and for 3D
+              surfaces/PCBs: interactive <b>Stackup</b> dielectric editor,
+              22-material RF catalog, <code>Std h [mm]</code> chips, and
+              parametric sizing.</li>
+          <li><b>Elements</b>: unified <b>Build / Add Element Wizard</b>
+              (straight, telescoping tubes, parametric curves), interactive
+              Circuit Schematic, 9-column Lumped Loads table, and zero-solve
+              <b>Vector Phasing / Beam Alignment</b>.</li>
+          <li><b>Ground</b>: free-space, PEC image, or real-earth ground with
+              <b>10 ITU-R P.527</b> terrain profiles, radial controls, and
+              3D Move/Rotate steppers.</li>
           <li><b>Solve / Sweep</b>: backend picker, design frequency,
-              <code>Zref</code>, one-click <b>▶ Solve</b> and frequency
-              sweep launch with live progress.</li>
-          <li><b>Presets</b>: grouped built-in and user preset browser with
-              <b>+ / −</b> custom preset save/remove actions.</li>
+              <code>Zref</code>, <b>▶ Solve</b>, <b>Compare…</b>, <b>Verify
+              Mesh</b>, Reference Plane coax/balun bar, Pass/Fail Limit Masks,
+              and wideband frequency sweep table.</li>
+          <li><b>Presets</b>: <b>113 built-in presets across 11 groups</b>
+              (incl. <b>14 Trusted Dielectric &amp; PCB Substrates</b>) plus
+              <b>+ / −</b> custom user preset actions.</li>
           <li><b>History</b>: in-file Git-like revision tree (<b>Commit</b>,
-              <b>+ Branch</b>, Checkout, live structural/metric diff card, and
+              <b>+ Branch</b>, Checkout, structural/metric diff card, and
               dashed Compare Overlays on Pattern/Smith/Sweep charts).</li>
-          <li><b>Logs</b>: the bottom transcript records the exact English
-              <code>emfieldbench</code> CLI equivalent of every GUI action
-              so workflows remain reproducible and scriptable.</li>
+          <li><b>Logs</b>: exact reproducible English <code>emfieldbench</code>
+              CLI command, solver provenance, and diagnostics for every GUI
+              action.</li>
         </ul>
 
-        <h2>Right Pane — Four Result Tabs</h2>
+        <h2>Right Pane — Five Result Tabs</h2>
         <ul>
-          <li><b>Pattern</b>: 2D polar far-field cut with dBi rings, peak
-              callouts, and antenna overlay.</li>
+          <li><b>Pattern</b>: 2D polar/elevation far-field cuts with dBi/dBic
+              rings, V/H &amp; RHCP/LHCP polarization, HPBW, F/B, AR, and
+              revision overlays.</li>
           <li><b>3D View</b>: segmented <code>Pattern 3D | Currents |
-              Wires</code> 3D viewport with drag axis-lock, magnetic
-              auto-snap, Solid/Net/Triangulated/Wireframe meshes,
-              colormaps, and a live metrics HUD.</li>
-          <li><b>Smith</b>: interactive on-chart Smith chart (click/drag
-              target, 1-click Resonate, Pad, Ladder, Apply Match).</li>
-          <li><b>Sweep</b>: R / jX / SWR frequency-sweep plots with optional
-              <b>Limit Masks</b> (<code>setup.limits</code>) threshold lines,
-              red violation shading, and a live banner <b>PASS/FAIL</b> pill.
+              Mesh/Wires</code> PyVista/VTK viewport with 1°–10° spherical
+              patterns, zero-solve 3D current phase animation, inductive/charge
+              hotspots (<code>J#1–J#3</code>, <code>Q#1–Q#3</code>),
+              <b>Translucent</b> mode, and structural layer explode slider.</li>
+          <li><b>Smith</b>: interactive Smith chart (click/drag target, 1-click
+              Resonate, Pad, Ladder, Apply Match) plus live VNA
+              <code>.s1p</code> overlay and Trace Math.</li>
+          <li><b>Sweep</b>: R / jX / SWR frequency sweeps with <b>Limit Masks</b>
+              (<code>setup.limits</code>) shading, banner <b>PASS/FAIL</b> pill,
+              amateur/ISM band ribbon, <b>TDR &amp; Morlet Wavelet</b>,
+              <b>3D Pattern Waterfall</b>, <b>Dynamic Parameter Scrub</b>
+              (<code>Alt+Wheel</code>), and live VNA <code>.s1p</code> overlay.
               <i>Note: Smith chart does not draw limit shading — R/X impedance
               masks appear on the Sweep chart.</i></li>
+          <li><b>Multi-Port / MIMO</b>: full <code>N×N</code> mutual coupling
+              <code>Y/Z/S</code> extraction, Touchstone <code>.sNp</code> export,
+              IEEE <code>Z0</code>-terminated <b>ECC</b>, <b>Diversity Gain</b>,
+              <b>TARC</b>, and zero-solve interactive beam-steering weights.</li>
         </ul>
-        <p>All charts auto-compute on preset loads and edits at the active
-        3D angular step. The <b>Right Context Help sidebar</b>
-        (<code>Shift+F1</code>) explains the selected control in place.</p>
+        <p>All charts auto-compute on preset loads and edits at the active 3D
+        step. Sidebars default to <b>Left = Context Help</b>
+        (<code>Shift+F1</code>) and <b>Right = AI Copilot</b> (both toggleable
+        and swappable in Settings).</p>
 
-        <h2>Multi-Monitor Charts</h2>
+        <h2>Workspace Layout, Themes &amp; Multi-Monitor</h2>
         <ul>
-          <li><b>Detach</b> any chart into an independent second-monitor
-              window (<code>Ctrl/Cmd+Shift+D</code>).</li>
-          <li><b>Full Screen</b> max-viewport mode
+          <li><b>4 Layout Modes:</b> top toolbar switches <code>Split</code>,
+              <code>Stack</code>, <code>Model</code>, and <code>Chart</code>.</li>
+          <li><b>Detach Results</b> into an independent second-monitor window
+              (<code>Ctrl/Cmd+Shift+D</code>), or toggle <b>Full Screen</b>
               (<code>F11</code> / <code>Esc</code>).</li>
+          <li><b>Themes:</b> 5 base themes (Dark, Dark Gray, <b>Sodium Vapor
+              589 nm</b> amber instrument mode, Light, Light Gray) + 8 studio
+              color schemes in Settings.</li>
         </ul>
 
         <h2>Keyboard Shortcuts</h2>
@@ -206,8 +268,16 @@ _CONTENT: dict[str, dict[str, Any]] = {
             <td>Undo / Redo model edits</td>
           </tr>
           <tr>
+            <td><code>Ctrl / Cmd + Shift + H</code></td>
+            <td>Jump to History &amp; Revisions tab</td>
+          </tr>
+          <tr>
+            <td><code>Alt + Wheel</code></td>
+            <td>Scrub precomputed Dynamic Parameter grid</td>
+          </tr>
+          <tr>
             <td><code>Ctrl / Cmd + ,</code></td>
-            <td>Open Settings (Themes &amp; Language)</td>
+            <td>Open Settings (Themes, Language, CPU Threads, RWG Cap, AI/MCP)</td>
           </tr>
           <tr>
             <td><code>F11</code> / <code>Esc</code></td>
@@ -219,7 +289,7 @@ _CONTENT: dict[str, dict[str, Any]] = {
           </tr>
           <tr>
             <td><code>Shift + F1</code></td>
-            <td>Toggle the Right Context Help sidebar</td>
+            <td>Toggle Context Help sidebar (default Left)</td>
           </tr>
           <tr>
             <td><code>F1</code></td>
@@ -231,14 +301,39 @@ _CONTENT: dict[str, dict[str, Any]] = {
         <h2>Frozen Formulations</h2>
         <ul>
           <li><b><code>AFB-EFIE-PWS-3.0</code></b> — thin-wire EFIE with
-              piecewise-sinusoidal Galerkin testing and the <b>exact
-              cylindrical kernel</b> (elliptic-integral surface
-              formulation), exact KCL junctions, and Sommerfeld ground.</li>
+              piecewise-sinusoidal Galerkin testing, the <b>exact cylindrical
+              surface kernel</b> (elliptic integrals), flat end-cap physics,
+              Kelvin/Bessel skin-effect loss, exact KCL junctions, and
+              Sommerfeld real ground.</li>
           <li><b><code>AFB-EFIE-RWG-3D-1.0</code></b> — full-wave 3D solid
-              surface MoM on triangular meshes with Rao-Wilton-Glisson
-              basis functions and exact Wilton <code>1/R</code>
-              singularity extraction.</li>
+              metallic surface MoM on triangular meshes with Rao–Wilton–Glisson
+              basis functions and exact Wilton (1984) <code>1/R</code>
+              singularity extraction across 25 parametric 3D templates and
+              imported <code>.stl</code>/<code>.obj</code> CAD meshes.</li>
+          <li><b><code>AFB-MPIE-25D-SUBSTRATE-1.0</code></b>
+              (<code>multilayer_25d_mom</code>, <code>v0.3.0</code>) —
+              arbitrary <i>L</i>-layer grounded dielectric stackups and
+              multi-elevation Dual-PCB/embedded conductors using Michalski–Zheng
+              Formulation C, deformed 1st-quadrant Sommerfeld contour,
+              quasi-static multi-image + Wilton <code>1/R</code> extraction,
+              and <code>TM₀</code> surface-wave power closure, backed by a
+              <b>22-material commercial &amp; GOST RF substrate catalog</b>.</li>
+          <li><b><code>AFB-PMCHWT-RWG-3D-1.0</code></b>
+              (<code>pmchwt_rwg</code>, <code>v0.3.0</code>) — coupled electric
+              and magnetic surface-current <code>(J_s, M_s)</code> MoM for
+              homogeneous 3D dielectric bodies (exact Wilton <code>1/R</code> +
+              Graglia <code>∇(1/R)</code> + cubic Duffy quadrature), coupled
+              PEC-probe DRA (<code>dielectric_dra</code>), and closed-form Mie
+              (1908) scattering verification (<code>emfieldbench mie-rcs</code>).</li>
         </ul>
+        <div class="callout"><b>When to Use Which Formulation:</b> use
+        <code>PWS-3.0</code> for wire antennas, <code>RWG-3D</code> (or
+        <code>hmat</code> for 20k–40k+ edges) for metallic 3D structures in air,
+        <code>multilayer_25d_mom</code> for planar single/multi-layer PCB
+        patches &amp; radomes over infinite grounded substrates, and
+        <code>pmchwt_rwg</code> for homogeneous 3D dielectric bodies/DRAs.
+        Arbitrary inhomogeneous 3D enclosures and PCB shields are refused
+        honestly pending volumetric FEM/FDTD adapters.</div>
 
         <h2>Junctions, Pulses &amp; Ground Models</h2>
         <ul>
@@ -276,8 +371,10 @@ _CONTENT: dict[str, dict[str, Any]] = {
         </ul>
 
         <h2>Antenna Array Architectures</h2>
-        <p>The <code>build phased_array</code> wizard and the Presets tab
-        ship 13 architectures. Quick comparison:</p>
+        <p>The <code>build phased_array</code> wizard ships <b>16 wire/array
+        architectures</b>, alongside standalone <code>reflectarray</code>,
+        corporate-feed planar arrays, and arbitrary-ring <b>3D Custom AESA
+        (<code>aesa-custom</code>, 1..12 rings)</b>:</p>
         <table>
           <tr><th>Architecture</th><th>Code</th><th>Best For</th></tr>
           <tr>
@@ -346,9 +443,21 @@ _CONTENT: dict[str, dict[str, Any]] = {
             <td>Right-hand circular polarization from crossed dipoles.</td>
           </tr>
           <tr>
+            <td><b>Phased Verticals / 4-Square / Collinear</b></td>
+            <td><code>phased_verticals</code>, <code>four_square</code>, <code>collinear</code></td>
+            <td>Cardioid HF verticals, 4-direction DX arrays, and UHF
+                base-station collinear stacks.</td>
+          </tr>
+          <tr>
             <td><b>Spatially Fed Reflectarray</b></td>
             <td><code>reflectarray</code></td>
             <td>Printed lens + feed; beam set by element phase law.</td>
+          </tr>
+          <tr>
+            <td><b>3D Custom Ring AESA (1..12 rings)</b></td>
+            <td><code>aesa-custom</code></td>
+            <td>Hex/rect/circular-ring 3D RWG patch AESAs with
+                Taylor/Chebyshev/cosine tapers and monopulse <code>Σ/Δ</code>.</td>
           </tr>
         </table>
         <div class="callout"><b>Guide:</b> start with <code>linear</code>
@@ -386,22 +495,31 @@ _CONTENT: dict[str, dict[str, Any]] = {
           </tr>
           <tr>
             <td><b>3D solid metallic surfaces</b><br/>
-                (patches, bowties, blades, solid dishes/corners)</td>
+                (patches, bowties, Vivaldi, AESAs, CAD <code>.stl/.obj</code>)</td>
             <td><code>rwg_surface</code> (<code>[CPU] RWG FP64</code>)<br/>
                 or <code>gpu_dense</code> / <code>gpu_metal</code>
                 (<code>E ≥ 400</code>)</td>
             <td>True triangular RWG surface EFIE (<code>O(T²)</code> fill +
-                <code>O(E³)</code> LU on <code>E</code> edges); GPU accelerates
-                large surface meshes automatically.</td>
+                <code>O(E³)</code> LU on <code>E</code> edges); Rust native CPU
+                kernels (12×–23×) or GPU accelerate large surface meshes.</td>
           </tr>
           <tr>
-            <td><b>Very large wire models</b><br/>
-                (<code>N &gt; 2500</code>, RAM or <code>O(N³)</code> LU bound)</td>
-            <td><code>hmat</code> (<code>O(N log N)</code>) or
-                <code>matrix_free</code> (<code>O(N)</code> RAM)<br/>
-                <i>(Experimental toggle in Settings)</i></td>
-            <td>Avoids storing or factoring a dense <code>O(N³)</code> matrix
-                via ACA hierarchical compression or matrix-free GMRES.</td>
+            <td><b>Multilayer / Dual-PCB patches &amp; 3D dielectrics</b><br/>
+                (grounded substrates, radomes, ceramic DRAs)</td>
+            <td><code>multilayer_25d_mom</code> (planar PCBs)<br/>
+                <code>pmchwt_rwg</code> (homogeneous 3D dielectrics / DRAs)</td>
+            <td>Auto-dispatched for substrate/DRA presets: exact 2.5D
+                Sommerfeld MPIE (22 RF materials) or coupled <code>(J_s, M_s)</code>
+                PMCHWT-RWG with Mie 1908 verification.</td>
+          </tr>
+          <tr>
+            <td><b>Very large 3D RWG arrays &amp; wire models</b><br/>
+                (<code>E ≈ 8,500–40,000+</code> edges or <code>N &gt; 2500</code>)</td>
+            <td><code>hmat</code> (Internal, <code>~O(M log M)</code>)<br/>
+                or <code>matrix_free</code> (<code>O(N)</code> RAM, Experimental)</td>
+            <td>Multi-level symmetric Rust H-Matrix ACA solves 469-el /
+                39,790-edge AESAs in 35.6 s (2.71 GB vs 25.33 GB dense);
+                auto-routed when exceeding the Dense RWG Edge Cap.</td>
           </tr>
           <tr>
             <td><b>Fast rough sweeps / independent check</b></td>
@@ -422,19 +540,47 @@ _CONTENT: dict[str, dict[str, Any]] = {
             <td>Fill: <code>O(N²)</code><br/>Solve: <code>O(N³)</code> LU<br/>
                 RAM: <code>O(N²)</code> (16 N² B)</td>
             <td><b>Recommended default (<code>N ≤ 400</code>).</b> Highest-accuracy
-                wire solver (<code>AFB-EFIE-PWS-3.0</code>): exact elliptic-integral
-                cylindrical surface kernel, <code>sin(kΔ)</code> basis, Bessel
-                skin-effect wire loss, exact KCL junctions, and Sommerfeld ground.</td>
+                wire solver (<code>AFB-EFIE-PWS-3.0</code>) with Rust native
+                acceleration, exact cylindrical kernel, Bessel skin-effect loss,
+                exact KCL junctions, and Sommerfeld ground.</td>
           </tr>
           <tr>
             <td><code>rwg_surface</code></td>
             <td>[CPU] Full-Wave 3D Surface MoM — RWG (FP64)</td>
             <td>Fill: <code>O(T²)</code><br/>Solve: <code>O(E³)</code> LU<br/>
                 RAM: <code>O(E²)</code> (16 E² B)</td>
-            <td><b>Required for 3D solid surfaces (<code>E ≤ 500</code> on CPU).</b>
-                True 3D triangular surface EFIE (<code>AFB-EFIE-RWG-3D-1.0</code>)
-                with exact Wilton <code>1/R</code> singularity extraction: patches,
-                bowtie plates, strip dipoles, 90° corners, solid dishes, and 3D wire tubes.</td>
+            <td><b>3D solid metallic surfaces on CPU.</b>
+                True triangular surface EFIE (<code>AFB-EFIE-RWG-3D-1.0</code>)
+                with exact Wilton <code>1/R</code> extraction and Rust native
+                multi-core kernels (12×–23× over 1T Python).</td>
+          </tr>
+          <tr>
+            <td><code>hmat</code></td>
+            <td>[CPU] Hierarchical MoM — H-Matrix ACA (PWS &amp; 3D RWG)</td>
+            <td>Build/Solve: <code>~O(k·M log M)</code><br/>
+                RAM: <code>~O(M log M)</code></td>
+            <td><b>Large 3D RWG arrays (20k–40k+ edges) &amp; sparse wire arrays.</b>
+                Multi-level symmetric Rust ABI v3 H-Matrix ACA + near-block ILU
+                GMRES (39,790 edges in 35.6 s, 9.35× RAM compression; auto-routed
+                above the configurable dense RWG edge cap).</td>
+          </tr>
+          <tr>
+            <td><code>multilayer_25d_mom</code></td>
+            <td>[CPU] 2.5D Multilayer / Dual-PCB Substrate MoM</td>
+            <td>Fill: <code>O(T²)</code> + Sommerfeld<br/>Solve: <code>O(E³)</code> LU<br/>
+                RAM: <code>O(E²)</code></td>
+            <td><b>Grounded single/multi-layer PCB patches, radomes &amp; Dual-PCB
+                arrays</b> (<code>AFB-MPIE-25D-SUBSTRATE-1.0</code>, auto-dispatched).
+                Michalski–Zheng Formulation C + 22-material RF substrate catalog.</td>
+          </tr>
+          <tr>
+            <td><code>pmchwt_rwg</code></td>
+            <td>[CPU] 3D Homogeneous Dielectric MoM — PMCHWT</td>
+            <td>Fill: <code>O(T²)</code><br/>Solve: <code>O((2E)³)</code> LU<br/>
+                RAM: <code>O((2E)²)</code></td>
+            <td><b>Homogeneous 3D dielectric bodies &amp; ceramic DRAs</b>
+                (<code>AFB-PMCHWT-RWG-3D-1.0</code>, auto-dispatched). Coupled
+                <code>(J_s, M_s)</code> currents with Mie (1908) scattering oracle.</td>
           </tr>
           <tr>
             <td><code>galerkin_dense</code></td>
@@ -443,8 +589,8 @@ _CONTENT: dict[str, dict[str, Any]] = {
                 RAM: <code>O(N²)</code></td>
             <td><b>Quick wire sweeps &amp; cross-checks (<code>N ≤ 1000</code>).</b>
                 Piecewise-linear rooftop Galerkin wire solver
-                (<code>AFB-EFIE-GALERKIN-2.0</code>) with faster assembly than PWS,
-                exact KCL junctions, wire loss, and Sommerfeld ground.</td>
+                (<code>AFB-EFIE-GALERKIN-2.0</code>) with exact KCL, wire loss,
+                and Sommerfeld ground.</td>
           </tr>
           <tr>
             <td><code>gpu_metal</code></td>
@@ -452,24 +598,20 @@ _CONTENT: dict[str, dict[str, Any]] = {
             <td>Fill: <code>O(N²)</code> GPU<br/>Solve: <code>O(N³)</code> Accel.<br/>
                 RAM: <code>O(N²)</code></td>
             <td><b>Recommended on macOS Apple Silicon for <code>N ≥ 300</code>
-                and all 3D surfaces.</b> Full-GPU Metal 3-kernel 3D RWG assembly
-                (centroid-shifted far-field + exact Wilton <code>1/R</code> +
-                edge accumulation, strict IEEE FP32, <code>rel |ΔZin| ≤ 5e-5</code>),
-                coalesced PWS far-field, Accelerate LU/IR solve, and GPU 3D
-                far-field (27×–44× faster than 1T CPU on M5; clean Accelerate
-                CPU fallback if Metal is unavailable).</td>
+                and 3D surfaces.</b> Full-GPU Metal 3-kernel 3D RWG assembly
+                (<code>rel |ΔZin| ≤ 5e-5</code>), coalesced PWS far-field,
+                Accelerate LU/IR solve, and GPU 3D far-field (26×–48× vs 1T CPU).</td>
           </tr>
           <tr>
             <td><code>gpu_dense</code></td>
-            <td>[GPU] Dense MoM — CUDA (FP64)</td>
+            <td>[GPU] Dense MoM — CUDA (FP64 / Mixed-IR)</td>
             <td>Fill: <code>O(N²)</code> CUDA<br/>Solve: <code>O(N³)</code> cuSOLVER<br/>
                 VRAM: <code>O(N²)</code> (on-device)</td>
             <td><b>Recommended on Windows / Linux NVIDIA GPUs for
-                <code>N ≥ 200</code> and all 3D surfaces.</b> Native FP64 CUDA
-                <code>RawKernel</code>s for fused <code>AFB-EFIE-PWS-3.0</code>,
-                zero-round-trip on-device <code>AFB-EFIE-RWG-3D-1.0</code>
-                Wilton/assembly + cuSOLVER, and FP64 GPU 3D far-field
-                (56×–89× faster than 1T CPU on RTX 4090, <code>rel |ΔZin| ~ 1.8e-14</code>).</td>
+                <code>N ≥ 200</code> and 3D surfaces.</b> Native FP64 CUDA
+                <code>RawKernel</code>s for PWS-3.0 and zero-round-trip 3D RWG
+                + cuSOLVER / optional Mixed-Precision IR (67×–88× vs 1T CPU on
+                RTX 4090, <code>rel |ΔZin| ~ 1e-14</code>).</td>
           </tr>
         </table>
         <h3>Experimental Solvers (Settings toggle)</h3>
@@ -481,26 +623,23 @@ _CONTENT: dict[str, dict[str, Any]] = {
             <td>Solve: <code>O(k·N²)</code><br/>RAM: <code>O(N)</code></td>
             <td><b>Memory-bound large wire models</b> where dense <code>Z</code>
                 cannot fit in RAM: iterative <code>AFB-EFIE-PWS-3.0</code> GMRES +
-                RCM banded preconditioner (depends on iteration count <code>k</code>).</td>
-          </tr>
-          <tr>
-            <td><code>hmat</code></td>
-            <td>[CPU] Hierarchical MoM — H-Matrix ACA (PWS &amp; 3D RWG)</td>
-            <td>Build/Solve: <code>~O(k·M log M)</code><br/>
-                RAM: <code>~O(M log M)</code></td>
-            <td><b>Large 3D RWG surfaces (<code>20k–40k+</code> edges) &amp; sparse wire arrays:</b>
-                multi-level symmetric Rust ABI v3 H-matrix with ACA far-block compression
-                and near-block ILU / Block-SGS preconditioned GMRES (lifts dense RAM cap).</td>
+                RCM banded preconditioner (19×–23× faster with Rust native).</td>
           </tr>
         </table>
-        <div class="callout"><b>Multi-core CPU &amp; Windows portable CUDA:</b>
-        All CPU solvers, 3D far-fields, sweeps, S-parameters, and parameter scrubs
-        automatically scale across logical cores (adjust in <b>Settings ▸ CPU
-        Parallel Threads</b> or set <code>EMFB_CPU_THREADS</code>). For portable
-        Windows GPU builds, run <code>packaging/build_windows_portable.ps1
-        -BundleCuda</code> (bundles CuPy + CUDA 12.9 runtime) or
-        <code>-HostCuda</code> (uses host CUDA 12); without CUDA,
-        <code>gpu_dense</code> refuses honestly with no silent CPU fallback.</div>
+        <div class="callout"><b>Rust Native Kernels, Multi-Core CPU, Dense RWG
+        Cap &amp; Portable CUDA:</b>
+        The zero-dependency Rust library (<code>emfieldbench_native</code>)
+        accelerates RWG assembly (12×–23×), PWS (4.4×–5.6×), Sommerfeld
+        <code>Q</code> (70×–162×), <code>hmat</code>, and 3D far-fields with
+        <code>&lt; 1e-12</code> FP64 parity (toggle pure-Python fallback via
+        <code>EMFB_NATIVE_RUST=0</code>). Adjust CPU threads in <b>Settings ▸
+        CPU Parallel Threads</b> (<code>EMFB_CPU_THREADS</code>) and the dense
+        3D RWG edge cap (<code>6,000–32,000</code>, default <code>8,500</code>,
+        <code>EMFIELDBENCH_MAX_RWG_EDGES</code>; larger meshes overflow
+        cleanly to <code>hmat</code>). On Windows, build with
+        <code>packaging/build_windows_portable.ps1 -BundleCuda</code> or
+        <code>-HostCuda</code>; without CUDA, <code>gpu_dense</code> refuses
+        honestly with no silent CPU fallback.</div>
         <h3>External Solvers</h3>
         <table>
           <tr><th>Backend</th><th>Method</th><th>Complexity &amp; RAM</th><th>Best For</th></tr>
@@ -512,17 +651,32 @@ _CONTENT: dict[str, dict[str, Any]] = {
             <td><b>Independent thin-wire verification</b> (grouped under
                 <b>External Solvers</b>). One-click compile in Settings on macOS/Linux
                 (or MSYS2 MinGW-w64 on Windows), or point Settings → Custom
-                <code>nec2c</code> Path (plus editable <code>brew</code> /
-                <code>git</code> paths) to any executable.</td>
+                <code>nec2c</code> Path to any executable.</td>
           </tr>
         </table>
 
-        <h2>Compare Solvers</h2>
-        <p>The <b>Compare Solvers</b> dialog runs the selected backends on
-        the current model side by side and reports impedance, gain, and
-        runtime deltas against <b>literature reference targets</b>
-        (benchmark cards: published dipole, Yagi, and patch results), so
-        every solver is continuously verified against external truth.</p>
+        <h2>Engineering Trust, 1-Click Mesh Convergence &amp; Hardware Benchmarks</h2>
+        <p>Follow this <b>3-step verification checklist</b> before signing off any
+        design:</p>
+        <ol>
+          <li><b>Inspect the Banner Trust Pill:</b> green <b>Trusted</b>, amber
+              <b>Caution</b>, or red <b>Warning</b> flags live Validity Envelope
+              checks (thin-wire ratios, RWG edge lengths, power balance,
+              reciprocity, substrate frequency limits). Click the pill to review
+              findings in <b>Validity Audit</b>.</li>
+          <li><b>Run 1-Click Mesh Convergence (<code>~1.4×</code>):</b> click
+              <b>Verify Mesh</b> on the Solve tab (or <i>Tools ▸ Verify Mesh
+              &amp; Trust…</i>) to compare baseline vs refined <code>Zin</code>,
+              <code>|S11|</code>, <code>Gain</code>, <code>AR</code>, and power
+              balance. If marginal, click <b>Apply Refined Mesh</b>.</li>
+          <li><b>Cross-Check Backends &amp; Hardware Benchmarks:</b> use
+              <b>Compare Solvers</b> against literature targets, or open the
+              <b>Hardware Benchmarks</b> tab to run all <b>9 SHA-256 measured
+              IEEE/NBS cards</b> (<code>hw-001</code>..<code>hw-009</code>:
+              8 PASS with live <code>nec2c</code> &amp; Mie checks + 1 honest
+              volumetric refusal <code>hw-009</code>), then export a verified
+              PDF via <code>emfieldbench report --verify-mesh</code>.</li>
+        </ol>
         <div class="callout"><b>Honesty Contract:</b> Every solver reports
         relative residual and provenance. Non-finite results, zero port
         current, or unconverged iterative budgets raise an explicit
@@ -566,6 +720,16 @@ _CONTENT: dict[str, dict[str, Any]] = {
               Nelder-Mead minimization of SWR over wire endpoints where
               <b>every evaluation is a full gated solve</b>. Exhausting
               the budget is a refusal, never a silently truncated guess.</li>
+          <li><b>3D Surface Global→Local Optimizer</b>: tunes parametric 3D
+              patch/array dimensions with band-edge limit checks and realized
+              gain / axial-ratio diagnostics.</li>
+          <li><b>Reference Plane (Coax &amp; Balun)</b>: cascades skin-effect
+              coax loss and ideal <code>1:1 / 4:1 / 9:1 / 1:4</code> baluns
+              with zero re-solve latency.</li>
+          <li><b>Limit Masks &amp; Tolerance Monte Carlo</b>: define declarative
+              <code>setup.limits</code> rules, rank dimensional sensitivity with
+              a Tornado chart, and compute seeded production yield in
+              <i>Tools ▸ Tolerance &amp; Monte Carlo…</i>.</li>
         </ul>
         """,
         "cli": """
@@ -576,7 +740,7 @@ emfieldbench check model.emfb.json --json
 emfieldbench info model.emfb.json --json
 emfieldbench gui model.emfb.json --lang en
 
-# Parametric builders — 32 wire/array templates + surface
+# Parametric builders — 34 templates (32 wire/array + 25 3D surface kinds + aesa-custom)
 emfieldbench build phased_array arr.emfb.json --architecture dbf_dual \\
     --nx 4 --ny 2 --dx-lambda 0.55 --steer-az 30
 emfieldbench build reflectarray ra.emfb.json --nx 8 --ny 8 --focal-lambda 0.6
@@ -624,7 +788,7 @@ emfieldbench rev checkout model.emfb.json main
 emfieldbench rev diff model.emfb.json main tuning --json
 emfieldbench check-limits model.emfb.json --range 13.8e6 14.3e6 11 --json
 
-# Post-processing feedline/balun transform (AFB-03, zero re-solve override)
+# Постобработка фидера и балуна (AFB-03, без повторного расчёта)
 emfieldbench feedline model.emfb.json --cable rg58 --length 20 --balun 4:1 --json
 
 # Multi-port S-parameters, MIMO ECC / diversity gain &amp; Touchstone .sNp (AFB-05)
@@ -647,9 +811,12 @@ emfieldbench vna-import bench.s1p --zref 50 --json
 emfieldbench align m.emfb.json --weights "1@0deg,1@90deg" --freq 144.2e6 --step 5 --json
 emfieldbench align m.emfb.json --weights "1@0,1@45" --backend galerkin_pws --apply o.json --force
 
-# Local MCP stdio server for external MCP-compatible AI clients (AFB-10)
+# Local MCP server & 1-click external harness installer (8 clients)
 emfieldbench mcp
 emfieldbench mcp --core-only
+emfieldbench mcp --status
+emfieldbench mcp --install deepseek_harness
+emfieldbench mcp --transport streamable-http --host 127.0.0.1 --port 8765
 
 # AFB-11: External 3D CAD mesh import & arbitrary-ring Custom AESA
 emfieldbench import-mesh bus.stl out.emfb.json --unit mm --feed-xyz 0 0 0.01 --freq 11.7e9 --force
@@ -680,9 +847,21 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
         <code>f_0 &gt; Δf</code> extrapolate missing sub-<code>f_0</code> bins
         down to DC (flagged in warnings) without synthetic detrending, and
         resolution is strictly <code>Δx = c·vf / (2·BW)</code>.</p>
+        <p><b>AI Copilot &amp; MCP Server:</b> The built-in AI Copilot sidebar
+        ships <b>18 <code>/</code> slash commands</b> (incl.
+        <code>/substrate</code>, <code>/verify</code>, <code>/tune-match</code>,
+        <code>/make-cp</code>), while <code>emfieldbench mcp</code> exposes
+        <b>26 EM tools</b>, <b>5 live RF guide resources</b>, and <b>9 workflow
+        prompts</b> with 1-click installation in Settings or CLI for <b>8
+        clients</b> (<code>opencode</code>, <code>claude_code</code>,
+        <code>claude_desktop</code>, <code>codex</code>,
+        <code>antigravity</code>, <code>cursor</code>,
+        <code>deepseek_harness</code>, <code>zcode</code>).</p>
         <p>All core operations run completely headlessly without
         <code>PySide6</code> or <code>pyvista</code>. See
-        <code>docs/CLI_REFERENCE.md</code> and
+        <code>docs/USER_GUIDE.md</code>, <code>docs/CLI_REFERENCE.md</code>,
+        <code>docs/AI_MCP.md</code>, <code>docs/HARDWARE_BENCHMARKS.md</code>,
+        <code>docs/SOLVER_SELECTION.md</code>, and
         <code>docs/FILE_FORMATS.md</code> for complete specifications.</p>
         """,
     },
@@ -700,72 +879,128 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
         },
         "overview": """
         <h2>Добро пожаловать в EMFieldBench</h2>
-        <p><b>EMFieldBench</b> — открытая среда моделирования антенн
-        методом моментов (MoM) с полностью автономным вычислительным ядром
-        и полным паритетом CLI и GUI. Каждый расчёт, развёртка, ДН,
-        согласование и оптимизация имеют провенанс модели и формулировки —
-        некорректная геометрия или неподдерживаемая физика явно
-        отклоняются без скрытых приближений.</p>
+        <p><b>EMFieldBench</b> — открытая самопроверяемая среда полноволнового
+        моделирования антенн методом моментов (MoM) с полностью автономным
+        вычислительным ядром и полным паритетом CLI и GUI. Она объединяет
+        точный проволочный <b>PWS-3.0</b>, 3D-металлический <b>RWG-3D</b>,
+        однородный диэлектрический <b>PMCHWT-RWG</b> и <b>2.5D многослойный /
+        Dual-PCB MPIE</b> с нативными Rust-ядрами CPU, 40k-рёберной H-матрицей,
+        GPU Apple Metal / NVIDIA CUDA FP64, проверкой сходимости сетки в 1 клик
+        и аппаратными эталонами. Некорректная геометрия или неподдерживаемая
+        физика явно отклоняются без скрытых приближений.</p>
 
-        <h2>Левая панель — шесть вкладок модели и расчёта</h2>
+        <h2>Быстрый старт — пять типовых сценариев</h2>
+        <ol>
+          <li><b>Старт за 60 секунд (Пресет → Расчёт → Проверка):</b> выберите
+              любой из <b>113 встроенных пресетов</b> сверху (или во вкладке
+              <b>Пресеты</b>) → нажмите <code>Ctrl+Return</code> (или
+              <b>▶ Расчёт</b>) → изучите 2D/3D ДН, Смит и Развёртку → проверьте
+              индикатор <b>Trusted / Caution</b> в баннере → нажмите
+              <b>Проверить сетку</b> (<code>~1.4×</code>).</li>
+          <li><b>Многослойный / Dual-PCB патч на подложке (<code>v0.3.0</code>):</b>
+              загрузите пресет из группы <b>Диэлектрики и подложки ПП</b> (напр.
+              <code>satcom_ku_dual_pcb_array_12ghz</code>) → в
+              <b>Геометрия ▸ Stackup</b> кликайте слои <code>L1..Ln</code>,
+              добавляйте/удаляйте слои (<b>+ Слой / −</b>), выбирайте из
+              <b>22 ВЧ-материалов</b>, кликайте чип <b>Std h [мм]</b>, следите
+              за бейджем <code>≤ max_freq</code> → нажмите <code>Ctrl+Return</code>
+              (<code>multilayer_25d_mom</code> запускается автоматически).</li>
+          <li><b>Импорт внешней 3D CAD-сетки (<code>.stl</code> / <code>.obj</code>):</b>
+              откройте <i>Файл ▸ Импорт 3D-сетки (.stl / .obj)…</i> → выберите
+              единицы (<code>mm/cm/m/in</code>) → проверьте 4-этапный аудит
+              замкнутости → выберите ребро питания (XYZ, индекс ребра или группы
+              <code>.obj</code>) → рассчитайте через <code>rwg_surface</code>,
+              <code>gpu_metal</code>, <code>gpu_dense</code> или <code>hmat</code>.</li>
+          <li><b>Согласование, допуски, Монте-Карло и ревизии:</b> перетащите
+              цель на <b>Смите</b> (или <b>Резонанс / Делитель / Лестница</b>) →
+              задайте <b>Плоскость отсчёта</b> (кабель/балун) → включите
+              <b>Маски допусков</b> → изучите <b>Развёртку / TDR / Вейвлет /
+              3D-водопад</b> → запустите <i>Сервис ▸ Допуски и Монте-Карло…</i> →
+              зафиксируйте этап в <b>Истории</b> (<code>Ctrl+Shift+H</code>).</li>
+          <li><b>ИИ-помощник и внешние MCP-агенты:</b> откройте правую панель
+              <b>ИИ-помощника</b> → настройте OpenAI-совместимый провайдер (или
+              импорт <code>opencode.json</code>) в <i>Настройки ▸ ИИ-помощник и
+              MCP</i> → введите <code>/</code> для <b>18 рабочих сценариев</b>
+              (<code>/substrate</code>, <code>/verify</code>, <code>/tune-match</code>,
+              <code>/make-cp</code>…) → либо подключите любой из <b>8 внешних
+              MCP-клиентов</b> в 1 клик.</li>
+        </ol>
+        <div class="callout"><b>Полное руководство пользователя:</b> см.
+        <code>docs/USER_GUIDE.md</code> для пошагового обзора всех рабочих
+        процессов и <code>docs/AI_MCP.md</code> для настройки ИИ и MCP.</div>
+
+        <h2>Левая панель — семь вкладок модели и расчёта</h2>
         <ul>
           <li><b>Геометрия</b>: таблица проводов с реальными размерами
               (<code>L [м]</code>, <code>Ø [мм]</code>, габариты), импорт и
-              экспорт таблицы в Excel/CSV, множественный выбор строк и
-              групповое масштабирование (длина / радиус / сдвиг / поворот),
-              а также <b>Гибридный 2D/3D-редактор проводов</b> с
-              перетаскиванием, блокировкой осей и магнитным притяжением
-              концов.</li>
+              экспорт Excel/CSV, групповое масштабирование, <b>4-оконный
+              гибридный CAD-редактор</b> (<code>3D + XY/XZ/YZ</code>), а для
+              3D-поверхностей и ПП — интерактивный редактор <b>Стека ПП</b>,
+              22 ВЧ-материала, чипы <code>Std h [мм]</code> и параметрические
+              размеры.</li>
           <li><b>Элементы</b>: единый <b>мастер построения / добавления
-              элемента</b> — прямые, присоединённые и автостыкуемые
-              <b>ступенчатые / телескопические трубы</b>, параметрические
-              кривые (окружность, эллипс, спираль, винт, дуга) с живым
-              предпросмотром и автостык близких концов.</li>
-          <li><b>Земля</b>: свободное пространство, идеальная PEC-земля
-              или реальная земля с рельефами ITU-R P.527 и управлением
-              противовесами на земле.</li>
-          <li><b>Расчёт / развёртка</b>: выбор решателя, расчётная
-              частота, <code>Zref</code>, запуск <b>▶ Расчёт</b> и
-              частотной развёртки с живым прогрессом.</li>
-          <li><b>Пресеты</b>: сгруппированный браузер встроенных и
-              пользовательских пресетов с кнопками <b>+ / −</b> для
-              сохранения и удаления своих пресетов.</li>
-          <li><b>История</b>: встроенное дерево ревизий в стиле Git (<b>Коммит</b>,
-              <b>+ Ветка</b>, Checkout, карточка отличий геометрии/метрик и
+              элемента</b> (прямые, телескопические трубы, кривые),
+              интерактивная схема цепи, 9-колоночная таблица нагрузок и
+              <b>векторное фазирование</b> без пересчёта.</li>
+          <li><b>Земля</b>: свободное пространство, идеальная PEC-земля или
+              реальная земля с <b>10 профилями ITU-R P.527</b>, противовесами и
+              3D-сдвигом/поворотом.</li>
+          <li><b>Расчёт / развёртка</b>: выбор решателя, частота,
+              <code>Zref</code>, <b>▶ Расчёт</b>, <b>Сравнить…</b>,
+              <b>Проверить сетку</b>, панель фидера/балуна, маски допусков и
+              таблица частотной развёртки.</li>
+          <li><b>Пресеты</b>: <b>113 встроенных пресетов в 11 группах</b>
+              (вкл. <b>14 проверенных Диэлектриков и подложек ПП</b>) и кнопки
+              <b>+ / −</b> для пользовательских пресетов.</li>
+          <li><b>История</b>: встроенное дерево ревизий в стиле Git
+              (<b>Коммит</b>, <b>+ Ветка</b>, Checkout, карточка отличий и
               пунктирные наложения сравнения на ДН/Смите/Развёртке).</li>
-          <li><b>Журнал</b>: нижний протокол фиксирует точный эквивалент
-              каждого действия в CLI (на английском для воспроизводимости
-              и скриптования).</li>
+          <li><b>Журнал</b>: точная воспроизводимая команда
+              <code>emfieldbench</code>, провенанс решателя и диагностика для
+              каждого действия в GUI.</li>
         </ul>
 
-        <h2>Правая панель — четыре вкладки результатов</h2>
+        <h2>Правая панель — пять вкладок результатов</h2>
         <ul>
-          <li><b>ДН</b>: 2D полярная диаграмма дальней зоны с кольцами
-              дБи, пиками и наложением антенны.</li>
-          <li><b>3D-вид</b>: сегменты <code>3D-ДН | Токи | Провода</code>,
-              3D-перетаскивание с блокировкой оси и магнитной привязкой,
-              сетка/триангуляция, псевдоцвет, оси и кольца дБи, пики и
-              HUD-метрики.</li>
-          <li><b>Смит</b>: интерактивная диаграмма Смита прямо на графике
-              (клик/перетаскивание цели, Резонанс, Делитель, Лестница,
-              Применить).</li>
-          <li><b>Развёртка</b>: графики R / jX / КСВ по частоте с
-              <b>масками допусков</b> (<code>setup.limits</code>), красной
-              заливкой зон нарушения и индикатором <b>ГОДЕН/БРАК</b> в баннере.
-              <i>Примечание: на диаграмме Смита маски не заштриховываются —
-              допуски по R/X отображаются на графике развёртки.</i></li>
+          <li><b>ДН</b>: 2D полярные и угломестные сечения с кольцами дБи/дБик,
+              V/H и RHCP/LHCP поляризацией, шириной луча, F/B, AR и наложением
+              ревизий.</li>
+          <li><b>3D-вид</b>: сегменты <code>3D-ДН | Токи | Сетка/Провода</code>
+              в PyVista/VTK с шагом 1°–10°, фазовой анимацией токов без
+              пересчёта, метками горячих точек (<code>J#1–J#3</code>,
+              <code>Q#1–Q#3</code>), <b>полупрозрачностью</b> и ползунком
+              разнесения слоёв (Explode).</li>
+          <li><b>Смит</b>: интерактивная диаграмма Смита (клик/перетаскивание
+              цели, Резонанс, Делитель, Лестница, Применить) плюс живой оверлей
+              VNA <code>.s1p</code> и Trace Math.</li>
+          <li><b>Развёртка</b>: графики R / jX / КСВ с <b>масками допусков</b>
+              (<code>setup.limits</code>), индикатором <b>ГОДЕН/БРАК</b>,
+              полосой диапазонов, <b>TDR и вейвлетом Морле</b>, <b>3D-водопадом
+              ДН</b>, <b>динамическим скрабом</b> (<code>Alt+Колесо</code>) и
+              оверлеем VNA <code>.s1p</code>. <i>Примечание: на диаграмме Смита
+              маски не заштриховываются — допуски по R/X отображаются на
+              графике развёртки.</i></li>
+          <li><b>Порты / MIMO</b>: полные матрицы <code>N×N</code>
+              <code>Y/Z/S</code>, экспорт Touchstone <code>.sNp</code>,
+              IEEE-нормированные <b>ECC</b>, <b>Diversity Gain</b>, <b>TARC</b>
+              и интерактивные веса лучеформирования без пересчёта.</li>
         </ul>
-        <p>Все графики автоматически пересчитываются при загрузке пресетов
-        и правках с выбранным шагом 3D. <b>Правая панель контекстной
-        справки</b> (<code>Shift+F1</code>) поясняет выбранный элемент
-        управления прямо на месте.</p>
+        <p>Все графики автоматически пересчитываются при загрузке пресетов и
+        правках. Боковые панели по умолчанию: <b>слева — Контекстная справка</b>
+        (<code>Shift+F1</code>), <b>справа — ИИ-помощник</b> (обе отключаются и
+        меняются местами в Настройках).</p>
 
-        <h2>Многомониторные графики</h2>
+        <h2>Раскладка, темы и несколько мониторов</h2>
         <ul>
-          <li><b>Открепить</b> любой график в отдельное окно второго
-              монитора (<code>Ctrl/Cmd+Shift+D</code>).</li>
-          <li><b>Полный экран</b> — режим максимального вида
+          <li><b>4 режима раскладки:</b> верхняя панель переключает
+              <code>Раздельно</code>, <code>Стеком</code>, <code>Модель</code>
+              и <code>График</code>.</li>
+          <li><b>Открепить</b> графики в отдельное окно на второй монитор
+              (<code>Ctrl/Cmd+Shift+D</code>) или включить <b>Полный экран</b>
               (<code>F11</code> / <code>Esc</code>).</li>
+          <li><b>Темы:</b> 5 базовых тем (Тёмная, Тёмно-серая, <b>Sodium Vapor
+              589 нм</b> янтарная, Светлая, Светло-серая) + 8 цветовых схем в
+              Настройках.</li>
         </ul>
 
         <h2>Горячие клавиши</h2>
@@ -788,8 +1023,16 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
             <td>Отменить / Повторить правки</td>
           </tr>
           <tr>
+            <td><code>Ctrl / Cmd + Shift + H</code></td>
+            <td>Перейти на вкладку История и ревизии</td>
+          </tr>
+          <tr>
+            <td><code>Alt + Колесо</code></td>
+            <td>Прокрутка предрассчитанной сетки скраба параметров</td>
+          </tr>
+          <tr>
             <td><code>Ctrl / Cmd + ,</code></td>
-            <td>Открыть настройки (темы и язык)</td>
+            <td>Открыть настройки (темы, язык, потоки CPU, лимит RWG, ИИ/MCP)</td>
           </tr>
           <tr>
             <td><code>F11</code> / <code>Esc</code></td>
@@ -801,7 +1044,7 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
           </tr>
           <tr>
             <td><code>Shift + F1</code></td>
-            <td>Показать / скрыть правую панель контекстной справки</td>
+            <td>Показать / скрыть панель контекстной справки (по умолч. слева)</td>
           </tr>
           <tr>
             <td><code>F1</code></td>
@@ -813,15 +1056,38 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
         <h2>Замороженные формулировки</h2>
         <ul>
           <li><b><code>AFB-EFIE-PWS-3.0</code></b> — тонкопроволочное EFIE
-              с кусочно-синусоидальным Галёркиным и <b>точным
-              цилиндрическим ядром</b> (поверхностная формулировка через
-              эллиптические интегралы), точный KCL в узлах и земля
-              Зоммерфельда.</li>
+              с кусочно-синусоидальным Галёркиным, <b>точным цилиндрическим
+              ядром</b> (эллиптические интегралы), физикой торцов, скин-эффектом
+              Бесселя, точным KCL в узлах и землёй Зоммерфельда.</li>
           <li><b><code>AFB-EFIE-RWG-3D-1.0</code></b> — полноволновый 3D
-              MoM сплошных поверхностей на треугольных сетках с базисом
-              Рао-Уилтона-Глисона и точным выделением сингулярности
-              Уилтона <code>1/R</code>.</li>
+              MoM сплошных металлических поверхностей на треугольных сетках с
+              базисом Рао–Уилтона–Глисона и точным выделением сингулярности
+              Уилтона (1984) <code>1/R</code> для 25 параметрических шаблонов и
+              импортированных CAD-сеток <code>.stl</code>/<code>.obj</code>.</li>
+          <li><b><code>AFB-MPIE-25D-SUBSTRATE-1.0</code></b>
+              (<code>multilayer_25d_mom</code>, <code>v0.3.0</code>) —
+              произвольный <i>L</i>-слойный заземлённый диэлектрический стек и
+              разновысотные Dual-PCB проводники (формулировка Михальского–Чжэна
+              C, деформированный контур Зоммерфельда, квазистатические
+              изображения + Уилтон <code>1/R</code> и баланс поверхностной волны
+              <code>TM₀</code>) на базе <b>каталога из 22 коммерческих и ГОСТ
+              ВЧ-подложек</b>.</li>
+          <li><b><code>AFB-PMCHWT-RWG-3D-1.0</code></b>
+              (<code>pmchwt_rwg</code>, <code>v0.3.0</code>) — связанный
+              поверхностный MoM <code>(J_s, M_s)</code> для однородных 3D
+              диэлектриков (Уилтон <code>1/R</code> + Гралья <code>∇(1/R)</code>
+              + кубическая квадратура Даффи), керамические ДРА со штыревым
+              возбуждением (<code>dielectric_dra</code>) и аналитический эталон
+              Ми (1908) (<code>emfieldbench mie-rcs</code>).</li>
         </ul>
+        <div class="callout"><b>Когда какую формулировку выбрать:</b>
+        <code>PWS-3.0</code> — для проволочных антенн, <code>RWG-3D</code> (или
+        <code>hmat</code> при 20k–40k+ рёбрах) — для 3D-металла в воздухе,
+        <code>multilayer_25d_mom</code> — для планарных одно- и многослойных
+        печатных патчей и обтекателей на заземлённой подложке,
+        <code>pmchwt_rwg</code> — для однородных 3D диэлектриков и ДРА.
+        Неоднородные объёмные корпуса и экраны ПП честно отклоняются до
+        подключения объёмных FEM/FDTD решателей.</div>
 
         <h2>Узлы, импульсы и модели земли</h2>
         <ul>
@@ -841,13 +1107,13 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
                     <code>z = ground_z</code>).</li>
                 <li><code>real</code> — <b>реальные рельефы земли
                     ITU-R P.527</b>: 10 физических профилей (средняя,
-                    городская, пригородная, пашня, холмы, море/соль,
-                    пресная вода, пустыня, болото, лес) со своими
-                    ε и σ. Коэффициенты Френеля для поднятых проводов;
+                    морская вода, пресная вода, пашня, лес, пригород,
+                    город, скалы, пустыня, лёд) со своими ε и σ.
+                    Коэффициенты Френеля для поднятых проводов;
                     поверхностные волны Зоммерфельда на границе раздела.
                     Провода на уровне земли или ниже явно отклоняются.</li>
               </ul></li>
-          <li><b>Circular Polarization</b>: составляющие RHCP / LHCP и
+          <li><b>Круговая поляризация</b>: составляющие RHCP / LHCP и
               осевая доля (AR) вычисляются из комплексной диады дальней
               зоны — см. пресеты Crossed-Yagi и QFH.</li>
           <li><b>Потери в проводниках</b>: ВЧ-потери скин-эффекта через
@@ -861,8 +1127,10 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
         </ul>
 
         <h2>Архитектуры фазированных решёток</h2>
-        <p>Мастер <code>build phased_array</code> и вкладка Пресеты
-        содержат 13 архитектур. Краткое сравнение:</p>
+        <p>Мастер <code>build phased_array</code> включает <b>16 архитектур
+        проволочных решёток</b>, а также отдельные шаблоны
+        <code>reflectarray</code>, корпоративные делители и произвольные
+        <b>3D АФАР (<code>aesa-custom</code>, 1..12 колец)</b>:</p>
         <table>
           <tr><th>Архитектура</th><th>Код</th><th>Назначение</th></tr>
           <tr>
@@ -931,9 +1199,20 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
             <td>Правая круговая поляризация из перекрёстных диполей.</td>
           </tr>
           <tr>
+            <td><b>Фазированные вертикалы / 4-Square / Коллинеар</b></td>
+            <td><code>phased_verticals</code>, <code>four_square</code>, <code>collinear</code></td>
+            <td>Кардиоидные КВ-вертикалы, 4-направленные DX-решётки и УКВ-коллинеары.</td>
+          </tr>
+          <tr>
             <td><b>Пространственно-питаемая отражающая решётка</b></td>
             <td><code>reflectarray</code></td>
             <td>Печатная линза + питатель; луч задаётся фазовым законом.</td>
+          </tr>
+          <tr>
+            <td><b>3D кольцевая АФАР (1..12 колец)</b></td>
+            <td><code>aesa-custom</code></td>
+            <td>Гекс/прямоуг/кольцевые 3D RWG АФАР со спадами
+                Тейлора/Чебышёва и моноимпульсом <code>Σ/Δ</code>.</td>
           </tr>
         </table>
         <div class="callout"><b>Гид:</b> начните с <code>linear</code>
@@ -973,22 +1252,31 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
           </tr>
           <tr>
             <td><b>Сплошные 3D-поверхности</b><br/>
-                (патчи, бабочки, ленты, сплошные зеркала и уголки)</td>
+                (патчи, бабочки, Vivaldi, АФАР, CAD <code>.stl/.obj</code>)</td>
             <td><code>rwg_surface</code> (<code>[CPU] RWG FP64</code>)<br/>
                 или <code>gpu_dense</code> / <code>gpu_metal</code>
                 (<code>E ≥ 400</code>)</td>
             <td>Настоящее треугольное поверхностное EFIE (<code>O(T²)</code> сборка
-                + <code>O(E³)</code> LU по <code>E</code> рёбрам); GPU ускоряет
-                крупные 3D-сетки.</td>
+                + <code>O(E³)</code> LU по <code>E</code> рёбрам); Rust-ядра CPU
+                (12×–23×) или GPU ускоряют крупные 3D-сетки.</td>
           </tr>
           <tr>
-            <td><b>Очень большие проволочные модели</b><br/>
-                (<code>N &gt; 2500</code>, упор в память или <code>O(N³)</code>)</td>
-            <td><code>hmat</code> (<code>O(N log N)</code>) или
-                <code>matrix_free</code> (<code>O(N)</code> памяти)<br/>
-                <i>(тумблер «Экспериментальные» в Настройках)</i></td>
-            <td>Позволяет обойти плотную матрицу <code>O(N²)</code> и кубический
-                <code>O(N³)</code> LU за счёт сжатия ACA или безматричного GMRES.</td>
+            <td><b>Многослойные / Dual-PCB патчи и 3D-диэлектрики</b><br/>
+                (заземлённые подложки, обтекатели, керамические ДРА)</td>
+            <td><code>multilayer_25d_mom</code> (печатные ПП)<br/>
+                <code>pmchwt_rwg</code> (однородные 3D-диэлектрики / ДРА)</td>
+            <td>Автовыбор для пресетов подложек и ДРА: точный 2.5D MPIE
+                Зоммерфельда (22 ВЧ-материала) или связанный <code>(J_s, M_s)</code>
+                PMCHWT-RWG с проверкой по Ми (1908).</td>
+          </tr>
+          <tr>
+            <td><b>Крупнейшие 3D RWG решётки и большие модели</b><br/>
+                (<code>E ≈ 8,500–40,000+</code> рёбер или <code>N &gt; 2500</code>)</td>
+            <td><code>hmat</code> (Внутренний, <code>~O(M log M)</code>)<br/>
+                или <code>matrix_free</code> (<code>O(N)</code> RAM, эксперим.)</td>
+            <td>Многоуровневая симметричная H-матрица ACA на Rust решает АФАР
+                из 469 элементов / 39 790 рёбер за 35.6 с (2.71 ГБ вместо
+                25.33 ГБ); автопереход выше лимита плотных рёбер.</td>
           </tr>
           <tr>
             <td><b>Быстрые прикидочные развёртки / сверка</b></td>
@@ -1009,19 +1297,47 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
             <td>Сборка: <code>O(N²)</code><br/>СЛАУ: <code>O(N³)</code> LU<br/>
                 Память: <code>O(N²)</code> (16 N² Б)</td>
             <td><b>Рекомендуется по умолчанию (<code>N ≤ 400</code>).</b> Основной
-                высокоточный проволочный решатель (<code>AFB-EFIE-PWS-3.0</code>):
-                точное цилиндрическое ядро, синусоидальный базис, скин-эффект,
-                точный KCL в узлах и земля Зоммерфельда.</td>
+                высокоточный проволочный решатель (<code>AFB-EFIE-PWS-3.0</code>) с
+                Rust-ускорением, точным цилиндрическим ядром, скин-эффектом,
+                точным KCL и землёй Зоммерфельда.</td>
           </tr>
           <tr>
             <td><code>rwg_surface</code></td>
             <td>[CPU] Full-Wave 3D Surface MoM — RWG (FP64)</td>
             <td>Сборка: <code>O(T²)</code><br/>СЛАУ: <code>O(E³)</code> LU<br/>
                 Память: <code>O(E²)</code> (16 E² Б)</td>
-            <td><b>Для сплошных 3D-поверхностей (<code>E ≤ 500</code> на CPU).</b>
-                Поверхностное EFIE на треугольной сетке (<code>AFB-EFIE-RWG-3D-1.0</code>)
-                с выделением сингулярности Уилтона: патчи, бабочки, ленточные
-                диполи, уголки 90°, сплошные зеркала и 3D-трубки проводов.</td>
+            <td><b>Для сплошных 3D-поверхностей на CPU.</b>
+                Поверхностное EFIE (<code>AFB-EFIE-RWG-3D-1.0</code>) с
+                выделением сингулярности Уилтона и многоядерными Rust-ядрами
+                (12×–23× к 1T Python).</td>
+          </tr>
+          <tr>
+            <td><code>hmat</code></td>
+            <td>[CPU] Hierarchical MoM — H-Matrix ACA (PWS &amp; 3D RWG)</td>
+            <td>Сборка/СЛАУ: <code>~O(k·M log M)</code><br/>
+                Память: <code>~O(M log M)</code></td>
+            <td><b>Крупные 3D RWG решётки (20k–40k+ рёбер) и большие провода.</b>
+                Многоуровневая симметричная H-матрица ACA на Rust ABI v3 +
+                ближний ILU GMRES (39 790 рёбер за 35.6 с, сжатие RAM 9.35×;
+                автопереход выше настраиваемого лимита плотных рёбер).</td>
+          </tr>
+          <tr>
+            <td><code>multilayer_25d_mom</code></td>
+            <td>[CPU] 2.5D многослойный / Dual-PCB MoM подложек</td>
+            <td>Сборка: <code>O(T²)</code> + Зоммерфельд<br/>СЛАУ: <code>O(E³)</code> LU<br/>
+                Память: <code>O(E²)</code></td>
+            <td><b>Заземлённые одно-/многослойные патчи ПП, обтекатели и
+                Dual-PCB решётки</b> (<code>AFB-MPIE-25D-SUBSTRATE-1.0</code>,
+                автовыбор). Михальский–Чжэн C + каталог из 22 ВЧ-материалов.</td>
+          </tr>
+          <tr>
+            <td><code>pmchwt_rwg</code></td>
+            <td>[CPU] 3D однородный диэлектрический MoM — PMCHWT</td>
+            <td>Сборка: <code>O(T²)</code><br/>СЛАУ: <code>O((2E)³)</code> LU<br/>
+                Память: <code>O((2E)²)</code></td>
+            <td><b>Однородные 3D диэлектрики и керамические ДРА</b>
+                (<code>AFB-PMCHWT-RWG-3D-1.0</code>, автовыбор). Связанные токи
+                <code>(J_s, M_s)</code> и аналитический эталон рассеяния Ми (1908).</td>
           </tr>
           <tr>
             <td><code>galerkin_dense</code></td>
@@ -1038,23 +1354,20 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
             <td>Сборка: <code>O(N²)</code> GPU<br/>СЛАУ: <code>O(N³)</code> Accel.<br/>
                 Память: <code>O(N²)</code></td>
             <td><b>Рекомендуется на macOS Apple Silicon при <code>N ≥ 300</code>
-                и для всех 3D-поверхностей.</b> Полная сборка 3D RWG на Metal GPU
-                (дальняя зона + точное ядро Уилтона <code>1/R</code> + накопление
-                матрицы, строгий FP32, <code>rel |ΔZin| ≤ 5e-5</code>), коалесцированный
-                PWS, LU/IR на Accelerate и GPU 3D ДН (ускорение 27×–44× к 1T CPU на M5;
-                чистый откат на Accelerate CPU при отсутствии Metal).</td>
+                и для 3D-поверхностей.</b> Полная сборка 3D RWG на Metal GPU
+                (<code>rel |ΔZin| ≤ 5e-5</code>), коалесцированный PWS, LU/IR на
+                Accelerate и GPU 3D ДН (ускорение 26×–48× к 1T CPU на M5).</td>
           </tr>
           <tr>
             <td><code>gpu_dense</code></td>
-            <td>[GPU] Dense MoM — CUDA (FP64)</td>
+            <td>[GPU] Dense MoM — CUDA (FP64 / Mixed-IR)</td>
             <td>Сборка: <code>O(N²)</code> CUDA<br/>СЛАУ: <code>O(N³)</code> cuSOLVER<br/>
                 VRAM: <code>O(N²)</code> (в VRAM)</td>
             <td><b>Рекомендуется на Windows / Linux с NVIDIA GPU при
-                <code>N ≥ 200</code> и для всех 3D-поверхностей.</b> Нативные FP64
-                CUDA <code>RawKernel</code> для объединённого <code>AFB-EFIE-PWS-3.0</code>,
-                полной сборки <code>AFB-EFIE-RWG-3D-1.0</code> в VRAM без копирования
-                матрицы <code>Z</code> + cuSOLVER и FP64 GPU 3D ДН (ускорение 56×–89×
-                к 1T CPU на RTX 4090, точность <code>~1.8e-14</code>).</td>
+                <code>N ≥ 200</code> и для 3D-поверхностей.</b> Нативные FP64
+                CUDA <code>RawKernel</code> для PWS-3.0 и 3D RWG в VRAM без
+                копирования + cuSOLVER / Mixed-IR (ускорение 67×–88× на RTX 4090,
+                точность <code>~1e-14</code>).</td>
           </tr>
         </table>
         <h3>Экспериментальные решатели (тумблер в Настройках)</h3>
@@ -1066,28 +1379,21 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
             <td>СЛАУ: <code>O(k·N²)</code><br/>Память: <code>O(N)</code></td>
             <td><b>Для задач с нехваткой RAM:</b> итерационный
                 <code>AFB-EFIE-PWS-3.0</code> GMRES + RCM предобуславливатель без
-                хранения плотной <code>Z</code> (зависит от числа итераций
-                <code>k</code>).</td>
-          </tr>
-          <tr>
-            <td><code>hmat</code></td>
-            <td>[CPU] Hierarchical MoM — H-Matrix ACA (PWS &amp; 3D RWG)</td>
-            <td>Сборка/СЛАУ: <code>~O(k·M log M)</code><br/>
-                Память: <code>~O(M log M)</code></td>
-            <td><b>Крупные 3D RWG поверхности (<code>20k–40k+</code> рёбер) и
-                большие проводные решётки:</b>
-                многоуровневая симметричная H-матрица ACA на Rust ABI v3 с ближним
-                ILU / Block-SGS предобуславливателем и GMRES (снимает ограничение
-                плотной RAM).</td>
+                хранения плотной <code>Z</code> (ускорен в 19×–23× на Rust).</td>
           </tr>
         </table>
-        <div class="callout"><b>Многоядерный CPU и портативная CUDA (Windows):</b>
-        Все CPU-решатели, 3D ДН, развёртки, S-параметры и скраб параметров
-        масштабируются по ядрам автоматически (настройка <b>Настройки ▸ Потоки CPU</b>
-        или переменная <code>EMFB_CPU_THREADS</code>). Для портативной сборки под
-        Windows используйте <code>packaging/build_windows_portable.ps1 -BundleCuda</code>
-        или <code>-HostCuda</code>; без CUDA решатель <code>gpu_dense</code>
-        честно отклоняет запуск без скрытого отката на CPU.</div>
+        <div class="callout"><b>Rust-ядра CPU, многоядерность, лимит рёбер RWG и CUDA:</b>
+        Встроенная Rust-библиотека (<code>emfieldbench_native</code>) ускоряет
+        RWG (12×–23×), PWS (4.4×–5.6×), Зоммерфельда <code>Q</code> (70×–162×),
+        <code>hmat</code> и 3D ДН с паритетом FP64 <code>&lt; 1e-12</code>
+        (чистый Python: <code>EMFB_NATIVE_RUST=0</code>). Настраивайте потоки в
+        <b>Настройки ▸ Потоки CPU</b> (<code>EMFB_CPU_THREADS</code>) и лимит
+        плотных рёбер RWG (<code>6,000–32,000</code>, по умолч. <code>8,500</code>,
+        <code>EMFIELDBENCH_MAX_RWG_EDGES</code>; более крупные сетки переходят
+        в <code>hmat</code>). Для портативной Windows-сборки используйте
+        <code>packaging/build_windows_portable.ps1 -BundleCuda</code> или
+        <code>-HostCuda</code>; без CUDA <code>gpu_dense</code> честно
+        отклоняет запуск.</div>
         <h3>Внешние решатели</h3>
         <table>
           <tr><th>Метод</th><th>Алгоритм</th><th>Сложность и память</th><th>Назначение</th></tr>
@@ -1097,18 +1403,35 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
             <td>Сборка: <code>O(N²)</code><br/>СЛАУ: <code>O(N³)</code> LU<br/>
                 Память: <code>O(N²)</code></td>
             <td><b>Независимая проверка проволочных антенн</b> (в группе
-                <b>Внешние решатели</b>). Установка в один клик в Настройках (на
-                Windows через MSYS2 MinGW-w64) или ручной путь к <code>nec2c</code>,
-                <code>brew</code> и <code>git</code>.</td>
+                <b>Внешние решатели</b>). Установка в один клик в Настройках
+                (на Windows через MSYS2 MinGW-w64) или ручной путь к
+                <code>nec2c</code>.</td>
           </tr>
         </table>
 
-        <h2>Сравнение решателей</h2>
-        <p>Диалог <b>Сравнить решатели</b> запускает выбранные решатели на
-        текущей модели бок о бок и показывает разницы по импедансу, усилению
-        и времени счёта относительно <b>литературных эталонных целей</b>
-        (карточки бенчмарков: опубликованные результаты диполя, Яги и патча),
-        так что каждый решатель непрерывно проверяется по внешней истине.</p>
+        <h2>Достоверность, сходимость сетки в 1 клик и аппаратные эталоны</h2>
+        <p>Рекомендуемый <b>чек-лист проверки из 3 шагов</b> перед выпуском
+        проекта:</p>
+        <ol>
+          <li><b>Проверьте индикатор Trust в баннере:</b> зелёный
+              <b>Trusted</b>, жёлтый <b>Caution</b> или красный <b>Warning</b>
+              отражает живой аудит области применимости (тонкие провода, длина
+              ребра RWG, баланс мощности, взаимность, лимит частоты подложки).
+              Клик открывает подробный <b>Аудит применимости</b>.</li>
+          <li><b>Запустите сходимость сетки (<code>~1.4×</code>):</b> нажмите
+              <b>Проверить сетку</b> на вкладке Расчёт (или <i>Сервис ▸
+              Проверить сетку и достоверность…</i>) для сравнения
+              <code>Zin</code>, <code>|S11|</code>, усиления, <code>AR</code> и
+              баланса мощности; при пограничном статусе нажмите <b>Применить
+              сгущённую сетку</b>.</li>
+          <li><b>Сверьте решатели и аппаратные эталоны:</b> используйте
+              <b>Сравнить решатели</b> с литературными ориентирами или вкладку
+              <b>Аппаратные эталоны</b> для запуска всех <b>9 SHA-256 карточек
+              измерений IEEE/NBS</b> (<code>hw-001</code>..<code>hw-009</code>:
+              8 PASS с <code>nec2c</code> и Ми + 1 честный отказ
+              <code>hw-009</code>), затем сформируйте PDF через
+              <code>emfieldbench report --verify-mesh</code>.</li>
+        </ol>
         <div class="callout"><b>Принцип честности:</b> каждый решатель
         возвращает относительную невязку и провенанс. Неконечные значения,
         нулевой ток порта или исчерпание бюджета итераций приводят к
@@ -1150,6 +1473,15 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
               по ограниченным координатам концов проводов, где <b>каждая
               оценка — полный контрольный расчёт</b>. Превышение бюджета
               вызывает отказ.</li>
+          <li><b>Оптимизатор 3D-поверхностей (Глобальный→Локальный)</b>:
+              подбирает размеры 3D-патчей и решёток с проверкой краёв полосы,
+              реализуемого усиления и осевой доли AR.</li>
+          <li><b>Плоскость отсчёта (фидер и балун)</b>: учитывает потери в
+              коаксиале и идеальные балуны <code>1:1 / 4:1 / 9:1 / 1:4</code>
+              без повторного запуска решателя.</li>
+          <li><b>Маски допусков и Монте-Карло</b>: задайте правила
+              <code>setup.limits</code>, оцените чувствительность (Торнадо) и
+              выход годных в <i>Сервис ▸ Допуски и Монте-Карло…</i>.</li>
         </ul>
         """,
         "cli": """
@@ -1160,7 +1492,7 @@ emfieldbench check model.emfb.json --json
 emfieldbench info model.emfb.json --json
 emfieldbench gui model.emfb.json --lang ru
 
-# Параметрические билдеры — 32 шаблона проводов/решёток + поверхность
+# Параметрические билдеры — 34 шаблона (32 проводов/решёток + 25 3D-поверхностей + aesa-custom)
 emfieldbench build phased_array arr.emfb.json --architecture dbf_dual \\
     --nx 4 --ny 2 --dx-lambda 0.55 --steer-az 30
 emfieldbench build reflectarray ra.emfb.json --nx 8 --ny 8 --focal-lambda 0.6
@@ -1208,7 +1540,7 @@ emfieldbench rev checkout model.emfb.json main
 emfieldbench rev diff model.emfb.json main tuning --json
 emfieldbench check-limits model.emfb.json --range 13.8e6 14.3e6 11 --json
 
-# Post-processing feedline/balun transform (AFB-03, zero re-solve override)
+# Постобработка фидера и балуна (AFB-03, без повторного расчёта)
 emfieldbench feedline model.emfb.json --cable rg58 --length 20 --balun 4:1 --json
 
 # Многопортовые S-параметры, MIMO ECC / DG и Touchstone .sNp (AFB-05)
@@ -1231,9 +1563,12 @@ emfieldbench vna-import bench.s1p --zref 50 --json
 emfieldbench align m.emfb.json --weights "1@0deg,1@90deg" --freq 144.2e6 --step 5 --json
 emfieldbench align m.emfb.json --weights "1@0,1@45" --backend galerkin_pws --apply o.json --force
 
-# Локальный MCP stdio-сервер для внешних MCP-совместимых ИИ-клиентов (AFB-10)
+# Локальный MCP-сервер и установка в 1 клик для внешних агентов (8 клиентов)
 emfieldbench mcp
 emfieldbench mcp --core-only
+emfieldbench mcp --status
+emfieldbench mcp --install deepseek_harness
+emfieldbench mcp --transport streamable-http --host 127.0.0.1 --port 8765
 
 # Импорт внешней 3D CAD-сетки и произвольной АФАР (AFB-11)
 emfieldbench import-mesh bus.stl out.emfb.json --unit mm --feed-xyz 0 0 0.01 --freq 11.7e9 --force
@@ -1264,9 +1599,22 @@ emfieldbench build surface dual_pcb.emfb.json --freq 5.8e9 --surface-kind patch_
         начинается с <code>f_0 &gt; Δf</code>, нижние бины до DC экстраполируются
         с явным предупреждением (без искусственного детрендинга), а разрешение
         определяется полосой <code>Δx = c·vf / (2·BW)</code>.</p>
+        <p><b>ИИ-помощник и MCP-сервер:</b> встроенная панель ИИ-помощника
+        поддерживает <b>18 команд <code>/</code></b> (вкл.
+        <code>/substrate</code>, <code>/verify</code>, <code>/tune-match</code>,
+        <code>/make-cp</code>), а <code>emfieldbench mcp</code> предоставляет
+        <b>26 ЭМ-инструментов</b>, <b>5 ВЧ-руководств</b> и <b>9 промптов</b>
+        с установкой в 1 клик в Настройках или CLI для <b>8 клиентов</b>
+        (<code>opencode</code>, <code>claude_code</code>,
+        <code>claude_desktop</code>, <code>codex</code>,
+        <code>antigravity</code>, <code>cursor</code>,
+        <code>deepseek_harness</code>, <code>zcode</code>).</p>
         <p>Все вычисления работают без <code>PySide6</code> и
-        <code>pyvista</code>. Подробности: <code>docs/CLI_REFERENCE.md</code>
-        и <code>docs/FILE_FORMATS.md</code>.</p>
+        <code>pyvista</code>. Подробности: <code>docs/USER_GUIDE.md</code>,
+        <code>docs/CLI_REFERENCE.md</code>, <code>docs/AI_MCP.md</code>,
+        <code>docs/HARDWARE_BENCHMARKS.md</code>,
+        <code>docs/SOLVER_SELECTION.md</code> и
+        <code>docs/FILE_FORMATS.md</code>.</p>
         """,
     },
 }
